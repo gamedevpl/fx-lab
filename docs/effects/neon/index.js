@@ -411,10 +411,10 @@ export function createNeonEffect(gl) {
       lookY: 1.05,
       fovDeg: 56,
       minDist: 2.3,
-      maxDist: 6.8,
-      minPitch: -0.05,
+      maxDist: 6.2,
+      minPitch: -0.04,
       maxPitch: 0.42,
-      autoOrbitSpeed: 0.04,
+      autoOrbitSpeed: 0.0,
     },
 
     onEnter() {
@@ -518,7 +518,12 @@ export function createNeonEffect(gl) {
       const letterELit = computeLetterELit(simTime);
       updateSignTexture(power, letterELit, stageRight);
 
-      const { pos, right, up, fwd } = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.lookY);
+      // Keep camera inside the alley corridor so it never clips through side or back walls,
+      // and add a gentle bounded sway when near the default angle.
+      cam.yaw = clamp(cam.yaw, -0.52, 0.52);
+      const sway = Math.sin(simTime * 0.35) * 0.06;
+      const effYaw = clamp(cam.yaw + sway, -0.56, 0.56);
+      const { pos, right, up, fwd } = cameraBasisFromOrbit(effYaw, cam.pitch, cam.dist, cam.lookY);
       const tanHalfFov = Math.tan(((cam.fovDeg || 56) * Math.PI) / 360);
       const aspect = w / Math.max(1, h);
 

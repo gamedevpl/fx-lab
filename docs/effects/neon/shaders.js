@@ -153,19 +153,19 @@ vec3 calcNormal(vec3 p) {
   );
 }
 
-// Soft shadow test from point p toward a point on the neon sign
+// Soft shadow test from point p toward a point on the neon sign (10 steps = fast & crisp for nearby occluders)
 float calcSoftShadow(vec3 ro, vec3 target, float k) {
   vec3 dir = target - ro;
   float maxT = length(dir) - 0.12;
   if (maxT <= 0.05) return 1.0;
   vec3 rd = dir / (maxT + 0.12);
   float res = 1.0;
-  float t = 0.04;
-  for (int i = 0; i < 18; i++) {
+  float t = 0.05;
+  for (int i = 0; i < 10; i++) {
     float h = mapOccluders(ro + rd * t);
-    if (h < 0.002) return 0.04;
+    if (h < 0.003) return 0.04;
     res = min(res, k * h / t);
-    t += clamp(h, 0.04, 0.35);
+    t += clamp(h, 0.06, 0.42);
     if (t >= maxT) break;
   }
   return clamp(res, 0.04, 1.0);
