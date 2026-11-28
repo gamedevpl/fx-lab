@@ -120,6 +120,7 @@ const SCENE_AMBIENCE = {
   dithering:    { kind: "portal",     baseFreq: 82.41, q: 3.4, gain: 0.11, detail: "crt" },
   materials:    { kind: "gallery",    baseFreq: 246.94, q: 2.8, gain: 0.10, detail: "shimmer" },
   pixelwave:    { kind: "meadow",     baseFreq: 523.25, q: 1.5, gain: 0.11, detail: "coastal" },
+  neon:         { kind: "neon",       baseFreq: 116.54, q: 4.8, gain: 0.13, detail: "rain" },
 };
 
 function readPref(key, fallback) {

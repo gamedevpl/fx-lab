@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**32 interactive WebGL2 & WebGPU graphics-effect sandboxes in plain ES modules — zero dependencies, zero build step.**
+**33 interactive WebGL2 & WebGPU graphics-effect sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-32%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-33%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -35,7 +35,7 @@ Hit `S` or drag the amber divider in any scene to compare eras side by side in r
 
 ---
 
-## All 32 effects
+## All 33 effects
 
 Click any thumbnail to jump straight into that sandbox.
 
@@ -146,6 +146,16 @@ Click any thumbnail to jump straight into that sandbox.
       <sub>Bump, normal &amp; Parallax Occlusion Mapping vs true DX11 displacement &amp; meshlets.</sub><br>
       <sub><a href="./docs/effects/surface/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/22nWrL2uBKc">Short ↗</a></sub>
     </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/neon/"><img src="./docs/thumbs/neon.jpg" width="260" alt="Evolution of Neon Lights"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/neon/">Evolution of Neon Lights</a></b> · 5 eras<br>
+      <sub>~2002 point light &amp; glow sprite to HDR bloom, LTC area lights, textured lights &amp; shadowed fog.</sub><br>
+      <sub><a href="./docs/effects/neon/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top"></td>
+    <td align="center" width="33%" valign="top"></td>
   </tr>
 </table>
 

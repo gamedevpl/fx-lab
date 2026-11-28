@@ -479,6 +479,19 @@ const ICONS = {
     `<rect x="3" y="6" width="3" height="2" fill="#a86943"/>` +
     `<rect x="6" y="6" width="3" height="2" fill="#70422b"/>` +
     `<rect x="5" y="8" width="2" height="1" fill="#70422b"/>`,
+
+  // Evolution of Neon Lights: Vice City pink-to-cyan neon bar reflecting across a wet dark alley puddle
+  neon:
+    `<rect x="1" y="1" width="10" height="10" fill="#130e24"/>` +
+    `<rect x="2" y="2" width="4" height="2" fill="#ff2096"/>` +
+    `<rect x="6" y="2" width="4" height="2" fill="#18e0ff"/>` +
+    `<rect x="3" y="2" width="2" height="1" fill="#ffc2e8"/>` +
+    `<rect x="7" y="2" width="2" height="1" fill="#c2f8ff"/>` +
+    `<rect x="2" y="5" width="8" height="1" fill="#2a1d44"/>` +
+    `<rect x="2" y="7" width="4" height="2" fill="#b81b76"/>` +
+    `<rect x="6" y="7" width="4" height="2" fill="#119ec4"/>` +
+    `<rect x="3" y="9" width="3" height="1" fill="#6b124d"/>` +
+    `<rect x="6" y="9" width="3" height="1" fill="#0d607a"/>`,
 };
 
 const FALLBACK_ICON =
