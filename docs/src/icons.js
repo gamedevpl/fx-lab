@@ -492,6 +492,26 @@ const ICONS = {
     `<rect x="6" y="7" width="4" height="2" fill="#119ec4"/>` +
     `<rect x="3" y="9" width="3" height="1" fill="#6b124d"/>` +
     `<rect x="6" y="9" width="3" height="1" fill="#0d607a"/>`,
+
+  // 28 Game Art Styles Switcher: glowing XorDev Cartoon-Realistic-Abstract prism triangle with multi-style dots
+  styles:
+    `<rect x="1" y="1" width="10" height="10" fill="#151423"/>` +
+    `<rect x="5" y="1" width="2" height="2" fill="#fbbe26"/>` +
+    `<rect x="4" y="3" width="4" height="2" fill="#5ea5fb"/>` +
+    `<rect x="3" y="5" width="6" height="2" fill="#2b2742"/>` +
+    `<rect x="2" y="7" width="8" height="2" fill="#2b2742"/>` +
+    `<rect x="1" y="9" width="10" height="2" fill="#1e1b33"/>` +
+    `<rect x="5" y="2" width="2" height="1" fill="#fff3dc"/>` +
+    `<rect x="3" y="5" width="1" height="2" fill="#5ea5fb"/>` +
+    `<rect x="8" y="5" width="1" height="2" fill="#34d399"/>` +
+    `<rect x="2" y="7" width="1" height="2" fill="#5ea5fb"/>` +
+    `<rect x="9" y="7" width="1" height="2" fill="#34d399"/>` +
+    `<rect x="1" y="9" width="3" height="2" fill="#5ea5fb"/>` +
+    `<rect x="4" y="9" width="4" height="2" fill="#eea75e"/>` +
+    `<rect x="8" y="9" width="3" height="2" fill="#34d399"/>` +
+    `<rect x="5" y="5" width="2" height="2" fill="#fd6b6a"/>` +
+    `<rect x="4" y="7" width="1" height="1" fill="#b78bfa"/>` +
+    `<rect x="7" y="7" width="1" height="1" fill="#f472b6"/>`,
 };
 
 const FALLBACK_ICON =

@@ -1,4 +1,5 @@
 // Bilingual (EN / PL) catalog for all effects and stages in FX Lab.
+import { STYLES as ART_STYLES } from "../effects/styles/presets.js";
 
 export const REPO_TREE_BASE = "https://github.com/gamedevpl/fx-lab/tree/main/";
 
@@ -70,6 +71,7 @@ export const UI = {
     materialsClickHint: "Drag the glowing light handle or click backdrop to move softbox · Drag object to orbit · Slide 5 PBR sliders · E for effects",
     pixelwaveClickHint: "Click or drag across the voxel block (or 2D noise box) to launch stepped ripples · Scroll to scale pixels · E for effects",
     neonClickHint: "Click the alley to toggle the flickering letter 'E' · Drag to orbit · S for before/after split · E for effects",
+    stylesClickHint: "Click any dot on the triangle to switch styles · Shift+click sets Split Style A · Drag to orbit · E for effects",
     videoPrefix: "Watch the Short:",
     channelLink: "GamedevPL on YouTube ↗",
     shortLink: "Pixel-Art Splats Short ↗",
@@ -169,6 +171,7 @@ export const UI = {
     materialsClickHint: "Przeciągnij znacznik światła lub kliknij tło by przesunąć softbox · Przeciągnij bryłę by obrócić · Baw się 5 suwakami · E katalog",
     pixelwaveClickHint: "Kliknij lub przeciągnij po bloku (albo okienku 2D Noise), by puścić skokowe fale · Scroll skaluje piksele · E katalog",
     neonClickHint: "Kliknij uliczkę, by zgasić/zapalić migającą literę 'E' · Przeciągnij, by obrócić · S porównanie · E katalog",
+    stylesClickHint: "Kliknij kropkę na trójkącie, by zmienić styl · Shift+klik ustawia lewy Styl A · Przeciągnij by obrócić · E katalog",
     videoPrefix: "Zobacz filmik:",
     channelLink: "GamedevPL na YouTube ↗",
     shortLink: "Short o Pixel-Art Splats ↗",
@@ -5429,6 +5432,45 @@ export const EFFECTS = [
         action: { id: "signToggle", en: "Neon: OFF", pl: "Neon: ZGAŚ", toggle: true },
       },
     ],
+  },
+  {
+    id: "styles",
+    sourcePath: "docs/effects/styles",
+    category: "stylization",
+    categoryEn: "Stylization & Pixel",
+    categoryPl: "Stylizacja i Pixel",
+    accent: "#5ea5fb",
+    thumb: "thumbs/styles.jpg",
+    isEra: false,
+    defaultStep: 0,
+    defaultSplit: false,
+    en: "28 Game Art Styles Switcher",
+    pl: "28 Stylów Graficznych Gier",
+    shortEn: "Art Styles (28)",
+    shortPl: "28 Stylów",
+    summaryEn: "One live 3D twilight forest clearing rendered in real-time WebGL2 across 28 distinct game art styles mapped onto the Cartoon–Realistic–Abstract triangle: Stylized PBR, Cel, Anime, PS1 GTE+Affine, N64, PS2, Low-Poly, true 3D Voxel mesh swap, Painterly, HD/16-Bit/NES/Game Boy/1-Bit Obra Dinn, HD-2D, Tilt-Shift, Comic Halftone, Watercolor, Ink Cross-Hatch, Woodcut, Stained Glass, Limbo Silhouette, 12 fps Claymation, ASCII, Wireframe & Synthwave — with A|B split-screen, 4 camera projections, and independent Post-Process toggles.",
+    summaryPl: "Jedna żywa scena 3D (leśna polana o zmierzchu w WebGL2) renderowana w czasie rzeczywistym w 28 stylach graficznych na trójkącie Kreskówka–Realizm–Abstrakcja: Stylized PBR, Cel, Anime, PS1 z affine UV, N64, PS2, Low-Poly, prawdziwa podmiana na woksele 3D, Malarskie, Pixel 16/8-Bit/Game Boy/1-Bit Obra Dinn, HD-2D, Diorama Tilt-Shift, Komiks, Akwarela, Tusz, Drzeworyt, Witraż, Limbo, Plastelina 12 fps, ASCII, Wireframe i Synthwave — z podziałem A|B, 4 kamerami i niezależnym post-processem.",
+    tags: ["28 Art Styles", "XorDev Triangle", "PS1 / Voxel / Cel", "A|B Split"],
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
+    steps: ART_STYLES.map((st, idx) => ({
+      id: st.id,
+      era: st.era,
+      tabEn: st.tabEn,
+      tabPl: st.tabPl,
+      en: `${st.en} — ${st.games}`,
+      pl: `${st.pl} — ${st.games}`,
+      noteEn: st.noteEn,
+      notePl: st.notePl,
+      stage: idx,
+      compareLeft: idx === 0 ? 4 : 0,
+      compareRight: idx,
+      leftTagEn: idx === 0 ? "A · PS1 / PSX" : "A · STYLIZED PBR",
+      rightTagEn: `B · ${st.tabEn.toUpperCase()}`,
+      leftTagPl: idx === 0 ? "A · PS1 / PSX" : "A · STYLIZED PBR",
+      rightTagPl: `B · ${st.tabPl.toUpperCase()}`,
+      action: { id: "cycle-cam", en: "Camera View", pl: "Zmień kamerę", toggle: false },
+    })),
   },
 ];
 

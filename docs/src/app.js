@@ -59,6 +59,7 @@ const LOADERS = {
   materials: () => import("../effects/materials/index.js").then(m => m.createMaterialsEffect),
   pixelwave: () => import("../effects/pixelwave/index.js").then(m => m.createPixelwaveEffect),
   neon: () => import("../effects/neon/index.js").then(m => m.createNeonEffect),
+  styles: () => import("../effects/styles/index.js").then(m => m.createStylesEffect),
 };
 const engines = new Map();
 const moduleCache = new Map();
@@ -706,8 +707,10 @@ function updateSplitOverlay() {
   $("splitHit").setAttribute("aria-valuenow", String(Math.round(split.pos * 100)));
   const lt = $("splitLeftTag");
   const rt = $("splitRightTag");
-  lt.textContent = lang === "pl" ? st.leftTagPl : st.leftTagEn;
-  rt.textContent = lang === "pl" ? st.rightTagPl : st.rightTagEn;
+  const dynLabels = typeof activeEngine?.getSplitLabels === "function"
+    ? activeEngine.getSplitLabels(st, lang) : null;
+  lt.textContent = dynLabels ? dynLabels.left : (lang === "pl" ? st.leftTagPl : st.leftTagEn);
+  rt.textContent = dynLabels ? dynLabels.right : (lang === "pl" ? st.rightTagPl : st.rightTagEn);
   // Prevent split labels from clipping off-screen when sweeping divider near viewport edges
   lt.style.opacity = split.pos < 0.24 ? "0" : "1";
   rt.style.opacity = split.pos > 0.76 ? "0" : "1";
@@ -808,9 +811,10 @@ function updateCard() {
   const isMaterials = currentEffect.id === "materials";
   const isPixelwave = currentEffect.id === "pixelwave";
   const isNeon = currentEffect.id === "neon";
+  const isStyles = currentEffect.id === "styles";
   $("hintLine").textContent = isWaterLive
     ? u.waterClickHint
-    : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : u.dragHint))))))))))))))))))))))))))));
+    : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : u.dragHint)))))))))))))))))))))))))))));
   const linkLabel = u[currentEffect.videoLabelKey] || u.channelLink;
   const filmLine = $("filmLine");
   filmLine.innerHTML = `<span>${u.videoPrefix} <a href="${currentEffect.videoUrl}" target="_blank" rel="noopener">${linkLabel}</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
@@ -1142,6 +1146,10 @@ window.FXLAB = {
     updateSplitOverlay();
     return true;
   },
+  refreshSplitOverlay() {
+    updateSplitOverlay();
+    return true;
+  },
   triggerAction() {
     const st = currentStep();
     if (!st.action || !activeEngine) return false;
@@ -1254,6 +1262,10 @@ if (directorMode) {
     setNeonParams(patch = {}) {
       if (!activeEngine || typeof activeEngine.setNeonParams !== "function") return null;
       return activeEngine.setNeonParams(patch);
+    },
+    setStyleParams(patch = {}) {
+      if (!activeEngine || typeof activeEngine.setStyleParams !== "function") return null;
+      return activeEngine.setStyleParams(patch);
     },
     setTime(t) { directorTime = Number(t) || 0; },
     getTime() { return directorTime; },
