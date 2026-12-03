@@ -1,8 +1,7 @@
-// 28 Game Art Styles Switcher — Real-Time WebGL2 Engine + Interactive XorDev Triangle UI
-// Renders one live 3D twilight forest clearing (smooth mesh + true 3D voxel cube mesh)
-// across 28 distinct GPU art pipelines, with arbitrary A|B split-screen comparison,
-// independent camera projection presets (3rd Person / Isometric / First-Person / Side),
-// and an independent Post-Process Layer stack (CRT, Grain, Ink Outlines, Bloom, 12 fps).
+// 28 Game Art Styles Switcher — WebGL2 engine + interactive XorDev triangle switcher.
+// Renders one live 3D twilight forest clearing (smooth mesh + face-culled 3D voxel mesh)
+// across 28 distinct GPU pipelines, with A|B split-screen comparison, URL deep-linking,
+// 4 camera projections, and an independent Post-Process Layer (CRT, Grain, Ink, Bloom, 12 fps).
 
 import {
   clamp,
@@ -25,6 +24,7 @@ import {
 import {
   STRIDE_BYTES,
   FIRE_POS,
+  MeshBuilder,
   buildStaticClearingMesh,
   buildDynamicClearingMesh,
   buildVoxelClearingMesh,
@@ -52,50 +52,91 @@ function makeOrtho(halfW, halfH, near, far) {
   ]);
 }
 
+// Procedural 8x12 nearest-neighbor pixel bitmap atlas for the 10 ASCII density glyphs: " .:-=+*#%@"
+const ASCII_BITMAPS = [
+  // ' '
+  [
+    "........", "........", "........", "........", "........", "........",
+    "........", "........", "........", "........", "........", "........",
+  ],
+  // '.'
+  [
+    "........", "........", "........", "........", "........", "........",
+    "........", "........", "...##...", "...##...", "........", "........",
+  ],
+  // ':'
+  [
+    "........", "........", "........", "...##...", "...##...", "........",
+    "........", "...##...", "...##...", "........", "........", "........",
+  ],
+  // '-'
+  [
+    "........", "........", "........", "........", "........", ".######.",
+    ".######.", "........", "........", "........", "........", "........",
+  ],
+  // '='
+  [
+    "........", "........", "........", ".######.", ".######.", "........",
+    ".######.", ".######.", "........", "........", "........", "........",
+  ],
+  // '+'
+  [
+    "........", "........", "...##...", "...##...", ".######.", ".######.",
+    "...##...", "...##...", "........", "........", "........", "........",
+  ],
+  // '*'
+  [
+    "........", "...##...", ".#.##.#.", "..####..", ".######.", "..####..",
+    ".#.##.#.", "...##...", "........", "........", "........", "........",
+  ],
+  // '#'
+  [
+    "........", "..#..#..", "..#..#..", ".######.", "..#..#..", "..#..#..",
+    ".######.", "..#..#..", "..#..#..", "........", "........", "........",
+  ],
+  // '%'
+  [
+    "........", ".##...#.", ".##..#..", "....#...", "...#....", "..#.....",
+    ".#...##.", "#....##.", "........", "........", "........", "........",
+  ],
+  // '@'
+  [
+    "........", "..####..", ".##..##.", "##.###.#", "##.#.#.#", "##.###.#",
+    "##..####", ".##.....", "..#####.", "........", "........", "........",
+  ],
+];
+
 function buildAsciiAtlasTexture(gl) {
-  const glyphs = " .:-=+*#%@";
-  const cw = 20, ch = 32;
-  const cv = document.createElement("canvas");
-  cv.width = cw * glyphs.length;
-  cv.height = ch;
-  const ctx = cv.getContext("2d");
-  ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "900 26px 'Courier New', Courier, monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (let i = 0; i < glyphs.length; i++) {
-    ctx.fillText(glyphs[i], i * cw + cw * 0.5, ch * 0.54);
+  const cw = 8, ch = 12;
+  const count = ASCII_BITMAPS.length;
+  const w = cw * count;
+  const pixels = new Uint8Array(w * ch * 4);
+  for (let g = 0; g < count; g++) {
+    const rows = ASCII_BITMAPS[g];
+    for (let y = 0; y < ch; y++) {
+      const row = rows[y];
+      for (let x = 0; x < cw; x++) {
+        const v = row[x] === "#" ? 255 : 0;
+        const o = (y * w + g * cw + x) * 4;
+        pixels[o] = v; pixels[o + 1] = v; pixels[o + 2] = v; pixels[o + 3] = 255;
+      }
+    }
   }
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, cv);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  return tex;
+  return makeTex2D(gl, w, ch, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST, pixels);
 }
 
 function setupMeshVao(gl, buf) {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  // aPos (3)
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE_BYTES, 0);
-  // aNorm (3)
   gl.enableVertexAttribArray(1);
   gl.vertexAttribPointer(1, 3, gl.FLOAT, false, STRIDE_BYTES, 12);
-  // aUv (2)
   gl.enableVertexAttribArray(2);
   gl.vertexAttribPointer(2, 2, gl.FLOAT, false, STRIDE_BYTES, 24);
-  // aCol (3)
   gl.enableVertexAttribArray(3);
   gl.vertexAttribPointer(3, 3, gl.FLOAT, false, STRIDE_BYTES, 32);
-  // aMeta (4: matId, swayWeight, baryX, baryY)
   gl.enableVertexAttribArray(4);
   gl.vertexAttribPointer(4, 4, gl.FLOAT, false, STRIDE_BYTES, 44);
   gl.bindVertexArray(null);
@@ -138,11 +179,11 @@ export function createStylesEffect(gl) {
     "uCamPos", "uKnightLantern", "uFirePos", "uShadeMode", "uAffineMix", "uSatBoost", "uVoxelMode",
   ]);
   const postU = uLoc(progPost, [
-    "uColorTex", "uNormDepthTex", "uExtraTex", "uAsciiTex",
+    "uColorTex", "uNormDepthTex", "uAsciiTex",
     "uFullRes", "uSubRes", "uSubScale", "uPostMode", "uShadeMode",
     "uOutlineStrength", "uUserOutlines", "uTime",
   ]);
-  const bloomExtU = uLoc(progBloomExt, ["uSrcTex", "uBloomBoost"]);
+  const bloomExtU = uLoc(progBloomExt, ["uHdrTex", "uFullRes", "uSubRes", "uSubScale", "uBloomBoost"]);
   const bloomBlurU = uLoc(progBloomBlur, ["uTex", "uDir"]);
   const compU = uLoc(progComp, [
     "uLeftTex", "uRightTex", "uLeftBloom", "uRightBloom",
@@ -152,7 +193,7 @@ export function createStylesEffect(gl) {
   const emptyVao = gl.createVertexArray();
   const asciiTex = buildAsciiAtlasTexture(gl);
 
-  // Build both 3D worlds once: smooth twilight clearing + true 3D voxel cube mesh!
+  // Static smooth & voxel clearing meshes
   const smoothMesh = buildStaticClearingMesh();
   const smoothBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, smoothBuf);
@@ -165,15 +206,24 @@ export function createStylesEffect(gl) {
   gl.bufferData(gl.ARRAY_BUFFER, voxelMesh.data, gl.STATIC_DRAW);
   const voxelVao = setupMeshVao(gl, voxelBuf);
 
-  const dynBuf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
-  gl.bufferData(gl.ARRAY_BUFFER, 8192 * STRIDE_BYTES, gl.DYNAMIC_DRAW);
-  const dynVao = setupMeshVao(gl, dynBuf);
-  let dynVerts = 0;
-  let dynLastKey = "";
-  let dynKnightLantern = [0, 1.5, 0];
+  // Independent dynamic VBO caches for smooth & voxel modes (0 uploads on paused split)
+  function createDynSlot() {
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, 4096 * STRIDE_BYTES, gl.DYNAMIC_DRAW);
+    return {
+      buf,
+      vao: setupMeshVao(gl, buf),
+      builder: new MeshBuilder(2400),
+      verts: 0,
+      lastKey: "",
+      lantern: [0, 1.5, 0],
+    };
+  }
+  const dynSmooth = createDynSlot();
+  const dynVoxel = createDynSlot();
 
-  // Offscreen FBOs (created lazily on resize/render)
+  // Offscreen FBOs (allocated lazily, released when switching away to another effect)
   let fboW = 0, fboH = 0;
   let gbuf = null;
   let outLeft = null, outRight = null;
@@ -184,7 +234,6 @@ export function createStylesEffect(gl) {
       gl.deleteFramebuffer(gbuf.fbo);
       gl.deleteTexture(gbuf.colorTex);
       gl.deleteTexture(gbuf.normDepthTex);
-      gl.deleteTexture(gbuf.extraTex);
       gl.deleteRenderbuffer(gbuf.depthRb);
       gbuf = null;
     }
@@ -192,6 +241,7 @@ export function createStylesEffect(gl) {
       if (f) { gl.deleteFramebuffer(f.fbo); gl.deleteTexture(f.tex); }
     }
     outLeft = outRight = bloomTmp = bloomLeft = bloomRight = null;
+    fboW = 0; fboH = 0;
   }
 
   function ensureFbos(w, h) {
@@ -201,7 +251,6 @@ export function createStylesEffect(gl) {
 
     const colorTex = makeTex2D(gl, w, h, hdr.internalFmt, hdr.fmt, hdr.type, gl.LINEAR);
     const normDepthTex = makeTex2D(gl, w, h, hdr.internalFmt, hdr.fmt, hdr.type, gl.NEAREST);
-    const extraTex = makeTex2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
     const depthRb = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depthRb);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
@@ -210,33 +259,32 @@ export function createStylesEffect(gl) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, gfbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colorTex, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, normDepthTex, 0);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT2, gl.TEXTURE_2D, extraTex, 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRb);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gbuf = { fbo: gfbo, colorTex, normDepthTex, extraTex, depthRb };
+    gbuf = { fbo: gfbo, colorTex, normDepthTex, depthRb };
 
     outLeft  = makeSimpleFbo(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
     outRight = makeSimpleFbo(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
 
     const bw = Math.max(64, w >> 2);
     const bh = Math.max(64, h >> 2);
-    bloomTmp   = makeSimpleFbo(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
-    bloomLeft  = makeSimpleFbo(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
-    bloomRight = makeSimpleFbo(gl, bw, bh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    bloomTmp   = makeSimpleFbo(gl, bw, bh, hdr.internalFmt, hdr.fmt, hdr.type, gl.LINEAR);
+    bloomLeft  = makeSimpleFbo(gl, bw, bh, hdr.internalFmt, hdr.fmt, hdr.type, gl.LINEAR);
+    bloomRight = makeSimpleFbo(gl, bw, bh, hdr.internalFmt, hdr.fmt, hdr.type, gl.LINEAR);
   }
 
-  // Interactive Engine State
+  // Engine state
   let simTime = 1.6;
+  let orbitPhase = 0.0;
   let activeStepIdx = 0;
-  let pinnedLeftIdx = null; // null = auto (Stylized PBR when active != 0, else PS1)
+  let pinnedLeftIdx = null;
   let pickLeftMode = false;
   let cameraPresetId = "orbit";
   let pendingCamPreset = null;
   let orthoMix = 0.0;
   let targetOrtho = 0.0;
 
-  // Independent Post-Process Layer toggles
   let postCrt = false;
   let postGrain = false;
   let postOutlines = false;
@@ -254,37 +302,53 @@ export function createStylesEffect(gl) {
     if (pinnedLeftIdx !== null && pinnedLeftIdx >= 0 && pinnedLeftIdx < STYLES.length) {
       return pinnedLeftIdx;
     }
-    return activeStepIdx === 0 ? 4 : 0; // Compare PBR vs PS1 on step 0, else PBR vs active!
+    return activeStepIdx === 0 ? 4 : 0;
   }
 
   function getLang() {
     return document.documentElement.lang === "pl" ? "pl" : "en";
   }
 
-  function updateDynamicMesh(effTime, isVoxel) {
-    const key = `${effTime.toFixed(4)}_${isVoxel ? 1 : 0}`;
-    if (key === dynLastKey) return;
-    dynLastKey = key;
-    const dyn = buildDynamicClearingMesh(effTime, isVoxel);
-    dynVerts = dyn.vertexCount;
-    dynKnightLantern = dyn.knightLanternPos;
-    gl.bindBuffer(gl.ARRAY_BUFFER, dynBuf);
+  function syncUrlSafe() {
+    if (window.FXLAB?.syncUrl) window.FXLAB.syncUrl();
+  }
+
+  function updateDynamicSlot(effTime, isVoxel) {
+    const slot = isVoxel ? dynVoxel : dynSmooth;
+    const key = effTime.toFixed(4);
+    if (key === slot.lastKey) return slot;
+    slot.lastKey = key;
+    const dyn = buildDynamicClearingMesh(effTime, isVoxel, slot.builder);
+    slot.verts = dyn.vertexCount;
+    slot.lantern = dyn.knightLanternPos;
+    gl.bindBuffer(gl.ARRAY_BUFFER, slot.buf);
     gl.bufferData(gl.ARRAY_BUFFER, dyn.data, gl.DYNAMIC_DRAW);
+    return slot;
+  }
+
+  function resolveSubResolution(style, w, h) {
+    const aspect = w / Math.max(1, h);
+    if (style.fixedH > 0) {
+      const rh = Math.min(h, style.fixedH);
+      const rw = Math.min(w, Math.max(64, Math.round(rh * aspect)));
+      return [rw, rh];
+    }
+    const rw = Math.max(80, Math.round(w * (style.resScale || 1.0)));
+    const rh = Math.max(60, Math.round(h * (style.resScale || 1.0)));
+    return [rw, rh];
   }
 
   function renderStyleToTarget(style, outTarget, bloomTarget, w, h, cam) {
     const fps = post12fps ? 12 : style.fpsCap;
     const effTime = fps > 0 ? Math.floor(simTime * fps) / fps : simTime;
-    updateDynamicMesh(effTime, !!style.voxelMesh);
+    const dynSlot = updateDynamicSlot(effTime, !!style.voxelMesh);
 
-    const rw = Math.max(80, Math.round(w * style.resScale));
-    const rh = Math.max(60, Math.round(h * style.resScale));
+    const [rw, rh] = resolveSubResolution(style, w, h);
     const aspect = w / Math.max(1, h);
 
-    // Build camera basis + projection (supports true Isometric orthographic!)
     const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.lookY);
     const view = makeLookAt(basis.pos, basis.target, [0, 1, 0]);
-    const fovRad = (cam.fovDeg || 46) * Math.PI / 180;
+    const fovRad = (cam.fovDeg || 48) * Math.PI / 180;
     const persp = makePerspective(fovRad, aspect, 0.25, 110.0);
     const orthoHalfH = cam.dist * 0.285;
     const ortho = makeOrtho(orthoHalfH * aspect, orthoHalfH, 0.25, 110.0);
@@ -297,16 +361,15 @@ export function createStylesEffect(gl) {
       proj.set(persp);
     }
 
-    // ---- PASS 1: G-BUFFER (Sky + 3D Static Mesh + 3D Dynamic Mesh) in sub-viewport (rw x rh) ----
+    // ---- PASS 1: HDR G-BUFFER (Sky + Static Mesh + Dynamic Mesh) ----
     gl.bindFramebuffer(gl.FRAMEBUFFER, gbuf.fbo);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     gl.viewport(0, 0, rw, rh);
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(0, 0, rw, rh);
     gl.clearDepth(1.0);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // 1A. Background Sky
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
     gl.useProgram(progSky);
@@ -322,7 +385,6 @@ export function createStylesEffect(gl) {
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // 1B. 3D Clearing Geometry (Smooth or Voxel Cube Mesh!)
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     gl.useProgram(progScene);
@@ -332,7 +394,7 @@ export function createStylesEffect(gl) {
     gl.uniform1f(sceneU.uSnapGrid, style.snapGrid || 0.0);
     gl.uniform1f(sceneU.uAspect, aspect);
     gl.uniform3fv(sceneU.uCamPos, basis.pos);
-    gl.uniform3fv(sceneU.uKnightLantern, dynKnightLantern);
+    gl.uniform3fv(sceneU.uKnightLantern, dynSlot.lantern);
     gl.uniform3fv(sceneU.uFirePos, FIRE_POS);
     gl.uniform1i(sceneU.uShadeMode, style.shadeMode);
     gl.uniform1f(sceneU.uAffineMix, style.affineMix || 0.0);
@@ -347,24 +409,21 @@ export function createStylesEffect(gl) {
       gl.drawArrays(gl.TRIANGLES, 0, smoothMesh.vertexCount);
     }
 
-    // 1C. Dynamic 3D Entities (Knight + Lantern + Banner + Flames + Embers + Fireflies)
-    gl.bindVertexArray(dynVao);
-    gl.drawArrays(gl.TRIANGLES, 0, dynVerts);
+    gl.bindVertexArray(dynSlot.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, dynSlot.verts);
     gl.disable(gl.SCISSOR_TEST);
 
-    // ---- PASS 2: STYLE POST-PROCESS -> outTarget (full-res) ----
+    // ---- PASS 2: STYLE POST-PROCESS + UNIVERSAL INK LAYER -> outTarget ----
     gl.bindFramebuffer(gl.FRAMEBUFFER, outTarget.fbo);
     gl.viewport(0, 0, w, h);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(progPost);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gbuf.colorTex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, gbuf.normDepthTex);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, gbuf.extraTex);
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, asciiTex);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, asciiTex);
     gl.uniform1i(postU.uColorTex, 0);
     gl.uniform1i(postU.uNormDepthTex, 1);
-    gl.uniform1i(postU.uExtraTex, 2);
-    gl.uniform1i(postU.uAsciiTex, 3);
+    gl.uniform1i(postU.uAsciiTex, 2);
     gl.uniform2f(postU.uFullRes, w, h);
     gl.uniform2f(postU.uSubRes, rw, rh);
     gl.uniform2f(postU.uSubScale, rw / w, rh / h);
@@ -376,7 +435,7 @@ export function createStylesEffect(gl) {
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // ---- PASS 3: QUARTER-RES SEPARABLE BLOOM ----
+    // ---- PASS 3: QUARTER-RES LINEAR HDR BLOOM (Extracted directly from gbuf.colorTex) ----
     const boost = (style.bloomBoost || 0.0) + (postBloom ? 0.85 : 0.0);
     const bw = bloomTarget.w, bh = bloomTarget.h;
     gl.viewport(0, 0, bw, bh);
@@ -387,15 +446,16 @@ export function createStylesEffect(gl) {
       return;
     }
 
-    // 3A. Extract bright/emissive pixels into bloomTarget
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloomTarget.fbo);
     gl.useProgram(progBloomExt);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, outTarget.tex);
-    gl.uniform1i(bloomExtU.uSrcTex, 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, gbuf.colorTex);
+    gl.uniform1i(bloomExtU.uHdrTex, 0);
+    gl.uniform2f(bloomExtU.uFullRes, w, h);
+    gl.uniform2f(bloomExtU.uSubRes, rw, rh);
+    gl.uniform2f(bloomExtU.uSubScale, rw / w, rh / h);
     gl.uniform1f(bloomExtU.uBloomBoost, boost);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // 3B. Horizontal blur -> bloomTmp
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloomTmp.fbo);
     gl.useProgram(progBloomBlur);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, bloomTarget.tex);
@@ -403,7 +463,6 @@ export function createStylesEffect(gl) {
     gl.uniform2f(bloomBlurU.uDir, 1.8 / bw, 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // 3C. Vertical blur -> bloomTarget
     gl.bindFramebuffer(gl.FRAMEBUFFER, bloomTarget.fbo);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, bloomTmp.tex);
     gl.uniform2f(bloomBlurU.uDir, 0.0, 1.8 / bh);
@@ -449,8 +508,8 @@ export function createStylesEffect(gl) {
         padding:2px;
       }
       .st-svg{display:block;width:100%;height:auto;overflow:visible}
-      .st-dot{cursor:pointer;transition:transform .12s ease}
-      .st-dot:hover .st-dot-c{stroke:#ffffff;stroke-width:2.2}
+      .st-dot{cursor:pointer;outline:none}
+      .st-dot:hover .st-dot-c,.st-dot:focus-visible .st-dot-c{stroke:#ffffff;stroke-width:2.2}
       .st-info{
         min-height:28px;padding:4px 6px;background:#141221e0;border:1px solid #35304d;
         display:flex;flex-direction:column;gap:2px;
@@ -477,19 +536,29 @@ export function createStylesEffect(gl) {
       .st-legend{display:flex;flex-wrap:wrap;gap:3px 7px;padding-top:1px}
       .st-leg-i{display:inline-flex;align-items:center;gap:3px;font:600 9px/1 var(--sans);color:#c7b9ae}
       .st-leg-sw{width:7px;height:7px;border-radius:50%;border:1px solid rgba(0,0,0,.6);display:inline-block}
-      @media (max-width: 720px){
-        .st-dock{top:56px;right:10px;width:258px}
+      /* Larger touch-friendly centered drawer on narrow mobile screens */
+      @media (max-width: 680px){
+        .st-dock:not(.is-closed){
+          top:56px;left:12px;right:12px;width:auto;max-width:none;z-index:240;
+        }
+        .st-dock:not(.is-closed) .st-body{max-height:calc(100dvh - 132px);gap:8px;padding:10px}
+        .st-dock:not(.is-closed) .st-btn{min-height:32px!important;font-size:11px!important}
+        .st-dock.is-closed{top:56px;right:10px}
       }
     `;
     document.head.appendChild(css);
   }
 
-  function applyCameraPreset(presetId) {
+  function applyCameraPreset(presetId, silent = false) {
     const p = CAMERA_PRESETS.find(c => c.id === presetId) || CAMERA_PRESETS[0];
     cameraPresetId = p.id;
     pendingCamPreset = p;
     targetOrtho = p.ortho;
-    window.FXLAB?.audio?.playUi("click");
+    if (window.FXLAB?.setUserInteracted) window.FXLAB.setUserInteracted(true);
+    if (!silent) {
+      window.FXLAB?.audio?.playUi("click");
+      syncUrlSafe();
+    }
     syncDockUi();
   }
 
@@ -501,6 +570,7 @@ export function createStylesEffect(gl) {
       window.FXLAB?.audio?.playUi("splitToggle", true);
       if (window.FXLAB?.setSplit) window.FXLAB.setSplit(true);
       if (window.FXLAB?.refreshSplitOverlay) window.FXLAB.refreshSplitOverlay();
+      syncUrlSafe();
       syncDockUi();
       return;
     }
@@ -526,6 +596,7 @@ export function createStylesEffect(gl) {
       activeStepIdx = curL;
     }
     if (window.FXLAB?.refreshSplitOverlay) window.FXLAB.refreshSplitOverlay();
+    syncUrlSafe();
     syncDockUi();
   }
 
@@ -549,6 +620,7 @@ export function createStylesEffect(gl) {
     toggle.id = "stDockToggle";
     toggle.addEventListener("click", () => {
       dockOpen = !dockOpen;
+      window.FXLAB?.audio?.playUi("click");
       syncDockUi();
     });
     head.append(title, toggle);
@@ -556,7 +628,6 @@ export function createStylesEffect(gl) {
     const body = document.createElement("div");
     body.className = "st-body";
 
-    // 1. XorDev Interactive Triangle SVG
     const svgWrap = document.createElement("div");
     svgWrap.className = "st-svg-wrap";
     const W = 264, H = 186;
@@ -570,7 +641,6 @@ export function createStylesEffect(gl) {
     const [blX, blY]   = mapPt([0.04, 0.96]);
     const [brX, brY]   = mapPt([0.96, 0.96]);
 
-    // Subtle background triangle fill + internal median guides
     const poly = document.createElementNS(svgNS, "polygon");
     poly.setAttribute("points", `${topX},${topY} ${blX},${blY} ${brX},${brY}`);
     poly.setAttribute("fill", "rgba(94,165,251,0.06)");
@@ -604,7 +674,6 @@ export function createStylesEffect(gl) {
     mkLabel(blX - 4, blY + 11, "REALISTIC", "start", "stTriBL");
     mkLabel(brX + 4, brY + 11, "ABSTRACT", "end", "stTriBR");
 
-    // Selection highlight rings (Left A = turquoise, Active B = amber/white)
     const ringA = document.createElementNS(svgNS, "circle");
     ringA.setAttribute("r", "8.5");
     ringA.setAttribute("fill", "none");
@@ -622,16 +691,18 @@ export function createStylesEffect(gl) {
     ringB.id = "stRingB";
     svg.appendChild(ringB);
 
-    // 28 Interactive Style Dots!
     STYLES.forEach((st, idx) => {
       const [px, py] = mapPt(st.tri);
       const cls = STYLE_CLASSES[st.cls];
       const g = document.createElementNS(svgNS, "g");
       g.setAttribute("class", "st-dot");
+      g.setAttribute("role", "button");
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("aria-label", `${st.en} (${st.era})`);
       g.dataset.idx = String(idx);
 
       const hit = document.createElementNS(svgNS, "circle");
-      hit.setAttribute("cx", px); hit.setAttribute("cy", py); hit.setAttribute("r", "5.4");
+      hit.setAttribute("cx", px); hit.setAttribute("cy", py); hit.setAttribute("r", "5.8");
       hit.setAttribute("fill", "transparent");
 
       const c = document.createElementNS(svgNS, "circle");
@@ -644,16 +715,24 @@ export function createStylesEffect(gl) {
       g.append(hit, c);
       g.addEventListener("pointerenter", () => { hoveredIdx = idx; syncDockInfo(); });
       g.addEventListener("pointerleave", () => { hoveredIdx = -1; syncDockInfo(); });
+      g.addEventListener("focus", () => { hoveredIdx = idx; syncDockInfo(); });
+      g.addEventListener("blur", () => { hoveredIdx = -1; syncDockInfo(); });
       g.addEventListener("click", (ev) => {
         ev.stopPropagation();
         pickStyle(idx, ev.shiftKey);
+      });
+      g.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          pickStyle(idx, ev.shiftKey);
+        }
       });
       svg.appendChild(g);
     });
 
     svgWrap.appendChild(svg);
 
-    // 2. Active/Hovered Style Info Strip
     const info = document.createElement("div");
     info.className = "st-info";
     info.innerHTML = `
@@ -664,12 +743,10 @@ export function createStylesEffect(gl) {
       <div class="st-info-games" id="stInfoGames"></div>
     `;
 
-    // 3. Class color legend (compact)
     const legend = document.createElement("div");
     legend.className = "st-legend";
     legend.id = "stLegend";
 
-    // 4. Split Compare Controls (Set Style A + Swap A <-> B)
     const cmpSec = document.createElement("div");
     cmpSec.className = "st-sec";
     cmpSec.innerHTML = `<div class="st-sec-lbl"><span id="stCmpLbl"></span><span id="stCmpHint"></span></div>`;
@@ -681,6 +758,7 @@ export function createStylesEffect(gl) {
     pickABtn.id = "stPickABtn";
     pickABtn.addEventListener("click", () => {
       pickLeftMode = !pickLeftMode;
+      window.FXLAB?.audio?.playUi("click");
       syncDockUi();
     });
     const swapBtn = document.createElement("button");
@@ -692,7 +770,6 @@ export function createStylesEffect(gl) {
     cmpRow.append(pickABtn, swapBtn);
     cmpSec.appendChild(cmpRow);
 
-    // 5. Camera Presets (3rd Person / Isometric / First-Person / Side)
     const camSec = document.createElement("div");
     camSec.className = "st-sec";
     camSec.innerHTML = `<div class="st-sec-lbl"><span id="stCamLbl"></span></div>`;
@@ -708,18 +785,17 @@ export function createStylesEffect(gl) {
     }
     camSec.appendChild(camRow);
 
-    // 6. Independent Post-Process Layer Stack
     const postSec = document.createElement("div");
     postSec.className = "st-sec";
     postSec.innerHTML = `<div class="st-sec-lbl"><span id="stPostLbl"></span></div>`;
     const postRow = document.createElement("div");
     postRow.className = "st-row";
     const postSpecs = [
-      { key: "crt",      en: "CRT",   pl: "CRT",    get: () => postCrt,      toggle: () => { postCrt = !postCrt; } },
-      { key: "grain",    en: "Grain", pl: "Ziarno", get: () => postGrain,    toggle: () => { postGrain = !postGrain; } },
-      { key: "outlines", en: "Ink",   pl: "Kontur", get: () => postOutlines, toggle: () => { postOutlines = !postOutlines; } },
-      { key: "bloom",    en: "Bloom", pl: "Bloom",  get: () => postBloom,    toggle: () => { postBloom = !postBloom; } },
-      { key: "fps12",    en: "12fps", pl: "12fps",  get: () => post12fps,    toggle: () => { post12fps = !post12fps; } },
+      { key: "crt",      toggle: () => { postCrt = !postCrt; } },
+      { key: "grain",    toggle: () => { postGrain = !postGrain; } },
+      { key: "outlines", toggle: () => { postOutlines = !postOutlines; } },
+      { key: "bloom",    toggle: () => { postBloom = !postBloom; } },
+      { key: "fps12",    toggle: () => { post12fps = !post12fps; } },
     ];
     for (const ps of postSpecs) {
       const b = document.createElement("button");
@@ -729,6 +805,7 @@ export function createStylesEffect(gl) {
       b.addEventListener("click", () => {
         ps.toggle();
         window.FXLAB?.audio?.playUi("click");
+        syncUrlSafe();
         syncDockUi();
       });
       postRow.appendChild(b);
@@ -786,7 +863,6 @@ export function createStylesEffect(gl) {
     if (blL) blL.textContent = isPl ? "REALIZM" : "REALISTIC";
     if (brL) brL.textContent = isPl ? "ABSTRAKCJA" : "ABSTRACT";
 
-    // Position highlight rings A (left) and B (active right)
     const W = 264, H = 186;
     const mapPt = ([tx, ty]) => [16 + tx * (W - 32), 18 + ty * (H - 36)];
     const stB = STYLES[activeStepIdx] || STYLES[0];
@@ -800,7 +876,12 @@ export function createStylesEffect(gl) {
     const ringA = dockEl.querySelector("#stRingA");
     if (ringA) { ringA.setAttribute("cx", ax); ringA.setAttribute("cy", ay); }
 
-    // Legend
+    dockEl.querySelectorAll(".st-dot").forEach((el, idx) => {
+      const st = STYLES[idx];
+      if (!st) return;
+      el.setAttribute("aria-label", `${isPl ? st.pl : st.en} (${st.era})`);
+    });
+
     const leg = dockEl.querySelector("#stLegend");
     if (leg) {
       leg.innerHTML = Object.values(STYLE_CLASSES).map(c =>
@@ -808,7 +889,6 @@ export function createStylesEffect(gl) {
       ).join("");
     }
 
-    // Split Compare row
     const cmpLbl = dockEl.querySelector("#stCmpLbl");
     const cmpHint = dockEl.querySelector("#stCmpHint");
     const pickABtn = dockEl.querySelector("#stPickABtn");
@@ -824,7 +904,6 @@ export function createStylesEffect(gl) {
     }
     if (swapBtn) swapBtn.textContent = "A ↔ B";
 
-    // Camera Presets
     const camLbl = dockEl.querySelector("#stCamLbl");
     if (camLbl) camLbl.textContent = isPl ? "KAMERA / PROJEKCJA" : "CAMERA / PROJECTION";
     dockEl.querySelectorAll("[data-cam-preset]").forEach(btn => {
@@ -834,7 +913,6 @@ export function createStylesEffect(gl) {
       btn.setAttribute("aria-pressed", String(cameraPresetId === cp.id));
     });
 
-    // Post-Process Layer toggles
     const postLbl = dockEl.querySelector("#stPostLbl");
     if (postLbl) postLbl.textContent = isPl ? "WARSTWA POST-PROCESS" : "POST-PROCESS LAYER";
     const postState = {
@@ -871,11 +949,21 @@ export function createStylesEffect(gl) {
       autoOrbitSpeed: 0.045,
     },
 
+    // Bounded front-hemisphere sway so default auto-orbit never passes behind perimeter pines
+    stepAutoOrbit(cam, dt) {
+      orbitPhase += dt * 0.22;
+      cam.yaw = 0.36 + Math.sin(orbitPhase) * 0.24;
+    },
+
     setVisible(vis) {
       dockVisible = !!vis;
       ensureDock();
       if (dockEl) dockEl.hidden = !dockVisible;
-      if (dockVisible) syncDockUi();
+      if (dockVisible) {
+        syncDockUi();
+      } else {
+        destroyFbos();
+      }
     },
 
     enterStep(idx) {
@@ -897,6 +985,66 @@ export function createStylesEffect(gl) {
       };
     },
 
+    // URL state serialization for Copy Link / deep-linking
+    getUrlParams() {
+      const out = {};
+      if (pinnedLeftIdx !== null && pinnedLeftIdx >= 0 && pinnedLeftIdx < STYLES.length) {
+        out.left = STYLES[pinnedLeftIdx].id;
+      }
+      if (cameraPresetId !== "orbit") {
+        out.cam = cameraPresetId;
+      }
+      const posts = [];
+      if (postCrt) posts.push("crt");
+      if (postGrain) posts.push("grain");
+      if (postOutlines) posts.push("ink");
+      if (postBloom) posts.push("bloom");
+      if (post12fps) posts.push("12fps");
+      if (posts.length) out.post = posts.join(",");
+      return out;
+    },
+
+    applyUrlParams(params, cam) {
+      if (!params) return;
+      const leftParam = params.get("left");
+      if (leftParam) {
+        let idx = STYLES.findIndex(s => s.id.toLowerCase() === leftParam.toLowerCase());
+        if (idx < 0) {
+          const n = parseInt(leftParam, 10);
+          if (!Number.isNaN(n)) idx = clamp(n - 1, 0, STYLES.length - 1);
+        }
+        if (idx >= 0) pinnedLeftIdx = idx;
+      }
+      const camParam = params.get("cam");
+      if (camParam) {
+        const cp = CAMERA_PRESETS.find(c => c.id === camParam.toLowerCase());
+        if (cp) {
+          cameraPresetId = cp.id;
+          targetOrtho = cp.ortho;
+          orthoMix = cp.ortho;
+          if (cam) {
+            cam.yaw = cp.yaw;
+            cam.pitch = cp.pitch;
+            cam.dist = cp.dist;
+            cam.lookY = cp.lookY;
+            cam.fovDeg = cp.fovDeg;
+          }
+          if (window.FXLAB?.setUserInteracted) window.FXLAB.setUserInteracted(true);
+        }
+      }
+      const postParam = params.get("post");
+      if (postParam) {
+        const set = new Set(postParam.toLowerCase().split(",").map(s => s.trim()));
+        postCrt = set.has("crt");
+        postGrain = set.has("grain");
+        postOutlines = set.has("ink") || set.has("outlines");
+        postBloom = set.has("bloom");
+        post12fps = set.has("12fps") || set.has("fps12");
+      }
+      syncDockUi();
+      if (window.FXLAB?.refreshSplitOverlay) window.FXLAB.refreshSplitOverlay();
+    },
+
     triggerAction(actionId) {
       if (actionId === "swap-split") {
         swapSplitStyles();
@@ -906,6 +1054,7 @@ export function createStylesEffect(gl) {
         applyCameraPreset(next.id);
       } else if (actionId === "toggle-crt") {
         postCrt = !postCrt;
+        syncUrlSafe();
         syncDockUi();
       }
     },
@@ -916,6 +1065,9 @@ export function createStylesEffect(gl) {
     },
 
     onReset() {
+      orbitPhase = 0.0;
+      pinnedLeftIdx = null;
+      pickLeftMode = false;
       cameraPresetId = "orbit";
       targetOrtho = 0.0;
       orthoMix = 0.0;
@@ -926,15 +1078,16 @@ export function createStylesEffect(gl) {
       postBloom = false;
       post12fps = false;
       syncDockUi();
+      if (window.FXLAB?.refreshSplitOverlay) window.FXLAB.refreshSplitOverlay();
+      syncUrlSafe();
     },
 
-    // Programmatic control for Director mode & automated QA
     setStyleParams(patch = {}) {
       if (typeof patch.leftStyleIdx === "number" || patch.leftStyleIdx === null) {
         pinnedLeftIdx = patch.leftStyleIdx === null ? null : clamp(patch.leftStyleIdx, 0, STYLES.length - 1);
       }
       if (typeof patch.cameraPreset === "string") {
-        applyCameraPreset(patch.cameraPreset);
+        applyCameraPreset(patch.cameraPreset, true);
         orthoMix = targetOrtho;
       }
       if (typeof patch.postCrt === "boolean") postCrt = patch.postCrt;
@@ -946,6 +1099,7 @@ export function createStylesEffect(gl) {
       if (typeof patch.time === "number") simTime = patch.time;
       syncDockUi();
       if (window.FXLAB?.refreshSplitOverlay) window.FXLAB.refreshSplitOverlay();
+      syncUrlSafe();
       return {
         activeStepIdx,
         leftStyleIdx: effectiveLeftIdx(),
@@ -959,7 +1113,7 @@ export function createStylesEffect(gl) {
     },
 
     resize(w, h) {
-      ensureFbos(w, h);
+      if (dockVisible) ensureFbos(w, h);
     },
 
     update(dt, paused) {
@@ -970,7 +1124,11 @@ export function createStylesEffect(gl) {
     render(w, h, _step, split, cam) {
       ensureFbos(w, h);
 
-      // Apply pending camera preset smoothly onto FX Lab's live camera object
+      // Defensively reset blend and write masks regardless of prior FX Lab engine state
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.colorMask(true, true, true, true);
+
       if (pendingCamPreset && cam) {
         cam.yaw = pendingCamPreset.yaw;
         cam.pitch = pendingCamPreset.pitch;

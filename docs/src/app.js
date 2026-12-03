@@ -110,8 +110,12 @@ let currentStepIdx = (() => {
 
 const split = {
   enabled: params.has("split") ? params.get("split") !== "0" : currentEffect.defaultSplit,
-  pos: 0.5,
+  pos: (() => {
+    const p = parseFloat(params.get("pos"));
+    return Number.isFinite(p) ? clamp(p, 0.08, 0.92) : 0.5;
+  })(),
 };
+let pendingInitUrlParams = params;
 
 let paused = false;
 let activeEngine = null;
@@ -376,7 +380,16 @@ function syncUrl() {
   const q = new URLSearchParams();
   if (currentStepIdx !== currentEffect.defaultStep) q.set("step", String(currentStepIdx + 1));
   if (split.enabled !== currentEffect.defaultSplit) q.set("split", split.enabled ? "1" : "0");
+  if (split.enabled && Math.abs(split.pos - 0.5) >= 0.015) q.set("pos", split.pos.toFixed(2));
   if (lang !== "en") q.set("lang", lang);
+  if (activeEngine && activeEngine.id === currentEffect.id && typeof activeEngine.getUrlParams === "function") {
+    const extra = activeEngine.getUrlParams();
+    if (extra) {
+      for (const [k, v] of Object.entries(extra)) {
+        if (v !== null && v !== undefined && v !== "") q.set(k, String(v));
+      }
+    }
+  }
   const qs = q.toString();
   const target = `${basePath}${currentEffect.id}/${qs ? `?${qs}` : ""}`;
   if (location.protocol === "http:" || location.protocol === "https:") {
@@ -888,6 +901,14 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
     canvas.style.opacity = activeEngine.usesExternalCanvas ? "0" : "";
     resetCamera();
     activeEngine.enterStep(currentStepIdx);
+    if (pendingInitUrlParams) {
+      const initP = pendingInitUrlParams;
+      pendingInitUrlParams = null;
+      if (typeof activeEngine.applyUrlParams === "function") {
+        activeEngine.applyUrlParams(initP, cam);
+      }
+    }
+    syncUrl();
     resizeCanvas(true);
     // Render one frame immediately before fading out the loader so the new scene is already live underneath!
     activeEngine.render(renderW, renderH, currentStep(), split, cam);
@@ -1106,11 +1127,11 @@ splitHit.addEventListener("pointermove", ev => {
   audio.playUi("splitDrag", split.pos);
   updateSplitOverlay();
 });
-splitHit.addEventListener("pointerup", () => { draggingSplit = false; });
+splitHit.addEventListener("pointerup", () => { if (draggingSplit) { draggingSplit = false; syncUrl(); } });
 splitHit.addEventListener("pointercancel", () => { draggingSplit = false; });
 splitHit.addEventListener("keydown", ev => {
-  if (ev.key === "ArrowLeft") { ev.preventDefault(); split.pos = clamp(split.pos - 0.05, 0.08, 0.92); audio.playUi("splitDrag", split.pos); updateSplitOverlay(); }
-  else if (ev.key === "ArrowRight") { ev.preventDefault(); split.pos = clamp(split.pos + 0.05, 0.08, 0.92); audio.playUi("splitDrag", split.pos); updateSplitOverlay(); }
+  if (ev.key === "ArrowLeft") { ev.preventDefault(); ev.stopPropagation(); split.pos = clamp(split.pos - 0.05, 0.08, 0.92); audio.playUi("splitDrag", split.pos); updateSplitOverlay(); syncUrl(); }
+  else if (ev.key === "ArrowRight") { ev.preventDefault(); ev.stopPropagation(); split.pos = clamp(split.pos + 0.05, 0.08, 0.92); audio.playUi("splitDrag", split.pos); updateSplitOverlay(); syncUrl(); }
 });
 
 // Public API for the optional in-browser mascot assistant
@@ -1149,6 +1170,14 @@ window.FXLAB = {
   setStep(idx) {
     selectStep(idx);
     return currentStepIdx;
+  },
+  syncUrl() {
+    syncUrl();
+    return true;
+  },
+  setUserInteracted(v = true) {
+    userInteracted = !!v;
+    return userInteracted;
   },
   refreshSplitOverlay() {
     updateSplitOverlay();
@@ -1301,7 +1330,11 @@ if (directorMode) {
     prevNow = now;
     if (activeEngine && cam) {
       if (!paused && !userInteracted && activeEngine.defaultCamera.autoOrbitSpeed) {
-        cam.yaw += activeEngine.defaultCamera.autoOrbitSpeed * dt;
+        if (typeof activeEngine.stepAutoOrbit === "function") {
+          activeEngine.stepAutoOrbit(cam, dt);
+        } else {
+          cam.yaw += activeEngine.defaultCamera.autoOrbitSpeed * dt;
+        }
       }
       const st = currentStep();
       activeEngine.update(dt, paused, st, split);

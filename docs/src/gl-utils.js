@@ -138,8 +138,9 @@ export function makeTex2D(gl, w, h, internalFmt, fmt, type, filter, data = null,
 }
 
 export function hdrFormat(gl) {
-  const ok = !!gl.getExtension("EXT_color_buffer_float");
+  const ok = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
   gl.getExtension("OES_texture_float_linear");
+  gl.getExtension("OES_texture_half_float_linear");
   return ok
     ? { internalFmt: gl.RGBA16F, fmt: gl.RGBA, type: gl.HALF_FLOAT, isFloat: true }
     : { internalFmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE, isFloat: false };
