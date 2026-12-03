@@ -489,6 +489,7 @@ export function createStylesEffect(gl) {
     cameraPresetId = p.id;
     pendingCamPreset = p;
     targetOrtho = p.ortho;
+    window.FXLAB?.audio?.playUi("click");
     syncDockUi();
   }
 
@@ -497,12 +498,15 @@ export function createStylesEffect(gl) {
     if (asLeft || pickLeftMode) {
       pinnedLeftIdx = safeIdx;
       pickLeftMode = false;
+      window.FXLAB?.audio?.playUi("splitToggle", true);
       if (window.FXLAB?.setSplit) window.FXLAB.setSplit(true);
       if (window.FXLAB?.refreshSplitOverlay) window.FXLAB.refreshSplitOverlay();
       syncDockUi();
       return;
     }
-    if (window.FXLAB?.show) {
+    if (window.FXLAB?.setStep) {
+      window.FXLAB.setStep(safeIdx);
+    } else if (window.FXLAB?.show) {
       window.FXLAB.show("styles", safeIdx);
     } else {
       activeStepIdx = safeIdx;
@@ -514,9 +518,10 @@ export function createStylesEffect(gl) {
     const curL = effectiveLeftIdx();
     const curR = activeStepIdx;
     pinnedLeftIdx = curR;
+    window.FXLAB?.audio?.playUi("splitToggle", true);
     if (window.FXLAB?.setSplit) window.FXLAB.setSplit(true);
-    if (window.FXLAB?.show) {
-      window.FXLAB.show("styles", curL, true);
+    if (window.FXLAB?.setStep) {
+      window.FXLAB.setStep(curL);
     } else {
       activeStepIdx = curL;
     }
@@ -723,6 +728,7 @@ export function createStylesEffect(gl) {
       b.dataset.postKey = ps.key;
       b.addEventListener("click", () => {
         ps.toggle();
+        window.FXLAB?.audio?.playUi("click");
         syncDockUi();
       });
       postRow.appendChild(b);

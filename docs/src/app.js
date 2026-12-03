@@ -1146,6 +1146,10 @@ window.FXLAB = {
     updateSplitOverlay();
     return true;
   },
+  setStep(idx) {
+    selectStep(idx);
+    return currentStepIdx;
+  },
   refreshSplitOverlay() {
     updateSplitOverlay();
     return true;

@@ -121,7 +121,10 @@ const SCENE_AMBIENCE = {
   materials:    { kind: "gallery",    baseFreq: 246.94, q: 2.8, gain: 0.10, detail: "shimmer" },
   pixelwave:    { kind: "meadow",     baseFreq: 523.25, q: 1.5, gain: 0.11, detail: "coastal" },
   neon:         { kind: "neon",       baseFreq: 116.54, q: 4.8, gain: 0.13, detail: "rain" },
+  styles:       { kind: "clearing",   baseFreq: 420,    q: 1.2, gain: 0.16, detail: "clearing" },
 };
+
+const DEFAULT_AMBIENCE = { kind: "studio", baseFreq: 260, q: 1.0, gain: 0.08, detail: "optic" };
 
 function readPref(key, fallback) {
   try {
@@ -387,7 +390,8 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
         break;
 
       case "step": {
-        const idx = Math.max(0, Math.min(STEP_SCALE.length - 1, arg1 || 0));
+        const raw = arg1 || 0;
+        const idx = ((raw % STEP_SCALE.length) + STEP_SCALE.length) % STEP_SCALE.length;
         const hz = STEP_SCALE[idx];
         playNoiseBurst(0.018, { freq: 2400 + idx * 180, q: 2.6, gain: 0.08 });
         playTone(hz, 0.14, { type: "triangle", gain: 0.13, wet: 0.25 });
@@ -690,7 +694,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     if (!ctx || !unlocked) return;
     stopAmbience();
 
-    const prof = SCENE_AMBIENCE[curFxId] || SCENE_AMBIENCE.studio;
+    const prof = SCENE_AMBIENCE[curFxId] || DEFAULT_AMBIENCE;
     const now = ctx.currentTime;
     const out = ctx.createGain();
     out.gain.setValueAtTime(0.0001, now);
@@ -712,8 +716,8 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     // Gentle organic LFO breathing on the ambient filter
     const lfo = ctx.createOscillator();
     const lfoGain = ctx.createGain();
-    lfo.frequency.value = prof.kind === "rotor" ? 10.5 : (prof.kind === "water" ? 0.18 : (prof.kind === "cloth" ? 2.1 : 0.24));
-    lfoGain.gain.value = prof.kind === "rotor" ? 65 : (prof.kind === "water" ? 220 : (prof.kind === "wind" ? 260 : 85));
+    lfo.frequency.value = prof.kind === "rotor" ? 10.5 : (prof.kind === "water" || prof.kind === "clearing" ? 0.19 : (prof.kind === "cloth" ? 2.1 : 0.24));
+    lfoGain.gain.value = prof.kind === "rotor" ? 65 : (prof.kind === "water" || prof.kind === "clearing" ? 210 : (prof.kind === "wind" ? 260 : 85));
     lfo.connect(lfoGain);
     lfoGain.connect(flt.frequency);
     lfo.start(now);
@@ -755,7 +759,24 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     // Stochastic micro-details (campfire crackles, water drops, meadow chirps, 24fps film clatter)
     detailTimer = setInterval(() => {
       if (!canPlay() || paused) return;
-      if (prof.detail === "crackle" || prof.detail === "torch") {
+      if (prof.detail === "clearing") {
+        // Twilight forest clearing: gentle campfire crackles + brook ripples + distant evening bird
+        if (Math.random() < 0.42) {
+          playNoiseBurst(0.016 + Math.random() * 0.022, {
+            buf: "white", freq: 1900 + Math.random() * 2600, q: 3.6,
+            gain: 0.032 + Math.random() * 0.045, bus: ambMasterGain,
+          });
+        }
+        if (Math.random() < 0.18) {
+          const f = 680 + Math.random() * 580;
+          playTone(f, 0.085, { type: "sine", gain: 0.026, freqEnd: f * 1.42, bus: ambMasterGain, wet: 0.35 });
+        }
+        if (Math.random() < 0.07) {
+          const f = 2100 + Math.random() * 750;
+          playTone(f, 0.065, { type: "sine", gain: 0.018, freqEnd: f * 1.22, bus: ambMasterGain, wet: 0.35 });
+          playTone(f * 1.12, 0.07, { type: "sine", gain: 0.014, freqEnd: f * 0.96, delay: 0.09, bus: ambMasterGain, wet: 0.35 });
+        }
+      } else if (prof.detail === "crackle" || prof.detail === "torch") {
         if (Math.random() < (prof.detail === "crackle" ? 0.72 : 0.42)) {
           playNoiseBurst(0.018 + Math.random() * 0.025, {
             buf: "white", freq: 1800 + Math.random() * 2800, q: 3.5,
