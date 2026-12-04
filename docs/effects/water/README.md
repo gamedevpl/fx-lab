@@ -1,8 +1,24 @@
-# Evolution of Water (1985–2026)
+<div align="center">
+
+# Evolution of Water
+
+**From 1985 ocean CLUT and Beer–Lambert depth to Schlick Fresnel, Gerstner waves, RGB caustics, emerald SSS and a live 128×128 shallow-water splash.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/water/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/water/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/x3HO4xdl5Zs) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/water/">
+  <img src="../../thumbs/water.jpg" alt="Evolution of Water — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time game water inside a raymarched floating stone cistern with an aqueduct arch, glowing lantern, mooring pillar, and sunken tiles in raw WebGL2.
-
-**Live demo:** <https://gamedevpl.github.io/fx-lab/water/>
 
 ## Stages
 

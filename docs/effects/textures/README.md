@@ -1,4 +1,22 @@
-# Evolution of Texture Mapping (1994–2026)
+<div align="center">
+
+# Evolution of Texture Mapping
+
+**32 years of real-time texture mapping on one oblique corridor: 1994 PS1 affine warping & GTE vertex snapping, 1996 Quake 16-pixel spans, 1996 3dfx Voodoo bilinear shimmer, 1996 mipmapping & trilinear (Williams '83), 1998 S3TC/DXT1 4×4 blocks, 2001 16× Anisotropic Filtering (GeForce 3 vs angle-dependent Radeon 8500), 2011 RAGE MegaTexture pop-in, and 2020–26 DX12 Sampler Feedback streaming.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/textures/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/textures/?split=1) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/textures/">
+  <img src="../../thumbs/textures.jpg" alt="Evolution of Texture Mapping — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Interactive WebGL2 corridor sandbox demonstrating 32 years of real-time texture mapping—from 1994 PlayStation affine texture swimming and integer vertex jitter to 2020+ DirectX 12 Sampler Feedback virtual streaming.
 
@@ -12,3 +30,10 @@ Interactive WebGL2 corridor sandbox demonstrating 32 years of real-time texture 
 6. **2001 — 16× Anisotropic Filtering (*GeForce 3* vs *Radeon 8500*, 2001):** Sampling along the elongated screen-space Jacobian major axis restores razor-sharp horizon detail where isotropic mipmaps blur to gray. Toggle **Radeon 8500 Mode** to reproduce ATI's famous angle-dependent optimization (sharp on cardinal 0°/90° axes, blurry at 45°).
 7. **2011 — Virtual Texturing / MegaTexture (J.M.P. van Waveren, *id Tech 5 / RAGE*, 2011):** Replaces tiling with unique non-repeating world art streamed via a live `64×64` virtual page table. Press **Snap Turn (Pop-in!)** to watch evicted coarse mip tiles visibly stream back into sharp focus.
 8. **2020–2026 — Sampler Feedback Streaming (DirectX 12 Ultimate, 2020):** Tracks exact per-region min-mip residency requested by shaders so VRAM holds only touched tiles with proactive zero-pop-in streaming (distinct from UE5 Nanite, which streams geometry rather than textures; emulated in WebGL2 via our live virtual page table). Toggle **Feedback Map**.
+
+## Files in this folder
+
+- [`index.js`](./index.js) — Main WebGL2/WebGPU controller, render loop, camera & interactive controls.
+- [`shaders.js`](./shaders.js) — GLSL ES 3.00 vertex, fragment, lighting, and post-processing shaders.
+- [`atlas.js`](./atlas.js) — Procedural texture / glyph bitmap atlas generator.
+- [`mesh.js`](./mesh.js) — Procedural 3D meshes and tangent-space attributes.

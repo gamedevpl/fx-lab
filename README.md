@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**33 interactive WebGL2 & WebGPU graphics-effect sandboxes in plain ES modules — zero dependencies, zero build step.**
+**34 interactive WebGL2 & WebGPU graphics-effect sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-33%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-34%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -17,9 +17,25 @@
   <img src="./media/hero.gif" alt="FX Lab live WebGL2 mosaic: HD-2D Miniature Diorama, 3D Navier-Stokes Fire, Shallow-Water Splash PDE, and Isometric Pixel-Wave" width="800">
 </a>
 
-*Every effect runs live in your browser: orbit the camera, scrub through 5–8 historical eras, drag a real-time before/after split divider, and poke the physics.*
+*Every effect runs live in your browser: orbit the camera, scrub through 5–28 eras or styles, drag a real-time before/after split divider, and poke the physics.*
 
 </div>
+
+---
+
+## Featured: 28 Game Art Styles in one 3D scene
+
+Switch the exact same live 3D twilight clearing across **28 rendering styles** — from Cook–Torrance GGX PBR and real 3D voxels to PS1 affine wobble, Game Boy DMG-01 LCD, 1-Bit *Obra Dinn* dithering, watercolor, stained glass, and 1980 wireframe — or drag the A|B divider to compare any two side by side.
+
+<p align="center">
+  <a href="https://gamedevpl.github.io/fx-lab/styles/?split=1">
+    <img src="./media/styles-preview.gif" alt="Live A|B split-screen comparison across Stylized PBR, Voxel 3D, 1-Bit Obra Dinn, Watercolor, Game Boy DMG-01, Stained Glass, Wireframe, and Synthwave" width="760">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://gamedevpl.github.io/fx-lab/styles/"><b>Open 28 Art Styles Switcher ↗</b></a> · <a href="./docs/effects/styles/"><b>Code &amp; all 28 styles guide</b></a>
+</p>
 
 ---
 
@@ -35,11 +51,11 @@ Hit `S` or drag the amber divider in any scene to compare eras side by side in r
 
 ---
 
-## All 33 effects
+## All 34 effects
 
-Click any thumbnail to jump straight into that sandbox.
+Click any thumbnail to jump straight into that sandbox, or open **Code & notes** for a plain-English breakdown of every step and shader file.
 
-### Fluids, Volumetrics & Nature
+### Fluids, Volumetrics & Nature (6)
 
 <table>
   <tr>
@@ -73,18 +89,18 @@ Click any thumbnail to jump straight into that sandbox.
       <a href="https://gamedevpl.github.io/fx-lab/fog/"><img src="./docs/thumbs/fog.jpg" width="260" alt="Evolution of Fog & Volumetrics"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/fog/">Fog &amp; Volumetrics</a></b> · 8 eras<br>
       <sub>Silent Hill depth fog to radial god-rays, temporal froxels &amp; stained-glass sunbeams.</sub><br>
-      <sub><a href="./docs/effects/fog/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/7DkkkWPEO8A">Short ↗</a></sub>
+      <sub><a href="./docs/effects/fog/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/terrain/"><img src="./docs/thumbs/terrain.jpg" width="260" alt="Evolution of Terrain & LOD"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/terrain/">Terrain &amp; LOD</a></b> · 8 eras<br>
       <sub>Comanche Voxel Space &amp; GeoMipMapping cracks up to CDLOD and Nanite-style meshlets.</sub><br>
-      <sub><a href="./docs/effects/terrain/">Code</a></sub>
+      <sub><a href="./docs/effects/terrain/">Code &amp; notes</a></sub>
     </td>
   </tr>
 </table>
 
-### Lighting, Shadows & Materials
+### Lighting, Shadows & Materials (10)
 
 <table>
   <tr>
@@ -98,7 +114,7 @@ Click any thumbnail to jump straight into that sandbox.
       <a href="https://gamedevpl.github.io/fx-lab/gi/"><img src="./docs/thumbs/gi.jpg" width="260" alt="Evolution of Global Illumination"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/gi/">Global Illumination</a></b> · WebGPU<br>
       <sub>Quake lightmaps &amp; probe leaks to Voxel Cone Tracing, DDGI &amp; Radiance Cascades.</sub><br>
-      <sub><a href="./docs/effects/gi/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/JnQ5xxRjIkE">Short ↗</a></sub>
+      <sub><a href="./docs/effects/gi/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/pathtracing/"><img src="./docs/thumbs/pathtracing.jpg" width="260" alt="Evolution of Path Tracing"></a><br>
@@ -112,7 +128,7 @@ Click any thumbnail to jump straight into that sandbox.
       <a href="https://gamedevpl.github.io/fx-lab/reflections/"><img src="./docs/thumbs/reflections.jpg" width="260" alt="Evolution of Reflections"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/reflections/">Reflections</a></b> · 8 eras<br>
       <sub>Portal mirrors, cubemaps, SSR holes, split-sum IBL &amp; multi-bounce glossy RT.</sub><br>
-      <sub><a href="./docs/effects/reflections/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/ySQLiscu4U4">Short ↗</a></sub>
+      <sub><a href="./docs/effects/reflections/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/iRFyw8zfq6U">Short ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/glass/"><img src="./docs/thumbs/glass.jpg" width="260" alt="Evolution of Glass & Caustics"></a><br>
@@ -132,19 +148,19 @@ Click any thumbnail to jump straight into that sandbox.
       <a href="https://gamedevpl.github.io/fx-lab/skin/"><img src="./docs/thumbs/skin.jpg" width="260" alt="Evolution of Skin & SSS"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/skin/">Skin &amp; Subsurface Scattering</a></b> · 8 eras<br>
       <sub>Plastic Phong to Dipole BSSRDF, Separable SSS, Burley diffusion &amp; backlit ears.</sub><br>
-      <sub><a href="./docs/effects/skin/">Code</a></sub>
+      <sub><a href="./docs/effects/skin/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/tonemapping/"><img src="./docs/thumbs/tonemapping.jpg" width="260" alt="Evolution of Tone Mapping & HDR"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/tonemapping/">Tone Mapping &amp; HDR</a></b> · 8 eras<br>
       <sub>True RGBA16F neon alley with live EV drag: LDR clip, Reinhard, ACES, AgX &amp; PBR Neutral.</sub><br>
-      <sub><a href="./docs/effects/tonemapping/">Code</a> · <a href="https://www.youtube.com/shorts/O_lfxUgcVkY">Short ↗</a></sub>
+      <sub><a href="./docs/effects/tonemapping/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/surface/"><img src="./docs/thumbs/surface.jpg" width="260" alt="Evolution of Surface Detail"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/surface/">Surface Detail</a></b> · 8 eras<br>
       <sub>Bump, normal &amp; Parallax Occlusion Mapping vs true DX11 displacement &amp; meshlets.</sub><br>
-      <sub><a href="./docs/effects/surface/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/22nWrL2uBKc">Short ↗</a></sub>
+      <sub><a href="./docs/effects/surface/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/H2Bv5oweAuY">Short ↗</a></sub>
     </td>
   </tr>
   <tr>
@@ -154,15 +170,22 @@ Click any thumbnail to jump straight into that sandbox.
       <sub>~2002 point light &amp; glow sprite to HDR bloom, LTC area lights, textured lights &amp; shadowed fog.</sub><br>
       <sub><a href="./docs/effects/neon/">Code &amp; notes</a></sub>
     </td>
-    <td align="center" width="33%" valign="top"></td>
-    <td align="center" width="33%" valign="top"></td>
+    <td colspan="2" align="center" valign="middle">
+      <sub><b>Tip:</b> Click inside any lighting scene to drag the sun, aim a softbox, or sweep exposure — and hit <code>S</code> to compare two eras side by side.</sub>
+    </td>
   </tr>
 </table>
 
-### Stylization, Pixel Art & Non-Photorealistic
+### Stylization, Pixel Art & Non-Photorealistic (10)
 
 <table>
   <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/styles/"><img src="./docs/thumbs/styles.jpg" width="260" alt="28 Game Art Styles Switcher"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/styles/">28 Game Art Styles</a></b> · 28 styles<br>
+      <sub>One 3D forest clearing across 28 game art styles with A|B split, 4 cameras &amp; CRT/Ink/12 fps toggles.</sub><br>
+      <sub><a href="./docs/effects/styles/">Code &amp; notes</a></sub>
+    </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/hd2d/"><img src="./docs/thumbs/hd2d.jpg" width="260" alt="HD-2D Miniature Diorama"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/hd2d/">HD-2D Miniature Diorama</a></b> · 8 steps<br>
@@ -175,56 +198,61 @@ Click any thumbnail to jump straight into that sandbox.
       <sub>3D Gaussian surfels snapped to a pixel grid with 24-color palette voting &amp; 1 px ink.</sub><br>
       <sub><a href="./docs/effects/splats/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/_XPeSD0esb8">Short ↗</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/pixelwave/"><img src="./docs/thumbs/pixelwave.jpg" width="260" alt="Isometric Pixel-Wave Toy"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/pixelwave/">Isometric Pixel-Wave Toy</a></b> · 5 steps<br>
       <sub>2D noise turned into 2:1 isometric voxel waves, click ripples &amp; vinyl sticker outline.</sub><br>
       <sub><a href="./docs/effects/pixelwave/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/ascii/"><img src="./docs/thumbs/ascii.jpg" width="260" alt="3D World-Space ASCII & CRT"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/ascii/">3D World-Space ASCII</a></b> · 8 steps<br>
       <sub>42,000+ instanced 3D glyph billboards that stay razor-sharp even at 7.4× zoom.</sub><br>
-      <sub><a href="./docs/effects/ascii/">Code</a></sub>
+      <sub><a href="./docs/effects/ascii/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/pixel3d/"><img src="./docs/thumbs/pixel3d.jpg" width="260" alt="Evolution of 3D Pixel Art"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/pixel3d/">3D Pixel Art</a></b> · 8 eras<br>
       <sub>Voxel Space, DKC sprites, Obra Dinn 1-bit &amp; texel-snapped cameras with a 4× loupe.</sub><br>
-      <sub><a href="./docs/effects/pixel3d/">Code</a> · <a href="https://www.youtube.com/shorts/BQ37q7o_rtM">Short ↗</a></sub>
+      <sub><a href="./docs/effects/pixel3d/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/dithering/"><img src="./docs/thumbs/dithering.jpg" width="260" alt="Evolution of Dithering"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/dithering/">Dithering &amp; 1-Bit Stippling</a></b> · 8 eras<br>
       <sub>Bayer matrices, Floyd–Steinberg, Atkinson, PS1 RGB555 &amp; surface-locked blue noise.</sub><br>
       <sub><a href="./docs/effects/dithering/">Code &amp; notes</a></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/toon/"><img src="./docs/thumbs/toon.jpg" width="260" alt="Evolution of Toon & NPR Shading"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/toon/">Toon &amp; NPR Shading</a></b> · 8 eras<br>
       <sub>Inverted-hull cel, Gooch, Guilty Gear Xrd, Spider-Verse halftones &amp; Kuwahara oil paint.</sub><br>
-      <sub><a href="./docs/effects/toon/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/jityemaHGLc">Short ↗</a></sub>
+      <sub><a href="./docs/effects/toon/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/VUr3auxm0PE">Short ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/portals/"><img src="./docs/thumbs/portals.jpg" width="260" alt="Evolution of Portals & Impossible Spaces"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/portals/">Portals &amp; Impossible Spaces</a></b> · 8 eras<br>
       <sub>Build-engine sectors, recursive Portal corridors, non-Euclidean rooms &amp; Viewfinder 3D stamps.</sub><br>
-      <sub><a href="./docs/effects/portals/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/luQ7DI7gWmg">Short ↗</a></sub>
+      <sub><a href="./docs/effects/portals/">Code &amp; notes</a></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/textures/"><img src="./docs/thumbs/textures.jpg" width="260" alt="Evolution of Texture Mapping"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/textures/">Texture Mapping</a></b> · 8 eras<br>
       <sub>PS1 affine warping, Voodoo bilinear, S3TC 4×4 blocks, 16× AF &amp; MegaTexture streaming.</sub><br>
-      <sub><a href="./docs/effects/textures/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/X13_VuMJKmA">Short ↗</a></sub>
+      <sub><a href="./docs/effects/textures/">Code &amp; notes</a></sub>
+    </td>
+    <td colspan="2" align="center" valign="middle">
+      <sub><b>Want to compare two styles directly?</b> Open <a href="https://gamedevpl.github.io/fx-lab/styles/?step=14&left=voxel&split=1&cam=iso"><code>Voxel 3D | Game Boy</code></a> or <a href="https://gamedevpl.github.io/fx-lab/styles/?step=20&left=1-bit-dithered&split=1"><code>1-Bit | Watercolor</code></a> right in the browser.</sub>
     </td>
   </tr>
 </table>
 
-### Physics, Animation & Camera Post-FX
+### Physics, Animation & Camera Post-FX (8)
 
 <table>
   <tr>
@@ -244,7 +272,7 @@ Click any thumbnail to jump straight into that sandbox.
       <a href="https://gamedevpl.github.io/fx-lab/destruction/"><img src="./docs/thumbs/destruction.jpg" width="260" alt="Evolution of Destruction & Fracturing"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/destruction/">Destruction &amp; Fracturing</a></b> · WebGPU<br>
       <sub>Blast one watchtower across 8 eras: gib swaps, Geo-Mod, Voronoi &amp; Teardown voxels.</sub><br>
-      <sub><a href="./docs/effects/destruction/">Code</a></sub>
+      <sub><a href="./docs/effects/destruction/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
@@ -252,19 +280,19 @@ Click any thumbnail to jump straight into that sandbox.
       <a href="https://gamedevpl.github.io/fx-lab/collisions/"><img src="./docs/thumbs/collisions.jpg" width="260" alt="Evolution of Collision Detection & Tunneling"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/collisions/">Collisions &amp; Tunneling</a></b> · WebGPU<br>
       <sub>Doom's directional clipping bug, BSP hulls, speculative contacts &amp; 4,096-bullet Swept CCD.</sub><br>
-      <sub><a href="./docs/effects/collisions/">Code</a></sub>
+      <sub><a href="./docs/effects/collisions/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/animation/"><img src="./docs/thumbs/animation.jpg" width="260" alt="Evolution of Character Animation"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/animation/">Character Animation</a></b> · 8 eras<br>
       <sub>Rotoscoped sprites, LBS candy-wrapper twist, Foot IK, Dual Quaternions &amp; Motion Matching.</sub><br>
-      <sub><a href="./docs/effects/animation/">Code</a></sub>
+      <sub><a href="./docs/effects/animation/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/aa/"><img src="./docs/thumbs/aa.jpg" width="260" alt="Evolution of Anti-Aliasing & Temporal Upscaling"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/aa/">Anti-Aliasing &amp; Upscaling</a></b> · 8 eras<br>
       <sub>SSAA, MSAA, FXAA, SMAA, TAA ghosting, YCoCg clamping &amp; FSR2/TSR with a 4× loupe.</sub><br>
-      <sub><a href="./docs/effects/aa/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/UizNrqtLYAs">Short ↗</a></sub>
+      <sub><a href="./docs/effects/aa/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/hnnVMtLBR6E">Short ↗</a></sub>
     </td>
   </tr>
   <tr>
@@ -272,17 +300,17 @@ Click any thumbnail to jump straight into that sandbox.
       <a href="https://gamedevpl.github.io/fx-lab/motionblur/"><img src="./docs/thumbs/motionblur.jpg" width="260" alt="Evolution of Motion Blur"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/motionblur/">Motion Blur</a></b> · 8 eras<br>
       <sub>Frame trails to McGuire TileMax/NeighborMax, Soft-Z depth &amp; live velocity buffer view.</sub><br>
-      <sub><a href="./docs/effects/motionblur/">Code</a></sub>
+      <sub><a href="./docs/effects/motionblur/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/dof/"><img src="./docs/thumbs/dof.jpg" width="260" alt="Evolution of Depth of Field & Bokeh"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/dof/">Depth of Field &amp; Bokeh</a></b> · 8 eras<br>
       <sub>MGS2 halo bleed to hexagonal apertures, cat's-eye vignetting &amp; 2× anamorphic bokeh.</sub><br>
-      <sub><a href="./docs/effects/dof/">Code</a></sub>
+      <sub><a href="./docs/effects/dof/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="middle">
       <b>Want to poke the code?</b><br><br>
-      <sub>Every effect lives in a standalone folder under <a href="./docs/effects/"><code>docs/effects/&lt;id&gt;/</code></a> with raw GLSL/WGSL shaders and zero external packages.</sub>
+      <sub>Every effect lives in a standalone folder under <a href="./docs/effects/"><code>docs/effects/&lt;id&gt;/</code></a> with raw GLSL/WGSL shaders, its own README, and zero external packages.</sub>
     </td>
   </tr>
 </table>
@@ -294,7 +322,7 @@ Click any thumbnail to jump straight into that sandbox.
 | Input | Action |
 | --- | --- |
 | **Drag** / **Scroll** | Orbit camera / zoom (`R` or double-click resets) |
-| **`←` / `→`** | Step backward / forward across eras or passes |
+| **`←` / `→`** | Step backward / forward across eras, passes, or styles |
 | **`S`** or drag divider | Toggle & slide live before/after split comparison |
 | **`E`** / **`1`–`9`** | Open effects catalog / jump directly to an effect |
 | **Click scene** | Interact (ripples, aim sun, fire shell, move focus, pet fur…) |
@@ -313,14 +341,14 @@ python3 -m http.server 8080 --directory docs
 Then open <http://localhost:8080/>.
 
 <details>
-<summary><b>Project layout</b> (all 32 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (all 34 self-contained effect modules)</summary>
 
 ```text
 docs/
-├── index.html          # Root shell (clean routes: /splats/, /fire/, /water/, …, /pixelwave/)
+├── index.html          # Root shell (clean routes: /styles/, /fire/, /water/, …, /neon/)
 ├── src/                # App shell, bilingual catalog, WebGL2 utilities, Web Audio engine
 ├── thumbs/             # Per-effect preview thumbnails
-└── effects/<id>/       # Self-contained shader + simulation + renderer (+ README.md notes)
+└── effects/<id>/       # Self-contained shader + simulation + renderer + README.md
 ```
 
 WebGPU compute demos (`gi`, `destruction`, `collisions`) ship both WGSL compute pipelines and automatic WebGL2 fallbacks (`?renderer=webgl2`).
@@ -331,7 +359,7 @@ WebGPU compute demos (`gi`, `destruction`, `collisions`) ship both WGSL compute 
 
 ## More interactive labs from [gamedev.pl](https://www.gamedev.pl)
 
-- **[Game Design Codex (GDC)](https://github.com/gamedevpl/gdc)** — 22 playable 3D mini-games exposing hidden game-design tricks (Coyote Time, Hitstop, Attack Tokens, Rubber Banding, AI Director…)
+- **[Game Design Codex (GDC)](https://github.com/gamedevpl/gdc)** — 47 playable 3D mini-games exposing hidden game-design tricks (Coyote Time, Hitstop, Soft-Body Punch, GGPO Rollback, GOAP, AI Director…)
 - **[Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)** — 40 years of light and shadow in one single WebGL2 scene
 - **[Neon Canal (Demko)](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/demko)** — 3D C++ / WebAssembly / Metal neon racer
 - **[Silnik 3D w C++ od zera](https://github.com/gamedevpl/silnik3d-od-zera)** — building a 3D C++ & OpenGL engine from an empty folder

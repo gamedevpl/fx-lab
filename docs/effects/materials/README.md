@@ -1,4 +1,22 @@
-# Material Sandbox (FX Lab #31)
+<div align="center">
+
+# Material Sandbox — 6 PBR Shaders on One Mesh
+
+**Interactive studio material toy in WebGL2: one sculpted CNC shaderball (or Torus Knot), an orbiting rectangular area softbox, 3 HDR IBL studios, 5 live PBR sliders, Auto-Morph, and 6 distinct shaders from 2005 Blinn-Phong plastic and Oren-Nayar clay to Anisotropic brushed steel, Clearcoat + metal flakes, Charlie velvet sheen, and thin-film iridescent titanium.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/materials/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/materials/?split=1) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/materials/">
+  <img src="../../thumbs/materials.jpg" alt="Material Sandbox — 6 PBR Shaders on One Mesh — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch steps · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Interactive WebGL2 studio material playground showcasing how light behaves across six fundamentally different surface models on a single procedural 3D shaderball (or Torus Knot).
 
@@ -19,3 +37,8 @@ Interactive WebGL2 studio material playground showcasing how light behaves acros
 ## Controls
 - **5 Sliders:** `Roughness`, `Metallic`, `Clearcoat`, `Anisotropy`, `Iridescence` (`160–720 nm`).
 - **3 Toggles:** `Split vs 2005 Phong`, `Orbit Light`, `Auto-Morph` (smooth continuous preset loop; URL shortcuts `?morph=1&hud=0`, `?shape=knot`, `?env=2`).
+
+## Files in this folder
+
+- [`index.js`](./index.js) — Main WebGL2/WebGPU controller, render loop, camera & interactive controls.
+- [`shaders.js`](./shaders.js) — GLSL ES 3.00 vertex, fragment, lighting, and post-processing shaders.

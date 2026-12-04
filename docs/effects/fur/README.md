@@ -1,8 +1,24 @@
-# Evolution of Fur (1992–2026)
+<div align="center">
+
+# Evolution of Fur
+
+**Thirty-four years of game fur on a red-fox totem: 1992 flat texture, normal maps, 8-layer & 40-layer Shell Texturing, Kajiya–Kay sheen, Marschner backlit rim, 30,000 geometric clumped strands, and live wind & petting physics.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/fur/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/fur/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/PtXzuqlUVnY) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/fur/">
+  <img src="../../thumbs/fur.jpg" alt="Evolution of Fur — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time game fur rendered on a sculpted red-fox totem resting on a mossy forest stump in raw WebGL2—from a smooth painted polygon mesh through *Shell Texturing* to 30,000 clumped 3D hair strands with spring-damper wind & shake physics.
-
-**Live demo:** <https://gamedevpl.github.io/fx-lab/fur/>
 
 ## Stages
 

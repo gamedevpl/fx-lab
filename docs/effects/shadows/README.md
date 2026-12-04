@@ -1,8 +1,24 @@
-# Evolution of Shadows (1988–2026)
+<div align="center">
+
+# Evolution of Shadows
+
+**Nearly forty years of game shadows: 1988 blob discs, planar projection, Doom 3 stencil volumes, jagged 88×88 shadow maps, PCF, PCSS contact-hardening, ray-traced area lights, and colored stained-glass GI.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/shadows/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/shadows/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/AaOwo3sHVRk) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/shadows/">
+  <img src="../../thumbs/shadows.jpg" alt="Evolution of Shadows — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time game shadows rendered on a sunlit travertine sanctuary with a Gothic stained-glass arch, rotating brass astrolabe, fluted column, stone step, and crystal orb in raw WebGL2.
-
-**Live demo:** <https://gamedevpl.github.io/fx-lab/shadows/>
 
 ## Stages
 

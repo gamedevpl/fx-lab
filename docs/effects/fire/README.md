@@ -1,8 +1,24 @@
-# Evolution of Fire (1985–2026)
+<div align="center">
+
+# Evolution of Fire
+
+**Forty years of game fire: 1985 palette cycling, live PSX Doom cellular fire, 6-way HDR flipbooks, volumetric raymarching and live 3D Navier–Stokes.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/fire/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/fire/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/KbYwPNdl8Hs) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/fire/">
+  <img src="../../thumbs/fire.jpg" alt="Evolution of Fire — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time game fire sharing the same raymarched stone courtyard, curved brick wall, charred oak logs, and wet flagstones in raw WebGL2.
-
-**Live demo:** <https://gamedevpl.github.io/fx-lab/fire/>
 
 ## Stages
 

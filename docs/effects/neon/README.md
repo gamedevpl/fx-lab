@@ -1,4 +1,22 @@
-# Evolution of Neon Lights (`neon`)
+<div align="center">
+
+# Evolution of Neon Lights
+
+**From 2002 point lights & glow sprites to HDR bloom, LTC rectangular area lights, textured area lights, and shadowed volumetric fog in a wet Vice City alley. GTA VI pipeline is a public estimate (Ben Houston, Digital Foundry); Rockstar hasn't published it.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/neon/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/neon/?split=1) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/neon/">
+  <img src="../../thumbs/neon.jpg" alt="Evolution of Neon Lights — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Interactive 5-step WebGL2 breakdown of how neon signs light a rain-slicked night alley — from 2002 point lights with billboard glow sprites to textured LTC area lights and shadowed volumetric fog.
 

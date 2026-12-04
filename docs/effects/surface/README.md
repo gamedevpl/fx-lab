@@ -1,4 +1,22 @@
-# Evolution of Surface Detail (1978–2026)
+<div align="center">
+
+# Evolution of Surface Detail
+
+**Forty-eight years of turning flat low-poly stone into jagged 3D silhouettes: 1978 Blinn Bump Mapping, 1998 Normal Mapping, 2001 Kaneko Parallax, 2005 Policarpo Relief, 2006 Tatarchuk POM, 2009 DX11 Programmable Tessellation, 2018–20 Turing / DX12 Meshlets, and 2022–26 Virtualized Micropolygons (emulated via dense vertex displacement in WebGL2).**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/surface/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/surface/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/H2Bv5oweAuY) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/surface/">
+  <img src="../../thumbs/surface.jpg" alt="Evolution of Surface Detail — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Interactive WebGL2 recreation of 48 years of surface detail and geometry techniques on a single carved Romanesque stone column and cobblestone plinth lit by a live grazing forge torch.
 
@@ -13,3 +31,9 @@ Interactive WebGL2 recreation of 48 years of surface detail and geometry techniq
 6. **2009 — Programmable DX11 Tessellation & Displacement (Direct3D 11 / Unigine *Heaven* 2009):** Following earlier hardware tessellation (ATI TruForm 2001, Xbox 360 2005), DX11 introduced programmable Hull/Domain shaders — pushing real 3D stone blocks past the silhouette (includes adaptive Wireframe toggle).
 7. **2018–2020 — Mesh Shaders & Meshlets (NVIDIA Turing 2018 · DX12 Ultimate, March 2020):** Partitions dense displaced geometry into compact spatial meshlet packets (includes Meshlet Cluster debug overlay).
 8. **2022–2026 — Virtualized Micropolygon Geometry (UE5 Nanite — demo 2020, production UE 5.0 2022):** Subpixel-scale chiseled stone micro-displacement & hierarchical micropolygon cluster debug view.
+
+## Files in this folder
+
+- [`index.js`](./index.js) — Main WebGL2/WebGPU controller, render loop, camera & interactive controls.
+- [`shaders.js`](./shaders.js) — GLSL ES 3.00 vertex, fragment, lighting, and post-processing shaders.
+- [`mesh.js`](./mesh.js) — Procedural 3D meshes and tangent-space attributes.

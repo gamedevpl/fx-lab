@@ -1,4 +1,22 @@
-# Evolution of Global Illumination (1996–2026)
+<div align="center">
+
+# Evolution of Global Illumination
+
+**30 years of indirect light in real-time WebGPU Compute (with automatic WebGL2 fallback): 1996 Quake baked lightmaps (frozen when the lamp moves), 1998–2004 irradiance probes (thin-wall light leaking), 2007 Crysis SSAO (occlusion, not GI), 2009 Ritschel SSDO/SSGI (vanishes when looking away), 2011 Crassin 3D Voxel Cone Tracing, 2019 DDGI Chebyshev probes, 2022 UE5 Lumen-style software SDF GI, and 2023–26 Sannikov Radiance Cascades.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/gi/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/gi/?split=1) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/gi/">
+  <img src="../../thumbs/gi.jpg" alt="Evolution of Global Illumination — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen · Auto WebGPU with WebGL2 fallback.*
+
+</div>
+
+---
 
 Interactive **WebGPU Compute** sandbox (with automatic **WebGL2 fallback**) comparing 30 years of real-time indirect lighting inside one Cornell-inspired architectural gallery with a vivid crimson wall, electric cyan wall, thin dividing partition (light-leak test), and clickable moving pendant lamp.
 

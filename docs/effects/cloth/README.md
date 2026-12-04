@@ -1,8 +1,24 @@
-# Evolution of Cloth (1988–2026)
+<div align="center">
+
+# Evolution of Cloth
+
+**Nearly forty years of game cloth: 1988 2-frame pixel flip, rigid hinges, sine-wave flags, Verlet springs, bending weave, velvet sheen + translucency, XPBD sphere wrapping, and live aerodynamic tearing.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/cloth/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/cloth/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/R_xwfoOKS3I) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/cloth/">
+  <img src="../../thumbs/cloth.jpg" alt="Evolution of Cloth — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time game cloth rendered on a crimson-and-gold medieval banner suspended from a wrought-iron crossbar over a stone battlement in raw WebGL2—from a 2-frame pixel flip to an aerodynamic XPBD solver with live tearing.
-
-**Live demo:** <https://gamedevpl.github.io/fx-lab/cloth/>
 
 ## Stages
 

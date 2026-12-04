@@ -1,4 +1,22 @@
-# Evolution of Portals & Impossible Spaces (1994–2023)
+<div align="center">
+
+# Evolution of Portals & Impossible Spaces
+
+**30 years of non-Euclidean game geometry live in WebGL2 SDF ray-teleportation: 1994 Marathon overlapping rooms, 1996 Build/Duke3D overlapping sectors & portal mirrors, 2006 Prey fixed 3D portals, 2007 Portal recursive Blue↔Orange infinite corridors, 2013 Antichamber look-away shifting rooms, 2018 CodeParade 2m-outside / 22m-inside tunnel, 2022 Portal with RTX light & shadows through portals, and 2023 Viewfinder photo-to-3D geometry.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/portals/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/portals/?split=1) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/portals/">
+  <img src="../../thumbs/portals.jpg" alt="Evolution of Portals & Impossible Spaces — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Interactive WebGL2 analytical SDF ray-teleportation sandbox charting 30 years of non-Euclidean game geometry—from 1994 *Marathon* overlapping rooms to 2022 *Portal with RTX* light-through-portals and 2023 *Viewfinder* photo-to-3D reality.
 
@@ -14,3 +32,8 @@ Academic background: Seth Teller's 1991 portal visibility cells, *Portals and Mi
 6. **2018 — Seamless "Bigger on the Inside" Tunnel (*CodeParade*, 2018):** A tiny 1.8 m-deep exterior pavilion standing in a sunlit courtyard opens into a 22 m-long vaulted infinity hall. Toggle **Outside / Inside** or orbit around the box to verify its exterior depth!
 7. **2022 — Ray-Traced Light & Shadows Through Portals (*Portal with RTX*, 2022):** Light beams, sharp companion-cube shadows, and glossy floor reflections pass straight through the Blue ↔ Orange portal aperture (implemented via WebGL2 SDF ray-teleportation).
 8. **2023 — 2D Photo Becomes 3D Reality (*Viewfinder*, 2023):** Press **Stamp Photo** (or click) to project a floating 2D Polaroid directly into 3D space—slicing away the concrete room behind it and materializing real sunlit 3D sandstone columns and sky!
+
+## Files in this folder
+
+- [`index.js`](./index.js) — Main WebGL2/WebGPU controller, render loop, camera & interactive controls.
+- [`shaders.js`](./shaders.js) — GLSL ES 3.00 vertex, fragment, lighting, and post-processing shaders.

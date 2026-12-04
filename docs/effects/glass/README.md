@@ -1,4 +1,22 @@
-# Evolution of Glass & Caustics (1995–2026)
+<div align="center">
+
+# Evolution of Glass & Caustics
+
+**Thirty-one years of game glass & optics: 1995 flat alpha, env-map chrome, Schlick Fresnel, Snell refraction, Beer–Lambert absorption, Cauchy dispersion, real-time GPU photon caustics, and multi-bounce Total Internal Reflection.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/glass/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/glass/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/T2alevyW7Bo) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/glass/">
+  <img src="../../thumbs/glass.jpg" alt="Evolution of Glass & Caustics — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time glass rendering and optical caustics running live in raw WebGL2 on the same sunlit marble observatory pedestal — featuring a sculpted 8-flute Venetian crystal orb and a beveled triangular optical prism.
 

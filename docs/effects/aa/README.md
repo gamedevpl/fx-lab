@@ -1,4 +1,22 @@
-# Evolution of Anti-Aliasing & Temporal Upscaling (1990–2026)
+<div align="center">
+
+# Evolution of Anti-Aliasing & Upscaling
+
+**Thirty-six years of anti-aliasing with a live 4× pixel loupe: 1990 Haeberli & Akeley SSAA, 1993 hardware MSAA, 2011 Lottes FXAA, 2012 Jimenez SMAA, 2010–13 Early TAA ghosting, 2014 Karis YCoCg clipping, Toksvig/Kaplanyan Specular AA, and FSR 2 / TSR 50%-axis (25% pixels) temporal upscaling.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/aa/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/aa/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/hnnVMtLBR6E) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/aa/">
+  <img src="../../thumbs/aa.jpg" alt="Evolution of Anti-Aliasing & Upscaling — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Thirty-six years of real-time anti-aliasing and temporal reconstruction running live in raw WebGL2 on an analytical **AA Torture-Test Courtyard** (shallow diagonal eaves, subpixel tension wires, fine resolution chart, fluted chrome sphere, metallic louvers, and a swinging crimson pendulum) with a clickable pixel-accurate **4× Magnifier Loupe**:
 

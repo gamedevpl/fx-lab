@@ -1,4 +1,22 @@
-# Evolution of Fog & Volumetric Lighting (1997–2026)
+<div align="center">
+
+# Evolution of Fog & Volumetrics
+
+**Nearly 30 years of fog and volumetric god rays inside one gothic clockwork hall: 1997 Turok / Silent Hill depth fog, 2002 Hoffman & Preetham aerial perspective, 2004 pre-screen-space shadow slices, 2007 Mitchell GPU Gems 3 screen-space rays (fading when you look away), 2009 Tóth & Umenhoffer interleaved 3D raymarching, 2014 Wronski froxel fog, 2015 Hillaire / Frostbite heterogeneous mist & local lights, and 2020–26 Hillaire EGSR multi-scattering with stained-glass sunbeams.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/fog/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/fog/?split=1) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/fog/">
+  <img src="../../thumbs/fog.jpg" alt="Evolution of Fog & Volumetrics — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Interactive WebGL2 recreation of nearly 30 years of fog and volumetric light-scattering techniques inside a single gothic clockwork cathedral hall (rose window, slowly rotating iron gear slicing sunbeams, receding nave pillars, and two colored lanterns).
 
@@ -13,3 +31,8 @@ Interactive WebGL2 recreation of nearly 30 years of fog and volumetric light-sca
 6. **2014 — Temporal Froxel Volumetric Fog (Bart Wronski, SIGGRAPH 2014 / *Assassin's Creed IV*):** Frustum-aligned logarithmic froxels + Henyey–Greenstein anisotropic phase (emulated in WebGL2, with a `Show Froxel Grid` overlay).
 7. **2015 — Heterogeneous Media & Local Lights (Sébastien Hillaire / Frostbite, SIGGRAPH 2015):** Animated 3D swirling fog plumes + localized warm amber and cool cyan volumetric point lights.
 8. **2020–2026 — Multi-Scattering & Stained-Glass Volumetrics (Hillaire, EGSR 2020 → modern engines):** Multi-octave energy-conserving scattering lifting shadow air + colored stained-glass rose window beams sliced live by the rotating iron clockwork gear.
+
+## Files in this folder
+
+- [`index.js`](./index.js) — Main WebGL2/WebGPU controller, render loop, camera & interactive controls.
+- [`shaders.js`](./shaders.js) — GLSL ES 3.00 vertex, fragment, lighting, and post-processing shaders.

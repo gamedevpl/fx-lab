@@ -1,4 +1,22 @@
-# Evolution of Path Tracing (1975–2026)
+<div align="center">
+
+# Evolution of Path Tracing
+
+**Fifty years of light transport in one Cornell Gallery: 1975 Phong / 1977 Blinn–Phong rasterization, 1980 Whitted ray tracing, 1984 Cook distributed RT, 1986 Kajiya 1 SPP path tracing, multi-SPP accumulation, NEE & MIS, ReSTIR + SVGF denoising, and 2026 real-time browser path tracing.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/pathtracing/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/pathtracing/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/lKV2oTqJ0RU) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/pathtracing/">
+  <img src="../../thumbs/pathtracing.jpg" alt="Evolution of Path Tracing — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Fifty-one years of light transport and ray tracing running live in raw WebGL2 inside one analytical Cornell Gallery room:
 

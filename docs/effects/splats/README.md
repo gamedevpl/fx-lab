@@ -1,8 +1,24 @@
-# Pixel-Art Gaussian Splats
+<div align="center">
+
+# Pixel-Art Splats
+
+**Turn 3D Gaussian surfels into crisp 24-color pixel art with hard grids, banded lighting, palette voting, Bayer dithering and 1 px outlines.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/splats/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/splats/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/_XPeSD0esb8) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/splats/">
+  <img src="../../thumbs/splats.jpg" alt="Pixel-Art Splats — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch steps · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 A 5-step WebGL2 pipeline that renders a floating medieval watchtower and waterfall from ~10,000 procedural **3D Gaussian surfels** (no triangle mesh) and converts them in real time into crisp, palette-locked pixel art.
-
-**Live demo:** <https://gamedevpl.github.io/fx-lab/splats/>
 
 ## Pipeline overview
 

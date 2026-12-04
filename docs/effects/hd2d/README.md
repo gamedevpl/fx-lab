@@ -1,4 +1,22 @@
-# HD-2D Miniature Diorama (8 Steps)
+<div align="center">
+
+# HD-2D Miniature Diorama
+
+**Watch flat nearest-neighbor pixel boxes turn into a tiny living HD-2D dungeon diorama in 8 WebGL2 passes: cutaway 24° telephoto lens, pixel normal maps, 12 flickering HDR torches, low-res 3D vs 2D sprites, foreground mist, and 1904 Scheimpflug Tilt-Shift DoF.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/hd2d/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/hd2d/?split=1) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/hd2d/">
+  <img src="../../thumbs/hd2d.jpg" alt="HD-2D Miniature Diorama — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch steps · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Interactive WebGL2 deconstruction of how flat, cheap-looking pixel-art 3D geometry transforms into a miniature **HD-2D dungeon diorama** in 8 live passes.
 
@@ -12,3 +30,11 @@ Interactive WebGL2 deconstruction of how flat, cheap-looking pixel-art 3D geomet
 6. **RGBA16F HDR Bloom & Drifting Foreground Mist (Pass 6):** Multi-pass separable Gaussian bloom around emissive torches, windows, and cyan runes, plus a drifting foreground mist veil floating in front of the lens.
 7. **1904 Scheimpflug Tilt-Shift DoF (Pass 7):** 24-tap Golden-Angle Vogel spiral bokeh along a tilted focal plane inspired by Theodor Scheimpflug's 1904 aerial-camera patent, the 1973 Canon TS 35 mm tilt-shift lens, 2000s miniature-faking photography (Barbieri, Laforet), *SimCity* (2013), and *Octopath Traveler*'s HD-2D look (2018). Lit top windows, the upper-right cyan orb, and foreground braziers melt into circular HDR bokeh while the center duel stays razor-sharp.
 8. **Full HD-2D Miniature Diorama (Pass 8):** ACES filmic tone mapping, warm/cool split grading, and subtle lens vignette at 60 FPS. Click anywhere to move the tilted focal strip and trigger a golden spell burst.
+
+## Files in this folder
+
+- [`index.js`](./index.js) — Main WebGL2/WebGPU controller, render loop, camera & interactive controls.
+- [`shaders.js`](./shaders.js) — GLSL ES 3.00 vertex, fragment, lighting, and post-processing shaders.
+- [`fighters-mesh.js`](./fighters-mesh.js) — Animated 3D diorama character meshes.
+- [`scene.js`](./scene.js) — Procedural 3D scene geometry and layout.
+- [`textures.js`](./textures.js) — Procedural pixel-art sprites, normal maps, and tile atlases.

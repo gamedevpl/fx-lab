@@ -1,4 +1,22 @@
-# Evolution of Clouds & Sky (1992–2026)
+<div align="center">
+
+# Evolution of Clouds & Sky
+
+**Thirty-four years of game skies & clouds: 1992 pixel sprites, scrolling skybox planes, 3D billboards, Rayleigh & Mie atmosphere, 64³ Perlin–Worley raymarching, Beer–Lambert silver lining, multi-scattering powder, and live crepuscular god-rays.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/clouds/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/clouds/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/ms-mbMSgG9A) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/clouds/">
+  <img src="../../thumbs/clouds.jpg" alt="Evolution of Clouds & Sky — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time sky and volumetric cloud rendering running live in raw WebGL2 above an alpine sanctuary peak — from 1992 banded gradients and 2D pixel sprites to a real `64³` WebGL2 `TEXTURE_3D` Perlin–Worley raymarcher with Beer–Lambert silver linings, multi-scattering powder, and live crepuscular god-rays.
 

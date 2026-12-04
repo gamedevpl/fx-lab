@@ -1,4 +1,22 @@
-# Evolution of Grass & Foliage (1992–2026)
+<div align="center">
+
+# Evolution of Grass & Foliage
+
+**Thirty-four years of game grass: 1992 pixel tiles, 1996 crossed alpha X-cards, 2001 stacked shell layers, 28,000 GPU-instanced 3D blades, travelling wind waves, backlit SSS, swaying wildflowers, and live spring-damper trampling trails.**
+
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/grass/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/grass/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/DnuMky0yNu0) · [All 34 FX Lab effects](../../../README.md)
+
+<br>
+
+<a href="https://gamedevpl.github.io/fx-lab/grass/">
+  <img src="../../thumbs/grass.jpg" alt="Evolution of Grass & Foliage — live WebGL2 preview" width="760">
+</a>
+
+*Drag to orbit · Scroll to zoom · `←` / `→` to switch eras · `S` for live before/after split-screen.*
+
+</div>
+
+---
 
 Eight eras of real-time game grass and foliage rendered live in raw WebGL2 on a single sculpted sunlit hillside diorama with an ancient runestone, mossy stepping stones, and a live spring-damper trampling trail field.
 
