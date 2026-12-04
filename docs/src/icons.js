@@ -512,6 +512,19 @@ const ICONS = {
     `<rect x="5" y="5" width="2" height="2" fill="#fd6b6a"/>` +
     `<rect x="4" y="7" width="1" height="1" fill="#b78bfa"/>` +
     `<rect x="7" y="7" width="1" height="1" fill="#f472b6"/>`,
+
+  // Evolution of Metaballs: two merging glowing molten droplets inside a dark chamber
+  metaballs:
+    `<rect x="1" y="1" width="10" height="10" fill="#151423"/>` +
+    `<rect x="2" y="2" width="4" height="4" fill="#fb6f3c"/>` +
+    `<rect x="3" y="3" width="2" height="2" fill="#ffd166"/>` +
+    `<rect x="5" y="5" width="2" height="2" fill="#f97316"/>` +
+    `<rect x="6" y="6" width="4" height="4" fill="#fb6f3c"/>` +
+    `<rect x="7" y="7" width="2" height="2" fill="#ffd166"/>` +
+    `<rect x="3" y="2" width="1" height="1" fill="#fff3dc"/>` +
+    `<rect x="7" y="6" width="1" height="1" fill="#fff3dc"/>` +
+    `<rect x="2" y="9" width="2" height="1" fill="#38bdf8"/>` +
+    `<rect x="8" y="2" width="2" height="1" fill="#38bdf8"/>`,
 };
 
 const FALLBACK_ICON =

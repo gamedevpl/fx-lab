@@ -122,6 +122,7 @@ const SCENE_AMBIENCE = {
   pixelwave:    { kind: "meadow",     baseFreq: 523.25, q: 1.5, gain: 0.11, detail: "coastal" },
   neon:         { kind: "neon",       baseFreq: 116.54, q: 4.8, gain: 0.13, detail: "rain" },
   styles:       { kind: "clearing",   baseFreq: 420,    q: 1.2, gain: 0.16, detail: "clearing" },
+  metaballs:    { kind: "water",      baseFreq: 310,    q: 1.5, gain: 0.14, detail: "droplet" },
 };
 
 const DEFAULT_AMBIENCE = { kind: "studio", baseFreq: 260, q: 1.0, gain: 0.08, detail: "optic" };
