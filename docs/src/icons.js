@@ -525,6 +525,18 @@ const ICONS = {
     `<rect x="7" y="6" width="1" height="1" fill="#fff3dc"/>` +
     `<rect x="2" y="9" width="2" height="1" fill="#38bdf8"/>` +
     `<rect x="8" y="2" width="2" height="1" fill="#38bdf8"/>`,
+
+  // Borderlands Wasteland: sulfurous desert sky, inked yellow armored outpost & red beacon
+  borderlands:
+    `<rect x="1" y="1" width="10" height="6" fill="#c9c255"/>` +
+    `<rect x="1" y="7" width="10" height="4" fill="#9a6b38"/>` +
+    `<rect x="2" y="1" width="3" height="3" fill="#eee9a2"/>` +
+    `<rect x="3" y="4" width="6" height="6" fill="#121014"/>` +
+    `<rect x="4" y="5" width="4" height="4" fill="#f2ab1d"/>` +
+    `<rect x="4" y="6" width="4" height="1" fill="#efe6c4"/>` +
+    `<rect x="5" y="3" width="2" height="2" fill="#ff3b24"/>` +
+    `<rect x="6" y="8" width="4" height="2" fill="#c9291e"/>` +
+    `<rect x="9" y="2" width="1" height="7" fill="#2b2626"/>`,
 };
 
 const FALLBACK_ICON =
