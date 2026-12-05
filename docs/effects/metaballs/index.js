@@ -375,7 +375,8 @@ export function createMetaballsEffect(gl) {
       // ---- PASS 2A: RASTERIZED CUBE-LATTICE ISOSURFACE MESH (ERA 3 & ERA 5, CAPPED AT 30 HZ) ----
       const needMesh = (sL === 2 || sR === 2 || sL === 4 || sR === 4);
       if (needMesh) {
-        if (Math.abs(sim.time - lastUploadedMcTime) >= (1 / 30) - 1e-4 || mcVertCount === 0) {
+        const meshInterval = step.fullRateMesh ? 1e-5 : (1 / 30) - 1e-4;
+        if (Math.abs(sim.time - lastUploadedMcTime) >= meshInterval || mcVertCount === 0) {
           const mc = sim.extractIsosurface(0.54);
           mcVertCount = mc.vertexCount;
           lastUploadedMcTime = sim.time;
