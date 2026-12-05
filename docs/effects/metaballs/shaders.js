@@ -671,7 +671,9 @@ void main() {
       float tPlane = dot(vec3(0.0, 0.07, 0.0) - uCamPos, uCamFwd) / (abs(denom) > 1e-4 ? denom : 1.0);
       if (tPlane > tMin && tPlane < tMax) {
         vec3 p = uCamPos + rd * tPlane;
-        if (length(p.xz) < CHAMBER_R * 0.98 && p.y > CHAMBER_Y0 && p.y < CHAMBER_Y1) {
+        float yN = clamp((p.y - CHAMBER_Y0) / (CHAMBER_Y1 - CHAMBER_Y0), 0.0, 1.0);
+        float rWall = CHAMBER_R * (0.95 - 0.14 * max(0.0, yN - 0.35));
+        if (length(p.xz) < rWall && p.y > CHAMBER_Y0 + 0.10 && p.y < CHAMBER_Y1 - 0.04) {
           float f = fieldBlinn(p);
           // Scientific viridis/thermal density heatmap + crisp T=0.58 iso-contour line
           vec3 hm = mix(vec3(0.04, 0.06, 0.16), vec3(0.05, 0.55, 0.62), smoothstep(0.05, 0.45, f));
@@ -772,7 +774,9 @@ void main() {
       vec3 p = uCamPos + rd * tPlane;
       float u = dot(p, uCamRight) / 1.15 * 0.5 + 0.5;
       float v = (dot(p - vec3(0.0, 0.06, 0.0), uCamUp) / 1.32) * 0.5 + 0.5;
-      if (u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0 && length(p.xz) < CHAMBER_R * 1.04 && p.y > CHAMBER_Y0 && p.y < CHAMBER_Y1) {
+      float yN = clamp((p.y - CHAMBER_Y0) / (CHAMBER_Y1 - CHAMBER_Y0), 0.0, 1.0);
+      float rWall = CHAMBER_R * (0.96 - 0.14 * max(0.0, yN - 0.35));
+      if (u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0 && length(p.xz) < rWall && p.y > CHAMBER_Y0 + 0.10 && p.y < CHAMBER_Y1 - 0.04) {
         vec4 dSample = texture(uDemoTex, vec2(u, v));
         float f = dSample.r;
         bool rawTable = (uSplitEnabled > 0.5 && uSplitMode == 4 && isLeft);
