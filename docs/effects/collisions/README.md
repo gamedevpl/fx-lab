@@ -4,7 +4,7 @@
 
 **36 years of collision detection & tunneling on WebGPU Compute (+ WebGL2 fallback): 1988 GJK & discrete gaps, 1993 Doom directional bug (no abs()!), 1995 Sweep-and-Prune, 1996 Quake BSP & OBBTree SAT, 2007 GPU spatial hash (4,096 bodies), 2011–13 Speculative & TOI, 2018 CCD & 2024 spinning-rod edge case.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/collisions/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/collisions/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/collisions/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/collisions/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

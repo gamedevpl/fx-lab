@@ -4,7 +4,7 @@
 
 **Interactive low-res WebGL2 pixel-art voxel toy: discrete isometric columns (16×16 to 32×32) driven by a live 2D heightmap (Diagonal Loop, Simplex Drift, Click Ripple), quantized to integer pixel steps, shaded across 4 biomes (Meadow, Ocean, Magma, Neon Grid), and finished with a 1 px depth ink + thick white vinyl sticker outline.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/pixelwave/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/pixelwave/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/pixelwave/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/pixelwave/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

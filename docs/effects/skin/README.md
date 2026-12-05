@@ -4,7 +4,7 @@
 
 **46 years of real-time skin rendering in RGBA16F WebGL2: 1975 Phong plastic, 2001 Jensen BSSRDF, 2004 Wrapped Diffuse, 2007 GPU Gems 3, 2009 Jimenez SSSS, 2011 Penner LUT, 2013–15 Digital Ira & Burley, and 2021 MetaHuman-era skin.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/skin/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/skin/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/skin/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/skin/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

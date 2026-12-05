@@ -4,7 +4,7 @@
 
 **Interactive studio material toy in WebGL2: one sculpted CNC shaderball (or Torus Knot), an orbiting rectangular area softbox, 3 HDR IBL studios, 5 live PBR sliders, Auto-Morph, and 6 distinct shaders from 2005 Blinn-Phong plastic and Oren-Nayar clay to Anisotropic brushed steel, Clearcoat + metal flakes, Charlie velvet sheen, and thin-film iridescent titanium.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/materials/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/materials/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/materials/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/materials/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

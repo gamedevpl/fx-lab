@@ -4,7 +4,7 @@
 
 **From 2002 point lights & glow sprites to HDR bloom, LTC rectangular area lights, textured area lights, and shadowed volumetric fog in a wet Vice City alley. GTA VI pipeline is a public estimate (Ben Houston, Digital Foundry); Rockstar hasn't published it.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/neon/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/neon/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/neon/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/neon/?split=1) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7713502669821840679) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

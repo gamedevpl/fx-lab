@@ -4,7 +4,7 @@
 
 **Nearly 30 years of fog and volumetric god rays inside one gothic clockwork hall: 1997 Turok / Silent Hill depth fog, 2002 Hoffman & Preetham aerial perspective, 2004 pre-screen-space shadow slices, 2007 Mitchell GPU Gems 3 screen-space rays (fading when you look away), 2009 Tóth & Umenhoffer interleaved 3D raymarching, 2014 Wronski froxel fog, 2015 Hillaire / Frostbite heterogeneous mist & local lights, and 2020–26 Hillaire EGSR multi-scattering with stained-glass sunbeams.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/fog/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/fog/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/fog/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/fog/?split=1) · [YouTube Short ↗](https://www.youtube.com/shorts/AAbbC9G6l3U) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

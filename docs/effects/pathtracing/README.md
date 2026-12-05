@@ -4,7 +4,7 @@
 
 **Fifty years of light transport in one Cornell Gallery: 1975 Phong / 1977 Blinn–Phong rasterization, 1980 Whitted ray tracing, 1984 Cook distributed RT, 1986 Kajiya 1 SPP path tracing, multi-SPP accumulation, NEE & MIS, ReSTIR + SVGF denoising, and 2026 real-time browser path tracing.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/pathtracing/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/pathtracing/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/lKV2oTqJ0RU) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/pathtracing/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/pathtracing/?split=1) · [YouTube Short ↗](https://www.youtube.com/shorts/lKV2oTqJ0RU) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

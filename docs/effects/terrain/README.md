@@ -4,7 +4,7 @@
 
 **32 years of open-world terrain LOD live in WebGL2: 1992 Comanche Voxel Space, 1996–97 ROAM bintree, 2000 GeoMipMapping cracks, 2002 Chunked Skirts, 2004 Clipmaps, 2009–10 CDLOD & H.A.W.X 2 tessellation, 2012 BF3 virtual textures, and 2021–24 Nanite clusters.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/terrain/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/terrain/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/terrain/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/terrain/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

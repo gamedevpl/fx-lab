@@ -4,7 +4,7 @@
 
 **From Jim Blinn's 1982 molecular electron-density maps, Nishimura's 1985 metaballs, and Wyvill's 1986 soft objects to 1987 polygonization, 1995–97 demoscene 2D LUT blobs, analytic −∇F gradients, Inigo Quilez's SDF smooth min, Bebber's 2D Gooey trick, and 2026 GPU refractive lava.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/metaballs/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/metaballs/?split=1) · [All 35 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/metaballs/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/metaballs/?split=1) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7715765387010346279) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

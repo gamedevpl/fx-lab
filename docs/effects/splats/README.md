@@ -4,7 +4,7 @@
 
 **Turn 3D Gaussian surfels into crisp 24-color pixel art with hard grids, banded lighting, palette voting, Bayer dithering and 1 px outlines.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/splats/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/splats/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/_XPeSD0esb8) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/splats/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/splats/?split=1) · [YouTube Short ↗](https://www.youtube.com/shorts/_XPeSD0esb8) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7709665353000881441) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

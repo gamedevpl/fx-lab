@@ -4,7 +4,7 @@
 
 **30 years of indirect light in real-time WebGPU Compute (with automatic WebGL2 fallback): 1996 Quake baked lightmaps (frozen when the lamp moves), 1998–2004 irradiance probes (thin-wall light leaking), 2007 Crysis SSAO (occlusion, not GI), 2009 Ritschel SSDO/SSGI (vanishes when looking away), 2011 Crassin 3D Voxel Cone Tracing, 2019 DDGI Chebyshev probes, 2022 UE5 Lumen-style software SDF GI, and 2023–26 Sannikov Radiance Cascades.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/gi/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/gi/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/gi/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/gi/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

@@ -4,7 +4,7 @@
 
 **31 years of game animation: 1989 rotoscoping, polygon puppets, Quake MDL vertex morphing, multi-bone LBS candy-wrapper collapse, Dual Quaternion Skinning, Foot IK on stairs, Active Ragdoll, and Motion Matching.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/animation/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/animation/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/animation/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/animation/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

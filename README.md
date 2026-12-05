@@ -63,19 +63,19 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/fire/"><img src="./docs/thumbs/fire.jpg" width="260" alt="Evolution of Fire"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/fire/">Evolution of Fire</a></b> · 8 eras<br>
       <sub>1985 CLUT &amp; PSX Doom fire up to a live 3D Navier–Stokes fluid solver.</sub><br>
-      <sub><a href="./docs/effects/fire/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/KbYwPNdl8Hs">Short ↗</a></sub>
+      <sub><a href="./docs/effects/fire/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/KbYwPNdl8Hs">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7711149996392877344">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/water/"><img src="./docs/thumbs/water.jpg" width="260" alt="Evolution of Water"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/water/">Evolution of Water</a></b> · 8 eras<br>
       <sub>Beer–Lambert depth, Gerstner waves, RGB caustics, and a live 128² splash PDE.</sub><br>
-      <sub><a href="./docs/effects/water/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/x3HO4xdl5Zs">Short ↗</a></sub>
+      <sub><a href="./docs/effects/water/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/x3HO4xdl5Zs">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7710763639422209313">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/clouds/"><img src="./docs/thumbs/clouds.jpg" width="260" alt="Evolution of Clouds & Sky"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/clouds/">Clouds &amp; Sky</a></b> · 8 eras<br>
       <sub>Sprite skies to Rayleigh/Mie atmosphere, 64³ Perlin–Worley raymarching &amp; god-rays.</sub><br>
-      <sub><a href="./docs/effects/clouds/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/ms-mbMSgG9A">Short ↗</a></sub>
+      <sub><a href="./docs/effects/clouds/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/ms-mbMSgG9A">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7710384145435790625">TikTok ↗</a></sub>
     </td>
   </tr>
   <tr>
@@ -89,7 +89,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/fog/"><img src="./docs/thumbs/fog.jpg" width="260" alt="Evolution of Fog & Volumetrics"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/fog/">Fog &amp; Volumetrics</a></b> · 8 eras<br>
       <sub>Silent Hill depth fog to radial god-rays, temporal froxels &amp; stained-glass sunbeams.</sub><br>
-      <sub><a href="./docs/effects/fog/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/fog/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/AAbbC9G6l3U">Short ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/terrain/"><img src="./docs/thumbs/terrain.jpg" width="260" alt="Evolution of Terrain & LOD"></a><br>
@@ -103,7 +103,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/metaballs/"><img src="./docs/thumbs/metaballs.jpg" width="260" alt="Evolution of Metaballs & Implicit Surfaces"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/metaballs/">Metaballs &amp; Implicit Surfaces</a></b> · 8 eras<br>
       <sub>1982 Blinn Gaussians, Wyvill finite-radius kernels &amp; 6-tet polygonization to 90s 2D LUT blobs, analytic −∇F, Quilez SDF <code>smin</code>, 2D Gooey &amp; GPU lava.</sub><br>
-      <sub><a href="./docs/effects/metaballs/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/metaballs/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7715765387010346279">TikTok ↗</a></sub>
     </td>
     <td colspan="2" align="center" valign="middle">
       <sub><b>Interactive physics:</b> Click or drag directly inside the water cistern, tall grass, fire chamber, or metaballs lava lamp to stir, ripple, trample, or stretch glowing liquid bridges in real time.</sub>
@@ -119,7 +119,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/shadows/"><img src="./docs/thumbs/shadows.jpg" width="260" alt="Evolution of Shadows"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/shadows/">Evolution of Shadows</a></b> · 8 eras<br>
       <sub>Blob discs, Doom 3 stencil volumes, 88² shadow maps, PCSS &amp; stained-glass GI.</sub><br>
-      <sub><a href="./docs/effects/shadows/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/AaOwo3sHVRk">Short ↗</a></sub>
+      <sub><a href="./docs/effects/shadows/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/AaOwo3sHVRk">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7710043977747107105">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/gi/"><img src="./docs/thumbs/gi.jpg" width="260" alt="Evolution of Global Illumination"></a><br>
@@ -139,7 +139,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/reflections/"><img src="./docs/thumbs/reflections.jpg" width="260" alt="Evolution of Reflections"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/reflections/">Reflections</a></b> · 8 eras<br>
       <sub>Portal mirrors, cubemaps, SSR holes, split-sum IBL &amp; multi-bounce glossy RT.</sub><br>
-      <sub><a href="./docs/effects/reflections/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/iRFyw8zfq6U">Short ↗</a></sub>
+      <sub><a href="./docs/effects/reflections/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/iRFyw8zfq6U">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7715190995838700833">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/glass/"><img src="./docs/thumbs/glass.jpg" width="260" alt="Evolution of Glass & Caustics"></a><br>
@@ -179,7 +179,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/neon/"><img src="./docs/thumbs/neon.jpg" width="260" alt="Evolution of Neon Lights"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/neon/">Evolution of Neon Lights</a></b> · 5 eras<br>
       <sub>~2002 point light &amp; glow sprite to HDR bloom, LTC area lights, textured lights &amp; shadowed fog.</sub><br>
-      <sub><a href="./docs/effects/neon/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/neon/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713502669821840679">TikTok ↗</a></sub>
     </td>
     <td colspan="2" align="center" valign="middle">
       <sub><b>Tip:</b> Click inside any lighting scene to drag the sun, aim a softbox, or sweep exposure — and hit <code>S</code> to compare two eras side by side.</sub>
@@ -195,19 +195,19 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/styles/"><img src="./docs/thumbs/styles.jpg" width="260" alt="28 Game Art Styles Switcher"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/styles/">28 Game Art Styles</a></b> · 28 styles<br>
       <sub>One 3D forest clearing across 28 game art styles with A|B split, 4 cameras &amp; CRT/Ink/12 fps toggles.</sub><br>
-      <sub><a href="./docs/effects/styles/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/styles/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7715412272302017831">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/hd2d/"><img src="./docs/thumbs/hd2d.jpg" width="260" alt="HD-2D Miniature Diorama"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/hd2d/">HD-2D Miniature Diorama</a></b> · 8 steps<br>
       <sub>Pixel normal maps, 12 HDR point lights, bloom &amp; tilt-shift Scheimpflug bokeh.</sub><br>
-      <sub><a href="./docs/effects/hd2d/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/hd2d/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7711884660711738657">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/splats/"><img src="./docs/thumbs/splats.jpg" width="260" alt="Pixel-Art Gaussian Splats"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/splats/">Pixel-Art Gaussian Splats</a></b> · 5 steps<br>
       <sub>3D Gaussian surfels snapped to a pixel grid with 24-color palette voting &amp; 1 px ink.</sub><br>
-      <sub><a href="./docs/effects/splats/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/_XPeSD0esb8">Short ↗</a></sub>
+      <sub><a href="./docs/effects/splats/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/_XPeSD0esb8">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7709665353000881441">TikTok ↗</a></sub>
     </td>
   </tr>
   <tr>
@@ -221,7 +221,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/ascii/"><img src="./docs/thumbs/ascii.jpg" width="260" alt="3D World-Space ASCII & CRT"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/ascii/">3D World-Space ASCII</a></b> · 8 steps<br>
       <sub>42,000+ instanced 3D glyph billboards that stay razor-sharp even at 7.4× zoom.</sub><br>
-      <sub><a href="./docs/effects/ascii/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/ascii/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7711525290803072288">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/pixel3d/"><img src="./docs/thumbs/pixel3d.jpg" width="260" alt="Evolution of 3D Pixel Art"></a><br>
@@ -235,7 +235,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/dithering/"><img src="./docs/thumbs/dithering.jpg" width="260" alt="Evolution of Dithering"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/dithering/">Dithering &amp; 1-Bit Stippling</a></b> · 8 eras<br>
       <sub>Bayer matrices, Floyd–Steinberg, Atkinson, PS1 RGB555 &amp; surface-locked blue noise.</sub><br>
-      <sub><a href="./docs/effects/dithering/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/dithering/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712619170826865953">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/toon/"><img src="./docs/thumbs/toon.jpg" width="260" alt="Evolution of Toon & NPR Shading"></a><br>
@@ -247,7 +247,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/portals/"><img src="./docs/thumbs/portals.jpg" width="260" alt="Evolution of Portals & Impossible Spaces"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/portals/">Portals &amp; Impossible Spaces</a></b> · 8 eras<br>
       <sub>Build-engine sectors, recursive Portal corridors, non-Euclidean rooms &amp; Viewfinder 3D stamps.</sub><br>
-      <sub><a href="./docs/effects/portals/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/portals/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7714438263750036769">TikTok ↗</a></sub>
     </td>
   </tr>
   <tr>
@@ -255,13 +255,13 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/textures/"><img src="./docs/thumbs/textures.jpg" width="260" alt="Evolution of Texture Mapping"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/textures/">Texture Mapping</a></b> · 8 eras<br>
       <sub>PS1 affine warping, Voodoo bilinear, S3TC 4×4 blocks, 16× AF &amp; MegaTexture streaming.</sub><br>
-      <sub><a href="./docs/effects/textures/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/textures/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7713879529625849121">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/borderlands/"><img src="./docs/thumbs/borderlands.jpg" width="260" alt="Borderlands Graphic-Novel Wasteland"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/borderlands/">Borderlands Wasteland</a></b> · 4 steps<br>
       <sub>Flat cel, red Inverted Hull, 3×3 Sobel edges &amp; triplanar ink hatching on a desert outpost.</sub><br>
-      <sub><a href="./docs/effects/borderlands/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/borderlands/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7715941675767516449">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="middle">
       <sub><b>Want to compare two styles directly?</b> Open <a href="https://gamedevpl.github.io/fx-lab/styles/?step=14&left=voxel&split=1&cam=iso"><code>Voxel 3D | Game Boy</code></a> or <a href="https://gamedevpl.github.io/fx-lab/borderlands/?split=1"><code>Cel | Sobel + Ink</code></a> right in the browser.</sub>
@@ -283,13 +283,13 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <a href="https://gamedevpl.github.io/fx-lab/fur/"><img src="./docs/thumbs/fur.jpg" width="260" alt="Evolution of Fur"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/fur/">Evolution of Fur</a></b> · 8 eras<br>
       <sub>Shell texturing, Marschner scattering, 30K 3D strands &amp; click-to-pet wind dynamics.</sub><br>
-      <sub><a href="./docs/effects/fur/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/PtXzuqlUVnY">Short ↗</a></sub>
+      <sub><a href="./docs/effects/fur/">Code &amp; notes</a> · <a href="https://www.youtube.com/shorts/PtXzuqlUVnY">Short ↗</a> · <a href="https://www.tiktok.com/@plgamedev/video/7712240016486960417">TikTok ↗</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/destruction/"><img src="./docs/thumbs/destruction.jpg" width="260" alt="Evolution of Destruction & Fracturing"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/destruction/">Destruction &amp; Fracturing</a></b> · WebGPU<br>
       <sub>Blast one watchtower across 8 eras: gib swaps, Geo-Mod, Voronoi &amp; Teardown voxels.</sub><br>
-      <sub><a href="./docs/effects/destruction/">Code &amp; notes</a></sub>
+      <sub><a href="./docs/effects/destruction/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7714042487010053415">TikTok ↗</a></sub>
     </td>
   </tr>
   <tr>

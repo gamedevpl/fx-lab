@@ -4,7 +4,7 @@
 
 **At wide distance, 42,000+ 100% camera-facing 3D billboard glyphs (zero UV textures) optically blend into a dark gothic painting so your imagination fills in the rest—zoom in 7.4× and raw upright keyboard characters emerge with zero swim. Compare 2D filters vs true 3D World-Space ASCII at 60 FPS.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/ascii/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/ascii/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/ascii/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/ascii/?split=1) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7711525290803072288) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

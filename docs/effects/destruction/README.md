@@ -4,7 +4,7 @@
 
 **25 years of game destruction on WebGPU Compute (+ WebGL2 fallback): 1998 Half-Life gib swap, 2001 Geo-Mod CSG carving, 2003 Havok debris, 2008 pre-cut walls & DMM bending, 2009 Guerrilla stress collapse, live Voronoi fracture, 165K Teardown voxels & 8,192 GPU debris.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/destruction/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/destruction/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/destruction/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/destruction/?split=1) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7714042487010053415) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

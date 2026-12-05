@@ -4,7 +4,7 @@
 
 **31 years of turning 3D into crisp pixel art (noting the 1997–2017 gap): Comanche Voxel Space, DKC sprites, Blood voxels, Dead Cells, HD-2D, Obra Dinn 1-bit lock, A Short Hike & t3ssel8r texel-snapping.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/pixel3d/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/pixel3d/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/pixel3d/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/pixel3d/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

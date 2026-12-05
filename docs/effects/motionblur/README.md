@@ -4,7 +4,7 @@
 
 **34 years of real-time motion blur in RGBA16F WebGL2: 1990 accumulation & 2001 PS2 frame trails, 2007 Camera-Only nausea smear, 2007 per-object silhouette clipping, 2012 TileMax/NeighborMax, 2014 Soft-Z depth weighting, curved rotor arc blur & 2024 multi-sample reconstruction.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/motionblur/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/motionblur/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/motionblur/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/motionblur/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

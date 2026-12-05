@@ -850,9 +850,21 @@ function updateCard() {
     : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : (isMetaballs ? u.metaballsClickHint : (isBorderlands ? u.borderlandsClickHint : u.dragHint)))))))))))))))))))))))))))))));
   const isChannelOnly = !currentEffect.videoLabelKey || currentEffect.videoLabelKey === "channelLink";
   const linkLabel = u[currentEffect.videoLabelKey] || u.channelLink;
-  const linkPrefix = isChannelOnly ? (u.channelPrefix || u.videoPrefix) : u.videoPrefix;
+  const hasShort = !isChannelOnly && Boolean(currentEffect.videoUrl);
+  const hasTikTok = Boolean(currentEffect.tiktokUrl);
   const filmLine = $("filmLine");
-  filmLine.innerHTML = `<span>${linkPrefix} <a href="${currentEffect.videoUrl}" target="_blank" rel="noopener">${linkLabel}</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
+  if (hasShort && hasTikTok) {
+    const watchLbl = lang === "pl" ? "Zobacz:" : "Watch:";
+    filmLine.innerHTML = `<span>${watchLbl} <a href="${currentEffect.videoUrl}" target="_blank" rel="noopener">YouTube Short ↗</a> · <a href="${currentEffect.tiktokUrl}" target="_blank" rel="noopener">TikTok ↗</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
+  } else if (hasShort) {
+    filmLine.innerHTML = `<span>${u.videoPrefix} <a href="${currentEffect.videoUrl}" target="_blank" rel="noopener">${linkLabel}</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
+  } else if (hasTikTok) {
+    const watchLbl = lang === "pl" ? "Zobacz:" : "Watch:";
+    filmLine.innerHTML = `<span>${watchLbl} <a href="${currentEffect.tiktokUrl}" target="_blank" rel="noopener">TikTok ↗</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
+  } else {
+    const linkPrefix = u.channelPrefix || u.videoPrefix;
+    filmLine.innerHTML = `<span>${linkPrefix} <a href="${currentEffect.videoUrl}" target="_blank" rel="noopener">${linkLabel}</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
+  }
   $("moreFxBtn")?.addEventListener("click", () => setCatalogOpen(true));
 
   updateAudioControls();

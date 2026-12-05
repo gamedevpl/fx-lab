@@ -4,7 +4,7 @@
 
 **Depth of Field & Bokeh from Potmesil (1981) to 2024 in RGBA16F HDR WebGL2: pinhole camera, 2001 Gaussian halo bleed, 2004 depth-aware gather, 2007 Crysis layered near/far field, 2011 6-blade hexagonal bokeh, 2018 UE 4.20 Diaphragm DoF, cat's-eye vignetting & anamorphic LoCA.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/dof/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/dof/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/dof/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/dof/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

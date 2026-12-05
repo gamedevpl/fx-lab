@@ -4,7 +4,7 @@
 
 **Forty years of game fire: 1985 palette cycling, live PSX Doom cellular fire, 6-way HDR flipbooks, volumetric raymarching and live 3D Navier–Stokes.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/fire/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/fire/?split=1) · [Watch Short ↗](https://www.youtube.com/shorts/KbYwPNdl8Hs) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/fire/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/fire/?split=1) · [YouTube Short ↗](https://www.youtube.com/shorts/KbYwPNdl8Hs) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7711149996392877344) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

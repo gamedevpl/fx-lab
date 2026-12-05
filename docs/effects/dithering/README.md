@@ -4,7 +4,7 @@
 
 **53 years of faking smooth light with tiny bit depths on a spinning ringed gas giant: 1-bit threshold, 1973 Bayer matrix, live CPU Floyd–Steinberg & 1984 Mac Atkinson error diffusion, Mega Drive screen-door stipple + CRT blend, PS1 15-bit RGB555 hardware dither, Ulichney blue noise, Obra Dinn sphere-lock & 2026 surface-anchored 3D stippling.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/dithering/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/dithering/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/dithering/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/dithering/?split=1) · [TikTok ↗](https://www.tiktok.com/@plgamedev/video/7712619170826865953) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

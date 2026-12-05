@@ -4,7 +4,7 @@
 
 **22 years of HDR tone mapping in real RGBA16F WebGL2: LDR clamping, Reinhard, Far Cry / HL2 bloom, Uncharted 2, ACES, GT Uchimura, AgX & Khronos PBR Neutral.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/tonemapping/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/tonemapping/?split=1) · [All 34 FX Lab effects](../../../README.md)
+[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/tonemapping/) · [Split-Screen Compare ↗](https://gamedevpl.github.io/fx-lab/tonemapping/?split=1) · [All 36 FX Lab effects](../../../README.md)
 
 <br>
 

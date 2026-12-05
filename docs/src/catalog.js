@@ -226,6 +226,7 @@ export const EFFECTS = [
     tags: ["EWA 3DGS", "2× SSAA", "Bayer 4×4", "Depth Edge"],
     videoUrl: "https://www.youtube.com/shorts/_XPeSD0esb8",
     videoLabelKey: "shortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7709665353000881441",
     steps: [
       {
         id: "S1",
@@ -338,6 +339,7 @@ export const EFFECTS = [
     tags: ["1985 CLUT", "PSX Doom", "6-Way HDR", "Navier–Stokes"],
     videoUrl: "https://www.youtube.com/shorts/KbYwPNdl8Hs",
     videoLabelKey: "fireShortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7711149996392877344",
     steps: [
       {
         id: "F1",
@@ -500,6 +502,7 @@ export const EFFECTS = [
     tags: ["Beer–Lambert", "Fresnel", "Caustics", "128×128 PDE"],
     videoUrl: "https://www.youtube.com/shorts/x3HO4xdl5Zs",
     videoLabelKey: "waterShortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7710763639422209313",
     steps: [
       {
         id: "W1",
@@ -660,6 +663,7 @@ export const EFFECTS = [
     tags: ["Shadow Map", "PCF / PCSS", "Ray-Traced", "Stained Glass GI"],
     videoUrl: "https://www.youtube.com/shorts/AaOwo3sHVRk",
     videoLabelKey: "shadowsShortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7710043977747107105",
     steps: [
       {
         id: "SH1",
@@ -987,6 +991,7 @@ export const EFFECTS = [
     tags: ["Shell Texturing", "Kajiya–Kay", "Marschner Rim", "30K 3D Strands"],
     videoUrl: "https://www.youtube.com/shorts/PtXzuqlUVnY",
     videoLabelKey: "furShortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712240016486960417",
     steps: [
       {
         id: "FU1",
@@ -1310,6 +1315,7 @@ export const EFFECTS = [
     tags: ["Rayleigh + Mie", "64³ Perlin–Worley", "Silver Lining", "God-Rays"],
     videoUrl: "https://www.youtube.com/shorts/ms-mbMSgG9A",
     videoLabelKey: "cloudsShortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7710384145435790625",
     steps: [
       {
         id: "CL1",
@@ -1797,7 +1803,7 @@ export const EFFECTS = [
     summaryEn: "Thirty years of Non-Photorealistic Rendering on one stylized Ronin-Sentinel: 1996 Decaudin cartoon edges, 1998 Gooch warm-to-cool, 2000 inverted hull cel games, 2002 Wind Waker ramps, 2009 Borderlands Sobel + hatching, 2014 Guilty Gear Xrd edited normals & UV lines, 2018 Spider-Verse halftone & 1s/2s, and 2026 Anisotropic Kuwahara brushstrokes.",
     summaryPl: "30 lat renderingu niefotorealistycznego (NPR) na figurce Ronina-Strażnika: praca Decaudina 1996, model Goocha 1998, era gier cel-shaded 2000 z inverted hull, styl Wind Waker 2002, Sobel i kreskowanie jak w Borderlands 2009, edytowane normalne i linie UV z Guilty Gear Xrd 2014, halftone i animacja na 1/2 ze Spider-Verse 2018 oraz malarski filtr Kuwahary 2026.",
     tags: ["Inverted Hull", "GG Xrd Normals", "Ben-Day Halftone", "Anisotropic Kuwahara"],
-    videoUrl: "https://www.youtube.com/shorts/jityemaHGLc",
+    videoUrl: "https://www.youtube.com/shorts/VUr3auxm0PE",
     videoLabelKey: "toonShortLink",
     steps: [
       {
@@ -1960,7 +1966,7 @@ export const EFFECTS = [
     summaryEn: "Thirty-six years of anti-aliasing with a live 4× pixel loupe: 1990 Haeberli & Akeley SSAA, 1993 hardware MSAA, 2011 Lottes FXAA, 2012 Jimenez SMAA, 2010–13 Early TAA ghosting, 2014 Karis YCoCg clipping, Toksvig/Kaplanyan Specular AA, and FSR 2 / TSR 50%-axis (25% pixels) temporal upscaling.",
     summaryPl: "36 lat anti-aliasingu z interaktywną lupą 4×: SSAA (Haeberli & Akeley 1990), sprzętowe MSAA (1993), FXAA (Lottes 2011), SMAA (Jimenez 2012), wczesne TAA i ghosting (2010–13), YCoCg clipping (Lottes/Malan/Karis 2014), Specular AA (Toksvig/Kaplanyan) oraz upscaling 50% na oś (25% pikseli, FSR 2 / TSR).",
     tags: ["4× Loupe", "FXAA / SMAA", "TAA YCoCg Clip", "25% px Upscale"],
-    videoUrl: "https://www.youtube.com/shorts/UizNrqtLYAs",
+    videoUrl: "https://www.youtube.com/shorts/hnnVMtLBR6E",
     videoLabelKey: "aaShortLink",
     steps: [
       {
@@ -2129,8 +2135,9 @@ export const EFFECTS = [
     summaryEn: "Fifty years of reflections on one rain-slicked neon courtyard: 1976 Blinn & Newell equirectangular maps, 1996 planar mirrors, 1999 hardware cubemaps, 2011 Crysis 2 SSR artifacts, 2012 parallax-corrected cubemaps, 2013 Karis Split-Sum IBL, 2018 Battlefield V DXR RT, and UE5 Lumen / Cyberpunk RT Overdrive multi-bounce glossy reflections.",
     summaryPl: "50 lat odbić na jednym mokrym neonowym dziedzińcu: mapy equirectangular (Blinn & Newell 1976), lustra planarne (1996), sprzętowe cubemapy (1999), artefakty SSR (Crysis 2 2011), cubemapy z korekcją paralaksy (2012), Split-Sum IBL (Karis 2013), DXR RT (Battlefield V 2018) oraz wielokrotne odbicia (Lumen / Cyberpunk RT Overdrive).",
     tags: ["Crysis 2 SSR", "Parallax Cube", "DXR RT", "Lumen Multi-Bounce"],
-    videoUrl: "https://www.youtube.com/shorts/ySQLiscu4U4",
+    videoUrl: "https://www.youtube.com/shorts/iRFyw8zfq6U",
     videoLabelKey: "reflectionsShortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7715190995838700833",
     steps: [
       {
         id: "R1",
@@ -2295,7 +2302,7 @@ export const EFFECTS = [
     summaryEn: "Forty-eight years of turning flat low-poly stone into jagged 3D silhouettes: 1978 Blinn Bump Mapping, 1998 Normal Mapping, 2001 Kaneko Parallax, 2005 Policarpo Relief, 2006 Tatarchuk POM, 2009 DX11 Programmable Tessellation, 2018–20 Turing / DX12 Meshlets, and 2022–26 Virtualized Micropolygons (emulated via dense vertex displacement in WebGL2).",
     summaryPl: "48 lat zamieniania płaskiego walca w prawdziwą 3D kamienną kolumnę: Bump Mapping (Blinn 1978), Normal Mapping (1998), Parallax (Kaneko 2001), Relief (Policarpo 2005), POM z samocieniowaniem (Tatarchuk 2006), programowalna teselacja DX11 (2009), Meshlety (Turing 2018 / DX12 Ultimate 2020) i wirtualne mikropoligony w stylu UE5 Nanite (emulowane gęstym displacementem w WebGL2).",
     tags: ["POM Shadows", "DX11 Tessellation", "Meshlets", "Nanite Style"],
-    videoUrl: "https://www.youtube.com/shorts/22nWrL2uBKc",
+    videoUrl: "https://www.youtube.com/shorts/H2Bv5oweAuY",
     videoLabelKey: "surfaceShortLink",
     steps: [
       {
@@ -2462,7 +2469,7 @@ export const EFFECTS = [
     summaryEn: "Nearly 30 years of fog and volumetric god rays inside one gothic clockwork hall: 1997 Turok / Silent Hill depth fog, 2002 Hoffman & Preetham aerial perspective, 2004 pre-screen-space shadow slices, 2007 Mitchell GPU Gems 3 screen-space rays (fading when you look away), 2009 Tóth & Umenhoffer interleaved 3D raymarching, 2014 Wronski froxel fog, 2015 Hillaire / Frostbite heterogeneous mist & local lights, and 2020–26 Hillaire EGSR multi-scattering with stained-glass sunbeams.",
     summaryPl: "Prawie 30 lat mgły i snopów światła w jednej gotyckiej hali z kołem zębatym: mgła głębi (Turok '97 / Silent Hill '99), Hoffman & Preetham (2002), plastry cieni 3D (2004), Screen-Space God Rays (Mitchell GPU Gems 3, 2007 — wygasają po odwróceniu wzroku!), raymarching 3D z interleaved sampling (Tóth & Umenhoffer 2009), Froxel Fog (Wronski 2014), heterogeniczna mgła i lokalne światła (Hillaire / Frostbite 2015) oraz multi-scattering (Hillaire EGSR 2020) z kolorowym witrażem.",
     tags: ["GPU Gems 3", "Froxel Fog", "Frostbite 2015", "Stained Glass"],
-    videoUrl: "https://www.youtube.com/shorts/7DkkkWPEO8A",
+    videoUrl: "https://www.youtube.com/shorts/AAbbC9G6l3U",
     videoLabelKey: "fogShortLink",
     steps: [
       {
@@ -2625,8 +2632,8 @@ export const EFFECTS = [
     summaryEn: "30 years of indirect light in real-time WebGPU Compute (with automatic WebGL2 fallback): 1996 Quake baked lightmaps (frozen when the lamp moves), 1998–2004 irradiance probes (thin-wall light leaking), 2007 Crysis SSAO (occlusion, not GI), 2009 Ritschel SSDO/SSGI (vanishes when looking away), 2011 Crassin 3D Voxel Cone Tracing, 2019 DDGI Chebyshev probes, 2022 UE5 Lumen-style software SDF GI, and 2023–26 Sannikov Radiance Cascades.",
     summaryPl: "30 lat światła odbitego w WebGPU Compute (z automatycznym fallbackiem WebGL2): lightmapy z Quake'a (1996 — zamrożone po ruchu lampy), sondy irradiance (1998–2004 — przeciek przez cienką ścianę), SSAO (Crysis 2007 — samo zasłanianie, nie GI), SSDO/SSGI (Ritschel 2009 — znika po odwróceniu wzroku), Voxel Cone Tracing 3D (Crassin 2011), DDGI z widocznością Czebyszewa (2019), programowe SDF GI w stylu UE5 Lumen (2022) oraz Radiance Cascades (Sannikov 2023–26).",
     tags: ["WebGPU Compute", "Radiance Cascades", "DDGI", "Voxel Cones"],
-    videoUrl: "https://www.youtube.com/shorts/JnQ5xxRjIkE",
-    videoLabelKey: "giShortLink",
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
     steps: [
       {
         id: "GI1",
@@ -2793,8 +2800,9 @@ export const EFFECTS = [
     summaryEn: "32 years of real-time texture mapping on one oblique corridor: 1994 PS1 affine warping & GTE vertex snapping, 1996 Quake 16-pixel spans, 1996 3dfx Voodoo bilinear shimmer, 1996 mipmapping & trilinear (Williams '83), 1998 S3TC/DXT1 4×4 blocks, 2001 16× Anisotropic Filtering (GeForce 3 vs angle-dependent Radeon 8500), 2011 RAGE MegaTexture pop-in, and 2020–26 DX12 Sampler Feedback streaming.",
     summaryPl: "32 lata mapowania tekstur na jednym ukośnym korytarzu: 1994 PS1 affine warping i drganie wierzchołków, 1996 Quake (podział co 16 px), 1996 3dfx Voodoo bilinear, 1996 mipmapping i trilinear (Williams '83), 1998 kompresja S3TC/DXT1 4×4, 2001 anizotropowe 16× (GeForce 3 vs kątowy Radeon 8500), 2011 MegaTexture z pop-inem kafelków (RAGE) i 2020–26 DX12 Sampler Feedback.",
     tags: ["PS1 Affine", "16× Anisotropic", "S3TC 4×4", "Sampler Feedback"],
-    videoUrl: "https://www.youtube.com/shorts/X13_VuMJKmA",
-    videoLabelKey: "texturesShortLink",
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7713879529625849121",
     steps: [
       {
         id: "TX1",
@@ -2958,8 +2966,9 @@ export const EFFECTS = [
     summaryEn: "30 years of non-Euclidean game geometry live in WebGL2 SDF ray-teleportation: 1994 Marathon overlapping rooms, 1996 Build/Duke3D overlapping sectors & portal mirrors, 2006 Prey fixed 3D portals, 2007 Portal recursive Blue↔Orange infinite corridors, 2013 Antichamber look-away shifting rooms, 2018 CodeParade 2m-outside / 22m-inside tunnel, 2022 Portal with RTX light & shadows through portals, and 2023 Viewfinder photo-to-3D geometry.",
     summaryPl: "30 lat geometrii nieeuklidesowej na żywo w WebGL2: 1994 nakładające się pokoje (Marathon), 1996 sektory i lustra (Build / Duke Nukem 3D), 2006 stałe portale 3D (Prey), 2007 rekurencyjne portale (Portal), 2013 zmieniające się pokoje (Antichamber), 2018 tunel większy w środku (CodeParade), 2022 światło i cienie przez portale (Portal RTX) i 2023 zdjęcie stające się 3D (Viewfinder).",
     tags: ["Recursive Portals", "Bigger Inside", "Portal RTX", "Viewfinder 3D"],
-    videoUrl: "https://www.youtube.com/shorts/luQ7DI7gWmg",
-    videoLabelKey: "portalsShortLink",
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7714438263750036769",
     steps: [
       {
         id: "P1",
@@ -3121,8 +3130,8 @@ export const EFFECTS = [
     summaryEn: "22 years of HDR tone mapping in real RGBA16F WebGL2: LDR clamping, Reinhard, Far Cry / HL2 bloom, Uncharted 2, ACES, GT Uchimura, AgX & Khronos PBR Neutral.",
     summaryPl: "22 lata tone mappingu HDR w prawdziwym RGBA16F WebGL2: ucinanie LDR, Reinhard, bloom Far Cry / HL2, Uncharted 2, ACES, GT Uchimura, AgX i Khronos PBR Neutral.",
     tags: ["HDR RGBA16F", "ACES", "AgX", "PBR Neutral"],
-    videoUrl: "https://www.youtube.com/shorts/O_lfxUgcVkY",
-    videoLabelKey: "tonemappingShortLink",
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
     steps: [
       {
         id: "TM1",
@@ -3287,8 +3296,8 @@ export const EFFECTS = [
     summaryEn: "31 years of turning 3D into crisp pixel art (noting the 1997–2017 gap): Comanche Voxel Space, DKC sprites, Blood voxels, Dead Cells, HD-2D, Obra Dinn 1-bit lock, A Short Hike & t3ssel8r texel-snapping.",
     summaryPl: "31 lat zamieniania 3D w ostry pixel art (z uczciwą przerwą 1997–2017): Voxel Space Comanche, DKC, woksele Blood, Dead Cells, HD-2D, 1-bit Obra Dinn, A Short Hike i texel-snapping t3ssel8r.",
     tags: ["Texel Snap", "Obra Dinn", "HD-2D", "4× Loupe"],
-    videoUrl: "https://www.youtube.com/shorts/BQ37q7o_rtM",
-    videoLabelKey: "pixel3dShortLink",
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
     steps: [
       {
         id: "PX1",
@@ -4279,6 +4288,7 @@ export const EFFECTS = [
     tags: ["WebGPU Compute", "CSG / Voronoi", "Stress Graph", "165K Voxels"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7714042487010053415",
     steps: [
       {
         id: "DS1",
@@ -4611,6 +4621,7 @@ export const EFFECTS = [
     tags: ["3D Billboard Glyphs", "World-Space Grid", "Zero Screen Swim", "CRT Halation"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7711525290803072288",
     steps: [
       {
         id: "AS1",
@@ -4775,6 +4786,7 @@ export const EFFECTS = [
     tags: ["HD-2D", "Tilt-Shift", "Pixel Normals", "Front Mist"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7711884660711738657",
     steps: [
       {
         id: "HD1",
@@ -4940,6 +4952,7 @@ export const EFFECTS = [
     tags: ["1-Bit Stippling", "Bayer & Atkinson", "PS1 RGB555", "Blue Noise 3D"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7712619170826865953",
     steps: [
       {
         id: "D1",
@@ -5346,6 +5359,7 @@ export const EFFECTS = [
     tags: ["LTC Area Light", "Textured Light", "Volumetrics", "HDR Bloom"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7713502669821840679",
     steps: [
       {
         id: "N1",
@@ -5459,6 +5473,7 @@ export const EFFECTS = [
     tags: ["28 Art Styles", "XorDev Triangle", "PS1 / Voxel / Cel", "A|B Split"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7715412272302017831",
     steps: ART_STYLES.map((st, idx) => ({
       id: st.id,
       era: st.era,
@@ -5498,6 +5513,7 @@ export const EFFECTS = [
     tags: ["1982 Blinn", "Polygon Mesh", "SDF smin", "2D Gooey"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7715765387010346279",
     steps: [
       {
         id: "M1",
@@ -5682,6 +5698,7 @@ export const EFFECTS = [
     tags: ["Inverted Hull", "3×3 Sobel", "Triplanar Ink", "Graphic-Novel"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7715941675767516449",
     steps: [
       {
         id: "B1",
