@@ -225,6 +225,7 @@ uniform vec3 uCamPos;
 uniform float uAnimTime;
 
 out vec3 vWorldPos;
+out vec3 vObjPos;
 out vec3 vNorm;
 out vec3 vEditNorm;
 out vec2 vUv;
@@ -239,6 +240,7 @@ void main() {
   vec3 p = aPos, n = aNorm, en = aEditNorm;
   animateDiorama(p, n, en, aUv, aMeta.w, uAnimTime);
   vWorldPos = p;
+  vObjPos = aPos;
   vNorm = normalize(n);
   vEditNorm = normalize(en);
   vUv = aUv;
@@ -255,6 +257,7 @@ precision highp float;
 precision highp int;
 
 in vec3 vWorldPos;
+in vec3 vObjPos;
 in vec3 vNorm;
 in vec3 vEditNorm;
 in vec2 vUv;
@@ -292,6 +295,75 @@ float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
   p += dot(p, p + 19.19);
   return fract(p.x * p.y);
+}
+
+float vnoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+float fbm2(vec2 p) {
+  return 0.58 * vnoise2(p) + 0.28 * vnoise2(p * 2.13 + vec2(5.2, 1.3)) + 0.14 * vnoise2(p * 4.37 - vec2(2.7, 4.1));
+}
+
+// Surface-anchored Borderlands hand-inked strokes on one 2D projection plane (crisp jet-black comic nib, zero gray smudge!)
+float evalInkPlane(vec2 p, float shadowMask, float deepMask, float termBand, float wearMask) {
+  // Rotate into form-following diagonal ink coordinates + organic hand-nib wobble
+  vec2 d1 = vec2(p.x * 0.78 + p.y * 0.62, -p.x * 0.62 + p.y * 0.78);
+  vec2 d2 = vec2(p.x * 0.58 - p.y * 0.81,  p.x * 0.81 + p.y * 0.58);
+  float wob1 = (fbm2(d1 * 3.2) - 0.5) * 0.36;
+  float wob2 = (fbm2(d2 * 3.5 + vec2(7.1, 3.3)) - 0.5) * 0.36;
+
+  // 1. Primary short hand-inked hatch clusters (dense in shadow, crevices & right along the shadow terminator!)
+  float f1 = 11.8;
+  float u1 = d1.x * f1 + wob1 * 2.8;
+  float fw1 = clamp(fwidth(u1) * 1.15, 0.03, 0.28);
+  float dist1 = abs(fract(u1) - 0.5);
+  float id1 = floor(u1);
+  // Patchy cluster & per-stroke length variation so marks read as short irregular hand-inked ticks (3-6 strokes)
+  float burst1 = vnoise2(vec2(d1.x * 1.85, d1.y * 4.8 + hash21(vec2(id1, 3.0)) * 2.4));
+  float sCov1 = clamp(shadowMask + termBand * 0.65, 0.0, 1.0);
+  float strokeActive1 = smoothstep(0.62 - sCov1 * 0.48, 0.74 - sCov1 * 0.46, burst1) * smoothstep(0.08, 0.30, sCov1);
+  float w1 = mix(0.055, 0.16, sCov1) * (0.72 + 0.28 * hash21(vec2(id1, 9.1)));
+  float stroke1 = (1.0 - smoothstep(w1 - fw1, w1 + fw1, dist1)) * strokeActive1;
+
+  // 2. Secondary cross-hatch scribble tucked ONLY into deep shadows & tight occluded folds
+  float f2 = 13.8;
+  float u2 = d2.x * f2 + wob2 * 3.0;
+  float fw2 = clamp(fwidth(u2) * 1.15, 0.03, 0.28);
+  float dist2 = abs(fract(u2) - 0.5);
+  float id2 = floor(u2);
+  float burst2 = vnoise2(vec2(d2.x * 2.1 + 4.1, d2.y * 5.2 + hash21(vec2(id2, 5.0)) * 2.1));
+  float strokeActive2 = smoothstep(0.62 - deepMask * 0.50, 0.74 - deepMask * 0.46, burst2) * step(0.12, deepMask);
+  float w2 = mix(0.05, 0.14, deepMask);
+  float stroke2 = (1.0 - smoothstep(w2 - fw2, w2 + fw2, dist2)) * strokeActive2;
+
+  // 3. Sparse sharp wear ticks & metal scuffs on lit armor/stone (clean breathing room on big lit planes!)
+  float f3 = 8.4;
+  float u3 = d1.y * f3 + wob2 * 2.4;
+  float fw3 = clamp(fwidth(u3) * 1.15, 0.03, 0.28);
+  float scuffPatch = smoothstep(0.77, 0.87, fbm2(p * 4.4 + vec2(11.3, 4.7)));
+  float scuff = (1.0 - smoothstep(0.048 - fw3 * 0.5, 0.048 + fw3, abs(fract(u3) - 0.5))) * scuffPatch * wearMask;
+
+  return clamp(max(max(stroke1, stroke2), scuff * 0.90), 0.0, 1.0);
+}
+
+// Triplanar surface-anchored ink using dominant-axis crisp selection (preserves razor-sharp black nib lines!)
+float evalBorderlandsSurfaceInk(vec3 objP, vec3 N, float shadowMask, float deepMask, float termBand, float wearMask) {
+  vec3 w = pow(abs(N), vec3(6.0));
+  w /= max(w.x + w.y + w.z, 1e-4);
+  float ix = evalInkPlane(objP.zy, shadowMask, deepMask, termBand, wearMask);
+  float iy = evalInkPlane(objP.xz, shadowMask, deepMask, termBand, wearMask);
+  float iz = evalInkPlane(objP.xy, shadowMask, deepMask, termBand, wearMask);
+  float blended = ix * w.x + iy * w.y + iz * w.z;
+  // Crisp ink-threshold snap so every stroke lands as bold graphic-novel black ink, never muddy gray
+  return smoothstep(0.24, 0.52, blended);
 }
 
 void main() {
@@ -364,21 +436,48 @@ void main() {
     col += vec3(0.12, 0.22, 0.28) * pow(1.0 - ndv, 3.0) * (1.0 - lit);
     shadeTone = lit;
   } else if (uStage == 4) {
-    // ERA 5 (2009): Borderlands Style — bold comic cel shading with painted grit & shadow contrast!
-    float val = ndl * (0.28 + 0.72 * sh);
-    float b1 = smoothstep(-0.08, 0.02, val);
-    float b2 = smoothstep(0.42, 0.50, val);
-    vec3 darkC = alb * vec3(0.38, 0.34, 0.36);
-    vec3 midC  = alb * vec3(0.86, 0.82, 0.76);
-    vec3 hiC   = alb * vec3(1.12, 1.06, 0.96);
-    col = mix(darkC, midC, b1);
-    col = mix(col, hiC, b2);
-    // Subtle hand-painted texture grain + edge bevel scratches along UV seams
-    float grain = hash21(floor(vUv * 42.0)) * 0.08 - 0.04;
-    col *= (1.0 + grain);
-    col = mix(col, vec3(0.08, 0.07, 0.09), innerLine * 0.65);
-    col += vec3(0.28) * smoothstep(0.90, 0.93, ndh) * b2;
-    shadeTone = clamp(val * 0.5 + 0.5, 0.0, 1.0);
+    // ERA 5 (2009): Borderlands Graphic-Novel Style — modeled 3D volume with snappy shadow terminator,
+    // surface-anchored hand-inked hatching & wear ticks (zero screen-space swimming!), plus crisp comic specular ticks!
+    float wrapVol = clamp(ndl * 0.58 + 0.42, 0.0, 1.0);
+    float rawLit = ndl * (0.28 + 0.72 * sh) * mix(0.64, 1.0, ilmAO);
+    // Graphic-novel terminator: readable poster-like shadow masses while keeping subtle modeled volume underneath
+    float term = smoothstep(-0.08, 0.14, rawLit);
+    float hiBand = smoothstep(0.46, 0.62, rawLit);
+
+    // Subtle hand-painted brush patina & weathered grime in object space
+    float paintVar = (fbm2(vObjPos.xy * 6.5 + vObjPos.z * 4.8) - 0.5) * 0.14;
+    float dirtCrease = (1.0 - ilmAO) * 0.32;
+    vec3 paintedAlb = alb * (1.0 + vec3(paintVar * 1.05, paintVar * 0.92, paintVar * 0.78));
+    // Slight warm desert-ochre bounce patina on lit surfaces, cool-warm charcoal-slate in deep shade
+    vec3 shadowMass = paintedAlb * vec3(0.40, 0.37, 0.42) * mix(0.72, 1.0, ilmAO) * (0.82 + 0.24 * wrapVol);
+    vec3 litMass = paintedAlb * mix(vec3(0.88, 0.85, 0.80), vec3(1.12, 1.06, 0.96), hiBand) * (0.86 + 0.20 * wrapVol);
+    col = mix(shadowMass, litMass, term);
+    // Gritty dark ochre grime tucked into tight folds & collar creases
+    col = mix(col, col * vec3(0.55, 0.48, 0.44), dirtCrease);
+
+    // Sharp, small graphic comic specular tick on metal / armor / helmet (NOT a broad blurry PBR hotspot!)
+    float specBreak = step(0.34, vnoise2(vObjPos.xy * 14.0 + vObjPos.z * 11.0));
+    float comicSpec = smoothstep(0.90, 0.945, ndh) * term * sh * (0.45 + 0.55 * specBreak);
+    col = mix(col, vec3(1.0, 0.97, 0.88), comicSpec * 0.72);
+
+    // Surface-anchored hand-inked hatch clusters (dense in shadow, crevices & shadow terminator; sparse scuffs on lit planes!)
+    float litMetric = clamp(rawLit * 0.55 + 0.45, 0.0, 1.0) * mix(0.65, 1.0, ilmAO);
+    float shadowMask = clamp(smoothstep(0.50, 0.14, litMetric) * 0.95 + (1.0 - ilmAO) * 0.85, 0.0, 1.0);
+    float deepMask = clamp(smoothstep(0.32, 0.08, litMetric) * (0.50 + 0.50 * (1.0 - ilmAO)), 0.0, 1.0);
+    // Extra short comic hatch ticks hugging the graphic shadow terminator edge!
+    float termBand = exp(-pow((rawLit - 0.02) / 0.11, 2.0)) * (0.50 + 0.45 * sh);
+    float wearMask = smoothstep(0.32, 0.82, litMetric) * 0.72;
+    float handInk = evalBorderlandsSurfaceInk(vObjPos, rawN, shadowMask, deepMask, termBand, wearMask);
+
+    // Crisp hand-inked interior panel lines / armor trim seams + folded crevice ink
+    float seamWob = 0.84 + 0.32 * vnoise2(vUv * 26.0);
+    float panelInk = smoothstep(0.16, 0.50, innerLine * seamWob);
+    // Subtle hand-inked armor plate seam breaks on chest/scarf in object space
+    float creasePool = smoothstep(0.64, 0.92, 1.0 - ilmAO) * 0.65;
+    float totalInk = clamp(max(max(handInk * 0.92, panelInk * 0.96), creasePool), 0.0, 1.0);
+    vec3 inkCol = vec3(0.038, 0.032, 0.036);
+    col = mix(col, inkCol, totalInk);
+    shadeTone = litMetric;
   } else if (uStage == 5) {
     // ERA 6 (2014): Guilty Gear Xrd (Motomura, GDC 2015) — artist-edited normals, ILM AO/Spec & UV inner ink lines!
     // ILM green channel hardcodes shadow threshold under chin & brow; sharp 2D anime cut!
@@ -598,6 +697,56 @@ float detectEdge(vec2 uv, float radius, bool useLeft) {
   return clamp(max(max(dEdge, nEdge), mJump * 0.85), 0.0, 1.0);
 }
 
+// Variable-weight hand-inked Sobel outline for Borderlands T5:
+// heavier on near outer silhouettes & shadowed undersides, crisper/thinner on internal detail, thinning with distance!
+float detectBorderlandsEdge(vec2 uv, float centerDepth, float tone, bool useLeft) {
+  vec4 cND = texture(uNormDepth, uv);
+  float cMat = texture(uAux, uv).g;
+  // Depth attenuation: bold up close, thinner & sparser with distance
+  float distScale = clamp(6.8 / max(centerDepth, 2.2), 0.46, 1.32);
+  // Subtle organic brush-pen pressure variation + heavier ink on shadowed undersides
+  float penVar = 0.88 + 0.24 * sin(uv.x * 47.0 + sin(uv.y * 31.0) * 1.7);
+  float underBoost = mix(1.22, 0.96, smoothstep(0.22, 0.62, tone));
+  vec2 tOuter = uTexel * (1.85 * distScale * penVar * underBoost);
+  vec2 tInner = uTexel * (1.02 * distScale * penVar);
+
+  // Outer silhouette & overlapping form contours (depth discontinuity)
+  float dMax = 0.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      vec2 suv = uv + vec2(float(dx), float(dy)) * tOuter;
+      if (uSplitX > 0.005 && uSplitX < 0.995 && ((suv.x < uSplitX) != useLeft)) continue;
+      vec4 sND = texture(uNormDepth, suv);
+      float w = (dx == 0 || dy == 0) ? 1.0 : 0.72;
+      float dRel = abs(cND.a - sND.a) / max(0.32, min(cND.a, sND.a) * 0.19);
+      dMax = max(dMax, dRel * w);
+    }
+  }
+
+  // Internal feature edges (normal creases + material plate breaks at crisper thinner weight)
+  float nMax = 0.0;
+  float mJump = 0.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      vec2 suv = uv + vec2(float(dx), float(dy)) * tInner;
+      if (uSplitX > 0.005 && uSplitX < 0.995 && ((suv.x < uSplitX) != useLeft)) continue;
+      vec4 sND = texture(uNormDepth, suv);
+      float sMat = texture(uAux, suv).g;
+      float w = (dx == 0 || dy == 0) ? 1.0 : 0.72;
+      if (cND.a < 50.0 && sND.a < 50.0) {
+        nMax = max(nMax, (1.0 - max(0.0, dot(normalize(cND.rgb), normalize(sND.rgb)))) * w);
+        if (abs(cMat - sMat) > 0.03) mJump = 1.0;
+      }
+    }
+  }
+
+  float outerInk = smoothstep(0.24, 0.56, dMax);
+  float innerInk = max(smoothstep(0.24, 0.52, nMax) * 0.90, mJump * 0.88);
+  return clamp(max(outerInk, innerInk), 0.0, 1.0);
+}
+
 // 8-Sector Anisotropic Kuwahara Filter (Kyprianidis, Kang & Dollner 2009)
 vec3 evalAnisotropicKuwahara(vec2 uv, bool useLeft) {
   vec3 ten = texture(uTensor, uv).rgb;
@@ -688,19 +837,10 @@ void main() {
     // 2002 Wind Waker Style: vibrant clean cel-shaded frames without heavy black borders
     col = pow(max(col, vec3(0.0)), vec3(0.95));
   } else if (st == 4) {
-    // 2009 Borderlands Style: thick Sobel depth+normal ink edges + bold diagonal comic cross-hatching!
-    float edge = detectEdge(vUv, 1.70, useLeft);
-    if (isObj) {
-      float sc = 720.0 / max(400.0, min(uRes.x, uRes.y));
-      vec2 pH = px * sc;
-      float h1 = abs(fract((pH.x + pH.y) * 0.095) - 0.5);
-      float h2 = abs(fract((pH.x - pH.y) * 0.095) - 0.5);
-      float line1 = (1.0 - smoothstep(0.09, 0.17, h1)) * smoothstep(0.72, 0.44, tone);
-      float line2 = (1.0 - smoothstep(0.09, 0.17, h2)) * smoothstep(0.45, 0.22, tone);
-      float hatch = clamp(max(line1, line2), 0.0, 1.0);
-      col = mix(col, vec3(0.06, 0.05, 0.07), hatch * 0.78);
-    }
-    col = mix(col, vec3(0.04, 0.04, 0.05), smoothstep(0.24, 0.62, edge));
+    // 2009 Borderlands Graphic-Novel Style: variable-weight depth-attenuated Sobel ink contour!
+    // (All hand-inked hatching & wear ticks live surface-anchored in SCENE_FS so zero marks swim during orbit!)
+    float edge = detectBorderlandsEdge(vUv, nd.a, tone, useLeft);
+    col = mix(col, vec3(0.042, 0.034, 0.040), smoothstep(0.18, 0.58, edge));
   } else if (st == 5) {
     // 2014 Guilty Gear Xrd: crisp hue-tinted contour (darkened surface color, not harsh pure black!)
     float edge = detectEdge(vUv, 1.10, useLeft);
