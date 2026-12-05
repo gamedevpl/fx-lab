@@ -102,7 +102,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/metaballs/"><img src="./docs/thumbs/metaballs.jpg" width="260" alt="Evolution of Metaballs & Implicit Surfaces"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/metaballs/">Metaballs &amp; Implicit Surfaces</a></b> · 8 eras<br>
-      <sub>1982 Blinn Gaussians, Wyvill kernels &amp; Marching Cubes to 90s LUT blobs, Quilez SDF <code>smin</code>, 2D Gooey &amp; GPU lava.</sub><br>
+      <sub>1982 Blinn Gaussians, Wyvill finite-radius kernels &amp; 6-tet polygonization to 90s 2D LUT blobs, analytic −∇F, Quilez SDF <code>smin</code>, 2D Gooey &amp; GPU lava.</sub><br>
       <sub><a href="./docs/effects/metaballs/">Code &amp; notes</a></sub>
     </td>
     <td colspan="2" align="center" valign="middle">

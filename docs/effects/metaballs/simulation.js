@@ -1,8 +1,8 @@
 // Evolution of Metaballs & Implicit Surfaces — CPU simulation & geometry generators:
 //  - 10 buoyant convection blobs inside a borosilicate lava-lamp chamber (with live drag attractor & swirl)
-//  - Watertight 3D cube-lattice isosurface extractor (Kuhn 6-tetrahedra per cube) emitting BOTH flat face
-//    normals (1987 Marching Cubes era) AND exact analytic field gradients -∇F/||∇F|| (2004 era)
-//  - Live 112x128 2D lookup-table field accumulator for the 1995-97 Demoscene era
+//  - Watertight 3D cube-lattice isosurface extractor (Kuhn 6-tetrahedra marching tetrahedra) emitting BOTH flat
+//    face normals AND exact analytic field gradients -∇F/||∇F|| on the same coarse polygon mesh
+//  - Live 112x128 2D lookup-table field accumulator for the period 1995-97 Demoscene trick
 
 export const BLOB_COUNT = 10;
 export const CHAMBER_R = 0.96;
@@ -22,7 +22,7 @@ export const DEMO_H = 128;
 function fract(x) { return x - Math.floor(x); }
 function hash1(n) { return fract(Math.sin(n * 127.1 + 311.7) * 43758.5453); }
 
-// Compact Wyvill/Nishimura polynomial kernel: f(r) = (1 - r^2/R^2)^3 for r < R, 0 outside
+// Wyvill & McPheeters (1986) compact cubic polynomial kernel: f(r) = (1 - r^2/R^2)^3 for r < R, 0 outside
 function wyvillKernel(d2, R2) {
   if (d2 >= R2) return 0.0;
   const u = 1.0 - d2 / R2;

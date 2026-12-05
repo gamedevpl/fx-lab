@@ -318,6 +318,7 @@ nav{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
 .card.is-collapsed .card-intro,
 .card.is-collapsed .kicker,
 .card.is-collapsed #stepNote,
+.card.is-collapsed .step-sources,
 .card.is-collapsed .hint,
 .card.is-collapsed .film,
 .card.is-collapsed #pauseBtn,
@@ -347,6 +348,9 @@ h2{margin:0 0 7px;font:bold clamp(21px,2.3vw,30px)/1.08 var(--sans);letter-spaci
 #actionBtn:hover{background:#375c57}
 #actionBtn[aria-pressed="true"]{background:var(--turquoise);color:var(--ink)}
 .hint{margin:10px 0 0;font:700 11px var(--pix);color:var(--muted);letter-spacing:.03em}
+.step-sources{margin:-4px 0 9px;font-size:12px;color:var(--muted);display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+.step-sources a{color:var(--mint);font-weight:600}
+.step-sources a:hover{text-decoration:underline}
 .film{margin:6px 0 0;font-size:13px;color:var(--muted);display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .film a{font-weight:700}
 .film-more{

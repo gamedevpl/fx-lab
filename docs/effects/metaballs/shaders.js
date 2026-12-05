@@ -1,6 +1,6 @@
 // Evolution of Metaballs & Implicit Surfaces — GLSL ES 3.00 shaders:
 //   STUDIO_FS       : Dark slate laboratory plinth, machined brass lava-lamp base/cap & 16-bit depth
-//   MC_VS / MC_FS   : Real rasterized cube-lattice isosurface mesh (Era 3 flat 1987 & Era 5 smooth -∇F 2004)
+//   MC_VS / MC_FS   : Real rasterized cube-lattice isosurface mesh (Stage 3 flat & Stage 5 analytic -∇F)
 //   GOOEY_SHAPES_FS : Independent 2D circles rendered before separable Gaussian blur (Era 7 2015 Gooey)
 //   METABALL_FS     : All 8 eras + live Split-Screen A|B + borosilicate glass shell & refractive lava/mercury
 //   BLUR_FS         : Separable Gaussian blur (shared by Era 7 Gooey filter & HDR bloom)
@@ -44,7 +44,7 @@ float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
   return length(pa - ba * h) - r;
 }
 
-// Quilez cubic/quadratic polynomial smooth min (2013)
+// Quilez quadratic polynomial smooth min (2013)
 float smin(float a, float b, float k) {
   float h = max(k - abs(a - b), 0.0) / max(k, 1e-4);
   return min(a, b) - h * h * k * 0.25;
@@ -266,7 +266,7 @@ in float vCamDist;
 uniform vec3  uCamPos;
 uniform vec2  uRes;
 uniform sampler2D uStudioDepth;
-uniform int   uLeftMode;    // 0 = 1987 flat Marching Cubes, 1 = 2004 smooth analytic -∇F chrome
+uniform int   uLeftMode;    // 0 = flat faceted polygon mesh, 1 = smooth analytic -∇F chrome
 uniform int   uRightMode;
 uniform float uSplitEnabled;
 uniform float uSplitPos;
@@ -313,7 +313,7 @@ void main() {
       col = mix(col, vec3(0.18, 0.96, 0.88), cellLine * 0.72);
     }
   } else {
-    // 2004 Analytic Field Gradients (-∇F / ||∇F||) on the EXACT same polygon mesh -> silky liquid chrome!
+    // Analytic Field Gradients (-∇F / ||∇F||) on the EXACT same coarse polygon mesh -> silky liquid chrome!
     vec3 N = normalize(vSmoothNorm);
     if (dot(N, V) < 0.0) N = -N;
     vec3 R = reflect(-V, N);
@@ -437,7 +437,7 @@ vec3 gradBlinn(vec3 p) {
   return l > 1e-5 ? (-g / l) : vec3(0.0, 1.0, 0.0);
 }
 
-// ---- Era 2 (1985-86): Nishimura / Wyvill compact polynomial (1 - r^2/R^2)^3, 0 outside R ----
+// ---- Era 2 (1985-86): Wyvill & McPheeters (1986) compact cubic polynomial (1 - r^2/R^2)^3, 0 outside R ----
 float fieldWyvill(vec3 p) {
   float sum = 0.0;
   for (int i = 0; i < BLOB_COUNT; i++) {
@@ -720,7 +720,7 @@ void main() {
         float ndl2 = max(0.0, dot(N, L2));
         float spec = pow(max(0.0, dot(N, normalize(L1 + V))), 44.0);
         float rim = pow(1.0 - max(0.0, dot(N, V)), 3.0);
-        // Yoichiro Kawaguchi / 1985 Osaka metallic pearlescent plastic aesthetic
+        // Pearlescent retro shaded soft-object material
         vec3 pearl = mix(vec3(0.24, 0.34, 0.78), vec3(0.92, 0.46, 0.32), smoothstep(-0.7, 0.9, N.y + 0.25 * sin(p.x * 3.0)));
         col = pearl * (0.22 + 0.82 * ndl1 + 0.30 * ndl2) + vec3(1.0, 0.95, 0.88) * spec * 0.68 + vec3(0.45, 0.82, 1.0) * rim * 0.35;
       }
@@ -752,7 +752,7 @@ void main() {
     applyGlassChamber(uCamPos, rd, studioD, col, bloom, 0.0);
   }
 
-  // ==================== ERA 3 (1987) & ERA 5 (2004): RASTERIZED ISOSURFACE MESH ====================
+  // ==================== STAGE 3 (1987) & STAGE 5 (-∇F): RASTERIZED ISOSURFACE MESH ====================
   else if (stage == 2 || stage == 4) {
     vec4 mCol = texture(uMeshColor, vUv);
     if (mCol.a > 0.5) {
@@ -848,25 +848,29 @@ void main() {
 
   // ==================== ERA 7 (2015): LUCAS BEBBER 2D GOOEY (BLUR + ALPHA THRESHOLD) ====================
   else if (stage == 6) {
-    vec4 gSample = texture(uGooeyTex, vUv);
-    bool rawBlur = (uSplitEnabled > 0.5 && uSplitMode == 7 && isLeft);
-    if (rawBlur) {
-      // Split LEFT: raw Gaussian-blurred 2D circles BEFORE alpha contrast thresholding!
-      col = mix(col, gSample.rgb / max(gSample.a, 0.001), clamp(gSample.a, 0.0, 1.0));
-    } else {
-      // Split RIGHT: feColorMatrix-style sharp alpha threshold snaps blurry halos into liquid bridges!
-      float a = smoothstep(0.38, 0.48, gSample.a);
-      if (a > 0.002) {
-        vec3 baseCol = gSample.rgb / max(gSample.a, 0.001);
-        // Crisp 2D liquid specular bevel from screen-space alpha derivative
-        vec2 ga = vec2(dFdx(gSample.a), dFdy(gSample.a));
-        float rim = smoothstep(0.48, 0.78, gSample.a);
-        float hi = clamp(dot(normalize(ga + vec2(1e-4)), normalize(vec2(-0.6, 0.8))), 0.0, 1.0);
-        vec3 goo = baseCol * (0.85 + 0.30 * rim) + vec3(1.0) * hi * (1.0 - rim) * 0.45;
-        col = mix(col, goo, a);
-        bloom += goo * a * 0.14;
+    // Only composite 2D Gooey inside the glass vessel silhouette so it stays framed behind the borosilicate glass!
+    if (tMax > tMin) {
+      vec4 gSample = texture(uGooeyTex, vUv);
+      bool rawBlur = (uSplitEnabled > 0.5 && uSplitMode == 7 && isLeft);
+      if (rawBlur) {
+        // Split LEFT: raw Gaussian-blurred 2D circles BEFORE alpha contrast thresholding!
+        col = mix(col, gSample.rgb / max(gSample.a, 0.001), clamp(gSample.a, 0.0, 1.0));
+      } else {
+        // Split RIGHT: feColorMatrix-style sharp alpha threshold snaps blurry halos into liquid bridges!
+        float a = smoothstep(0.38, 0.48, gSample.a);
+        if (a > 0.002) {
+          vec3 baseCol = gSample.rgb / max(gSample.a, 0.001);
+          // Crisp 2D liquid specular bevel from screen-space alpha derivative
+          vec2 ga = vec2(dFdx(gSample.a), dFdy(gSample.a));
+          float rim = smoothstep(0.48, 0.78, gSample.a);
+          float hi = clamp(dot(normalize(ga + vec2(1e-4)), normalize(vec2(-0.6, 0.8))), 0.0, 1.0);
+          vec3 goo = baseCol * (0.85 + 0.30 * rim) + vec3(1.0) * hi * (1.0 - rim) * 0.45;
+          col = mix(col, goo, a);
+          bloom += goo * a * 0.14;
+        }
       }
     }
+    applyGlassChamber(uCamPos, rd, studioD, col, bloom, 0.0);
   }
 
   // ==================== ERA 8 (2026): GPU REFRACTIVE LAVA & LIQUID MERCURY ====================

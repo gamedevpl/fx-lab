@@ -1,6 +1,6 @@
 // Evolution of Metaballs & Implicit Surfaces (1982–2026) — multi-pass WebGL2 renderer:
 //   Pass 1  : Studio laboratory plinth, brass lava-lamp base/cap & 16-bit depth (STUDIO_FS)
-//   Pass 2A : Real rasterized 3D cube-lattice isosurface mesh (Era 3 flat 1987 & Era 5 smooth -∇F 2004)
+//   Pass 2A : Real rasterized 3D cube-lattice isosurface mesh (Stage 3 flat & Stage 5 analytic -∇F)
 //   Pass 2B : Independent 2D projected circles + separable Gaussian blur (Era 7 2015 Gooey)
 //   Pass 2C : Unified 8-era implicit raycast / SDF smin / 2D LUT / glass & lava composite (METABALL_FS)
 //   Pass 3  : Quarter-res separable HDR bloom (BLUR_FS) + ACES filmic output (FINAL_FS)
@@ -32,7 +32,7 @@ function mulMat4(a, b) {
 }
 
 export function createMetaballsEffect(gl) {
-  const fmt = hdrFormat(gl);
+  let activeFmt = hdrFormat(gl);
   const [progStudio, progMc, progGooey, progMeta, progBlur, progFinal] = linkPrograms(gl, [
     [FULL_VS, STUDIO_FS],
     [MC_VS, MC_FS],
@@ -81,15 +81,21 @@ export function createMetaballsEffect(gl) {
   let texHdr = null, texBloom = null, fboMeta = null;
   let texBlurA = null, texBlurB = null, fboBlurA = null, fboBlurB = null;
 
-  function allocTargets(w, h) {
-    if (w === bufW && h === bufH) return;
+  function freeTargets() {
     for (const t of [texStudio, texStudioDepth, texMesh, texGooeyA, texGooeyB, texHdr, texBloom, texBlurA, texBlurB]) {
       if (t) gl.deleteTexture(t);
     }
-    if (rbMeshDepth) gl.deleteRenderbuffer(rbMeshDepth);
+    texStudio = texStudioDepth = texMesh = texGooeyA = texGooeyB = texHdr = texBloom = texBlurA = texBlurB = null;
+    if (rbMeshDepth) { gl.deleteRenderbuffer(rbMeshDepth); rbMeshDepth = null; }
     for (const f of [fboStudio, fboMesh, fboGooeyA, fboGooeyB, fboMeta, fboBlurA, fboBlurB]) {
       if (f) gl.deleteFramebuffer(f);
     }
+    fboStudio = fboMesh = fboGooeyA = fboGooeyB = fboMeta = fboBlurA = fboBlurB = null;
+    bufW = 0; bufH = 0;
+  }
+
+  function buildTargets(w, h, f) {
+    freeTargets();
     bufW = w; bufH = h;
     bw = Math.max(64, w >> 2);
     bh = Math.max(64, h >> 2);
@@ -97,16 +103,17 @@ export function createMetaballsEffect(gl) {
     gh = Math.max(128, h >> 1);
 
     // 1. Studio pedestal/cap + 16-bit depth
-    texStudio = makeTex2D(gl, w, h, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
+    texStudio = makeTex2D(gl, w, h, f.internalFmt, f.fmt, f.type, gl.LINEAR);
     texStudioDepth = makeTex2D(gl, w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
     fboStudio = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboStudio);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texStudio, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, texStudioDepth, 0);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    const okStudio = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 
-    // 2A. Rasterized Marching Cubes mesh FBO (with hardware depth buffer)
-    texMesh = makeTex2D(gl, w, h, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
+    // 2A. Rasterized Marching Tetrahedra mesh FBO (with hardware depth buffer)
+    texMesh = makeTex2D(gl, w, h, f.internalFmt, f.fmt, f.type, gl.LINEAR);
     rbMeshDepth = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, rbMeshDepth);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
@@ -114,6 +121,7 @@ export function createMetaballsEffect(gl) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboMesh);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texMesh, 0);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rbMeshDepth);
+    const okMesh = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 
     // 2B. Half-res 2D Gooey blur FBO pair (genuine Gaussian blur -> alpha threshold)
     texGooeyA = makeTex2D(gl, gw, gh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
@@ -126,24 +134,37 @@ export function createMetaballsEffect(gl) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texGooeyB, 0);
 
     // 2C. Full-res HDR + Bloom MRT
-    texHdr = makeTex2D(gl, w, h, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
-    texBloom = makeTex2D(gl, w, h, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
+    texHdr = makeTex2D(gl, w, h, f.internalFmt, f.fmt, f.type, gl.LINEAR);
+    texBloom = makeTex2D(gl, w, h, f.internalFmt, f.fmt, f.type, gl.LINEAR);
     fboMeta = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboMeta);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texHdr, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, texBloom, 0);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    const okMeta = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 
     // 3. Quarter-res bloom blur ping-pong
-    texBlurA = makeTex2D(gl, bw, bh, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
-    texBlurB = makeTex2D(gl, bw, bh, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
+    texBlurA = makeTex2D(gl, bw, bh, f.internalFmt, f.fmt, f.type, gl.LINEAR);
+    texBlurB = makeTex2D(gl, bw, bh, f.internalFmt, f.fmt, f.type, gl.LINEAR);
     fboBlurA = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlurA);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texBlurA, 0);
+    const okBlurA = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     fboBlurB = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlurB);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texBlurB, 0);
+    const okBlurB = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return okStudio && okMesh && okMeta && okBlurA && okBlurB;
+  }
+
+  function allocTargets(w, h) {
+    if (w === bufW && h === bufH) return;
+    if (!buildTargets(w, h, activeFmt) && activeFmt.internalFmt !== gl.RGBA8) {
+      // Safe fallback to RGBA8 if float/half-float MRT FBOs are unsupported on this driver
+      activeFmt = { internalFmt: gl.RGBA8, fmt: gl.RGBA, type: gl.UNSIGNED_BYTE };
+      buildTargets(w, h, activeFmt);
+    }
   }
 
   // Per-era contextual action toggles
@@ -152,7 +173,7 @@ export function createMetaballsEffect(gl) {
     shells: false,  // Era 2 (1985): finite-radius influence cutoff spheres R
     voxels: false,  // Era 3 (1987): Marching Cubes voxel lattice + wireframe
     palette: false, // Era 4 (1995): Chrome env-map vs retro plasma palette
-    wire: false,    // Era 5 (2004): reveal coarse triangles under smooth chrome
+    wire: false,    // Stage 5 (-∇F): reveal coarse triangles under smooth chrome
     carve: false,   // Era 6 (2013): Dreams-style smooth CSG cutter
     blur: false,    // Era 7 (2015): extra-wide gooey bridge blur radius
     mercury: false, // Era 8 (2026): Molten Lava vs Liquid Mercury
@@ -207,10 +228,28 @@ export function createMetaballsEffect(gl) {
       // Nothing destructive; keep blob physics flowing smoothly across all 8 eras!
     },
 
-    reset() {
+    onReset() {
       sim.reset();
       for (const k of Object.keys(toggles)) toggles[k] = false;
+      draggingBlob = false;
+      dragStart = null;
       lastUploadedMcTime = -999;
+      mcVertCount = 0;
+    },
+
+    reset() {
+      this.onReset();
+    },
+
+    dispose() {
+      freeTargets();
+      if (demoTex) gl.deleteTexture(demoTex);
+      if (mcBuf) gl.deleteBuffer(mcBuf);
+      if (mcVao) gl.deleteVertexArray(mcVao);
+      if (vaoFull) gl.deleteVertexArray(vaoFull);
+      for (const p of [progStudio, progMc, progGooey, progMeta, progBlur, progFinal]) {
+        if (p) gl.deleteProgram(p);
+      }
     },
 
     triggerAction(actionId) {
@@ -276,9 +315,9 @@ export function createMetaballsEffect(gl) {
 
     getTechBadge(stepIdx) {
       const tags = [
-        "EXP(-a·r²) · BLINN 1982",
-        "(1−r²/R²)³ · FINITE RADIUS",
-        "22×28×22 · FLAT TRIANGLES",
+        "EXP(−a·r²) · BLINN 1982",
+        "WYVILL (1−r²/R²)³ · FINITE R",
+        "22×28×22 · 6-TET MESH",
         "112×128 2D LUT · ENV-MAP",
         "SAME MESH · ANALYTIC −∇F",
         "SDF RAYMARCH · SMIN + CSG",
@@ -333,10 +372,10 @@ export function createMetaballsEffect(gl) {
       gl.bindVertexArray(vaoFull);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-      // ---- PASS 2A: RASTERIZED CUBE-LATTICE ISOSURFACE MESH (ERA 3 & ERA 5) ----
+      // ---- PASS 2A: RASTERIZED CUBE-LATTICE ISOSURFACE MESH (ERA 3 & ERA 5, CAPPED AT 30 HZ) ----
       const needMesh = (sL === 2 || sR === 2 || sL === 4 || sR === 4);
       if (needMesh) {
-        if (Math.abs(sim.time - lastUploadedMcTime) > 1e-5 || mcVertCount === 0) {
+        if (Math.abs(sim.time - lastUploadedMcTime) >= (1 / 30) - 1e-4 || mcVertCount === 0) {
           const mc = sim.extractIsosurface(0.54);
           mcVertCount = mc.vertexCount;
           lastUploadedMcTime = sim.time;

@@ -375,6 +375,7 @@ function resetCamera() {
   cam = { ...activeEngine.defaultCamera };
   userInteracted = false;
   if (typeof activeEngine.onReset === "function") activeEngine.onReset();
+  updateCard();
 }
 
 function syncUrl() {
@@ -785,6 +786,21 @@ function updateCard() {
   $("kicker").textContent = `${u.stepLabel(currentStepIdx, n)} · ${badge}`;
   $("stepTitle").textContent = lang === "pl" ? st.pl : st.en;
   $("stepNote").textContent = lang === "pl" ? st.notePl : st.noteEn;
+  let srcEl = $("stepSources");
+  if (!srcEl) {
+    srcEl = document.createElement("p");
+    srcEl.id = "stepSources";
+    srcEl.className = "step-sources";
+    $("stepNote").insertAdjacentElement("afterend", srcEl);
+  }
+  if (st.sources && st.sources.length) {
+    const lbl = lang === "pl" ? (st.sources.length > 1 ? "Źródła:" : "Źródło:") : (st.sources.length > 1 ? "Sources:" : "Source:");
+    srcEl.innerHTML = `<span>${lbl}</span>` + st.sources.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.label} ↗</a>`).join("<span>·</span>");
+    srcEl.hidden = false;
+  } else {
+    srcEl.hidden = true;
+    srcEl.innerHTML = "";
+  }
   $("count").textContent = `${String(currentStepIdx + 1).padStart(2, "0")} / ${String(n).padStart(2, "0")}`;
 
   const actBtn = $("actionBtn");
@@ -830,9 +846,11 @@ function updateCard() {
   $("hintLine").textContent = isWaterLive
     ? u.waterClickHint
     : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : (isMetaballs ? u.metaballsClickHint : u.dragHint))))))))))))))))))))))))))))));
+  const isChannelOnly = !currentEffect.videoLabelKey || currentEffect.videoLabelKey === "channelLink";
   const linkLabel = u[currentEffect.videoLabelKey] || u.channelLink;
+  const linkPrefix = isChannelOnly ? (u.channelPrefix || u.videoPrefix) : u.videoPrefix;
   const filmLine = $("filmLine");
-  filmLine.innerHTML = `<span>${u.videoPrefix} <a href="${currentEffect.videoUrl}" target="_blank" rel="noopener">${linkLabel}</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
+  filmLine.innerHTML = `<span>${linkPrefix} <a href="${currentEffect.videoUrl}" target="_blank" rel="noopener">${linkLabel}</a></span><span>·</span><button type="button" class="film-more" id="moreFxBtn">${u.moreEffects(EFFECTS.length)}</button>`;
   $("moreFxBtn")?.addEventListener("click", () => setCatalogOpen(true));
 
   updateAudioControls();
