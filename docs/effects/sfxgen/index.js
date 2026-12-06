@@ -23,16 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=17";
-import { playRetroSfx } from "./synth.js?v=17";
-import { createLayersEngine } from "./layers.js?v=17";
-import { createFoleyRenderer3D } from "./renderer3d.js?v=17";
+} from "./params.js?v=18";
+import { playRetroSfx } from "./synth.js?v=18";
+import { createLayersEngine } from "./layers.js?v=18";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=18";
 import {
   drawSubtleWaveRibbon,
   drawChargeAura,
   drawGestureOverlay,
   drawComboBadge,
-} from "./stage.js?v=17";
+} from "./stage.js?v=18";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -1497,17 +1497,17 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       ctx2d.restore();
     }
 
-    // Gesture swipe slash trail + particles + ripples
+    // Gesture swipe slash trail + particles (flat 2D ripple ONLY in 8-bit retro mode; 3-Layer mode uses true 3D scene-space acoustic waves!)
     drawGestureOverlay(ctx2d, gestureTrail, isRetro ? "#fbbf24" : cat.accent);
     for (const rp of ripples) {
+      if (!rp.pixel) continue;
       const u = clamp(rp.t / rp.dur, 0, 1);
       const rad = 22 + u * rp.maxR * 0.7;
       ctx2d.save();
       ctx2d.globalAlpha = (1 - u) * 0.55;
       ctx2d.strokeStyle = rp.color;
-      ctx2d.lineWidth = rp.pixel ? 3 : 2.0;
-      if (rp.pixel) ctx2d.strokeRect(rp.x - rad, rp.y - rad, rad * 2, rad * 2);
-      else { ctx2d.beginPath(); ctx2d.arc(rp.x, rp.y, rad, 0, Math.PI * 2); ctx2d.stroke(); }
+      ctx2d.lineWidth = 3;
+      ctx2d.strokeRect(rp.x - rad, rp.y - rad, rad * 2, rad * 2);
       ctx2d.restore();
     }
     for (const p of particles) {
