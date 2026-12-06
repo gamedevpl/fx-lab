@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=22";
+import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=23";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js";
 import { createAudioEngine } from "./audio.js";
@@ -63,7 +63,7 @@ const LOADERS = {
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=17").then(m => m.createSfxgenEffect),
-  rotoscope: () => import("../effects/rotoscope/index.js?v=22").then(m => m.createRotoscopeEffect),
+  rotoscope: () => import("../effects/rotoscope/index.js?v=23").then(m => m.createRotoscopeEffect),
 };
 const engines = new Map();
 const moduleCache = new Map();
@@ -722,6 +722,34 @@ function renderStepsBar() {
   });
 }
 
+let savedManualSplitPos = null;
+let wasStickySplit = false;
+
+function syncStickySplitPos() {
+  const st = currentStep();
+  const dynPos = (split.enabled && typeof activeEngine?.getStickySplitPos === "function")
+    ? activeEngine.getStickySplitPos(renderW, renderH, st, split)
+    : null;
+  if (typeof dynPos === "number") {
+    if (!wasStickySplit) {
+      savedManualSplitPos = split.pos;
+      wasStickySplit = true;
+    }
+    split.pos = clamp(dynPos, 0.08, 0.92);
+    document.documentElement.style.setProperty("--wipe", String(split.pos));
+    $("splitHit").setAttribute("aria-valuenow", String(Math.round(split.pos * 100)));
+    $("splitLeftTag").style.opacity = split.pos < 0.16 ? "0" : "1";
+    $("splitRightTag").style.opacity = split.pos > 0.84 ? "0" : "1";
+  } else if (wasStickySplit) {
+    wasStickySplit = false;
+    if (typeof savedManualSplitPos === "number") {
+      split.pos = clamp(savedManualSplitPos, 0.08, 0.92);
+      savedManualSplitPos = null;
+      updateSplitOverlay();
+    }
+  }
+}
+
 function updateSplitOverlay() {
   const st = currentStep();
   $("splitUi").hidden = !split.enabled;
@@ -919,6 +947,9 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
   currentStepIdx = stepIdx === null ? currentEffect.defaultStep : clamp(stepIdx, 0, currentEffect.steps.length - 1);
   if (splitOpt !== null) split.enabled = !!splitOpt;
   else if (changed) {
+    wasStickySplit = false;
+    savedManualSplitPos = null;
+    canvas.style.cursor = "";
     split.enabled = currentEffect.defaultSplit;
     const desk = !window.matchMedia("(max-width: 780px)").matches && !document.body.classList.contains("no-hud") && !cardCollapsed;
     split.pos = (desk && typeof nextFx.defaultSplitPosDesktop === "number")
@@ -960,6 +991,7 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
     }
     syncUrl();
     resizeCanvas(true);
+    syncStickySplitPos();
     // Render one frame immediately before fading out the loader so the new scene is already live underneath!
     activeEngine.render(renderW, renderH, currentStep(), split, cam);
   } finally {
@@ -980,6 +1012,7 @@ function selectStep(idx) {
   audio.playUi("step", currentStepIdx);
   syncUrl();
   updateCard();
+  syncStickySplitPos();
 }
 
 function setLang(next) {
@@ -1118,6 +1151,7 @@ canvas.addEventListener("pointermove", ev => {
     const [ndcX, ndcY] = pointerToNdc(ev);
     if (activeEngine && typeof activeEngine.onPointerMove === "function") {
       activeEngine.onPointerMove(ndcX, ndcY, renderW, renderH, currentStep(), cam);
+      syncStickySplitPos();
       if (currentEffect.id === "fur") audio.playCue({ type: "furPet" });
     }
     return;
@@ -1165,23 +1199,51 @@ canvas.addEventListener("wheel", ev => {
 
 // Draggable amber split-screen handle
 let draggingSplit = false;
+let splitDragLastX = 0;
 const splitHit = $("splitHit");
 splitHit.addEventListener("pointerdown", ev => {
   ev.stopPropagation();
   draggingSplit = true;
+  splitDragLastX = ev.clientX;
+  activeEngine?.setStickyDragging?.(true);
   splitHit.setPointerCapture(ev.pointerId);
 });
 splitHit.addEventListener("pointermove", ev => {
   if (!draggingSplit) return;
+  const deltaNorm = (ev.clientX - splitDragLastX) / Math.max(1, window.innerWidth);
+  splitDragLastX = ev.clientX;
+  if (typeof activeEngine?.adjustStickySplit === "function"
+      && activeEngine.adjustStickySplit(deltaNorm, currentStep(), split)) {
+    syncStickySplitPos();
+    audio.playUi("splitDrag", split.pos);
+    return;
+  }
   split.pos = clamp(ev.clientX / Math.max(1, window.innerWidth), 0.08, 0.92);
   audio.playUi("splitDrag", split.pos);
   updateSplitOverlay();
 });
-splitHit.addEventListener("pointerup", () => { if (draggingSplit) { draggingSplit = false; syncUrl(); } });
-splitHit.addEventListener("pointercancel", () => { draggingSplit = false; });
+splitHit.addEventListener("pointerup", () => {
+  if (draggingSplit) { draggingSplit = false; activeEngine?.setStickyDragging?.(false); syncUrl(); }
+});
+splitHit.addEventListener("pointercancel", () => {
+  draggingSplit = false;
+  activeEngine?.setStickyDragging?.(false);
+});
 splitHit.addEventListener("keydown", ev => {
-  if (ev.key === "ArrowLeft") { ev.preventDefault(); ev.stopPropagation(); split.pos = clamp(split.pos - 0.05, 0.08, 0.92); audio.playUi("splitDrag", split.pos); updateSplitOverlay(); syncUrl(); }
-  else if (ev.key === "ArrowRight") { ev.preventDefault(); ev.stopPropagation(); split.pos = clamp(split.pos + 0.05, 0.08, 0.92); audio.playUi("splitDrag", split.pos); updateSplitOverlay(); syncUrl(); }
+  if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+    ev.preventDefault(); ev.stopPropagation();
+    const dir = ev.key === "ArrowLeft" ? -1 : 1;
+    if (typeof activeEngine?.adjustStickySplit === "function"
+        && activeEngine.adjustStickySplit(dir * 0.03, currentStep(), split)) {
+      syncStickySplitPos();
+      audio.playUi("splitDrag", split.pos);
+      return;
+    }
+    split.pos = clamp(split.pos + dir * 0.05, 0.08, 0.92);
+    audio.playUi("splitDrag", split.pos);
+    updateSplitOverlay();
+    syncUrl();
+  }
 });
 
 // Public API for the optional in-browser mascot assistant
@@ -1357,6 +1419,7 @@ if (directorMode) {
       directorTime += dt;
       const st = currentStep();
       activeEngine.update(dt, false, st, split);
+      syncStickySplitPos();
       if (doRender) {
         activeEngine.render(renderW, renderH, st, split, cam);
         if (typeof activeEngine.finishFrame === "function") await activeEngine.finishFrame();
@@ -1388,6 +1451,7 @@ if (directorMode) {
       }
       const st = currentStep();
       activeEngine.update(dt, paused, st, split);
+      syncStickySplitPos();
       activeEngine.render(renderW, renderH, st, split, cam);
     }
     requestAnimationFrame(frame);
