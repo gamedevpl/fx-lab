@@ -1070,12 +1070,6 @@ def build_prop_chest():
 def main():
     reset_scene()
     builders = {
-        "room_studio": build_room_studio,
-        "room_hall": build_room_hall,
-        "room_cave": build_room_cave,
-        "room_meadow": build_room_meadow,
-        "room_canyon": build_room_canyon,
-        "room_city": build_room_city,
         "prop_explosion": build_prop_explosion,
         "prop_pickup": build_prop_pickup,
         "prop_jump": build_prop_jump,

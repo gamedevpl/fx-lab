@@ -205,10 +205,8 @@ export function crossbreedLayers(cur) {
   const a = pick(ids);
   const b = pick(ids.filter(x => x !== a));
   const c = pick(ids.filter(x => x !== b));
-  const ir = pick(IR_PRESETS).id;
   return {
     ...cur,
-    ir,
     reverb: Math.max(0.28, Number(rnd(0.28, 0.56).toFixed(2))),
     slotMuted: { transient: false, body: false, tail: false },
     slotSolo: null,
@@ -278,7 +276,6 @@ export function mutateRetro(cur) {
 }
 
 export function randomizeLayers(cur) {
-  const ir = pick(IR_PRESETS).id;
   return {
     ...cur,
     eqLow: Math.round(rnd(-5, 7) * 2) / 2,
@@ -287,7 +284,6 @@ export function randomizeLayers(cur) {
     saturation: Number(rnd(0.08, 0.72).toFixed(2)),
     compression: Number(rnd(0.25, 0.85).toFixed(2)),
     reverb: Number(rnd(0.16, 0.65).toFixed(2)),
-    ir,
     pitchWander: Math.round(rnd(20, 110) / 5) * 5,
     volWander: Number(rnd(0.6, 2.8).toFixed(1)),
   };

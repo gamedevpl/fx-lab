@@ -23,16 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=14";
-import { playRetroSfx } from "./synth.js?v=14";
-import { createLayersEngine } from "./layers.js?v=14";
-import { createFoleyRenderer3D } from "./renderer3d.js?v=14";
+} from "./params.js?v=15";
+import { playRetroSfx } from "./synth.js?v=15";
+import { createLayersEngine } from "./layers.js?v=15";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=15";
 import {
   drawSubtleWaveRibbon,
   drawChargeAura,
   drawGestureOverlay,
   drawComboBadge,
-} from "./stage.js?v=14";
+} from "./stage.js?v=15";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -178,7 +178,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     { t: 1.70, action: "layers",  cat: 3, en: "3 acoustic layers + real cave", pl: "trzy warstwy + pogłos jaskini" },
     { t: 3.60, action: "explode", cat: 3, en: "Pull layers apart in time…",    pl: "Rozsuń warstwy w czasie…" },
     { t: 5.80, action: "glue",    cat: 3, en: "Snap them together → KABOOM!",  pl: "Złóż razem → KABOOM!" },
-    { t: 7.70, action: "breed",   cat: 3, en: "Crossbreed 512 hybrid recipes", pl: "Krzyżuj 512 hybrydowych dźwięków" },
+    { t: 7.70, action: "breed",   cat: 3, en: "Crossbreed 1,728 hybrid recipes", pl: "Krzyżuj 1 728 hybrydowych dźwięków" },
     { t: 9.80, action: "splitL",  cat: 4, en: "cheap vs good",                 pl: "tani vs dobry" },
     { t: 11.40, action: "splitR", cat: 4, en: "cheap vs good",                 pl: "tani vs dobry" },
     { t: 13.00, action: "splitL", cat: 3, en: "cheap vs good",                 pl: "tani vs dobry" },
@@ -241,12 +241,23 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     return true;
   }
 
-  function getStageBounds() {
+  let cachedBoundsKey = "";
+  let cachedBounds = { x0: 0, w: Math.max(260, cssW) };
+  let phElCache = null;
+  let phRailLeft = 0;
+  let phRailW = 0;
+
+  function getStageBounds(force = false) {
     const cardEl = document.getElementById("card");
-    const cardRight = (!cardEl || cardEl.classList.contains("is-collapsed") || document.body.classList.contains("no-hud") || cssW < 780)
+    const collapsed = !cardEl || cardEl.classList.contains("is-collapsed") || document.body.classList.contains("no-hud") || cssW < 780;
+    const key = `${cssW}x${cssH}|${collapsed ? 1 : 0}`;
+    if (!force && key === cachedBoundsKey) return cachedBounds;
+    cachedBoundsKey = key;
+    const cardRight = collapsed
       ? 0
       : Math.min(cssW * 0.42, cardEl.getBoundingClientRect().right + 12);
-    return { x0: cardRight, w: Math.max(260, cssW - cardRight) };
+    cachedBounds = { x0: cardRight, w: Math.max(260, cssW - cardRight) };
+    return cachedBounds;
   }
 
   // Maps spatial (pan, distance) -> stage (px, py) for the physical hero prop
@@ -497,8 +508,8 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
       .sfx-lanes-wrap{position:relative;display:flex;flex-direction:column;gap:4px}
       .sfx-playhead{
-        position:absolute;top:0;bottom:0;left:130px;width:2px;pointer-events:none;z-index:4;
-        background:linear-gradient(180deg,#ffffff,#38bdf8);
+        position:absolute;top:0;bottom:0;left:0;width:2px;pointer-events:none;z-index:4;
+        background:linear-gradient(180deg,#ffffff,#38bdf8);will-change:transform;
         box-shadow:0 0 10px #38bdf8;opacity:0;transition:opacity .12s;
       }
       .sfx-playhead.is-live{opacity:1}
@@ -702,6 +713,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       b.addEventListener("click", async () => {
         ensureAudioGraph();
         preset.layers.ir = ir.id;
+        renderer3d.preloadWorld?.(ir.id);
         if ((preset.layers.reverb || 0) < 0.42) preset.layers.reverb = 0.50;
         syncUrlSafe();
         syncAllUi();
@@ -1296,17 +1308,27 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     syncAllUi();
   });
 
-  function resizeOverlay() {
-    cssW = Math.max(1, window.innerWidth);
-    cssH = Math.max(1, window.innerHeight);
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const pw = Math.round(cssW * dpr);
-    const ph = Math.round(cssH * dpr);
+  function resizeOverlay(force = false) {
+    const nextW = Math.max(1, window.innerWidth);
+    const nextH = Math.max(1, window.innerHeight);
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const pw = Math.round(nextW * nextDpr);
+    const ph = Math.round(nextH * nextDpr);
+    const cardEl = document.getElementById("card");
+    const collapsed = !cardEl || cardEl.classList.contains("is-collapsed") || document.body.classList.contains("no-hud") || nextW < 780;
+    const key = `${nextW}x${nextH}|${collapsed ? 1 : 0}`;
+    const changed = force || nextW !== cssW || nextH !== cssH || ov.width !== pw || ov.height !== ph || key !== cachedBoundsKey;
+    if (!changed) return;
+    cssW = nextW;
+    cssH = nextH;
+    dpr = nextDpr;
     if (ov.width !== pw || ov.height !== ph) {
       ov.width = pw;
       ov.height = ph;
     }
+    getStageBounds(true);
     positionStageHud();
+    phRailW = 0; // refresh playhead rail bounds on next sweep
   }
 
   function renderStage(glW, glH, splitState) {
@@ -1373,13 +1395,15 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
       ctx2d.textAlign = "center";
       ctx2d.font = "800 12px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx2d.shadowColor = "rgba(0,0,0,0.85)";
-      ctx2d.shadowBlur = 8;
+      const lblL = pl ? "8-BIT · TANI UKŁAD" : "8-BIT · CHEAP SYNTH";
+      const lblR = pl ? "3 WARSTWY + POKÓJ 3D" : "3 LAYERS + 3D ROOM";
+      ctx2d.fillStyle = "rgba(0,0,0,0.72)";
+      ctx2d.fillText(lblL, leftCx + 1, cssH * 0.19 + 1.5);
+      ctx2d.fillText(lblR, rightCx + 1, cssH * 0.19 + 1.5);
       ctx2d.fillStyle = "#fbbf24";
-      ctx2d.fillText(pl ? "8-BIT · TANI UKŁAD" : "8-BIT · CHEAP SYNTH", leftCx, cssH * 0.19);
+      ctx2d.fillText(lblL, leftCx, cssH * 0.19);
       ctx2d.fillStyle = cat.accent;
-      ctx2d.fillText(pl ? "3 WARSTWY + POKÓJ 3D" : "3 LAYERS + 3D ROOM", rightCx, cssH * 0.19);
-      ctx2d.shadowBlur = 0;
+      ctx2d.fillText(lblR, rightCx, cssH * 0.19);
     } else {
       const baseCx = stageX0 + stageW * 0.5;
       const px = lastProjPos.x;
@@ -1397,15 +1421,16 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       );
       drawComboBadge(ctx2d, px, py - (isMobile ? 74 : 92), comboCount, comboTimer, lastComboCents, isRetro ? "#fbbf24" : cat.accent);
 
-      // Subtle readable gesture prompt & spatial stereo/depth readout
+      // Subtle readable gesture prompt & spatial stereo/depth readout (zero-cost crisp shadow)
       const verb = ACTION_VERBS[cat.id] || ACTION_VERBS.explosion;
+      const vTxt = pl ? verb.pl : verb.en;
       ctx2d.save();
       ctx2d.textAlign = "center";
-      ctx2d.shadowColor = "rgba(0,0,0,0.9)";
-      ctx2d.shadowBlur = 8;
       ctx2d.font = "700 11.5px system-ui, -apple-system, sans-serif";
-      ctx2d.fillStyle = "rgba(241, 245, 249, 0.88)";
-      ctx2d.fillText(pl ? verb.pl : verb.en, baseCx, waveY - 26);
+      ctx2d.fillStyle = "rgba(0, 0, 0, 0.78)";
+      ctx2d.fillText(vTxt, baseCx + 1, waveY - 25);
+      ctx2d.fillStyle = "rgba(241, 245, 249, 0.92)";
+      ctx2d.fillText(vTxt, baseCx, waveY - 26);
 
       const moved = !isRetro && (Math.abs(preset.layers.pan || 0) > 0.06 || Math.abs((preset.layers.distance ?? 0.18) - 0.18) > 0.08);
       if (moved) {
@@ -1483,6 +1508,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
   return {
     id: "sfxgen",
+    maxPixels: 1350000,
     usesExternalCanvas: false,
     defaultCamera: { yaw: 0, pitch: 0.2, dist: 5.0, target: [0, 0, 0], autoOrbitSpeed: 0 },
 
@@ -1506,8 +1532,11 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       const idx = typeof st === "number" ? st : (st?.stage ?? 3);
       const next = clamp(Math.round(idx), 0, SFX_CATEGORIES.length - 1);
       if (next !== catIdx) {
+        // Keep the user's chosen acoustic world / location LOCKED across sound category switches!
+        const keepIr = preset.layers.ir;
         catIdx = next;
         preset = clonePreset(catIdx);
+        preset.layers.ir = keepIr;
         comboCount = 0;
         if (layersEngine) {
           layersEngine.preloadCategory(SFX_CATEGORIES[catIdx].id).then(() => updateDissectorWaveforms());
@@ -1528,6 +1557,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         retro: preset.retro,
         layers: preset.layers,
       });
+      renderer3d.preloadWorld?.(preset.layers.ir);
       syncAllUi();
     },
 
@@ -1572,13 +1602,15 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     onPointerDown() { return true; },
     triggerAction() { triggerCurrent(); },
     onReset() {
+      const keepIr = preset.layers.ir;
       preset = clonePreset(catIdx);
+      preset.layers.ir = keepIr;
       comboCount = 0;
       layersEngine?.loadIr(preset.layers.ir);
       syncUrlSafe();
       syncAllUi();
     },
-    resize() { resizeOverlay(); },
+    resize() { resizeOverlay(true); },
 
     update(dt, paused, _st, splitState) {
       if (!visible || paused) return;
@@ -1614,9 +1646,9 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         }
       }
 
-      // Live Magnetic Sound Dissector playhead beam + scheduled layer flash illumination
-      const phEl = hudEl.querySelector("#sfxPlayhead");
+      // Live Magnetic Sound Dissector playhead beam + scheduled layer flash illumination (zero per-frame reflow!)
       if (playheadActive) {
+        if (!phElCache && hudEl) phElCache = hudEl.querySelector("#sfxPlayhead");
         playheadElapsedMs += d * 1000;
         for (let i = scheduledFlashes.length - 1; i >= 0; i--) {
           if (playheadElapsedMs >= scheduledFlashes[i].ms) {
@@ -1624,18 +1656,26 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
             scheduledFlashes.splice(i, 1);
           }
         }
-        const lanesWrap = hudEl.querySelector("#sfxLanesWrap");
-        const firstRail = laneEls.transient?.rail;
-        if (phEl && lanesWrap && firstRail) {
-          const wrapRect = lanesWrap.getBoundingClientRect();
-          const railRect = firstRail.getBoundingClientRect();
-          const frac = clamp(playheadElapsedMs / Math.max(260, playheadTotalMs), 0, 1);
-          phEl.style.left = `${Math.round((railRect.left - wrapRect.left) + frac * railRect.width)}px`;
-          phEl.classList.add("is-live");
+        if (phElCache) {
+          if (phRailW <= 0) {
+            const lanesWrap = hudEl.querySelector("#sfxLanesWrap");
+            const firstRail = laneEls.transient?.rail;
+            if (lanesWrap && firstRail) {
+              const wrapRect = lanesWrap.getBoundingClientRect();
+              const railRect = firstRail.getBoundingClientRect();
+              phRailLeft = railRect.left - wrapRect.left;
+              phRailW = railRect.width;
+            }
+          }
+          if (phRailW > 0) {
+            const frac = clamp(playheadElapsedMs / Math.max(260, playheadTotalMs), 0, 1);
+            phElCache.style.transform = `translate3d(${Math.round(phRailLeft + frac * phRailW)}px,0,0)`;
+            phElCache.classList.add("is-live");
+          }
         }
         if (playheadElapsedMs >= playheadTotalMs) {
           playheadActive = false;
-          if (phEl) phEl.classList.remove("is-live");
+          if (phElCache) phElCache.classList.remove("is-live");
         }
       }
 
