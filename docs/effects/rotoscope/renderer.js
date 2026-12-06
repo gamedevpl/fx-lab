@@ -1,6 +1,8 @@
 // Unified Full-Bleed Rotoscoping & Long-Exposure Motion Renderer (FX Lab #38 — Prince of Persia, 1989).
-// Full edge-to-edge darkroom studio stage (zero clipped boxes) with real draggable Split-Screen A|B
-// comparison aligned 1:1 to FX Lab's amber divider across all 4 steps!
+// Step 1: Stacked parallel tracks (Top: 3 stiff frames | Bottom: 8 traced sprint); Split wipes Raw Sprites | Long Exposure.
+// Step 2: Clean live rotoscoping lightbox; Split wipes Raw Sprint Video | 46 px Pixel Sprite.
+// Step 3: All 8 poses always visible; Split wipes 8 Video Frames | 8 Traced Pixel Sprites.
+// Step 4: 11-frame running jump; Split turns the amber divider into a live Mid-Air Cancel Line (stiff reverses at line, 11-frame commits straight through!).
 
 import {
   SPRITE_W,
@@ -22,9 +24,7 @@ function spritePixelAt(sp, x, y, flipX = false) {
   if (x < 0 || x >= SPRITE_W || y < 0 || y >= SPRITE_H) return ".";
   const sx = flipX ? (SPRITE_W - 1 - x) : x;
   const rows = sp.rows;
-  if (rows.length === SPRITE_H && rows[0].length === SPRITE_W) {
-    return rows[y][sx];
-  }
+  if (rows.length === SPRITE_H && rows[0].length === SPRITE_W) return rows[y][sx];
   const ry = y - (sp.y0 || 0);
   const rx = sx - (sp.x0 || 0);
   if (ry < 0 || ry >= rows.length || rx < 0 || rx >= rows[0].length) return ".";
@@ -37,7 +37,6 @@ function buildSpriteCanvas(sp, { c1, c2, outline = null, flipX = false } = {}) {
   c.height = SPRITE_H;
   const ctx = c.getContext("2d");
   const get = (x, y) => spritePixelAt(sp, x, y, flipX);
-
   if (outline) {
     ctx.fillStyle = outline;
     for (let y = 0; y < SPRITE_H; y++) {
@@ -132,7 +131,6 @@ export function createRotoscopeRenderer() {
   const RUN_CYCLE_SEC = 0.68;
   const RUN_SPEED_SPX = 76;
 
-  // Full-bleed darkroom studio background (edge-to-edge 0..W, 0..H)
   function drawStudioBg(ctx, W, H) {
     const bg = ctx.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, "#0b0e15");
@@ -150,44 +148,44 @@ export function createRotoscopeRenderer() {
     ctx.stroke();
   }
 
-  // Edge-to-edge architectural studio floor (NEVER chopped off in mid-air!)
-  function drawFullFloor(ctx, W, H, floorY, scrollPx, tickStep, accentCol, gapL = null, gapR = null) {
+  function drawFloorLine(ctx, W, floorY, scrollPx, tickStep, accentCol, fillBelowH = 0, gapL = null, gapR = null) {
     ctx.save();
-    const slabs = (gapL !== null && gapR !== null)
-      ? [[0, gapL], [gapR, W - gapR]]
-      : [[0, W]];
-
-    if (gapL !== null && gapR !== null) {
-      ctx.fillStyle = "#04060a";
-      ctx.fillRect(gapL, floorY, gapR - gapL, H - floorY);
+    const slabs = (gapL !== null && gapR !== null) ? [[0, gapL], [gapR, W - gapR]] : [[0, W]];
+    if (fillBelowH > 0) {
+      if (gapL !== null && gapR !== null) {
+        ctx.fillStyle = "#04060a";
+        ctx.fillRect(gapL, floorY, gapR - gapL, fillBelowH);
+      }
+      for (const [x0, lw] of slabs) {
+        if (lw <= 0) continue;
+        ctx.fillStyle = "#0b0f18";
+        ctx.fillRect(x0, floorY, lw, fillBelowH);
+        ctx.strokeStyle = "rgba(140, 165, 205, 0.065)";
+        ctx.lineWidth = 1;
+        for (let by = floorY + 26; by < floorY + fillBelowH; by += 26) {
+          ctx.beginPath(); ctx.moveTo(x0, by); ctx.lineTo(x0 + lw, by); ctx.stroke();
+        }
+      }
     }
-
     for (const [x0, lw] of slabs) {
       if (lw <= 0) continue;
-      ctx.fillStyle = "#0b0f18";
-      ctx.fillRect(x0, floorY, lw, H - floorY);
-      // Subtle stone courses
-      ctx.strokeStyle = "rgba(140, 165, 205, 0.07)";
-      ctx.lineWidth = 1;
-      for (let by = floorY + 28; by < H; by += 28) {
-        ctx.beginPath(); ctx.moveTo(x0, by); ctx.lineTo(x0 + lw, by); ctx.stroke();
-      }
       ctx.fillStyle = accentCol;
-      ctx.fillRect(x0, floorY, lw, 2.5);
+      ctx.fillRect(x0, floorY, lw, 2);
     }
-
     if (gapL !== null && gapR !== null) {
-      ctx.fillStyle = "rgba(245, 166, 66, 0.38)";
-      ctx.fillRect(gapL - 1.5, floorY, 1.5, 96);
-      ctx.fillRect(gapR, floorY, 1.5, 96);
+      ctx.fillStyle = accentCol;
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(gapL - 1.5, floorY, 1.5, Math.min(84, fillBelowH || 84));
+      ctx.fillRect(gapR, floorY, 1.5, Math.min(84, fillBelowH || 84));
+      ctx.globalAlpha = 1;
     } else if (tickStep > 0) {
       const off = ((scrollPx % tickStep) + tickStep) % tickStep;
       ctx.strokeStyle = "rgba(160, 184, 222, 0.24)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       for (let x = -off; x < W + tickStep; x += tickStep) {
-        ctx.moveTo(x, floorY + 3);
-        ctx.lineTo(x, floorY + 12);
+        ctx.moveTo(x, floorY + 2);
+        ctx.lineTo(x, floorY + 10);
       }
       ctx.stroke();
     }
@@ -217,65 +215,53 @@ export function createRotoscopeRenderer() {
     ctx.restore();
   }
 
-  // Helper: compute unified full-bleed stage metrics (SAME floorY & coherent scale across ALL 4 steps!)
   function getStageMetrics(W, H, state) {
     const portrait = H > W * 1.15;
-    const floorY = portrait ? Math.round(H * 0.62) : Math.round(H * 0.67);
+    const floorY = portrait ? Math.round(H * 0.62) : Math.round(H * 0.68);
     const safeLeft = state.safeLeft || 0;
     const usableW = Math.max(320, W - safeLeft);
     const focusX = Math.round(safeLeft + usableW * 0.50);
     const scale = portrait
       ? Math.max(3, Math.floor(W / 145))
-      : Math.max(3, Math.min(5, Math.floor(Math.min(usableW / 170, H / 160))));
+      : Math.max(3, Math.min(4.5, Math.floor(Math.min(usableW / 170, H / 165))));
     return { portrait, floorY, safeLeft, usableW, focusX, scale };
   }
 
-  // ==================== STEP 1: CONTINUOUS FULL-BLEED LONG EXPOSURE (STIFF BLUE COMB | TRACED GOLDEN WAVE) ====================
-  // Renders a continuous chronophotographic runner stream spanning the ENTIRE floor width (0..W) so dragging
-  // the amber split divider ANYWHERE across the viewport immediately compares flat stiff comb vs living traced wave!
-  function renderLongExposureLayer(ctx, W, H, floorY, scale, time, isTraced, showCurves, heroX) {
+  // Draw one clean runner lane with optional Long-Exposure trail behind heroX!
+  function drawRunnerTrack(ctx, {
+    W, floorY, scale, time, heroX, isTraced,
+    showExposure = true, showCurves = true, exposureCount = 12,
+    label = null, labelX = 0, fillBelowH = 0,
+  }) {
     const scrollPx = time * RUN_SPEED_SPX * scale;
-    const accent = isTraced ? "rgba(245, 166, 66, 0.62)" : "rgba(107, 164, 232, 0.54)";
-    drawFullFloor(ctx, W, H, floorY, scrollPx, 36 * scale, accent);
+    const accent = isTraced ? "rgba(245, 166, 66, 0.62)" : "rgba(107, 164, 232, 0.55)";
+    drawFloorLine(ctx, W, floorY, scrollPx, 36 * scale, accent, fillBelowH);
 
-    // Sample evenly across the entire screen width behind AND ahead of heroX so no area is ever empty dark fog!
-    const dtStrobe = 0.088;
-    const dxStrobe = dtStrobe * RUN_SPEED_SPX * scale;
-    const kMin = Math.floor((heroX - (W + 120)) / dxStrobe);
-    const kMax = Math.ceil((heroX + 120) / dxStrobe);
-
+    const dtStrobe = 0.072;
     const headPts = [];
-    for (let k = kMax; k >= kMin; k--) {
-      if (k === 0) continue; // draw hero last on top!
-      const tk = time - k * dtStrobe;
-      const sx = heroX - k * dxStrobe;
-      if (sx < -SPRITE_W * scale || sx > W + SPRITE_W * scale) continue;
-
-      let sp, spCanvas;
-      if (isTraced) {
-        const fi = sampleRunFrameIdx(tk / RUN_CYCLE_SEC);
-        sp = RUN_SPRITES[fi];
-        // Brighter trails near heroX, gentle rhythmic chronophotography across full floor!
-        const distK = Math.abs(k);
-        const fade = clamp(1.0 - distK / 16, 0.16, 1.0);
+    if (showExposure) {
+      for (let k = exposureCount; k >= 1; k--) {
+        const tk = time - k * dtStrobe;
+        const sx = heroX - k * dtStrobe * RUN_SPEED_SPX * scale;
+        const fade = 1.0 - k / (exposureCount + 1);
+        const alpha = 0.10 + Math.pow(fade, 1.4) * 0.54;
         const palIdx = Math.min(4, Math.floor(fade * 5));
-        spCanvas = runTrails[palIdx][fi];
-        drawSpriteAt(ctx, spCanvas, sx, floorY, scale, 0, 0.18 + fade * 0.48);
-      } else {
-        const ph = (((tk / RUN_CYCLE_SEC) % 1) + 1) % 1;
-        const fi = Math.floor(ph * 3) % 3;
-        sp = STIFF_RUN_SPRITES[fi];
-        const distK = Math.abs(k);
-        const fade = clamp(1.0 - distK / 16, 0.16, 1.0);
-        const palIdx = Math.min(4, Math.floor(fade * 5));
-        spCanvas = stiffTrails[palIdx][fi];
-        drawSpriteAt(ctx, spCanvas, sx, floorY, scale, 0, 0.18 + fade * 0.46);
+        let sp, spCanvas;
+        if (isTraced) {
+          const fi = sampleRunFrameIdx(tk / RUN_CYCLE_SEC);
+          sp = RUN_SPRITES[fi];
+          spCanvas = runTrails[palIdx][fi];
+        } else {
+          const ph = (((tk / RUN_CYCLE_SEC) % 1) + 1) % 1;
+          const fi = Math.floor(ph * 3) % 3;
+          sp = STIFF_RUN_SPRITES[fi];
+          spCanvas = stiffTrails[palIdx][fi];
+        }
+        drawSpriteAt(ctx, spCanvas, sx, floorY, scale, 0, alpha);
+        headPts.push([sx + (sp.headX - SPRITE_W * 0.5) * scale, floorY - (FLOOR_Y - sp.headY) * scale]);
       }
-
-      headPts.push([sx + (sp.headX - SPRITE_W * 0.5) * scale, floorY - (FLOOR_Y - sp.headY) * scale]);
     }
 
-    // Hero foreground pose
     let curSp, curCanvas;
     if (isTraced) {
       const fi = sampleRunFrameIdx(time / RUN_CYCLE_SEC);
@@ -288,19 +274,17 @@ export function createRotoscopeRenderer() {
       curCanvas = stiffHero[fi];
     }
     headPts.push([heroX + (curSp.headX - SPRITE_W * 0.5) * scale, floorY - (FLOOR_Y - curSp.headY) * scale]);
-    headPts.sort((a, b) => a[0] - b[0]);
 
-    // Continuous head trajectory line spanning the entire viewport (dead-straight ruler vs rolling sine wave!)
-    if (showCurves && headPts.length >= 2) {
+    if (showExposure && showCurves && headPts.length >= 2) {
       ctx.save();
       if (isTraced) {
         const avgY = headPts.reduce((a, p) => a + p[1], 0) / headPts.length;
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.13)";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
         ctx.lineWidth = 1;
-        ctx.setLineDash([5, 6]);
+        ctx.setLineDash([4, 6]);
         ctx.beginPath();
-        ctx.moveTo(0, avgY - scale * 1.5);
-        ctx.lineTo(W, avgY - scale * 1.5);
+        ctx.moveTo(headPts[0][0] - 10, avgY - scale * 1.4);
+        ctx.lineTo(heroX + 14, avgY - scale * 1.4);
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -308,70 +292,86 @@ export function createRotoscopeRenderer() {
       ctx.lineWidth = Math.max(2, scale * 0.45);
       ctx.lineJoin = "round";
       ctx.beginPath();
-      headPts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py - scale * 1.5) : ctx.lineTo(px, py - scale * 1.5));
+      headPts.forEach(([px, py], i) => i === 0 ? ctx.moveTo(px, py - scale * 1.4) : ctx.lineTo(px, py - scale * 1.4));
       ctx.stroke();
       ctx.restore();
     }
 
     drawSpriteAt(ctx, curCanvas, heroX, floorY, scale, 0, 1.0);
+
+    // Clean bare track label right above the trail (no ugly dark chrome boxes!)
+    if (label) {
+      ctx.save();
+      ctx.font = `700 ${Math.round(clamp(scale * 3.8, 12, 16))}px "SF Mono", ui-monospace, monospace`;
+      ctx.fillStyle = isTraced ? "rgba(253, 211, 77, 0.90)" : "rgba(147, 197, 253, 0.88)";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(label, labelX, floorY - (FLOOR_Y - 3) * scale);
+      ctx.restore();
+    }
   }
 
+  // ==================== STEP 1: STACKED PARALLEL LONG EXPOSURE (TOP: 3 STIFF | BOTTOM: 8 TRACED) ====================
+  // Both runners stay aligned at the EXACT same X & speed directly above/below each other!
+  // Split: OFF -> Full Long Exposure on both tracks.
+  // Split: ON  -> Left of amber divider = RAW SPRITES (no trails), Right = LONG EXPOSURE (trails + head curves)!
   function renderStep1LongExposure(ctx, W, H, state) {
-    const { time, wipeX = null, showCurves = true, hudHidden = false } = state;
-    const { portrait, floorY, safeLeft, usableW, focusX, scale } = getStageMetrics(W, H, state);
+    const { time, wipeX = null, showCurves = true, lang = "en" } = state;
+    const { portrait, safeLeft, usableW } = getStageMetrics(W, H, state);
 
-    // HUD-free thumbnail / OG capture: clean 50/50 split with crisp minimal labels!
-    if (hudHidden && wipeX === null) {
-      const sx = Math.round(W * 0.50);
-      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, sx, H); ctx.clip();
-      renderLongExposureLayer(ctx, W, H, floorY, scale, time, false, showCurves, Math.round(sx * 0.72));
-      ctx.restore();
-      ctx.save(); ctx.beginPath(); ctx.rect(sx, 0, W - sx, H); ctx.clip();
-      renderLongExposureLayer(ctx, W, H, floorY, scale, time, true, showCurves, Math.round(sx + (W - sx) * 0.72));
-      ctx.restore();
-      ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
-      ctx.fillRect(sx, 0, 1.5, H);
-      // Clean minimal labels for thumbnail/OG
-      const fs = Math.round(clamp(W * 0.025, 18, 28));
-      ctx.font = `700 ${fs}px system-ui, -apple-system, sans-serif`;
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillStyle = "#93c5fd"; ctx.fillText("3 stiff frames", sx * 0.5, H * 0.16);
-      ctx.fillStyle = "#fcd34d"; ctx.fillText("8 traced frames", sx + (W - sx) * 0.5, H * 0.16);
-      return;
-    }
+    const compact = !portrait && H < 520;
+    const trackScale = portrait
+      ? Math.max(3, Math.floor(Math.min(W / 125, H / 260)))
+      : (compact ? 2.5 : Math.max(3, Math.min(4, Math.floor(Math.min(usableW / 175, H / 185)))));
+
+    const topFloorY = portrait ? Math.round(H * 0.39) : (compact ? Math.round(H * 0.43) : Math.round(H * 0.40));
+    const botFloorY = portrait ? Math.round(H * 0.69) : (compact ? Math.round(H * 0.86) : Math.round(H * 0.76));
+    const heroX = portrait
+      ? Math.round(W * 0.76)
+      : Math.round(safeLeft + usableW * 0.74);
+    const labelX = portrait ? 24 : Math.round(safeLeft + usableW * 0.08);
+    const count = portrait ? 10 : 14;
+
+    const topLbl = lang === "pl" ? "3 SZTYWNE KLATKI · PŁASKI GRZEBIEŃ" : "3 STIFF FRAMES · FLAT COMB";
+    const botLbl = lang === "pl" ? "8 KLATEK Z OBRYSU · FALA I CIĘŻAR" : "8 TRACED FRAMES · ARCS & WEIGHT";
+
+    const drawBothTracks = (showExposure) => {
+      drawRunnerTrack(ctx, {
+        W, floorY: topFloorY, scale: trackScale, time, heroX,
+        isTraced: false, showExposure, showCurves, exposureCount: count,
+        label: topLbl, labelX, fillBelowH: 0,
+      });
+      drawRunnerTrack(ctx, {
+        W, floorY: botFloorY, scale: trackScale, time, heroX,
+        isTraced: true, showExposure, showCurves, exposureCount: count,
+        label: botLbl, labelX, fillBelowH: H - botFloorY,
+      });
+    };
 
     if (wipeX !== null) {
       const wx = clamp(Math.round(wipeX), 0, W);
-      // Position the left stiff runner cleanly inside the visible left band & the right traced sprinter in the right band!
-      const leftVis0 = portrait ? 0 : safeLeft;
-      const leftHeroX = Math.round(clamp(wx - scale * 18, leftVis0 + scale * 16, Math.max(leftVis0 + scale * 16, wx - scale * 10)));
-      const rightHeroX = Math.round(clamp(wx + (W - wx) * 0.62, wx + scale * 18, W - scale * 20));
-
       if (wx > 0) {
         ctx.save(); ctx.beginPath(); ctx.rect(0, 0, wx, H); ctx.clip();
-        renderLongExposureLayer(ctx, W, H, floorY, scale, time, false, showCurves, leftHeroX);
+        drawBothTracks(false); // Left of amber divider: Raw Sprites only (no long-exposure trails!)
         ctx.restore();
       }
       if (wx < W) {
         ctx.save(); ctx.beginPath(); ctx.rect(wx, 0, W - wx, H); ctx.clip();
-        renderLongExposureLayer(ctx, W, H, floorY, scale, time, true, showCurves, rightHeroX);
+        drawBothTracks(true);  // Right of amber divider: Full Long Exposure + head curves!
         ctx.restore();
       }
       return;
     }
 
-    // Split: OFF -> Full-bleed living 8-frame rotoscoped sprint!
-    const heroX = Math.round(focusX + usableW * 0.16);
-    renderLongExposureLayer(ctx, W, H, floorY, scale, time, true, showCurves, heroX);
+    drawBothTracks(true);
   }
 
-  // ==================== STEP 2: LIVE VIDEO ROTOSCOPING (UNIFIED FLOOR + CLEAN LIGHTBOX + DRAGGABLE PEEL) ====================
+  // ==================== STEP 2: LIVE VIDEO ROTOSCOPING (RAW VIDEO | 46 px PIXEL SPRITE) ====================
   function renderStep2LiveRotoscope(ctx, W, H, state) {
     const { time, tracePhase = 0, wipeX = null } = state;
     const { portrait, floorY, usableW, focusX } = getStageMetrics(W, H, state);
     const fi = sampleRunFrameIdx(time / RUN_CYCLE_SEC);
 
-    // Clean crisp studio lightbox scale resting flush on the EXACT same full-bleed floorY!
     const boxScale = portrait
       ? Math.max(5, Math.min(8, Math.floor(W * 0.68 / SPRITE_W)))
       : Math.max(5, Math.min(7, Math.floor(Math.min(usableW * 0.56 / SPRITE_W, (floorY - 90) / FLOOR_Y))));
@@ -380,26 +380,18 @@ export function createRotoscopeRenderer() {
     const px = Math.round(focusX - plateW * 0.5);
     const py = Math.round(floorY - FLOOR_Y * boxScale);
 
-    // Unified edge-to-edge scrolling studio floor underneath!
-    drawFullFloor(ctx, W, H, floorY, time * RUN_SPEED_SPX * boxScale * 0.55, 28 * boxScale, "rgba(245, 166, 66, 0.58)");
+    drawFloorLine(ctx, W, floorY, time * RUN_SPEED_SPX * boxScale * 0.55, 28 * boxScale, "rgba(245, 166, 66, 0.58)", H - floorY);
 
     const drawWhiteVideoPlate = (clipX0, clipX1, outlineA, fillA) => {
       if (clipX1 <= clipX0) return;
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(clipX0, 0, clipX1 - clipX0, H);
-      ctx.clip();
-
-      // Subtle architectural light-table frame resting on floorY
+      ctx.beginPath(); ctx.rect(clipX0, 0, clipX1 - clipX0, H); ctx.clip();
       ctx.fillStyle = "#f4f4f2";
       ctx.fillRect(px, py, plateW, plateH);
       drawRunVideoFrame(ctx, fi, px, py, plateW, plateH, 1.0);
-
-      // Subtle aligned floor line inside studio plate matching outer full-bleed floorY!
       ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
       ctx.fillRect(px, floorY, plateW, 2);
 
-      // Subtle drafting grid when tracing
       if (outlineA > 0.01) {
         ctx.save();
         ctx.globalAlpha = outlineA * 0.11;
@@ -434,16 +426,12 @@ export function createRotoscopeRenderer() {
     const drawPureSpriteSide = (clipX0, clipX1) => {
       if (clipX1 <= clipX0) return;
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(clipX0, 0, clipX1 - clipX0, H);
-      ctx.clip();
+      ctx.beginPath(); ctx.rect(clipX0, 0, clipX1 - clipX0, H); ctx.clip();
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(runHero[fi], px, py, plateW, plateH);
       ctx.restore();
     };
 
-    // Split: ON -> User drags FX Lab's amber divider directly across the sprinting man!
-    // Left = Raw Moving Video | Right = Pure 46 px Pixel Sprite!
     if (wipeX !== null) {
       const wx = clamp(Math.round(wipeX), 0, W);
       drawWhiteVideoPlate(0, wx, 0, 0);
@@ -451,7 +439,6 @@ export function createRotoscopeRenderer() {
       return;
     }
 
-    // Split: OFF -> Clean looping live rotoscoping cycle (Video -> Outline -> Pixel Fill -> Peel -> Pure Sprite)
     const u = clamp(tracePhase, 0, 1);
     const peelU = easeInOut(clamp((u - 0.72) / 0.18, 0, 1));
     const outlineA = easeInOut(clamp((u - 0.18) / 0.10, 0, 1)) * (1 - peelU);
@@ -460,27 +447,28 @@ export function createRotoscopeRenderer() {
 
     drawPureSpriteSide(0, peelX);
     drawWhiteVideoPlate(peelX, W, outlineA, fillA);
-
     if (peelU > 0.01 && peelU < 0.99) {
       ctx.fillStyle = "rgba(251, 191, 36, 0.90)";
       ctx.fillRect(peelX - 1, py, 2, plateH);
     }
   }
 
-  // ==================== STEP 3: ALL 8 FRAMES ALWAYS VISIBLE (PHOTO STRIP | TRACED PIXEL ONION SKIN) ====================
+  // ==================== STEP 3: ALL 8 FRAMES ALWAYS VISIBLE (8 VIDEO FRAMES | 8 TRACED SPRITES) ====================
   function renderStep3OnionSkin(ctx, W, H, state) {
     const { time, onionOnly = true, wipeX = null, showCurves = true } = state;
     const { portrait, floorY, safeLeft, usableW, focusX, scale } = getStageMetrics(W, H, state);
 
-    // If Split: OFF and user toggled Onion Skin off -> live smooth 8-frame sprint!
     if (wipeX === null && !onionOnly) {
-      renderLongExposureLayer(ctx, W, H, floorY, scale, time, true, showCurves, Math.round(focusX + usableW * 0.16));
+      drawRunnerTrack(ctx, {
+        W, floorY, scale, time, heroX: Math.round(focusX + usableW * 0.22),
+        isTraced: true, showExposure: true, showCurves, exposureCount: 14,
+        fillBelowH: H - floorY,
+      });
       return;
     }
 
-    drawFullFloor(ctx, W, H, floorY, 0, 0, "rgba(245, 166, 66, 0.55)");
+    drawFloorLine(ctx, W, floorY, 0, 0, "rgba(245, 166, 66, 0.55)", H - floorY);
 
-    // Fit ALL 8 poses cleanly across the unobstructed horizontal zone (NEVER blank, NEVER clipped!)
     const padX = portrait ? 28 : 38;
     const stripLeft = (portrait ? 0 : safeLeft) + padX;
     const stripRight = W - padX;
@@ -515,7 +503,6 @@ export function createRotoscopeRenderer() {
         const sp = RUN_SPRITES[i];
         headPts.push([cx + (sp.headX - SPRITE_W * 0.5) * stripScale, floorY - (FLOOR_Y - sp.headY) * stripScale - stripScale * 1.6]);
 
-        // Crisp frame numbers 1..8 underneath the unified floor
         ctx.save();
         ctx.font = `700 ${portrait ? 13 : 14}px "SF Mono", ui-monospace, monospace`;
         ctx.fillStyle = isActive ? "#fcd34d" : "rgba(180, 198, 224, 0.50)";
@@ -543,40 +530,31 @@ export function createRotoscopeRenderer() {
 
     if (wipeX !== null) {
       const wx = clamp(Math.round(wipeX), 0, W);
-      if (wx > 0) {
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, wx, H); ctx.clip();
-        drawEightPoses(true);
-        ctx.restore();
-      }
-      if (wx < W) {
-        ctx.save(); ctx.beginPath(); ctx.rect(wx, 0, W - wx, H); ctx.clip();
-        drawEightPoses(false);
-        ctx.restore();
-      }
+      if (wx > 0) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, wx, H); ctx.clip(); drawEightPoses(true); ctx.restore(); }
+      if (wx < W) { ctx.save(); ctx.beginPath(); ctx.rect(wx, 0, W - wx, H); ctx.clip(); drawEightPoses(false); ctx.restore(); }
       return;
     }
-
     drawEightPoses(false);
   }
 
-  // ==================== STEP 4: 11-FRAME COMMITTED RUNNING JUMP (STIFF MID-AIR U-TURN | 11-FRAME PARABOLIC ARCH) ====================
+  // ==================== STEP 4: 11-FRAME RUNNING JUMP — SMART CHARACTER-RELATIVE SPLIT! ====================
+  // Split: OFF -> Two stacked parallel chasms (Top: Stiff 3-frame mid-air U-turn | Bottom: 11-frame committed jump)
+  //               so BOTH jumps are 100% visible simultaneously from takeoff to landing with zero clipping!
+  // Split: ON  -> Single hero chasm where FX Lab's draggable amber divider acts as a LIVE MID-AIR CANCEL LINE!
+  //               Drag the amber line ANYWHERE across the jump:
+  //               - The stiff 3-frame sprite reverses 180° RIGHT AT YOUR AMBER LINE (left side)!
+  //               - The 11-frame rotoscoped jumper ignores your cancel line, sails straight through it,
+  //                 and commits all the way to the crouched landing on the far ledge!
   function renderStep4RunningJump(ctx, W, H, state) {
-    const { time, jumpProgress = null, wipeX = null, showCurves = true } = state;
-    const { portrait, floorY, safeLeft, usableW, focusX, scale } = getStageMetrics(W, H, state);
+    const { time, jumpProgress = null, wipeX = null, showCurves = true, lang = "en" } = state;
+    const { portrait, safeLeft, usableW, focusX } = getStageMetrics(W, H, state);
     const ju = jumpProgress !== null ? clamp(jumpProgress, 0, 1) : ((time % 4.2) / 4.2);
 
-    // Same clean full-bleed floorY with a crisp architectural stone chasm centered at focusX!
-    const jumpSpan = Math.min(usableW * 0.72, scale * 118);
-    const xStart = focusX - jumpSpan * 0.44;
-    const xTakeoff = focusX - jumpSpan * 0.18;
-    const xLand = focusX + jumpSpan * 0.24;
-    const gapL = Math.round(xTakeoff + scale * 4);
-    const gapR = Math.round(xLand - scale * 5);
-
-    const drawCommittedJump = () => {
-      drawFullFloor(ctx, W, H, floorY, 0, 0, "rgba(245, 166, 66, 0.72)", gapL, gapR);
-
-      // Evaluate committed 11-frame parabolic running jump across the chasm
+    // Helper: draw one complete committed 11-frame jump on any floorY & scale
+    function drawCommittedJumpTrack(floorY, sc, xStart, xTakeoff, xLand, gapL, gapR, fillBelowH, label, labelX, ghostOnly = false) {
+      if (!ghostOnly) {
+        drawFloorLine(ctx, W, floorY, 0, 0, "rgba(245, 166, 66, 0.72)", fillBelowH, gapL, gapR);
+      }
       const evalJump = (u) => {
         if (u < 0.16) {
           const p = u / 0.16;
@@ -588,10 +566,10 @@ export function createRotoscopeRenderer() {
           const fi = Math.min(10, Math.floor(jp * 11));
           const sp = JUMP_SPRITES[fi];
           const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
-          return { kind: "jump", fi, x: lerp(xTakeoff, xLand + scale * 10, xNorm), lift: sp.liftPx * 1.25, sp, hero: jumpHero[fi] };
+          return { kind: "jump", fi, x: lerp(xTakeoff, xLand + sc * 9, xNorm), lift: sp.liftPx * 1.25, sp, hero: jumpHero[fi] };
         }
         const sp = JUMP_SPRITES[10];
-        return { kind: "land", fi: 10, x: xLand + scale * 10 + easeOutCubic((u - 0.74) / 0.26) * scale * 2, lift: 0, sp, hero: jumpHero[10] };
+        return { kind: "land", fi: 10, x: xLand + sc * 9 + easeOutCubic((u - 0.74) / 0.26) * sc * 2, lift: 0, sp, hero: jumpHero[10] };
       };
 
       const cur = evalJump(ju);
@@ -600,16 +578,34 @@ export function createRotoscopeRenderer() {
       for (let fi = 0; fi < curFi; fi++) {
         const sp = JUMP_SPRITES[fi];
         const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
-        const px = lerp(xTakeoff, xLand + scale * 10, xNorm);
+        const px = lerp(xTakeoff, xLand + sc * 9, xNorm);
         const lift = sp.liftPx * 1.25;
-        headArc.push([px + (sp.headX - SPRITE_W * 0.5) * scale, floorY - (FLOOR_Y - sp.headY + lift) * scale]);
+        headArc.push([px + (sp.headX - SPRITE_W * 0.5) * sc, floorY - (FLOOR_Y - sp.headY + lift) * sc]);
         if (fi % 2 === 0 || fi === curFi - 1) {
           const fade = (fi + 1) / Math.max(curFi + 1, 1);
-          drawSpriteAt(ctx, jumpTrails[Math.min(4, Math.floor(fade * 5))][fi], px, floorY, scale, lift, 0.18 + fade * 0.44);
+          drawSpriteAt(ctx, jumpTrails[Math.min(4, Math.floor(fade * 5))][fi], px, floorY, sc, lift, (0.16 + fade * 0.42) * (ghostOnly ? 0.55 : 1));
         }
       }
       if (cur.kind !== "run") {
-        headArc.push([cur.x + (cur.sp.headX - SPRITE_W * 0.5) * scale, floorY - (FLOOR_Y - cur.sp.headY + cur.lift) * scale]);
+        headArc.push([cur.x + (cur.sp.headX - SPRITE_W * 0.5) * sc, floorY - (FLOOR_Y - cur.sp.headY + cur.lift) * sc]);
+      }
+
+      // Faint dotted preview of the full locked 11-frame parabola ahead so commitment is immediately readable!
+      if (showCurves) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.20)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        JUMP_SPRITES.forEach((sp, fi) => {
+          const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
+          const px = lerp(xTakeoff, xLand + sc * 9, xNorm) + (sp.headX - SPRITE_W * 0.5) * sc;
+          const py = floorY - (FLOOR_Y - sp.headY + sp.liftPx * 1.25) * sc - sc;
+          if (fi === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
       }
 
       if (showCurves && headArc.length >= 2) {
@@ -618,52 +614,70 @@ export function createRotoscopeRenderer() {
           headArc[i - 1][1] * 0.25 + p[1] * 0.5 + headArc[i + 1][1] * 0.25,
         ]);
         ctx.save();
-        ctx.strokeStyle = "rgba(253, 224, 71, 0.90)";
-        ctx.lineWidth = Math.max(2, scale * 0.45);
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.92)";
+        ctx.lineWidth = Math.max(2, sc * 0.45);
         ctx.lineJoin = "round";
         ctx.beginPath();
-        sm.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y - scale) : ctx.lineTo(x, y - scale));
+        sm.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y - sc) : ctx.lineTo(x, y - sc));
         ctx.stroke();
         ctx.restore();
       }
 
-      drawSpriteAt(ctx, cur.hero, cur.x, floorY, scale, cur.lift, 1.0);
+      drawSpriteAt(ctx, cur.hero, cur.x, floorY, sc, cur.lift, ghostOnly ? 0.85 : 1.0);
 
-      // Subtle landing dust on deep crouch
-      if (ju >= 0.72) {
+      if (!ghostOnly && ju >= 0.72) {
         const dp = clamp((ju - 0.72) / 0.28, 0, 1);
         ctx.save();
         for (let i = 0; i < 10; i++) {
           const ang = -Math.PI * (0.10 + (i / 9) * 0.80);
-          const spd = (14 + (i % 3) * 10) * scale * 0.35;
+          const spd = (14 + (i % 3) * 10) * sc * 0.35;
           const dx = Math.cos(ang) * spd * easeOutCubic(dp) + (i - 4.5) * 3;
           const dy = Math.sin(ang) * spd * easeOutCubic(dp) * 0.55 + dp * dp * 8;
-          const sz = Math.max(3, Math.round((1 - dp * 0.5) * scale));
+          const sz = Math.max(3, Math.round((1 - dp * 0.5) * sc));
           ctx.fillStyle = `rgba(240, 224, 184, ${(1 - dp * 0.9) * 0.75})`;
           ctx.fillRect(Math.round(cur.x + dx), Math.round(floorY - 3 + dy - sz), sz, sz);
         }
         ctx.restore();
       }
-    };
 
-    const drawStiffMidAirTurn = () => {
-      drawFullFloor(ctx, W, H, floorY, 0, 0, "rgba(107, 164, 232, 0.65)", gapL, gapR);
+      if (label) {
+        ctx.save();
+        ctx.font = `700 ${Math.round(clamp(sc * 3.8, 12, 16))}px "SF Mono", ui-monospace, monospace`;
+        ctx.fillStyle = "rgba(253, 211, 77, 0.92)";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(label, labelX, floorY - (FLOOR_Y + 14) * sc);
+        ctx.restore();
+      }
+      return cur;
+    }
+
+    // Helper: draw stiff 3-frame jumper that reverses 180° in mid-air AT exact `turnX`!
+    function drawStiffCancelTrack(floorY, sc, xStart, xTakeoff, xTurn, gapL, gapR, fillBelowH, label, labelX, overlayMode = false) {
+      if (!overlayMode) {
+        drawFloorLine(ctx, W, floorY, 0, 0, "rgba(107, 164, 232, 0.65)", fillBelowH, gapL, gapR);
+      }
+      // Compute exact uTurn timing proportional to how far across the chasm xTurn is!
+      const frac = clamp((xTurn - xTakeoff) / Math.max(20, (gapR - xTakeoff)), 0.12, 0.95);
+      const uTurn = lerp(0.28, 0.62, frac);
+      const peakLift = lerp(16, 26, Math.sin(frac * Math.PI));
 
       const evalStiff = (u) => {
         if (u < 0.16) {
           const p = u / 0.16;
           return { x: lerp(xStart, xTakeoff, p), lift: 0, flip: false, air: false, fi: Math.floor(p * 3) % 3 };
         }
-        if (u < 0.48) {
-          const p = (u - 0.16) / 0.32;
-          return { x: lerp(xTakeoff, (gapL + gapR) * 0.54, p), lift: Math.sin(p * Math.PI * 0.5) * 24, flip: false, air: true, fi: 0 };
+        if (u < uTurn) {
+          const p = (u - 0.16) / Math.max(0.05, uTurn - 0.16);
+          return { x: lerp(xTakeoff, xTurn, p), lift: Math.sin(p * Math.PI * 0.5) * peakLift, flip: false, air: true, fi: 0 };
         }
-        if (u < 0.80) {
-          const p = (u - 0.48) / 0.32;
-          return { x: lerp((gapL + gapR) * 0.54, xStart + scale * 8, p), lift: Math.cos(p * Math.PI * 0.5) * 24, flip: true, air: true, fi: 0 };
+        const uBackEnd = Math.min(0.92, uTurn + (uTurn - 0.16));
+        if (u < uBackEnd) {
+          const p = (u - uTurn) / Math.max(0.05, uBackEnd - uTurn);
+          return { x: lerp(xTurn, xStart + sc * 6, p), lift: Math.cos(p * Math.PI * 0.5) * peakLift, flip: true, air: true, fi: 0 };
         }
-        const p = (u - 0.80) / 0.20;
-        return { x: lerp(xStart + scale * 8, xStart - scale * 6, p), lift: 0, flip: true, air: false, fi: Math.floor(p * 3) % 3 };
+        const p = (u - uBackEnd) / Math.max(0.05, 1.0 - uBackEnd);
+        return { x: lerp(xStart + sc * 6, xStart - sc * 4, p), lift: 0, flip: true, air: false, fi: Math.floor(p * 3) % 3 };
       };
 
       const pts = [];
@@ -672,15 +686,15 @@ export function createRotoscopeRenderer() {
         if (ju - su < 0.03) continue;
         const sp = evalStiff(su);
         const img = sp.air ? (sp.flip ? stiffJumpTrailL : stiffJumpTrailR) : stiffTrails[3][sp.fi];
-        drawSpriteAt(ctx, img, sp.x, floorY, scale, sp.lift, 0.16 + (su / Math.max(ju, 0.001)) * 0.42);
-        pts.push([sp.x, floorY - (FLOOR_Y - 10 + sp.lift) * scale, sp.flip]);
+        drawSpriteAt(ctx, img, sp.x, floorY, sc, sp.lift, (0.14 + (su / Math.max(ju, 0.001)) * 0.38) * (overlayMode ? 0.75 : 1));
+        pts.push([sp.x, floorY - (FLOOR_Y - 10 + sp.lift) * sc, sp.flip]);
       }
       const cur = evalStiff(ju);
-      pts.push([cur.x, floorY - (FLOOR_Y - 10 + cur.lift) * scale, cur.flip]);
+      pts.push([cur.x, floorY - (FLOOR_Y - 10 + cur.lift) * sc, cur.flip]);
 
       if (showCurves && pts.length >= 2) {
         ctx.save();
-        ctx.lineWidth = Math.max(2, scale * 0.45);
+        ctx.lineWidth = Math.max(2, sc * 0.42);
         for (let i = 1; i < pts.length; i++) {
           ctx.strokeStyle = pts[i][2] ? "#f87171" : "#60a5fa";
           ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke();
@@ -688,25 +702,84 @@ export function createRotoscopeRenderer() {
         ctx.restore();
       }
       const curImg = cur.air ? (cur.flip ? stiffJumpHeroFlip : stiffJumpHero) : (cur.flip ? stiffHeroFlip[cur.fi] : stiffHero[cur.fi]);
-      drawSpriteAt(ctx, curImg, cur.x, floorY, scale, cur.lift, 1.0);
-    };
+      drawSpriteAt(ctx, curImg, cur.x, floorY, sc, cur.lift, overlayMode ? 0.92 : 1.0);
 
+      if (label) {
+        ctx.save();
+        ctx.font = `700 ${Math.round(clamp(sc * 3.8, 12, 16))}px "SF Mono", ui-monospace, monospace`;
+        ctx.fillStyle = cur.flip ? "#fca5a5" : "rgba(147, 197, 253, 0.90)";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(label, labelX, floorY - (FLOOR_Y + 14) * sc);
+        ctx.restore();
+      }
+      return { cur, uTurn, peakLift };
+    }
+
+    // ==================== SPLIT: ON -> SMART CHARACTER-RELATIVE MID-AIR CANCEL LINE! ====================
+    // Dragging the amber divider anywhere over the chasm sets the EXACT point where the stiff sprite cancels 180°,
+    // while the 11-frame rotoscoped jumper pierces right through your cancel line to complete the committed landing!
     if (wipeX !== null) {
-      const wx = clamp(Math.round(wipeX), 0, W);
-      if (wx > 0) {
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, wx, H); ctx.clip();
-        drawStiffMidAirTurn();
-        ctx.restore();
-      }
-      if (wx < W) {
-        ctx.save(); ctx.beginPath(); ctx.rect(wx, 0, W - wx, H); ctx.clip();
-        drawCommittedJump();
-        ctx.restore();
-      }
+      const sc = portrait
+        ? Math.max(3, Math.floor(W / 145))
+        : Math.max(3, Math.min(4.5, Math.floor(Math.min(usableW / 165, H / 160))));
+      const floorY = portrait ? Math.round(H * 0.65) : Math.round(H * 0.72);
+      const jumpSpan = Math.min(usableW * 0.78, sc * 124);
+      const xStart = focusX - jumpSpan * 0.45;
+      const xTakeoff = focusX - jumpSpan * 0.20;
+      const xLand = focusX + jumpSpan * 0.22;
+      const gapL = Math.round(xTakeoff + sc * 4);
+      const gapR = Math.round(xLand - sc * 5);
+
+      // The user's amber divider position IS the exact mid-air cancel X for the stiff sprite!
+      const cancelX = clamp(Math.round(wipeX), gapL + 10, gapR - 6);
+
+      // Draw ONE shared full-bleed chasm & BOTH jumpers on it cleanly!
+      drawCommittedJumpTrack(floorY, sc, xStart, xTakeoff, xLand, gapL, gapR, H - floorY, null, 0, false);
+      const { uTurn, peakLift } = drawStiffCancelTrack(floorY, sc, xStart, xTakeoff, cancelX, gapL, gapR, 0, null, 0, true);
+
+      // Draw a crisp bounce-back marker right at (cancelX, turnY) when the stiff sprite hits the amber cancel line!
+      const turnY = floorY - (FLOOR_Y - 10 + peakLift) * sc;
+      ctx.save();
+      ctx.strokeStyle = ju >= uTurn ? "#f87171" : "rgba(251, 191, 36, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cancelX, turnY, ju >= uTurn ? 9 : 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = `700 ${portrait ? 13 : 12}px "SF Mono", ui-monospace, monospace`;
+      ctx.fillStyle = ju >= uTurn ? "#fca5a5" : "#fcd34d";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lang === "pl" ? "↩ COFA TU" : "↩ CANCELS HERE", cancelX - 14, turnY);
+      ctx.fillStyle = "#fde047";
+      ctx.textAlign = "left";
+      ctx.fillText(lang === "pl" ? "LECI DALEJ →" : "COMMITS →", cancelX + 14, turnY);
+      ctx.restore();
       return;
     }
 
-    drawCommittedJump();
+    // ==================== SPLIT: OFF -> CLEAN STACKED DUAL CHASMS (BOTH FULL JUMPS 100% VISIBLE!) ====================
+    const sc = portrait
+      ? Math.max(2.5, Math.floor(Math.min(W / 150, H / 300)))
+      : Math.max(2.5, Math.min(3.5, Math.floor(Math.min(usableW / 180, H / 215))));
+    const topFloorY = portrait ? Math.round(H * 0.40) : Math.round(H * 0.42);
+    const botFloorY = portrait ? Math.round(H * 0.72) : Math.round(H * 0.77);
+    const jumpSpan = Math.min(usableW * 0.76, sc * 130);
+    const xStart = focusX - jumpSpan * 0.44;
+    const xTakeoff = focusX - jumpSpan * 0.18;
+    const xLand = focusX + jumpSpan * 0.24;
+    const gapL = Math.round(xTakeoff + sc * 4);
+    const gapR = Math.round(xLand - sc * 5);
+    const labelX = portrait ? 24 : Math.round(safeLeft + usableW * 0.08);
+
+    drawStiffCancelTrack(
+      topFloorY, sc, xStart, xTakeoff, Math.round((gapL + gapR) * 0.56), gapL, gapR,
+      0, lang === "pl" ? "SZTYWNY · ZAWRACA W LOCIE" : "STIFF · MID-AIR U-TURN", labelX, false
+    );
+    drawCommittedJumpTrack(
+      botFloorY, sc, xStart, xTakeoff, xLand, gapL, gapR,
+      H - botFloorY, lang === "pl" ? "11 KLATEK · SKOK BEZ ODWROTU" : "11 FRAMES · COMMITTED ARC", labelX, false
+    );
   }
 
   return {
