@@ -546,6 +546,21 @@ const ICONS = {
     `<rect x="7" y="4" width="1" height="4" fill="#38bdf8"/>` +
     `<rect x="9" y="2" width="1" height="8" fill="#34d399"/>` +
     `<rect x="10" y="5" width="1" height="2" fill="#c084fc"/>`,
+
+  // Rotoscoping & Long Exposure: running ivory-and-amber sprite leaving golden chronophotography echoes & head wave
+  rotoscope:
+    `<rect x="1" y="1" width="10" height="10" fill="#101522"/>` +
+    `<rect x="2" y="2" width="2" height="1" fill="#fde047"/>` +
+    `<rect x="4" y="3" width="2" height="1" fill="#fde047"/>` +
+    `<rect x="6" y="2" width="3" height="1" fill="#fde047"/>` +
+    `<rect x="2" y="4" width="1" height="4" fill="#5e3d20"/>` +
+    `<rect x="4" y="4" width="1" height="5" fill="#9a5c28"/>` +
+    `<rect x="6" y="4" width="1" height="5" fill="#d48938"/>` +
+    `<rect x="8" y="3" width="2" height="2" fill="#f6f0e2"/>` +
+    `<rect x="8" y="5" width="2" height="2" fill="#f6f0e2"/>` +
+    `<rect x="7" y="7" width="2" height="2" fill="#e59a45"/>` +
+    `<rect x="9" y="7" width="1" height="2" fill="#e59a45"/>` +
+    `<rect x="1" y="9" width="10" height="1" fill="#f59e0b"/>`,
 };
 
 const FALLBACK_ICON =

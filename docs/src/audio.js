@@ -124,6 +124,7 @@ const SCENE_AMBIENCE = {
   styles:       { kind: "clearing",   baseFreq: 420,    q: 1.2, gain: 0.16, detail: "clearing" },
   metaballs:    { kind: "water",      baseFreq: 310,    q: 1.5, gain: 0.14, detail: "droplet" },
   borderlands:  { kind: "clearing",   baseFreq: 164.81, q: 1.8, gain: 0.13, detail: "desert" },
+  rotoscope:    { kind: "studio",     baseFreq: 260,    q: 1.0, gain: 0.08, detail: "optic" },
 };
 
 const DEFAULT_AMBIENCE = { kind: "studio", baseFreq: 260, q: 1.0, gain: 0.08, detail: "optic" };

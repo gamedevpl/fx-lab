@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**37 interactive WebGL2, WebGPU & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
+**38 interactive WebGL2, WebGPU & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-37%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-38%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -51,7 +51,7 @@ Hit `S` or drag the amber divider in any scene to compare eras side by side in r
 
 ---
 
-## All 37 effects
+## All 38 effects
 
 Click any thumbnail to jump straight into that sandbox, or open **Code & notes** for a plain-English breakdown of every step and shader file.
 
@@ -187,7 +187,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
   </tr>
 </table>
 
-### Stylization, Pixel Art & Non-Photorealistic (11)
+### Stylization, Pixel Art & Non-Photorealistic (12)
 
 <table>
   <tr>
@@ -263,8 +263,11 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <sub>Flat cel, red Inverted Hull, 3×3 Sobel edges &amp; triplanar ink hatching on a desert outpost.</sub><br>
       <sub><a href="./docs/effects/borderlands/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7715941675767516449">TikTok ↗</a></sub>
     </td>
-    <td align="center" width="33%" valign="middle">
-      <sub><b>Want to compare two styles directly?</b> Open <a href="https://gamedevpl.github.io/fx-lab/styles/?step=14&left=voxel&split=1&cam=iso"><code>Voxel 3D | Game Boy</code></a> or <a href="https://gamedevpl.github.io/fx-lab/borderlands/?split=1"><code>Cel | Sobel + Ink</code></a> right in the browser.</sub>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/rotoscope/"><img src="./docs/thumbs/rotoscope.jpg" width="260" alt="Rotoscoping & Long-Exposure Motion Study (1989)"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/rotoscope/">Rotoscoping &amp; Long Exposure</a></b> · 4 steps<br>
+      <sub>3 stiff frames vs 8-frame traced run, onion skin &amp; 11-frame Muybridge running jump.</sub><br>
+      <sub><a href="./docs/effects/rotoscope/">Code &amp; notes</a></sub>
     </td>
   </tr>
 </table>
@@ -360,11 +363,11 @@ python3 -m http.server 8080 --directory docs
 Then open <http://localhost:8080/>.
 
 <details>
-<summary><b>Project layout</b> (all 37 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (all 38 self-contained effect modules)</summary>
 
 ```text
 docs/
-├── index.html          # Root shell (clean routes: /styles/, /fire/, /water/, …, /borderlands/)
+├── index.html          # Root shell (clean routes: /styles/, /fire/, /water/, …, /rotoscope/)
 ├── src/                # App shell, bilingual catalog, WebGL2 utilities, Web Audio engine
 ├── thumbs/             # Per-effect preview thumbnails
 └── effects/<id>/       # Self-contained shader + simulation + renderer + README.md
