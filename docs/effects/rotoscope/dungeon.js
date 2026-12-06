@@ -13,7 +13,7 @@ import {
   SWORD_W, DEATH_W,
   SWORD_GUARD_SPRITES, SWORD_ATTACK_SPRITES, SWORD_PARRY_SPRITES,
   DEATH_SPRITES, DRINK_SPRITES,
-} from "./sprites.js?v=28";
+} from "./sprites.js?v=29";
 
 const LW = 320;
 const LH = 180;
@@ -1214,7 +1214,7 @@ export function createPlayableDungeon() {
 
       if (P.vy > -35) {
         const grab = findAirLedgeGrab(P.x, P.y);
-        if (grab && P.y > grab.ledgeY + 3) { startClimb(grab.ledgeX, grab.ledgeY, grab.dir, 3, grab.isSave); return; }
+        if (grab && P.y > grab.ledgeY + 3) { startClimb(grab.ledgeX, grab.ledgeY, grab.dir, 2, grab.isSave); return; }
       }
       if (P.vy >= 0) {
         const sweepTol = Math.max(8, P.y - prevY + 4);

@@ -13,7 +13,7 @@ import {
   JUMP_SPRITES,
   STIFF_RUN_SPRITES,
   STIFF_JUMP_SPRITE,
-} from "./sprites.js?v=28";
+} from "./sprites.js?v=29";
 
 function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 function lerp(a, b, t) { return a + (b - a) * t; }
