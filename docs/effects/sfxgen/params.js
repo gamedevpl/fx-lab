@@ -37,7 +37,7 @@ export const SFX_CATEGORIES = [
     era: "SFX 04",
     accent: "#fb7185",
     retro: { wave: "noise", pitch: 155, slide: -62, length: 0.56, punch: 0.80, fade: 0.74, noise: 0.85, grit: 0.28, echo: 0.22, tremor: 0.16 },
-    layers: { eqLow: 3.5, eqMid: 1.5, eqHigh: 0.5, saturation: 0.26, compression: 0.42, reverb: 0.30, ir: "synth_cave", pitchWander: 40, volWander: 1.2 },
+    layers: { eqLow: 3.5, eqMid: 1.5, eqHigh: 0.5, saturation: 0.26, compression: 0.42, reverb: 0.36, ir: "synth_city", pitchWander: 40, volWander: 1.2 },
   },
   {
     id: "hit",

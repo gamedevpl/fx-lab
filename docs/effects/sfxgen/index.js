@@ -23,16 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=16";
-import { playRetroSfx } from "./synth.js?v=16";
-import { createLayersEngine } from "./layers.js?v=16";
-import { createFoleyRenderer3D } from "./renderer3d.js?v=16";
+} from "./params.js?v=17";
+import { playRetroSfx } from "./synth.js?v=17";
+import { createLayersEngine } from "./layers.js?v=17";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=17";
 import {
   drawSubtleWaveRibbon,
   drawChargeAura,
   drawGestureOverlay,
   drawComboBadge,
-} from "./stage.js?v=16";
+} from "./stage.js?v=17";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -72,6 +72,54 @@ const ACTION_VERBS = {
 
 const COMBO_CENTS = [0, 0, 200, 400, 700, 900, 1200, 1400, 1600];
 const TIMELINE_SPAN_MS = 460;
+
+function drawAcousticResonator(ctx, x, y, scale, pulse, charge, accentHex, isRetro, t) {
+  const [r, g, b] = hexToRgb(accentHex);
+  const baseR = (28 + pulse * 14 + charge * 10) * scale;
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Subtle translucent halo (lets the live FX Lab 3D world shine unobstructed!)
+  const grad = ctx.createRadialGradient(0, 0, baseR * 0.15, 0, 0, baseR * 2.1);
+  grad.addColorStop(0, `rgba(${r},${g},${b},${(0.18 + pulse * 0.34 + charge * 0.28).toFixed(3)})`);
+  grad.addColorStop(0.55, `rgba(${r},${g},${b},${(0.06 + pulse * 0.14).toFixed(3)})`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, baseR * 2.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer crisp harmonic reticle ring
+  ctx.strokeStyle = `rgba(${r},${g},${b},${(0.50 + pulse * 0.45 + charge * 0.35).toFixed(3)})`;
+  ctx.lineWidth = isRetro ? 2.0 : 1.6;
+  ctx.beginPath();
+  if (isRetro) {
+    const s = baseR * 1.15;
+    ctx.rect(-s, -s, s * 2, s * 2);
+  } else {
+    ctx.arc(0, 0, baseR, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+
+  // Rotating acoustic phase ticks (4 subtle arcs)
+  const rot = t * (0.45 + charge * 2.5) + pulse * 0.8;
+  ctx.strokeStyle = `rgba(255,255,255,${(0.35 + pulse * 0.48).toFixed(3)})`;
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < 4; i++) {
+    const a0 = rot + i * (Math.PI * 0.5) - 0.16;
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR + 7 * scale, a0, a0 + 0.32);
+    ctx.stroke();
+  }
+
+  // Center luminous core dot
+  ctx.fillStyle = `rgba(255,255,255,${(0.78 + pulse * 0.22).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, (4.2 + pulse * 3.4) * scale, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
 
 export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
   const isShortTour = params?.get("short") === "1";
@@ -1410,6 +1458,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       const py = lastProjPos.y;
       const waveY = isMobile ? cssH * 0.53 : (isRetro ? cssH * 0.69 : cssH * 0.61);
 
+      drawAcousticResonator(ctx2d, px, py, isMobile ? 0.85 : 1.0, isRetro ? retroPulse : layersPulse, chargeVal, isRetro ? "#fbbf24" : cat.accent, isRetro, time);
       drawChargeAura(ctx2d, px, py, isMobile ? 0.85 : 1.0, chargeVal, isRetro ? "#fbbf24" : cat.accent, time);
       drawSubtleWaveRibbon(
         ctx2d, baseCx, waveY, Math.min(stageW - 60, 410), isRetro ? 36 : 40,
@@ -1508,7 +1557,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
   return {
     id: "sfxgen",
-    maxPixels: 1350000,
+    maxPixels: 1150000,
     usesExternalCanvas: false,
     defaultCamera: { yaw: 0, pitch: 0.2, dist: 5.0, target: [0, 0, 0], autoOrbitSpeed: 0 },
 
