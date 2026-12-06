@@ -88,5 +88,23 @@
     "author": "Grzegorz Ta\u0144czyk",
     "attributionRequired": false,
     "notes": "Open red-rock canyon gorge impulse response with distinct L/R bouncing cliff slapback echoes"
+  },
+  {
+    "id": "synth_city",
+    "label": "Neon City",
+    "path": "ir/synth_city.wav",
+    "category": "ir",
+    "slot": "ir",
+    "durationSec": 1.65,
+    "sampleRate": 44100,
+    "channels": 2,
+    "peakDbfs": -2.0,
+    "license": "MIT",
+    "licenseUrl": "https://opensource.org/licenses/MIT",
+    "source": "FX Lab synth",
+    "sourceUrl": "https://github.com/gamedevpl/fx-lab",
+    "author": "Grzegorz Ta\u0144czyk",
+    "attributionRequired": false,
+    "notes": "Urban street-canyon impulse response with crisp concrete skyscraper flutter echoes"
   }
 ]

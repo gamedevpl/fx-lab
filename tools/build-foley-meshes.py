@@ -697,48 +697,87 @@ def build_prop_whoosh():
 # ==============================================================================
 
 def build_room_meadow():
-    """Open Sunny Alpine Meadow Clearing: rolling grassy hillside terrain, winding stone/dirt trail,
-    layered evergreen pine trees, wooden rustic split-rail fence, mossy boulders & distant snow peaks!"""
+    """Sunlit Forest Glade (Polana): lush grassy forest clearing with winding turquoise brook,
+    arched wooden log footbridge, glowing stone campfire ring, mixed alpine pines & rounded birch/oak trees,
+    rustic timber fence, mossy boulders & distant snow-capped peaks!"""
     mb = MeshBuilder("room_meadow")
     rng = random.Random(77)
     FLOOR_Y = -1.65
 
+    def brook_x(z):
+        return 1.9 + math.sin(z * 0.34 + 0.6) * 1.15
+
     def meadow_h(x, z):
-        # Gentle flat clearing around center (0, -1), rolling hills outward & rising backdrop ridges!
-        r = math.hypot(x * 0.72, (z + 1.2) * 0.55)
-        bowl = max(0.0, (r - 2.6)) * 0.26
-        roll = math.sin(x * 0.28 + 0.5) * math.cos(z * 0.24) * 0.55 + noise.noise(Vector((x * 0.16, z * 0.16, 1.3))) * 0.65
-        back_hill = max(0.0, (-z - 7.0)) * 0.28
-        return FLOOR_Y + bowl * 0.65 + roll * min(1.0, r / 3.4) + back_hill
+        r = math.hypot(x * 0.72, (z + 1.4) * 0.52)
+        bowl = max(0.0, (r - 2.9)) * 0.25
+        roll = math.sin(x * 0.28 + 0.5) * math.cos(z * 0.24) * 0.45 + noise.noise(Vector((x * 0.16, z * 0.16, 1.3))) * 0.55
+        back_hill = max(0.0, (-z - 7.5)) * 0.26
+        # Carve a gentle shallow riverbed for the forest brook!
+        d_brook = abs(x - brook_x(z))
+        stream_dip = -0.34 * math.exp(-(d_brook * d_brook) / 0.75) if z > -10.5 else 0.0
+        return FLOOR_Y + bowl * 0.58 + roll * min(1.0, r / 3.6) + back_hill + stream_dip
 
     def meadow_col(co):
-        path = abs(co.x - math.sin(co.z * 0.32) * 1.1)
-        if path < 0.95 and co.z > -8.0:
-            t = max(0.0, min(1.0, (path - 0.45) / 0.50))
-            return rgb(0.50 * (1 - t) + 0.26 * t, 0.39 * (1 - t) + 0.48 * t, 0.25 * (1 - t) + 0.18 * t)
+        d_brook = abs(co.x - brook_x(co.z))
+        if d_brook < 1.15 and co.z > -10.0:
+            # Pebbled wet sandy riverbank
+            t = max(0.0, min(1.0, (d_brook - 0.65) / 0.50))
+            return rgb(0.42 * (1 - t) + 0.22 * t, 0.34 * (1 - t) + 0.48 * t, 0.22 * (1 - t) + 0.16 * t)
+        path = abs(co.x + 0.5 - math.sin(co.z * 0.26) * 0.8)
+        if path < 0.78 and co.z > -7.5:
+            t = max(0.0, min(1.0, (path - 0.38) / 0.40))
+            return rgb(0.50 * (1 - t) + 0.24 * t, 0.38 * (1 - t) + 0.48 * t, 0.24 * (1 - t) + 0.17 * t)
         n = noise.noise(co * 0.45)
-        return rgb(0.22 + n * 0.08, 0.48 + n * 0.10, 0.18 + n * 0.05)
+        return rgb(0.20 + n * 0.08, 0.48 + n * 0.11, 0.16 + n * 0.05)
 
-    mb.add_terrain_grid(nx=22, nz=20, w=26.0, d=22.0, z_center=-5.0, height_fn=meadow_h, color_fn=meadow_col, mat_id=8, smooth=False)
+    mb.add_terrain_grid(nx=24, nz=22, w=26.0, d=22.0, z_center=-5.0, height_fn=meadow_h, color_fn=meadow_col, mat_id=8, smooth=False)
 
-    # Central flat flagstone stepping stones where sound props float
-    for sx, sz, rad in [(0.0, -0.4, 0.95), (-0.75, -1.6, 0.52), (0.65, -2.5, 0.48)]:
-        mb.add_cone(rad, rad * 1.06, 0.12, segs=9, pos=(sx, meadow_h(sx, sz) + 0.04, sz), rot=(math.pi * 0.5, 0, rng.uniform(0, 3)),
+    # Shimmering reflective turquoise forest brook surface!
+    mb.add_box((5.2, 0.06, 15.0), (2.0, FLOOR_Y - 0.16, -3.5), color=rgb(0.12, 0.42, 0.54), mat_id=3)
+
+    # Sculpted Arched Wooden Footbridge spanning over the forest brook!
+    bz = -3.4
+    bcx = brook_x(bz)
+    for i in range(9):
+        t = (i / 8.0) - 0.5
+        px = bcx + t * 2.2
+        py = FLOOR_Y + 0.08 + math.cos(t * math.pi) * 0.28
+        mb.add_box((0.24, 0.07, 1.05), (px, py, bz), rot=(0, 0, -math.sin(t * math.pi) * 0.22), color=rgb(0.46, 0.29, 0.15), mat_id=1, bevel=0.01)
+    # Bridge handrail posts & arch rails
+    for rz in (bz - 0.48, bz + 0.48):
+        rail_pts = [(bcx + ((i / 6.0) - 0.5) * 2.2, FLOOR_Y + 0.56 + math.cos(((i / 6.0) - 0.5) * math.pi) * 0.28, rz) for i in range(7)]
+        mb.add_tube_along_points(rail_pts, radius=0.04, segs=6, color=rgb(0.38, 0.24, 0.13), mat_id=1)
+        for px_off in (-1.0, 0.0, 1.0):
+            mb.add_box((0.08, 0.62, 0.08), (bcx + px_off, FLOOR_Y + 0.34, rz), color=rgb(0.34, 0.21, 0.11), mat_id=1)
+
+    # Cozy Stone Campfire Ring with glowing warm embers (blooms in HDR!) on left clearing!
+    fx_c, fz_c = -2.2, -2.6
+    fy_c = meadow_h(fx_c, fz_c)
+    for k in range(9):
+        a = (k / 9.0) * math.tau
+        mb.add_icosphere(0.16, subdiv=1, pos=(fx_c + math.cos(a) * 0.52, fy_c + 0.08, fz_c + math.sin(a) * 0.52),
+                         scale=(1.1, 0.75, 1.0), color=rgb(0.36, 0.36, 0.38), mat_id=0, smooth=False)
+    # Crossed campfire logs & glowing ember core!
+    mb.add_box((0.72, 0.12, 0.12), (fx_c, fy_c + 0.12, fz_c), rot=(0, 0.5, 0.18), color=rgb(0.30, 0.17, 0.09), mat_id=1)
+    mb.add_box((0.72, 0.12, 0.12), (fx_c, fy_c + 0.12, fz_c), rot=(0, -0.7, -0.16), color=rgb(0.28, 0.16, 0.08), mat_id=1)
+    mb.add_icosphere(0.22, subdiv=1, pos=(fx_c, fy_c + 0.22, fz_c), scale=(1.0, 1.35, 1.0), color=rgb(1.0, 0.56, 0.14), mat_id=5, smooth=False)
+
+    # Central flagstone clearing stones
+    for sx, sz, rad in [(-0.3, -0.5, 0.88), (-0.85, -1.7, 0.48), (0.35, -2.5, 0.46)]:
+        mb.add_cone(rad, rad * 1.04, 0.12, segs=9, pos=(sx, meadow_h(sx, sz) + 0.04, sz), rot=(-math.pi * 0.5, 0, 0),
                     color=rgb(0.46, 0.46, 0.44), mat_id=0, smooth=False)
 
-    # 18 Sculpted Layered Alpine Pine Trees framing the open clearing!
-    tree_spots = [
-        (-4.6, -1.8, 1.05), (-5.8, -4.4, 1.25), (-3.8, -6.2, 1.15), (-6.8, -7.8, 1.35),
-        (-2.2, -8.8, 1.00), ( 4.4, -1.6, 1.10), ( 5.6, -4.2, 1.22), ( 3.7, -6.5, 1.18),
-        ( 6.6, -7.6, 1.38), ( 2.4, -9.0, 1.05), (-7.2, -1.0, 1.20), ( 7.2, -0.8, 1.15),
-        (-0.8, -10.5, 1.25), ( 0.9, -11.2, 1.15), (-5.0, -10.2, 1.40), ( 4.8, -10.4, 1.35),
+    # Rich Mixed Forest Perimeter: Tall Upright Alpine Pines + Warm Leafy Birch/Oak Canopies!
+    pine_spots = [
+        (-4.8, -1.8, 1.08), (-6.0, -4.4, 1.28), (-4.0, -6.5, 1.18), (-7.0, -7.8, 1.38),
+        (-2.2, -9.2, 1.08), ( 4.6, -1.6, 1.12), ( 5.8, -4.4, 1.24), ( 4.1, -6.8, 1.20),
+        ( 6.8, -7.6, 1.38), ( 2.6, -9.2, 1.10), (-7.4, -0.8, 1.22), ( 7.4, -0.8, 1.18),
+        (-0.8, -10.8, 1.25), ( 1.0, -11.4, 1.18), (-5.2, -10.4, 1.40), ( 5.0, -10.6, 1.35),
     ]
-    for tx, tz, sc in tree_spots:
+    for tx, tz, sc in pine_spots:
         ty = meadow_h(tx, tz) - 0.15
-        # Trunk
         mb.add_cone(0.16 * sc, 0.10 * sc, 1.2 * sc, segs=7, pos=(tx, ty + 0.6 * sc, tz), rot=(-math.pi * 0.5, 0, 0),
                     color=rgb(0.34, 0.21, 0.12), mat_id=1, smooth=False)
-        # 3 Lush Upright Conical Evergreen Needle Tiers (r_bottom -> pointy top!)
         for k in range(3):
             r_bot = (1.15 - k * 0.25) * sc
             h_tier = (1.40 - k * 0.14) * sc
@@ -747,21 +786,29 @@ def build_room_meadow():
             mb.add_cone(r_bot, 0.02, h_tier, segs=7, pos=(tx, y_tier, tz), rot=(-math.pi * 0.5, 0, 0),
                         color=rgb(0.12 + shade, 0.36 + shade * 1.4, 0.17 + shade * 0.6), mat_id=8, smooth=False)
 
-    # Rustic wooden split-rail fence posts along the left clearing
-    for i in range(4):
-        fx = -3.4 - i * 0.9
-        fz = -3.6 - i * 0.75
-        fy = meadow_h(fx, fz)
-        mb.add_box((0.14, 0.85, 0.14), (fx, fy + 0.35, fz), color=rgb(0.42, 0.28, 0.16), mat_id=1)
-    mb.add_box((3.2, 0.09, 0.08), (-4.75, meadow_h(-4.75, -4.7) + 0.55, -4.72), rot=(0, -0.68, 0), color=rgb(0.46, 0.31, 0.18), mat_id=1)
-    mb.add_box((3.2, 0.09, 0.08), (-4.75, meadow_h(-4.75, -4.7) + 0.26, -4.72), rot=(0, -0.68, 0), color=rgb(0.44, 0.29, 0.17), mat_id=1)
+    # Golden-green rounded Leafy Birch/Oak trees framing the glade entrance!
+    leafy_spots = [
+        (-3.6, -3.9, 0.95, rgb(0.36, 0.58, 0.18)),
+        ( 3.7, -3.2, 1.02, rgb(0.48, 0.62, 0.18)),
+        (-2.8, -7.2, 1.12, rgb(0.56, 0.54, 0.16)),
+        ( 3.2, -7.8, 1.06, rgb(0.32, 0.56, 0.20)),
+    ]
+    for lx, lz, sc, leaf_col in leafy_spots:
+        ly = meadow_h(lx, lz) - 0.12
+        # Pale birch bark trunk
+        mb.add_cone(0.14 * sc, 0.09 * sc, 1.8 * sc, segs=7, pos=(lx, ly + 0.9 * sc, lz), rot=(-math.pi * 0.5, 0, 0),
+                    color=rgb(0.76, 0.72, 0.66), mat_id=1, smooth=False)
+        # Clustered sunlit canopy puffs
+        for ox, oy, oz, cr in [(0, 2.1, 0, 0.92), (-0.52, 1.85, 0.25, 0.64), (0.55, 1.9, -0.22, 0.68), (0.1, 2.55, 0.15, 0.58)]:
+            mb.add_icosphere(cr * sc, subdiv=1, pos=(lx + ox * sc, ly + oy * sc, lz + oz * sc),
+                             scale=(1.1, 0.88, 1.05), color=leaf_col, mat_id=8, smooth=False, noise_amp=0.12, noise_scale=1.6)
 
-    # Mossy boulders scattered around the meadow
-    for bx, bz, rad in [(-3.1, -2.0, 0.55), (3.3, -2.6, 0.62), (2.7, -4.8, 0.45), (-2.6, -5.8, 0.58)]:
+    # Rustic wooden split-rail fence & mossy boulders
+    for bx, bz, rad in [(-3.3, -1.6, 0.52), (3.4, -1.9, 0.58), (-2.9, -5.4, 0.54)]:
         mb.add_icosphere(rad, subdiv=1, pos=(bx, meadow_h(bx, bz) + rad * 0.35, bz), scale=(1.2, 0.75, 1.0),
                          color=rgb(0.38, 0.40, 0.38), mat_id=0, smooth=False, noise_amp=0.14, noise_scale=1.6)
 
-    # Distant Majestic Snow-Capped Alpine Mountain Peaks on the horizon!
+    # Distant Majestic Snow-Capped Alpine Mountain Peaks!
     peaks = [(-9.5, -16.5, 4.6, 6.2), (-3.5, -17.5, 5.2, 7.2), (3.8, -17.2, 4.8, 6.8), (10.2, -16.0, 4.5, 5.8)]
     for mx, mz, rad, h in peaks:
         def mtn_col(co, mh=h):
@@ -770,6 +817,102 @@ def build_room_meadow():
             return rgb(0.28, 0.34, 0.48)
         mb.add_cone(rad, 0.08, h, segs=6, pos=(mx, FLOOR_Y + h * 0.45, mz), rot=(-math.pi * 0.5, 0, 0),
                     color=rgb(0.30, 0.36, 0.50), mat_id=0, smooth=False, noise_amp=0.45, noise_scale=0.35, shade_fn=mtn_col)
+
+    return mb.export_data()
+
+
+def build_room_city():
+    """Rain-Slicked Neon City Avenue (Miasto): inspired by FX Lab's Vice City neon alley!
+    Wet reflective asphalt street with crosswalk & curbs, brick & glass skyscrapers with lit windows,
+    blooming magenta/cyan/amber vertical neon signs, arched vintage streetlamps & distant skyline."""
+    mb = MeshBuilder("room_city")
+    rng = random.Random(314)
+    FLOOR_Y = -1.65
+
+    # Rain-slicked wet dark asphalt avenue (mat=3 reflective wet puddles!)
+    mb.add_box((8.6, 0.14, 24.0), (0, FLOOR_Y - 0.07, -6.5), color=rgb(0.08, 0.09, 0.13), mat_id=3)
+    # Crisp painted white crosswalk stripes & center dashed lane markings
+    for ix in range(-3, 4):
+        mb.add_box((0.55, 0.02, 1.35), (ix * 0.95, FLOOR_Y + 0.01, -0.9), color=rgb(0.76, 0.78, 0.84), mat_id=0)
+    for iz in range(5):
+        mb.add_box((0.14, 0.02, 1.25), (0, FLOOR_Y + 0.01, -3.5 - iz * 2.7), color=rgb(0.92, 0.76, 0.24), mat_id=0)
+
+    # Concrete sidewalks & raised granite curbs on Left & Right
+    for side in (-1, 1):
+        mb.add_box((3.2, 0.22, 24.0), (side * 5.2, FLOOR_Y + 0.11, -6.5), color=rgb(0.24, 0.25, 0.30), mat_id=0, bevel=0.02)
+
+    # Multi-story Downtown Brick & Glass Skyscrapers flanking both sides of the avenue!
+    neon_palette = [
+        rgb(1.00, 0.14, 0.62),  # Hot Vice Magenta
+        rgb(0.08, 0.90, 1.00),  # Electric Cyan
+        rgb(1.00, 0.62, 0.12),  # Warm Amber Neon
+        rgb(0.14, 1.00, 0.72),  # Mint Turquoise Neon
+    ]
+    bldg_zs = [0.2, -3.2, -6.8, -10.4]
+    for bi, z in enumerate(bldg_zs):
+        for side in (-1, 1):
+            w = 3.2 + rng.uniform(-0.2, 0.4)
+            d = 3.1 + rng.uniform(-0.2, 0.2)
+            h = 7.4 + rng.uniform(-1.0, 2.4)
+            bx = side * (5.65 + rng.uniform(-0.15, 0.25))
+            # Dark brick / architectural concrete tower body
+            b_tint = rng.uniform(-0.04, 0.04)
+            mb.add_box((w, h, d), (bx, FLOOR_Y + 0.2 + h * 0.5, z),
+                       color=rgb(0.20 + b_tint, 0.17 + b_tint, 0.24 + b_tint), mat_id=0, bevel=0.04)
+            # Rooftop parapet cornice ledge
+            mb.add_box((w + 0.24, 0.22, d + 0.24), (bx, FLOOR_Y + 0.2 + h + 0.08, z), color=rgb(0.28, 0.26, 0.34), mat_id=4)
+
+            # Illuminated Apartment & Office Windows facing the street!
+            face_x = bx - side * (w * 0.5 + 0.02)
+            rows = int(h // 1.15)
+            for ry in range(1, min(rows, 7)):
+                wy = FLOOR_Y + 0.55 + ry * 1.05
+                for wz_off in (-0.85, 0.0, 0.85):
+                    lit = rng.random() < 0.62
+                    if lit:
+                        wcol = rgb(1.0, 0.84, 0.52) if rng.random() < 0.7 else rgb(0.45, 0.86, 1.0)
+                        mb.add_box((0.06, 0.62, 0.48), (face_x, wy, z + wz_off), color=wcol, mat_id=5)
+                    else:
+                        mb.add_box((0.05, 0.62, 0.48), (face_x, wy, z + wz_off), color=rgb(0.08, 0.10, 0.16), mat_id=3)
+
+            # Ground-floor Storefront Awning & Glowing Shop Window
+            mb.add_box((0.65, 0.14, d * 0.84), (face_x - side * 0.28, FLOOR_Y + 1.95, z),
+                       rot=(0, 0, side * 0.22), color=rgb(0.22, 0.14, 0.28), mat_id=2)
+            mb.add_box((0.08, 1.40, d * 0.72), (face_x, FLOOR_Y + 1.05, z),
+                       color=rgb(0.95, 0.68, 0.38) if (bi + (1 if side > 0 else 0)) % 2 == 0 else rgb(0.25, 0.78, 0.96), mat_id=5)
+
+            # Iconic Protruding Vertical Neon Signs (blooms brilliantly in HDR!)
+            if bi < 3:
+                ncol = neon_palette[(bi * 2 + (0 if side < 0 else 1)) % len(neon_palette)]
+                sign_x = face_x - side * 0.46
+                sign_y = FLOOR_Y + 3.2 + (bi % 2) * 0.9
+                # Dark steel sign frame
+                mb.add_box((0.72, 1.65, 0.14), (sign_x, sign_y, z + 0.6), color=rgb(0.10, 0.11, 0.16), mat_id=4)
+                # Glowing neon border & bars!
+                mb.add_box((0.58, 1.48, 0.18), (sign_x, sign_y, z + 0.6), color=ncol, mat_id=6)
+                # Horizontal neon accent tube above awning
+                mb.add_box((0.08, 0.09, d * 0.80), (face_x - side * 0.56, FLOOR_Y + 2.04, z),
+                           color=neon_palette[(bi + 1) % len(neon_palette)], mat_id=6)
+
+    # Arched Vintage Streetlamps lining the curbs with warm glowing globes!
+    for lz in (-0.8, -5.2, -9.4):
+        for side in (-1, 1):
+            lx = side * 3.85
+            mb.add_tube_along_points([(lx, FLOOR_Y + 0.2, lz), (lx, FLOOR_Y + 3.55, lz), (lx - side * 0.75, FLOOR_Y + 3.65, lz)],
+                                     radius=0.055, segs=8, color=rgb(0.22, 0.24, 0.30), mat_id=4)
+            mb.add_sphere(0.17, 10, 8, pos=(lx - side * 0.75, FLOOR_Y + 3.48, lz), color=rgb(1.0, 0.80, 0.42), mat_id=5)
+
+    # Distant Downtown Illuminated Skyscraper Skyline closing the horizon vista!
+    skyline = [(-4.2, -16.8, 2.8, 11.5), (-1.4, -18.2, 2.5, 14.0), (1.6, -17.8, 2.6, 12.6), (4.5, -16.5, 2.9, 10.4)]
+    for sx, sz, sw, sh in skyline:
+        mb.add_box((sw, sh, 2.6), (sx, FLOOR_Y + sh * 0.5, sz), color=rgb(0.10, 0.12, 0.20), mat_id=0)
+        # Rooftop spire & glowing beacon
+        mb.add_tube_along_points([(sx, FLOOR_Y + sh, sz), (sx, FLOOR_Y + sh + 1.8, sz)], radius=0.05, segs=6, color=rgb(0.45, 0.48, 0.56), mat_id=4)
+        mb.add_sphere(0.14, 8, 6, pos=(sx, FLOOR_Y + sh + 1.85, sz), color=rgb(1.0, 0.20, 0.36), mat_id=5)
+        # Distant glowing horizon window strips
+        for ry in range(2, 9, 2):
+            mb.add_box((sw * 0.72, 0.22, 0.12), (sx, FLOOR_Y + ry * 1.25, sz + 1.32),
+                       color=rgb(0.95, 0.78, 0.45) if ry % 4 == 0 else rgb(0.22, 0.85, 1.0), mat_id=5)
 
     return mb.export_data()
 
@@ -932,6 +1075,7 @@ def main():
         "room_cave": build_room_cave,
         "room_meadow": build_room_meadow,
         "room_canyon": build_room_canyon,
+        "room_city": build_room_city,
         "prop_explosion": build_prop_explosion,
         "prop_pickup": build_prop_pickup,
         "prop_jump": build_prop_jump,

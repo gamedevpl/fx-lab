@@ -23,16 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=13";
-import { playRetroSfx } from "./synth.js?v=13";
-import { createLayersEngine } from "./layers.js?v=13";
-import { createFoleyRenderer3D } from "./renderer3d.js?v=13";
+} from "./params.js?v=14";
+import { playRetroSfx } from "./synth.js?v=14";
+import { createLayersEngine } from "./layers.js?v=14";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=14";
 import {
   drawSubtleWaveRibbon,
   drawChargeAura,
   drawGestureOverlay,
   drawComboBadge,
-} from "./stage.js?v=13";
+} from "./stage.js?v=14";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -444,23 +444,23 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       .sfx-seg.is-retro.is-on{background:#fbbf24;color:#111;box-shadow:0 2px 10px rgba(251,191,36,.35)}
       .sfx-seg.is-split.is-on{background:#38bdf8;color:#08111f;box-shadow:0 2px 10px rgba(56,189,248,.35)}
 
-      /* Right-side compact 5-World Acoustic Space selector (3 Indoor + 2 Open Outdoor!) */
+      /* Right-side compact 6-World Acoustic Space selector (3 Indoor + 3 Outdoor/Urban!) */
       .sfx-room-dock{
-        position:fixed;right:16px;top:45%;transform:translateY(-50%);
-        pointer-events:auto;display:flex;flex-direction:column;gap:4px;padding:5px;
+        position:fixed;right:14px;top:45%;transform:translateY(-50%);
+        pointer-events:auto;display:flex;flex-direction:column;gap:3px;padding:4px;
         background:rgba(12,15,28,.86);backdrop-filter:blur(8px);
         border:1.5px solid rgba(255,243,220,.16);border-radius:14px;
         box-shadow:0 8px 24px rgba(0,0,0,.45);
       }
       .sfx-room-dock[hidden]{display:none!important}
-      .sfx-room-lbl{font:800 8.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:rgba(203,213,225,.6);text-align:center;padding:2px 0}
+      .sfx-room-lbl{font:800 8px/1 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:rgba(203,213,225,.6);text-align:center;padding:2px 0}
       .sfx-room-btn{
         display:flex;flex-direction:column;align-items:center;gap:2px;min-height:0;
-        padding:6px 8px;min-width:58px;border:1px solid rgba(255,255,255,.08);border-radius:9px;
+        padding:5px 7px;min-width:54px;border:1px solid rgba(255,255,255,.08);border-radius:9px;
         background:rgba(30,34,56,.65);color:#cbd5e1;cursor:pointer;
-        font:700 10px/1 var(--sans);transition:all .14s;
+        font:700 9.5px/1 var(--sans);transition:all .14s;
       }
-      .sfx-room-btn span.ico{font-size:14px;line-height:1}
+      .sfx-room-btn span.ico{font-size:13px;line-height:1}
       .sfx-room-btn:hover{background:rgba(56,64,102,.8);color:#fff}
       .sfx-room-btn.is-on{background:rgba(52,211,153,.20);border-color:#34d399;color:#a7f3d0;box-shadow:0 0 14px rgba(52,211,153,.24)}
 
@@ -683,7 +683,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       }
     });
 
-    // Right-side 5 Acoustic World Buttons (3 Indoor Rooms + 2 Open Outdoor Terrains!)
+    // Right-side 6 Acoustic World Buttons (Studio / Hall / Cave / Glade / Canyon / City!)
     const roomDock = hudEl.querySelector("#sfxRoomDock");
     const roomIcons = {
       synth_small_room: "🪵",
@@ -691,6 +691,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       synth_cave: "🪨",
       synth_open_field: "🌲",
       synth_canyon: "🏜️",
+      synth_city: "🏙️",
     };
     for (const ir of IR_PRESETS) {
       const b = document.createElement("button");

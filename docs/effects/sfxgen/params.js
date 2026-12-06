@@ -28,7 +28,7 @@ export const SFX_CATEGORIES = [
     era: "SFX 03",
     accent: "#38bdf8",
     retro: { wave: "sawtooth", pitch: 1180, slide: -82, length: 0.28, punch: 0.72, fade: 0.50, noise: 0.16, grit: 0.28, echo: 0.26, tremor: 0.20 },
-    layers: { eqLow: -1, eqMid: 2, eqHigh: 2.5, saturation: 0.22, compression: 0.38, reverb: 0.24, ir: "synth_hall", pitchWander: 60, volWander: 1.4 },
+    layers: { eqLow: -1, eqMid: 2, eqHigh: 2.5, saturation: 0.22, compression: 0.38, reverb: 0.42, ir: "synth_city", pitchWander: 60, volWander: 1.4 },
   },
   {
     id: "explosion",
@@ -134,11 +134,12 @@ export const WAVES = [
 ];
 
 export const IR_PRESETS = [
-  { id: "synth_small_room", en: "Studio",   pl: "Studio" },
-  { id: "synth_hall",       en: "Hall",     pl: "Sala" },
-  { id: "synth_cave",       en: "Cave",     pl: "Jaskinia" },
-  { id: "synth_open_field", en: "Meadow",   pl: "Łąka" },
-  { id: "synth_canyon",     en: "Canyon",   pl: "Kanion" },
+  { id: "synth_small_room", en: "Studio", pl: "Studio" },
+  { id: "synth_hall",       en: "Hall",   pl: "Sala" },
+  { id: "synth_cave",       en: "Cave",   pl: "Jaskinia" },
+  { id: "synth_open_field", en: "Glade",  pl: "Polana" },
+  { id: "synth_canyon",     en: "Canyon", pl: "Kanion" },
+  { id: "synth_city",       en: "City",   pl: "Miasto" },
 ];
 
 export const RETRO_SLIDERS = [
