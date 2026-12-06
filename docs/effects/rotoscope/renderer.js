@@ -537,96 +537,99 @@ export function createRotoscopeRenderer() {
     drawEightPoses(false);
   }
 
-  // ==================== STEP 4: 11-FRAME RUNNING JUMP — SMART CHARACTER-RELATIVE SPLIT! ====================
-  // Split: OFF -> Two stacked parallel chasms (Top: Stiff 3-frame mid-air U-turn | Bottom: 11-frame committed jump)
-  //               so BOTH jumps are 100% visible simultaneously from takeoff to landing with zero clipping!
-  // Split: ON  -> Single hero chasm where FX Lab's draggable amber divider acts as a LIVE MID-AIR CANCEL LINE!
-  //               Drag the amber line ANYWHERE across the jump:
-  //               - The stiff 3-frame sprite reverses 180° RIGHT AT YOUR AMBER LINE (left side)!
-  //               - The 11-frame rotoscoped jumper ignores your cancel line, sails straight through it,
-  //                 and commits all the way to the crouched landing on the far ledge!
+  // ==================== STEP 4: 11-FRAME RUNNING JUMP — STACKED DUAL CHASMS (RAW SPRITES | LONG EXPOSURE + ARCS) ====================
+  // Always keeps both jumps cleanly stacked (Top: Stiff 3-frame mid-air U-turn | Bottom: 11-frame committed parabolic jump)
+  // with ZERO overlapping ghost pile. Split: ON wipes Raw Sprites (no trails) on left vs Long Exposure + Arcs on right!
   function renderStep4RunningJump(ctx, W, H, state) {
     const { time, jumpProgress = null, wipeX = null, showCurves = true, lang = "en" } = state;
     const { portrait, safeLeft, usableW, focusX } = getStageMetrics(W, H, state);
-    const ju = jumpProgress !== null ? clamp(jumpProgress, 0, 1) : ((time % 4.2) / 4.2);
+    const ju = jumpProgress !== null ? clamp(jumpProgress, 0, 1) : ((time % 3.6) / 3.6);
 
-    // Helper: draw one complete committed 11-frame jump on any floorY & scale
-    function drawCommittedJumpTrack(floorY, sc, xStart, xTakeoff, xLand, gapL, gapR, fillBelowH, label, labelX, ghostOnly = false) {
-      if (!ghostOnly) {
-        drawFloorLine(ctx, W, floorY, 0, 0, "rgba(245, 166, 66, 0.72)", fillBelowH, gapL, gapR);
-      }
+    const sc = portrait
+      ? Math.max(2.5, Math.floor(Math.min(W / 150, H / 300)))
+      : Math.max(2.5, Math.min(3.5, Math.floor(Math.min(usableW / 180, H / 215))));
+    const topFloorY = portrait ? Math.round(H * 0.42) : Math.round(H * 0.45);
+    const botFloorY = portrait ? Math.round(H * 0.74) : Math.round(H * 0.78);
+    const jumpSpan = Math.min(usableW * 0.84, sc * 155);
+    const xStart = focusX - jumpSpan * 0.46;
+    const xTakeoff = focusX - jumpSpan * 0.24;
+    const xLand = focusX + jumpSpan * 0.24;
+    const gapL = Math.round(xTakeoff + sc * 4);
+    const gapR = Math.round(xLand - sc * 5);
+    const labelX = portrait ? 24 : Math.round(safeLeft + usableW * 0.05);
+    const xTurn = Math.round(lerp(gapL, gapR, 0.76));
+
+    function drawCommittedJumpTrack(showExposure) {
+      drawFloorLine(ctx, W, botFloorY, 0, 0, "rgba(245, 166, 66, 0.72)", H - botFloorY, gapL, gapR);
       const evalJump = (u) => {
-        if (u < 0.16) {
-          const p = u / 0.16;
+        if (u < 0.14) {
+          const p = u / 0.14;
           const fi = sampleRunFrameIdx(p * 1.0);
           return { kind: "run", fi, x: lerp(xStart, xTakeoff, p), lift: 0, sp: RUN_SPRITES[fi], hero: runHero[fi] };
         }
-        if (u < 0.74) {
-          const jp = (u - 0.16) / 0.58;
+        if (u < 0.72) {
+          const jp = (u - 0.14) / 0.58;
           const fi = Math.min(10, Math.floor(jp * 11));
           const sp = JUMP_SPRITES[fi];
           const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
-          return { kind: "jump", fi, x: lerp(xTakeoff, xLand + sc * 9, xNorm), lift: sp.liftPx * 1.25, sp, hero: jumpHero[fi] };
+          return { kind: "jump", fi, x: lerp(xTakeoff, xLand + sc * 8, xNorm), lift: sp.liftPx * 1.25, sp, hero: jumpHero[fi] };
         }
         const sp = JUMP_SPRITES[10];
-        return { kind: "land", fi: 10, x: xLand + sc * 9 + easeOutCubic((u - 0.74) / 0.26) * sc * 2, lift: 0, sp, hero: jumpHero[10] };
+        return { kind: "land", fi: 10, x: xLand + sc * 8 + easeOutCubic((u - 0.72) / 0.28) * sc * 2, lift: 0, sp, hero: jumpHero[10] };
       };
 
       const cur = evalJump(ju);
       const curFi = cur.kind === "run" ? -1 : cur.fi;
       const headArc = [];
-      for (let fi = 0; fi < curFi; fi++) {
-        const sp = JUMP_SPRITES[fi];
-        const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
-        const px = lerp(xTakeoff, xLand + sc * 9, xNorm);
-        const lift = sp.liftPx * 1.25;
-        headArc.push([px + (sp.headX - SPRITE_W * 0.5) * sc, floorY - (FLOOR_Y - sp.headY + lift) * sc]);
-        if (fi % 2 === 0 || fi === curFi - 1) {
+      if (showExposure) {
+        for (let fi = 0; fi < curFi; fi++) {
+          const sp = JUMP_SPRITES[fi];
+          const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
+          const px = lerp(xTakeoff, xLand + sc * 8, xNorm);
+          const lift = sp.liftPx * 1.25;
+          headArc.push([px + (sp.headX - SPRITE_W * 0.5) * sc, botFloorY - (FLOOR_Y - sp.headY + lift) * sc]);
           const fade = (fi + 1) / Math.max(curFi + 1, 1);
-          drawSpriteAt(ctx, jumpTrails[Math.min(4, Math.floor(fade * 5))][fi], px, floorY, sc, lift, (0.16 + fade * 0.42) * (ghostOnly ? 0.55 : 1));
+          drawSpriteAt(ctx, jumpTrails[Math.min(4, Math.floor(fade * 5))][fi], px, botFloorY, sc, lift, 0.12 + fade * 0.34);
+        }
+        if (cur.kind !== "run") {
+          headArc.push([cur.x + (cur.sp.headX - SPRITE_W * 0.5) * sc, botFloorY - (FLOOR_Y - cur.sp.headY + cur.lift) * sc]);
+        }
+        if (showCurves) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(253, 224, 71, 0.22)";
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 6]);
+          ctx.beginPath();
+          JUMP_SPRITES.forEach((sp, fi) => {
+            const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
+            const px = lerp(xTakeoff, xLand + sc * 8, xNorm) + (sp.headX - SPRITE_W * 0.5) * sc;
+            const py = botFloorY - (FLOOR_Y - sp.headY + sp.liftPx * 1.25) * sc - sc;
+            if (fi === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+        if (showCurves && headArc.length >= 2) {
+          const sm = headArc.map((p, i) => (i === 0 || i === headArc.length - 1) ? p : [
+            headArc[i - 1][0] * 0.25 + p[0] * 0.5 + headArc[i + 1][0] * 0.25,
+            headArc[i - 1][1] * 0.25 + p[1] * 0.5 + headArc[i + 1][1] * 0.25,
+          ]);
+          ctx.save();
+          ctx.strokeStyle = "rgba(253, 224, 71, 0.92)";
+          ctx.lineWidth = Math.max(2, sc * 0.45);
+          ctx.lineJoin = "round";
+          ctx.beginPath();
+          sm.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y - sc) : ctx.lineTo(x, y - sc));
+          ctx.stroke();
+          ctx.restore();
         }
       }
-      if (cur.kind !== "run") {
-        headArc.push([cur.x + (cur.sp.headX - SPRITE_W * 0.5) * sc, floorY - (FLOOR_Y - cur.sp.headY + cur.lift) * sc]);
-      }
 
-      // Faint dotted preview of the full locked 11-frame parabola ahead so commitment is immediately readable!
-      if (showCurves) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(253, 224, 71, 0.20)";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 6]);
-        ctx.beginPath();
-        JUMP_SPRITES.forEach((sp, fi) => {
-          const xNorm = (sp.srcCx - JUMP_SPRITES[0].srcCx) / Math.max(1, JUMP_SPRITES[10].srcCx - JUMP_SPRITES[0].srcCx);
-          const px = lerp(xTakeoff, xLand + sc * 9, xNorm) + (sp.headX - SPRITE_W * 0.5) * sc;
-          const py = floorY - (FLOOR_Y - sp.headY + sp.liftPx * 1.25) * sc - sc;
-          if (fi === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        });
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
+      drawSpriteAt(ctx, cur.hero, cur.x, botFloorY, sc, cur.lift, 1.0);
 
-      if (showCurves && headArc.length >= 2) {
-        const sm = headArc.map((p, i) => (i === 0 || i === headArc.length - 1) ? p : [
-          headArc[i - 1][0] * 0.25 + p[0] * 0.5 + headArc[i + 1][0] * 0.25,
-          headArc[i - 1][1] * 0.25 + p[1] * 0.5 + headArc[i + 1][1] * 0.25,
-        ]);
-        ctx.save();
-        ctx.strokeStyle = "rgba(253, 224, 71, 0.92)";
-        ctx.lineWidth = Math.max(2, sc * 0.45);
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        sm.forEach(([x, y], i) => i === 0 ? ctx.moveTo(x, y - sc) : ctx.lineTo(x, y - sc));
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      drawSpriteAt(ctx, cur.hero, cur.x, floorY, sc, cur.lift, ghostOnly ? 0.85 : 1.0);
-
-      if (!ghostOnly && ju >= 0.72) {
-        const dp = clamp((ju - 0.72) / 0.28, 0, 1);
+      if (ju >= 0.70) {
+        const dp = clamp((ju - 0.70) / 0.30, 0, 1);
         ctx.save();
         for (let i = 0; i < 10; i++) {
           const ang = -Math.PI * (0.10 + (i / 9) * 0.80);
@@ -635,151 +638,104 @@ export function createRotoscopeRenderer() {
           const dy = Math.sin(ang) * spd * easeOutCubic(dp) * 0.55 + dp * dp * 8;
           const sz = Math.max(3, Math.round((1 - dp * 0.5) * sc));
           ctx.fillStyle = `rgba(240, 224, 184, ${(1 - dp * 0.9) * 0.75})`;
-          ctx.fillRect(Math.round(cur.x + dx), Math.round(floorY - 3 + dy - sz), sz, sz);
+          ctx.fillRect(Math.round(cur.x + dx), Math.round(botFloorY - 3 + dy - sz), sz, sz);
         }
         ctx.restore();
       }
 
-      if (label) {
-        ctx.save();
-        ctx.font = `700 ${Math.round(clamp(sc * 3.8, 12, 16))}px "SF Mono", ui-monospace, monospace`;
-        ctx.fillStyle = "rgba(253, 211, 77, 0.92)";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(label, labelX, floorY - (FLOOR_Y + 14) * sc);
-        ctx.restore();
-      }
-      return cur;
+      ctx.save();
+      ctx.font = `700 ${Math.round(clamp(sc * 3.8, 12, 16))}px "SF Mono", ui-monospace, monospace`;
+      ctx.fillStyle = "rgba(253, 211, 77, 0.92)";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(lang === "pl" ? "11 KLATEK · SKOK BEZ ODWROTU" : "11 FRAMES · COMMITTED ARC", labelX, botFloorY - (FLOOR_Y + 6) * sc);
+      ctx.restore();
     }
 
-    // Helper: draw stiff 3-frame jumper that reverses 180° in mid-air AT exact `turnX`!
-    function drawStiffCancelTrack(floorY, sc, xStart, xTakeoff, xTurn, gapL, gapR, fillBelowH, label, labelX, overlayMode = false) {
-      if (!overlayMode) {
-        drawFloorLine(ctx, W, floorY, 0, 0, "rgba(107, 164, 232, 0.65)", fillBelowH, gapL, gapR);
-      }
-      // Compute exact uTurn timing proportional to how far across the chasm xTurn is!
-      const frac = clamp((xTurn - xTakeoff) / Math.max(20, (gapR - xTakeoff)), 0.12, 0.95);
-      const uTurn = lerp(0.28, 0.62, frac);
-      const peakLift = lerp(16, 26, Math.sin(frac * Math.PI));
-
+    function drawStiffCancelTrack(showExposure) {
+      drawFloorLine(ctx, W, topFloorY, 0, 0, "rgba(107, 164, 232, 0.65)", 0, gapL, gapR);
+      const uTurn = 0.46;
+      const peakLift = 21;
       const evalStiff = (u) => {
-        if (u < 0.16) {
-          const p = u / 0.16;
+        if (u < 0.14) {
+          const p = u / 0.14;
           return { x: lerp(xStart, xTakeoff, p), lift: 0, flip: false, air: false, fi: Math.floor(p * 3) % 3 };
         }
         if (u < uTurn) {
-          const p = (u - 0.16) / Math.max(0.05, uTurn - 0.16);
+          const p = (u - 0.14) / (uTurn - 0.14);
           return { x: lerp(xTakeoff, xTurn, p), lift: Math.sin(p * Math.PI * 0.5) * peakLift, flip: false, air: true, fi: 0 };
         }
-        const uBackEnd = Math.min(0.92, uTurn + (uTurn - 0.16));
-        if (u < uBackEnd) {
-          const p = (u - uTurn) / Math.max(0.05, uBackEnd - uTurn);
+        if (u < 0.78) {
+          const p = (u - uTurn) / (0.78 - uTurn);
           return { x: lerp(xTurn, xStart + sc * 6, p), lift: Math.cos(p * Math.PI * 0.5) * peakLift, flip: true, air: true, fi: 0 };
         }
-        const p = (u - uBackEnd) / Math.max(0.05, 1.0 - uBackEnd);
+        const p = (u - 0.78) / 0.22;
         return { x: lerp(xStart + sc * 6, xStart - sc * 4, p), lift: 0, flip: true, air: false, fi: Math.floor(p * 3) % 3 };
       };
 
       const pts = [];
-      for (let k = 0; k < 14; k++) {
-        const su = (k / 14) * ju;
-        if (ju - su < 0.03) continue;
-        const sp = evalStiff(su);
-        const img = sp.air ? (sp.flip ? stiffJumpTrailL : stiffJumpTrailR) : stiffTrails[3][sp.fi];
-        drawSpriteAt(ctx, img, sp.x, floorY, sc, sp.lift, (0.14 + (su / Math.max(ju, 0.001)) * 0.38) * (overlayMode ? 0.75 : 1));
-        pts.push([sp.x, floorY - (FLOOR_Y - 10 + sp.lift) * sc, sp.flip]);
+      if (showExposure) {
+        for (let k = 0; k < 16; k++) {
+          const su = (k / 16) * ju;
+          if (ju - su < 0.03) continue;
+          const sp = evalStiff(su);
+          const img = sp.air ? (sp.flip ? stiffJumpTrailL : stiffJumpTrailR) : stiffTrails[3][sp.fi];
+          drawSpriteAt(ctx, img, sp.x, topFloorY, sc, sp.lift, 0.12 + (su / Math.max(ju, 0.001)) * 0.36);
+          pts.push([sp.x, topFloorY - (FLOOR_Y - 10 + sp.lift) * sc, sp.flip]);
+        }
       }
       const cur = evalStiff(ju);
-      pts.push([cur.x, floorY - (FLOOR_Y - 10 + cur.lift) * sc, cur.flip]);
-
-      if (showCurves && pts.length >= 2) {
-        ctx.save();
-        ctx.lineWidth = Math.max(2, sc * 0.42);
-        for (let i = 1; i < pts.length; i++) {
-          ctx.strokeStyle = pts[i][2] ? "#f87171" : "#60a5fa";
-          ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke();
+      if (showExposure && showCurves) {
+        pts.push([cur.x, topFloorY - (FLOOR_Y - 10 + cur.lift) * sc, cur.flip]);
+        if (pts.length >= 2) {
+          ctx.save();
+          ctx.lineWidth = Math.max(2, sc * 0.42);
+          for (let i = 1; i < pts.length; i++) {
+            ctx.strokeStyle = pts[i][2] ? "#f87171" : "#60a5fa";
+            ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke();
+          }
+          if (ju >= uTurn) {
+            ctx.fillStyle = "#f87171";
+            ctx.beginPath();
+            ctx.arc(xTurn, topFloorY - (FLOOR_Y - 10 + peakLift) * sc, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
         }
-        ctx.restore();
       }
       const curImg = cur.air ? (cur.flip ? stiffJumpHeroFlip : stiffJumpHero) : (cur.flip ? stiffHeroFlip[cur.fi] : stiffHero[cur.fi]);
-      drawSpriteAt(ctx, curImg, cur.x, floorY, sc, cur.lift, overlayMode ? 0.92 : 1.0);
+      drawSpriteAt(ctx, curImg, cur.x, topFloorY, sc, cur.lift, 1.0);
 
-      if (label) {
-        ctx.save();
-        ctx.font = `700 ${Math.round(clamp(sc * 3.8, 12, 16))}px "SF Mono", ui-monospace, monospace`;
-        ctx.fillStyle = cur.flip ? "#fca5a5" : "rgba(147, 197, 253, 0.90)";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(label, labelX, floorY - (FLOOR_Y + 14) * sc);
-        ctx.restore();
-      }
-      return { cur, uTurn, peakLift };
+      ctx.save();
+      ctx.font = `700 ${Math.round(clamp(sc * 3.8, 12, 16))}px "SF Mono", ui-monospace, monospace`;
+      ctx.fillStyle = cur.flip ? "#fca5a5" : "rgba(147, 197, 253, 0.90)";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(lang === "pl" ? "SZTYWNY · ZAWRACA W LOCIE" : "STIFF · MID-AIR U-TURN", labelX, Math.max(portrait ? 124 : 138, topFloorY - (FLOOR_Y + 6) * sc));
+      ctx.restore();
     }
 
-    // ==================== SPLIT: ON -> SMART CHARACTER-RELATIVE MID-AIR CANCEL LINE! ====================
-    // Dragging the amber divider anywhere over the chasm sets the EXACT point where the stiff sprite cancels 180°,
-    // while the 11-frame rotoscoped jumper pierces right through your cancel line to complete the committed landing!
+    const drawBoth = (showExposure) => {
+      drawStiffCancelTrack(showExposure);
+      drawCommittedJumpTrack(showExposure);
+    };
+
     if (wipeX !== null) {
-      const sc = portrait
-        ? Math.max(3, Math.floor(W / 145))
-        : Math.max(3, Math.min(4.5, Math.floor(Math.min(usableW / 165, H / 160))));
-      const floorY = portrait ? Math.round(H * 0.65) : Math.round(H * 0.72);
-      const jumpSpan = Math.min(usableW * 0.78, sc * 124);
-      const xStart = focusX - jumpSpan * 0.45;
-      const xTakeoff = focusX - jumpSpan * 0.20;
-      const xLand = focusX + jumpSpan * 0.22;
-      const gapL = Math.round(xTakeoff + sc * 4);
-      const gapR = Math.round(xLand - sc * 5);
-
-      // The user's amber divider position IS the exact mid-air cancel X for the stiff sprite!
-      const cancelX = clamp(Math.round(wipeX), gapL + 10, gapR - 6);
-
-      // Draw ONE shared full-bleed chasm & BOTH jumpers on it cleanly!
-      drawCommittedJumpTrack(floorY, sc, xStart, xTakeoff, xLand, gapL, gapR, H - floorY, null, 0, false);
-      const { uTurn, peakLift } = drawStiffCancelTrack(floorY, sc, xStart, xTakeoff, cancelX, gapL, gapR, 0, null, 0, true);
-
-      // Draw a crisp bounce-back marker right at (cancelX, turnY) when the stiff sprite hits the amber cancel line!
-      const turnY = floorY - (FLOOR_Y - 10 + peakLift) * sc;
-      ctx.save();
-      ctx.strokeStyle = ju >= uTurn ? "#f87171" : "rgba(251, 191, 36, 0.55)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cancelX, turnY, ju >= uTurn ? 9 : 6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.font = `700 ${portrait ? 13 : 12}px "SF Mono", ui-monospace, monospace`;
-      ctx.fillStyle = ju >= uTurn ? "#fca5a5" : "#fcd34d";
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText(lang === "pl" ? "↩ COFA TU" : "↩ CANCELS HERE", cancelX - 14, turnY);
-      ctx.fillStyle = "#fde047";
-      ctx.textAlign = "left";
-      ctx.fillText(lang === "pl" ? "LECI DALEJ →" : "COMMITS →", cancelX + 14, turnY);
-      ctx.restore();
+      const wx = clamp(Math.round(wipeX), 0, W);
+      if (wx > 0) {
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, wx, H); ctx.clip();
+        drawBoth(false); // Left: clean raw jump sprites (no trails!)
+        ctx.restore();
+      }
+      if (wx < W) {
+        ctx.save(); ctx.beginPath(); ctx.rect(wx, 0, W - wx, H); ctx.clip();
+        drawBoth(true);  // Right: full long-exposure jump trails + trajectories!
+        ctx.restore();
+      }
       return;
     }
 
-    // ==================== SPLIT: OFF -> CLEAN STACKED DUAL CHASMS (BOTH FULL JUMPS 100% VISIBLE!) ====================
-    const sc = portrait
-      ? Math.max(2.5, Math.floor(Math.min(W / 150, H / 300)))
-      : Math.max(2.5, Math.min(3.5, Math.floor(Math.min(usableW / 180, H / 215))));
-    const topFloorY = portrait ? Math.round(H * 0.40) : Math.round(H * 0.42);
-    const botFloorY = portrait ? Math.round(H * 0.72) : Math.round(H * 0.77);
-    const jumpSpan = Math.min(usableW * 0.76, sc * 130);
-    const xStart = focusX - jumpSpan * 0.44;
-    const xTakeoff = focusX - jumpSpan * 0.18;
-    const xLand = focusX + jumpSpan * 0.24;
-    const gapL = Math.round(xTakeoff + sc * 4);
-    const gapR = Math.round(xLand - sc * 5);
-    const labelX = portrait ? 24 : Math.round(safeLeft + usableW * 0.08);
-
-    drawStiffCancelTrack(
-      topFloorY, sc, xStart, xTakeoff, Math.round((gapL + gapR) * 0.56), gapL, gapR,
-      0, lang === "pl" ? "SZTYWNY · ZAWRACA W LOCIE" : "STIFF · MID-AIR U-TURN", labelX, false
-    );
-    drawCommittedJumpTrack(
-      botFloorY, sc, xStart, xTakeoff, xLand, gapL, gapR,
-      H - botFloorY, lang === "pl" ? "11 KLATEK · SKOK BEZ ODWROTU" : "11 FRAMES · COMMITTED ARC", labelX, false
-    );
+    drawBoth(true);
   }
 
   return {
