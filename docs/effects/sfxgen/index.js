@@ -23,16 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=12";
-import { playRetroSfx } from "./synth.js?v=12";
-import { createLayersEngine } from "./layers.js?v=12";
-import { createFoleyRenderer3D } from "./renderer3d.js?v=12";
+} from "./params.js?v=13";
+import { playRetroSfx } from "./synth.js?v=13";
+import { createLayersEngine } from "./layers.js?v=13";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=13";
 import {
   drawSubtleWaveRibbon,
   drawChargeAura,
   drawGestureOverlay,
   drawComboBadge,
-} from "./stage.js?v=12";
+} from "./stage.js?v=13";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -49,6 +49,10 @@ const LAYER_LABELS = {
   powerup:   { transient: ["Spark", "Iskra"],  body: ["Surge", "Fala"],    tail: ["Halo", "Aureola"] },
   ui_blip:   { transient: ["Click", "Klik"],   body: ["Tap", "Stuk"],      tail: ["Ping", "Echo"] },
   whoosh:    { transient: ["Slice", "Cięcie"], body: ["Sweep", "Zamach"],  tail: ["Breeze", "Podmuch"] },
+  thunder:   { transient: ["Bolt", "Błysk"],   body: ["Clap", "Grzmot"],   tail: ["Storm", "Pomruk"] },
+  footstep:  { transient: ["Gravel", "Żwir"],  body: ["Heel", "Tupnięcie"],tail: ["Grass", "Trawa"] },
+  portal:    { transient: ["Rune", "Runa"],    body: ["Warp", "Wir"],      tail: ["Ether", "Eter"] },
+  chest:     { transient: ["Latch", "Zamek"],  body: ["Harp", "Harfa"],    tail: ["Coins", "Złoto"] },
 };
 
 const ACTION_VERBS = {
@@ -60,6 +64,10 @@ const ACTION_VERBS = {
   powerup:   { en: "Hold core to surge · Tap fast for musical combo",      pl: "Przytrzymaj kryształ · Klikaj szybko (combo tonów)" },
   ui_blip:   { en: "Tap rapidly for combo scale · Drag L/R for pan",       pl: "Klikaj szybko (skala combo) · Przesuń L/P dla panoramy" },
   whoosh:    { en: "Swipe across stage to slash · Faster = brighter",      pl: "Przeciągnij po scenie, by ciąć · Szybciej = ostrzej" },
+  thunder:   { en: "Hold storm cloud to charge · Release in Red Canyon!",  pl: "Przytrzymaj chmurę · Puść i posłuchaj echa w Kanionie!" },
+  footstep:  { en: "Tap rhythmically on the sunlit meadow trail",          pl: "Klikaj rytmicznie na słonecznej łące (otwarty teren)" },
+  portal:    { en: "Hold runic arch to charge · Swipe to open rift",       pl: "Przytrzymaj portal · Przeciągnij, by otworzyć przejście" },
+  chest:     { en: "Tap chest to pop latch & spill golden coins",          pl: "Kliknij skrzynię, by otworzyć zamek i wysypać złoto" },
 };
 
 const COMBO_CENTS = [0, 0, 200, 400, 700, 900, 1200, 1400, 1600];
@@ -436,23 +444,23 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       .sfx-seg.is-retro.is-on{background:#fbbf24;color:#111;box-shadow:0 2px 10px rgba(251,191,36,.35)}
       .sfx-seg.is-split.is-on{background:#38bdf8;color:#08111f;box-shadow:0 2px 10px rgba(56,189,248,.35)}
 
-      /* Right-side compact Room Space selector */
+      /* Right-side compact 5-World Acoustic Space selector (3 Indoor + 2 Open Outdoor!) */
       .sfx-room-dock{
-        position:fixed;right:18px;top:46%;transform:translateY(-50%);
-        pointer-events:auto;display:flex;flex-direction:column;gap:6px;padding:6px;
-        background:rgba(12,15,28,.84);backdrop-filter:blur(8px);
+        position:fixed;right:16px;top:45%;transform:translateY(-50%);
+        pointer-events:auto;display:flex;flex-direction:column;gap:4px;padding:5px;
+        background:rgba(12,15,28,.86);backdrop-filter:blur(8px);
         border:1.5px solid rgba(255,243,220,.16);border-radius:14px;
-        box-shadow:0 8px 24px rgba(0,0,0,.4);
+        box-shadow:0 8px 24px rgba(0,0,0,.45);
       }
       .sfx-room-dock[hidden]{display:none!important}
-      .sfx-room-lbl{font:800 9px/1 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:rgba(203,213,225,.6);text-align:center;padding:2px 0 3px}
+      .sfx-room-lbl{font:800 8.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:rgba(203,213,225,.6);text-align:center;padding:2px 0}
       .sfx-room-btn{
-        display:flex;flex-direction:column;align-items:center;gap:3px;min-height:0;
-        padding:7px 9px;min-width:62px;border:1px solid rgba(255,255,255,.08);border-radius:10px;
+        display:flex;flex-direction:column;align-items:center;gap:2px;min-height:0;
+        padding:6px 8px;min-width:58px;border:1px solid rgba(255,255,255,.08);border-radius:9px;
         background:rgba(30,34,56,.65);color:#cbd5e1;cursor:pointer;
-        font:700 10.5px/1 var(--sans);transition:all .14s;
+        font:700 10px/1 var(--sans);transition:all .14s;
       }
-      .sfx-room-btn span.ico{font-size:15px;line-height:1}
+      .sfx-room-btn span.ico{font-size:14px;line-height:1}
       .sfx-room-btn:hover{background:rgba(56,64,102,.8);color:#fff}
       .sfx-room-btn.is-on{background:rgba(52,211,153,.20);border-color:#34d399;color:#a7f3d0;box-shadow:0 0 14px rgba(52,211,153,.24)}
 
@@ -597,9 +605,9 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       @media(max-width:780px){
         .sfx-top-bar{top:56px;padding:3px}
         .sfx-seg{padding:5px 9px;font-size:10px}
-        .sfx-room-dock{top:98px;left:10px;right:auto;transform:none;flex-direction:row;padding:3px;gap:3px}
+        .sfx-room-dock{top:96px;left:8px;right:auto;transform:none;flex-direction:row;padding:3px;gap:2px;max-width:calc(100vw - 98px);overflow-x:auto}
         .sfx-room-lbl{display:none}
-        .sfx-room-btn{min-width:44px;padding:4px 6px;font-size:9px}
+        .sfx-room-btn{min-width:42px;padding:4px 5px;font-size:8.5px}
         .sfx-dissector{width:calc(100vw - 16px);padding:7px 8px;gap:4px}
         .sfx-lane{grid-template-columns:108px 1fr;gap:6px;min-height:26px}
         .sfx-rail{height:24px}
@@ -675,9 +683,15 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       }
     });
 
-    // Right-side 3 Room Buttons
+    // Right-side 5 Acoustic World Buttons (3 Indoor Rooms + 2 Open Outdoor Terrains!)
     const roomDock = hudEl.querySelector("#sfxRoomDock");
-    const roomIcons = { synth_small_room: "🪵", synth_hall: "🏛️", synth_cave: "🪨" };
+    const roomIcons = {
+      synth_small_room: "🪵",
+      synth_hall: "🏛️",
+      synth_cave: "🪨",
+      synth_open_field: "🌲",
+      synth_canyon: "🏜️",
+    };
     for (const ir of IR_PRESETS) {
       const b = document.createElement("button");
       b.type = "button";
@@ -1544,7 +1558,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
     getTechBadge() {
       if (mode === "retro") return "8-BIT CHIP SYNTH";
-      return isCrossbred(preset.layers, SFX_CATEGORIES[catIdx].id) ? "512-COMBO HYBRID FOLEY" : "3-LAYER FOLEY + ROOM IR";
+      return isCrossbred(preset.layers, SFX_CATEGORIES[catIdx].id) ? "1728-COMBO HYBRID FOLEY" : "3D WORLD · 3-LAYER FOLEY";
     },
 
     getSplitLabels(_st, l) {

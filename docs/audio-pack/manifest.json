@@ -52,5 +52,41 @@
     "author": "Grzegorz Ta\u0144czyk",
     "attributionRequired": false,
     "notes": "Procedurally generated stereo impulse response (RT60=1.85s)"
+  },
+  {
+    "id": "synth_open_field",
+    "label": "Open Meadow",
+    "path": "ir/synth_open_field.wav",
+    "category": "ir",
+    "slot": "ir",
+    "durationSec": 0.52,
+    "sampleRate": 44100,
+    "channels": 2,
+    "peakDbfs": -2.0,
+    "license": "MIT",
+    "licenseUrl": "https://opensource.org/licenses/MIT",
+    "source": "FX Lab synth",
+    "sourceUrl": "https://github.com/gamedevpl/fx-lab",
+    "author": "Grzegorz Ta\u0144czyk",
+    "attributionRequired": false,
+    "notes": "Open-air outdoor meadow impulse response with soft ground bounce and zero enclosed walls"
+  },
+  {
+    "id": "synth_canyon",
+    "label": "Red Canyon",
+    "path": "ir/synth_canyon.wav",
+    "category": "ir",
+    "slot": "ir",
+    "durationSec": 2.45,
+    "sampleRate": 44100,
+    "channels": 2,
+    "peakDbfs": -2.0,
+    "license": "MIT",
+    "licenseUrl": "https://opensource.org/licenses/MIT",
+    "source": "FX Lab synth",
+    "sourceUrl": "https://github.com/gamedevpl/fx-lab",
+    "author": "Grzegorz Ta\u0144czyk",
+    "attributionRequired": false,
+    "notes": "Open red-rock canyon gorge impulse response with distinct L/R bouncing cliff slapback echoes"
   }
 ]

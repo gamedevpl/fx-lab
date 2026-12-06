@@ -7,8 +7,8 @@
 //  - Real studio-headroom processing rack (3-band EQ, 4x soft saturation, glue comp, ConvolverNode IR, limiter)
 // Zero audio export or file download functionality.
 
-import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=12";
-import { SFX_CATEGORIES, DEFAULT_SLOT_OFFSETS_MS } from "./params.js?v=12";
+import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=13";
+import { SFX_CATEGORIES, DEFAULT_SLOT_OFFSETS_MS } from "./params.js?v=13";
 
 const ELEVEN_BASE = new URL("../../audio-pack-eleven/", import.meta.url);
 const PUBLIC_BASE = new URL("../../audio-pack/", import.meta.url);
@@ -41,15 +41,15 @@ export function createLayersEngine(ctx, destination) {
     manifestPromise = (async () => {
       try {
         const [elRes, pubRes] = await Promise.all([
-          fetch(new URL("manifest.json?v=9", ELEVEN_BASE)).catch(() => null),
-          fetch(new URL("manifest.json?v=9", PUBLIC_BASE)).catch(() => null),
+          fetch(new URL("manifest.json?v=13", ELEVEN_BASE)).catch(() => null),
+          fetch(new URL("manifest.json?v=13", PUBLIC_BASE)).catch(() => null),
         ]);
         if (elRes && elRes.ok) {
           const arr = await elRes.json();
           for (const item of arr) {
             layerManifest.set(`${item.category}_${item.slot}`, {
               ...item,
-              url: new URL(`${item.path}?v=9`, ELEVEN_BASE).href,
+              url: new URL(`${item.path}?v=13`, ELEVEN_BASE).href,
             });
           }
         }
@@ -59,7 +59,7 @@ export function createLayersEngine(ctx, destination) {
             if (item.slot === "ir") {
               irManifest.set(item.id, {
                 ...item,
-                url: new URL(`${item.path}?v=9`, PUBLIC_BASE).href,
+                url: new URL(`${item.path}?v=13`, PUBLIC_BASE).href,
               });
             }
           }

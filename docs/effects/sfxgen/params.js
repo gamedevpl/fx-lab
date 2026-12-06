@@ -75,6 +75,42 @@ export const SFX_CATEGORIES = [
     retro: { wave: "noise", pitch: 440, slide: -38, length: 0.38, punch: 0.30, fade: 0.82, noise: 0.94, grit: 0.18, echo: 0.20, tremor: 0.18 },
     layers: { eqLow: 1, eqMid: 3, eqHigh: 3, saturation: 0.22, compression: 0.48, reverb: 0.35, ir: "synth_hall", pitchWander: 65, volWander: 1.5 },
   },
+  {
+    id: "thunder",
+    tabEn: "Thunder", tabPl: "Piorun",
+    en: "Storm Lightning", pl: "Uderzenie pioruna",
+    era: "SFX 09",
+    accent: "#facc15",
+    retro: { wave: "noise", pitch: 240, slide: -74, length: 0.72, punch: 0.92, fade: 0.88, noise: 0.92, grit: 0.36, echo: 0.42, tremor: 0.32 },
+    layers: { eqLow: 4.5, eqMid: 1.5, eqHigh: 2.5, saturation: 0.30, compression: 0.48, reverb: 0.56, ir: "synth_canyon", pitchWander: 45, volWander: 1.4 },
+  },
+  {
+    id: "footstep",
+    tabEn: "Footstep", tabPl: "Krok",
+    en: "Trail Boot Step", pl: "Krok na ścieżce",
+    era: "SFX 10",
+    accent: "#4ade80",
+    retro: { wave: "noise", pitch: 185, slide: -48, length: 0.12, punch: 0.68, fade: 0.36, noise: 0.68, grit: 0.20, echo: 0.04, tremor: 0.0 },
+    layers: { eqLow: 2.5, eqMid: 2.0, eqHigh: 2.0, saturation: 0.14, compression: 0.36, reverb: 0.24, ir: "synth_open_field", pitchWander: 70, volWander: 1.6 },
+  },
+  {
+    id: "portal",
+    tabEn: "Portal", tabPl: "Portal",
+    en: "Arcane Warp Portal", pl: "Magiczny portal",
+    era: "SFX 11",
+    accent: "#38bdf8",
+    retro: { wave: "triangle", pitch: 260, slide: 84, length: 0.62, punch: 0.38, fade: 0.86, noise: 0.24, grit: 0.18, echo: 0.48, tremor: 0.58 },
+    layers: { eqLow: 2.5, eqMid: 2.0, eqHigh: 3.5, saturation: 0.20, compression: 0.44, reverb: 0.50, ir: "synth_hall", pitchWander: 40, volWander: 1.2 },
+  },
+  {
+    id: "chest",
+    tabEn: "Chest", tabPl: "Skrzynia",
+    en: "Treasure Chest", pl: "Skrzynia ze skarbem",
+    era: "SFX 12",
+    accent: "#fbbf24",
+    retro: { wave: "square", pitch: 520, slide: 64, length: 0.46, punch: 0.58, fade: 0.72, noise: 0.12, grit: 0.14, echo: 0.30, tremor: 0.22 },
+    layers: { eqLow: 1.5, eqMid: 2.5, eqHigh: 3.5, saturation: 0.16, compression: 0.38, reverb: 0.44, ir: "synth_cave", pitchWander: 35, volWander: 1.1 },
+  },
 ];
 
 export const DEFAULT_SLOT_OFFSETS_MS = {
@@ -98,9 +134,11 @@ export const WAVES = [
 ];
 
 export const IR_PRESETS = [
-  { id: "synth_small_room", en: "Small Room", pl: "Mały pokój" },
-  { id: "synth_hall",       en: "Hall",       pl: "Sala" },
-  { id: "synth_cave",       en: "Cave",       pl: "Jaskinia" },
+  { id: "synth_small_room", en: "Studio",   pl: "Studio" },
+  { id: "synth_hall",       en: "Hall",     pl: "Sala" },
+  { id: "synth_cave",       en: "Cave",     pl: "Jaskinia" },
+  { id: "synth_open_field", en: "Meadow",   pl: "Łąka" },
+  { id: "synth_canyon",     en: "Canyon",   pl: "Kanion" },
 ];
 
 export const RETRO_SLIDERS = [
