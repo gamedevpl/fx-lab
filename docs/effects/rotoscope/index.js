@@ -2,7 +2,7 @@
 // Full-bleed WebGL2 nearest-neighbor viewport wrapping the unified 2D chronophotography studio.
 
 import { FULL_VS, linkPrograms } from "../../src/gl-utils.js";
-import { createRotoscopeRenderer } from "./renderer.js?v=23";
+import { createRotoscopeRenderer } from "./renderer.js?v=24";
 
 const BLIT_FS = `#version 300 es
 precision highp float;

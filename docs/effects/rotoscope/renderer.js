@@ -13,7 +13,7 @@ import {
   JUMP_SPRITES,
   STIFF_RUN_SPRITES,
   STIFF_JUMP_SPRITE,
-} from "./sprites.js";
+} from "./sprites.js?v=24";
 
 function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -31,7 +31,7 @@ function spritePixelAt(sp, x, y, flipX = false) {
   return rows[ry][rx];
 }
 
-function buildSpriteCanvas(sp, { c1, c2, outline = null, flipX = false } = {}) {
+function buildSpriteCanvas(sp, { c1, c2, c3 = null, skin = null, hair = null, outline = null, flipX = false } = {}) {
   const c = document.createElement("canvas");
   c.width = SPRITE_W;
   c.height = SPRITE_H;
@@ -51,8 +51,14 @@ function buildSpriteCanvas(sp, { c1, c2, outline = null, flipX = false } = {}) {
   for (let y = 0; y < SPRITE_H; y++) {
     for (let x = 0; x < SPRITE_W; x++) {
       const ch = get(x, y);
-      if (ch === "#") { ctx.fillStyle = c1; ctx.fillRect(x, y, 1, 1); }
-      else if (ch === "o") { ctx.fillStyle = c2; ctx.fillRect(x, y, 1, 1); }
+      if (ch === ".") continue;
+      if (ch === "#") ctx.fillStyle = c1;
+      else if (ch === "d" || ch === "o") ctx.fillStyle = c2;
+      else if (ch === "b") ctx.fillStyle = c3 || c2;
+      else if (ch === "s") ctx.fillStyle = skin || c2;
+      else if (ch === "h") ctx.fillStyle = hair || c1;
+      else ctx.fillStyle = c1;
+      ctx.fillRect(x, y, 1, 1);
     }
   }
   return c;
@@ -92,7 +98,14 @@ export function createRotoscopeRenderer() {
   const runStripImg = new Image();
   runStripImg.src = RUN_VIDEO_STRIP_URI;
 
-  const HERO_PAL = { c1: "#f6f0e2", c2: "#e59a45", outline: "#0b0d14" };
+  const HERO_PAL = {
+    c1: "#faf6e0",
+    c2: "#ddd4b2",
+    c3: "#b0664c",
+    skin: "#d08658",
+    hair: "#cc9e2e",
+    outline: "#121016",
+  };
   const TRACED_TRAIL_PALS = [
     { c1: "#3b2314", c2: "#2a170c" },
     { c1: "#6a3a18", c2: "#4d270e" },
