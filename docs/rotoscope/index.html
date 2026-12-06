@@ -20,13 +20,14 @@
 <meta name="twitter:description" content="Compare 3 stiff sprite frames against an 8-frame rotoscoped run and 11-frame committed running jump with live long-exposure motion trails and onion skinning.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-rotoscope.png">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=25">
-<link rel="modulepreload" href="../src/catalog.js?v=25">
+<link rel="modulepreload" href="../src/app.js?v=26">
+<link rel="modulepreload" href="../src/catalog.js?v=26">
 <link rel="modulepreload" href="../src/icons.js">
 <link rel="modulepreload" href="../src/gl-utils.js">
-<link rel="modulepreload" href="../effects/rotoscope/sprites.js?v=25">
-<link rel="modulepreload" href="../effects/rotoscope/renderer.js?v=25">
-<link rel="modulepreload" href="../effects/rotoscope/index.js?v=25">
+<link rel="modulepreload" href="../effects/rotoscope/sprites.js?v=26">
+<link rel="modulepreload" href="../effects/rotoscope/renderer.js?v=26">
+<link rel="modulepreload" href="../effects/rotoscope/dungeon.js?v=26">
+<link rel="modulepreload" href="../effects/rotoscope/index.js?v=26">
 <link rel="stylesheet" href="../ask/ask.css">
 <link rel="stylesheet" href="../style.css?v=6">
 </head>
@@ -75,7 +76,7 @@
       <p id="stepNote"></p>
       <div class="row">
         <button id="prev" type="button" aria-label="Previous step">◀</button>
-        <span id="count">01 / 04</span>
+        <span id="count">01 / 05</span>
         <button id="next" type="button" aria-label="Next step">▶</button>
         <button id="splitBtn" type="button" aria-pressed="false">Split: OFF</button>
         <button id="actionBtn" type="button" hidden></button>
@@ -114,7 +115,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=25"></script>
+<script type="module" src="../src/app.js?v=26"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js").catch(() => {});

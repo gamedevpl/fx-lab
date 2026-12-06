@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=25";
+import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=26";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js";
 import { createAudioEngine } from "./audio.js";
@@ -63,7 +63,7 @@ const LOADERS = {
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=18").then(m => m.createSfxgenEffect),
-  rotoscope: () => import("../effects/rotoscope/index.js?v=25").then(m => m.createRotoscopeEffect),
+  rotoscope: () => import("../effects/rotoscope/index.js?v=26").then(m => m.createRotoscopeEffect),
 };
 const engines = new Map();
 const moduleCache = new Map();
@@ -112,8 +112,11 @@ let currentStepIdx = (() => {
   return currentEffect.defaultStep;
 })();
 
+const initStepObj = currentEffect.steps[currentStepIdx];
 const split = {
-  enabled: params.has("split") ? params.get("split") !== "0" : currentEffect.defaultSplit,
+  enabled: params.has("split")
+    ? params.get("split") !== "0"
+    : (typeof initStepObj?.defaultSplit === "boolean" ? initStepObj.defaultSplit : currentEffect.defaultSplit),
   pos: (() => {
     const p = parseFloat(params.get("pos"));
     if (Number.isFinite(p)) return clamp(p, 0.08, 0.92);
@@ -135,7 +138,7 @@ let switchSeq = 0;
 let catalogOpen = false;
 let filterCat = "all";
 let filterQuery = "";
-let cardCollapsed = window.matchMedia("(max-width: 780px)").matches;
+let cardCollapsed = window.matchMedia("(max-width: 780px)").matches || !!initStepObj?.autoCollapseCard;
 
 const STORAGE_VISITED = "fxlab_visited_v1";
 const visitedIds = new Set();
@@ -950,7 +953,9 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
     wasStickySplit = false;
     savedManualSplitPos = null;
     canvas.style.cursor = "";
-    split.enabled = currentEffect.defaultSplit;
+    split.enabled = (typeof currentStep().defaultSplit === "boolean")
+      ? currentStep().defaultSplit
+      : currentEffect.defaultSplit;
     const desk = !window.matchMedia("(max-width: 780px)").matches && !document.body.classList.contains("no-hud") && !cardCollapsed;
     split.pos = (desk && typeof nextFx.defaultSplitPosDesktop === "number")
       ? clamp(nextFx.defaultSplitPosDesktop, 0.08, 0.92)
@@ -1007,6 +1012,15 @@ function selectStep(idx) {
   if (!activeEngine) return;
   const n = currentEffect.steps.length;
   currentStepIdx = ((idx % n) + n) % n;
+  const st = currentStep();
+  if (typeof st.defaultSplit === "boolean") {
+    split.enabled = st.defaultSplit;
+    updateSplitOverlay();
+  }
+  if (typeof st.autoCollapseCard === "boolean") {
+    cardCollapsed = st.autoCollapseCard || window.matchMedia("(max-width: 780px)").matches;
+    syncCardCollapse();
+  }
   activeEngine.enterStep(currentStepIdx);
   audio.setStep(currentStepIdx);
   audio.playUi("step", currentStepIdx);
@@ -1074,6 +1088,11 @@ window.addEventListener("keydown", ev => {
   if (ev.key === "m" || ev.key === "M") { ev.preventDefault(); audio.toggleSound(); return; }
   if (ev.key === "b" || ev.key === "B") { ev.preventDefault(); audio.toggleMusic(); return; }
   if (catalogOpen) return;
+  if (activeEngine && typeof activeEngine.onKeyDown === "function"
+      && activeEngine.onKeyDown(ev, currentStep())) {
+    ev.preventDefault();
+    return;
+  }
   if (ev.key === "ArrowRight") { ev.preventDefault(); selectStep(currentStepIdx + 1); }
   else if (ev.key === "ArrowLeft") { ev.preventDefault(); selectStep(currentStepIdx - 1); }
   else if (ev.code === "BracketLeft") { ev.preventDefault(); stepEffect(-1); }
@@ -1092,6 +1111,12 @@ window.addEventListener("keydown", ev => {
 });
 
 // Pointer drag camera orbit + wheel zoom + double-click reset + effect drag/click
+window.addEventListener("keyup", ev => {
+  if (activeEngine && typeof activeEngine.onKeyUp === "function") {
+    activeEngine.onKeyUp(ev, currentStep());
+  }
+});
+
 let draggingCam = false;
 let draggingEffect = false;
 let dragMoved = 0;
@@ -1112,15 +1137,16 @@ canvas.addEventListener("pointerdown", ev => {
   if (ev.button !== 0 && ev.pointerType === "mouse") return;
   canvas.setPointerCapture(ev.pointerId);
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  if (pointers.size === 1) {
+  if (pointers.size === 1 || (activeEngine && activeEngine.supportsMultiTouch)) {
     const [ndcX, ndcY] = pointerToNdc(ev);
     if (activeEngine && typeof activeEngine.onPointerDown === "function"
-        && activeEngine.onPointerDown(ndcX, ndcY, renderW, renderH, currentStep(), cam)) {
+        && activeEngine.onPointerDown(ndcX, ndcY, renderW, renderH, currentStep(), cam, ev.pointerId)) {
       draggingEffect = true;
       draggingCam = false;
       canvas.classList.add("dragging");
       return;
     }
+    if (pointers.size > 1) return;
     draggingEffect = false;
     draggingCam = true;
     dragMoved = 0;
@@ -1128,7 +1154,7 @@ canvas.addEventListener("pointerdown", ev => {
     lastY = ev.clientY;
     canvas.classList.add("dragging");
   } else if (pointers.size === 2) {
-    if (draggingEffect && activeEngine && typeof activeEngine.onPointerUp === "function") activeEngine.onPointerUp();
+    if (draggingEffect && activeEngine && typeof activeEngine.onPointerUp === "function") activeEngine.onPointerUp(ev.pointerId);
     draggingEffect = false;
     draggingCam = false;
     const pts = [...pointers.values()];
@@ -1175,7 +1201,7 @@ function endCanvasPointer(ev) {
     canvas.classList.remove("dragging");
   }
   if (wasEffect && activeEngine && typeof activeEngine.onPointerUp === "function") {
-    activeEngine.onPointerUp();
+    activeEngine.onPointerUp(ev.pointerId);
     return;
   }
   if (wasClick && activeEngine && typeof activeEngine.onCanvasClick === "function") {
@@ -1252,6 +1278,7 @@ window.FXLAB = {
   audio,
   lang: () => lang,
   backend: () => activeEngine?.backend || "webgl2",
+  debug: () => activeEngine?.getDebugState?.() || null,
   current: () => ({ effect: currentEffect, step: currentStep(), stepIdx: currentStepIdx, split: split.enabled, backend: activeEngine?.backend || "webgl2" }),
   show(effectId, stepRef, splitOpt = null) {
     const fx = EFFECTS.find(e => e.id === effectId);

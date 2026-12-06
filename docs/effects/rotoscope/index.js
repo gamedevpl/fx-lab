@@ -1,8 +1,9 @@
 // FX Lab #38: Rotoscoping & Long-Exposure Motion Study (Prince of Persia, 1989)
-// Full-bleed WebGL2 nearest-neighbor viewport wrapping the unified 2D chronophotography studio.
+// Full-bleed WebGL2 nearest-neighbor viewport wrapping the unified 2D studio + Step 5 playable 2.5D dungeon.
 
 import { FULL_VS, linkPrograms } from "../../src/gl-utils.js";
-import { createRotoscopeRenderer } from "./renderer.js?v=25";
+import { createRotoscopeRenderer } from "./renderer.js?v=26";
+import { createPlayableDungeon } from "./dungeon.js?v=26";
 
 const BLIT_FS = `#version 300 es
 precision highp float;
@@ -31,10 +32,12 @@ export function createRotoscopeEffect(gl) {
   canvas2d.height = 720;
   const ctx2d = canvas2d.getContext("2d");
   const renderer = createRotoscopeRenderer();
+  const dungeon = createPlayableDungeon();
 
   let simTime = 0;
   let traceClock = 0;
   let jumpClock = 0;
+  let currentStage = 0;
   let showCurves = true;
   let onionOnly = true;
   let slowMo = false;
@@ -77,17 +80,24 @@ export function createRotoscopeEffect(gl) {
     id: "rotoscope",
     maxPixels: 1400000,
     disableDblClickReset: true,
+    supportsMultiTouch: true,
     defaultCamera: {
       yaw: 0, pitch: 0, dist: 5, lookY: 0, fovDeg: 45,
       minDist: 5, maxDist: 5, minPitch: 0, maxPitch: 0, autoOrbitSpeed: 0,
     },
     enterStep(stepIdx) {
+      currentStage = stepIdx;
       stickyDragging = false;
       if (stepIdx === 1) traceClock = 0;
       if (stepIdx === 3) jumpClock = 0;
+      if (stepIdx === 4) dungeon.enter();
       syncCanvasCursor(stepIdx === 3 && lastSplitEnabled);
     },
     onReset() {
+      if (currentStage === 4) {
+        dungeon.reset();
+        return;
+      }
       simTime = 0;
       traceClock = 0;
       jumpClock = 0;
@@ -102,11 +112,13 @@ export function createRotoscopeEffect(gl) {
       else if (actionId === "onion") onionOnly = !onionOnly;
       else if (actionId === "slowmo") slowMo = !slowMo;
       else if (actionId === "rejump") jumpClock = 0;
+      else if (actionId === "autodemo") dungeon.toggleAutoDemo();
     },
     isActionActive(actionId) {
       if (actionId === "curves") return showCurves;
       if (actionId === "onion") return onionOnly;
       if (actionId === "slowmo") return slowMo;
+      if (actionId === "autodemo") return dungeon.isAutoDemo();
       return false;
     },
     getStickySplitPos(w, h, step, split) {
@@ -129,7 +141,20 @@ export function createRotoscopeEffect(gl) {
     setStickyDragging(active) {
       stickyDragging = !!active;
     },
-    onPointerDown(ndcX, _ndcY, _w, _h, step) {
+    onKeyDown(ev, step) {
+      if (!step || step.stage !== 4) return false;
+      return dungeon.onKeyDown(ev);
+    },
+    onKeyUp(ev, step) {
+      if (!step || step.stage !== 4) return;
+      dungeon.onKeyUp(ev);
+    },
+    onPointerDown(ndcX, ndcY, w, h, step, _cam, pointerId) {
+      if (step && step.stage === 4) {
+        const px = (ndcX * 0.5 + 0.5) * w;
+        const py = (0.5 - ndcY * 0.5) * h;
+        return dungeon.onPointerDown(px, py, pointerId);
+      }
       if (!step || step.stage !== 3 || !lastSplitEnabled) return false;
       dragLastNdcX = ndcX;
       dragMovedNorm = 0;
@@ -143,13 +168,17 @@ export function createRotoscopeEffect(gl) {
       dragMovedNorm += Math.abs(dNorm);
       stickyOffsetNorm = Math.max(-0.35, Math.min(0.35, stickyOffsetNorm + dNorm));
     },
-    onPointerUp() {
+    onPointerUp(pointerId) {
+      if (currentStage === 4) {
+        dungeon.onPointerUp(pointerId);
+        return;
+      }
       const wasClick = stickyDragging && dragMovedNorm < 0.005;
       stickyDragging = false;
       if (wasClick) jumpClock = 0;
     },
     onCanvasClick() {
-      jumpClock = 0;
+      if (currentStage !== 4) jumpClock = 0;
     },
     getTechBadge(stepIdx) {
       return [
@@ -157,13 +186,21 @@ export function createRotoscopeEffect(gl) {
         slowMo ? "1989 · LIVE ROTOSCOPE (0.35×)" : "1989 · LIVE VIDEO → 46px",
         onionOnly ? "1989 · 8-FRAME ONION SKIN" : "1989 · 8-FRAME SPRINT",
         slowMo ? "1989 · STICKY SPLIT JUMP (0.35×)" : "1989 · 11-FRAME STICKY JUMP",
+        dungeon.isAutoDemo() ? "1989 · 2.5D DUNGEON (DEMO)" : "1989 · 2.5D DUNGEON (PLAY)",
       ][stepIdx] || "CANVAS2D + WEBGL2";
+    },
+    getDebugState() {
+      return currentStage === 4 ? dungeon.getDebugState() : { stage: currentStage };
     },
     resize(w, h) {
       ensureSize(w, h);
     },
     update(dt, paused) {
       if (paused) return;
+      if (currentStage === 4) {
+        dungeon.update(dt, paused);
+        return;
+      }
       const mult = slowMo ? 0.35 : 1.0;
       simTime += dt * mult;
       traceClock += dt * mult;
@@ -171,26 +208,31 @@ export function createRotoscopeEffect(gl) {
     },
     render(w, h, step, split) {
       ensureSize(w, h);
+      currentStage = step.stage;
       lastSplitEnabled = !!split?.enabled;
       syncCanvasCursor(!!(step && step.stage === 3 && split && split.enabled));
       const lang = (document.documentElement.lang === "pl") ? "pl" : "en";
       const { portrait, hudHidden, safeLeft } = measureLayout(w, h);
       const wipeX = split.enabled ? Math.round(split.pos * w) : null;
 
-      renderer.render(ctx2d, w, h, {
-        mode: step.stage,
-        time: simTime,
-        tracePhase: (traceClock % 6.8) / 6.8,
-        wipeX,
-        safeLeft,
-        hudHidden,
-        showCurves,
-        onionOnly,
-        stickyDragging,
-        jumpProgress: (jumpClock % 3.6) / 3.6,
-        portrait,
-        lang,
-      });
+      if (step.stage === 4) {
+        dungeon.render(ctx2d, w, h, { wipeX, lang, portrait });
+      } else {
+        renderer.render(ctx2d, w, h, {
+          mode: step.stage,
+          time: simTime,
+          tracePhase: (traceClock % 6.8) / 6.8,
+          wipeX,
+          safeLeft,
+          hudHidden,
+          showCurves,
+          onionOnly,
+          stickyDragging,
+          jumpProgress: (jumpClock % 3.6) / 3.6,
+          portrait,
+          lang,
+        });
+      }
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, w, h);
