@@ -23,16 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=15";
-import { playRetroSfx } from "./synth.js?v=15";
-import { createLayersEngine } from "./layers.js?v=15";
-import { createFoleyRenderer3D } from "./renderer3d.js?v=15";
+} from "./params.js?v=16";
+import { playRetroSfx } from "./synth.js?v=16";
+import { createLayersEngine } from "./layers.js?v=16";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=16";
 import {
   drawSubtleWaveRibbon,
   drawChargeAura,
   drawGestureOverlay,
   drawComboBadge,
-} from "./stage.js?v=15";
+} from "./stage.js?v=16";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
