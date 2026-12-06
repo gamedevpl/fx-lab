@@ -1,21 +1,23 @@
-// FX Lab #38 — Step 5: Playable 1989 2.5D Oblique VGA Dungeon
-// Original procedural pixel-art side-scroller showcasing all 47 rotoscoped frames:
-//   8-frame sprint · 11-frame broad jump · 7-frame crouch-to-sprint launch ·
-//   13-frame ledge grab & climb-up · 7-frame 180° barefoot skid turnaround · idle.
+// FX Lab #38 — Step 5: Complete Playable 1989 2.5D Oblique VGA Dungeon
+// 5 handcrafted interconnected rooms · integer-scaled 320x180 DOS VGA pixel art ·
+// real velocity-driven physics (coyote time, jump buffer, both-direction ledge grab & 13-frame climb,
+// 5-frame crouch-to-sprint rise, 7-frame interruptible 180° skid turn, crumbling bridge,
+// timed floor spikes, steel chomper jaws, health elixir, pressure plates & arched Persian exit).
 
 import {
   SPRITE_W, SPRITE_H, FLOOR_Y,
   RUN_SPRITES, JUMP_SPRITES,
   STIFF_RUN_SPRITES, STIFF_JUMP_SPRITE,
   IDLE_SPRITE, RISE_SPRITES, CLIMB_SPRITES, TURN_SPRITES,
-} from "./sprites.js?v=26";
+} from "./sprites.js?v=27";
 
-// Native 1989 DOS VGA 16:9 viewport (integer-scaled crisply onto any canvas!)
 const LW = 320;
 const LH = 180;
-const OBL = 13; // 45-degree pseudo-isometric 2.5D extrusion
+const HUD_H = 10;          // Clean bottom VGA strip (y = 170..180) inside integer-scaled frame!
+const PLAY_BOT = LH - HUD_H;
+const OBL = 12;            // Crisp 45-degree 2.5D oblique extrusion
 
-// Authentic 1989 VGA cool-slate dungeon palette
+// Authentic 1989 DOS VGA cool-slate dungeon palette
 const C_VOID      = "#000000";
 const C_NAVY_DEEP = "#0c203c";
 const C_NAVY_DARK = "#1c304d";
@@ -30,9 +32,10 @@ const C_WHITE     = "#ffffff";
 
 const HERO_PAL = { c1: "#ffffdb", c2: "#dbbaa2", c3: "#b27161", skin: "#df826d", hair: "#ba9200" };
 
-// Zero-foot-slide kinematics measured directly from RUN_SPRITES stance travel!
+// Measured zero-foot-slide kinematics from RUN_SPRITES
 const RUN_CYCLE_SEC = 0.68 / 0.94; // 0.7234s full 2-stride cycle
 const RUN_SPEED = 116.0;           // exact zero-slide speed (world px/s)
+const GRAVITY = 430.0;
 const RUN_WEIGHTS = [0.95, 1.05, 1.00, 1.05, 0.95, 1.05, 1.00, 1.05];
 const RUN_CUM = [];
 {
@@ -43,14 +46,12 @@ const RUN_CUM = [];
 
 function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 function lerp(a, b, t) { return a + (b - a) * t; }
-function easeOutCubic(t) { return 1 - Math.pow(1 - clamp(t, 0, 1), 3); }
 function easeInOut(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 function hash2(x, y) {
   let n = Math.imul(x, 374761393) + Math.imul(y, 668265263);
   n = (n ^ (n >>> 13)) * 1274126177;
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
-
 function sampleRunFrameIdx(phase01) {
   const p = ((phase01 % 1) + 1) % 1;
   for (let i = 0; i < RUN_CUM.length; i++) if (p < RUN_CUM[i]) return i;
@@ -110,7 +111,7 @@ function createDungeonSfx() {
     o.frequency.setValueAtTime(f0, now);
     if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(gain, now + 0.008);
+    g.gain.linearRampToValueAtTime(gain, now + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     o.connect(g); g.connect(ctx.destination);
     o.start(now); o.stop(now + dur + 0.02);
@@ -130,26 +131,27 @@ function createDungeonSfx() {
     s.start(now); s.stop(now + dur + 0.02);
   }
   return {
-    step()    { tone(132, 48, 0.08, 0.075, "sine"); burst(1800, 1.4, 0.05, 0.045); },
-    skid()    { burst(2200, 1.0, 0.22, 0.065); tone(160, 72, 0.14, 0.05, "triangle"); },
-    jump()    { burst(950, 0.9, 0.16, 0.06); tone(150, 220, 0.12, 0.055, "sine"); },
-    land()    { tone(135, 36, 0.20, 0.13, "sine"); burst(720, 0.8, 0.14, 0.085); },
-    grab()    { burst(1400, 1.5, 0.09, 0.09); tone(210, 95, 0.09, 0.08, "triangle"); },
-    climb()   { burst(1100, 1.2, 0.14, 0.055); tone(120, 165, 0.14, 0.045, "sine"); },
-    plate()   { burst(1200, 1.8, 0.10, 0.10); tone(110, 58, 0.12, 0.11, "square"); },
-    gate()    { burst(240, 2.0, 0.45, 0.07); tone(140, 175, 0.40, 0.045, "sawtooth"); },
-    spikes()  { tone(1680, 1320, 0.18, 0.075, "sawtooth"); tone(2420, 1980, 0.14, 0.055, "triangle"); burst(4200, 2.0, 0.14, 0.06); },
-    crumble() { burst(480, 0.9, 0.22, 0.08); tone(105, 42, 0.18, 0.07, "triangle"); },
-    hurt()    { tone(220, 75, 0.28, 0.13, "sawtooth"); burst(620, 1.0, 0.22, 0.09); },
+    step()    { tone(132, 48, 0.075, 0.07, "sine"); burst(1800, 1.4, 0.045, 0.04); },
+    skid()    { burst(2300, 1.0, 0.18, 0.06); tone(165, 76, 0.12, 0.045, "triangle"); },
+    jump()    { burst(950, 0.9, 0.14, 0.055); tone(155, 230, 0.11, 0.05, "sine"); },
+    land()    { tone(130, 36, 0.18, 0.12, "sine"); burst(720, 0.8, 0.12, 0.08); },
+    grab()    { burst(1400, 1.6, 0.08, 0.09); tone(210, 95, 0.08, 0.08, "triangle"); },
+    climb()   { burst(1100, 1.2, 0.12, 0.05); tone(125, 175, 0.12, 0.045, "sine"); },
+    plate()   { burst(1200, 1.8, 0.09, 0.10); tone(110, 58, 0.11, 0.10, "square"); },
+    gate()    { burst(240, 2.0, 0.42, 0.065); tone(140, 175, 0.36, 0.04, "sawtooth"); },
+    spikes()  { tone(1720, 1340, 0.16, 0.07, "sawtooth"); tone(2480, 2000, 0.13, 0.05, "triangle"); burst(4200, 2.0, 0.12, 0.055); },
+    chomp()   { tone(320, 95, 0.14, 0.11, "sawtooth"); burst(2600, 2.2, 0.12, 0.09); },
+    crumble() { burst(480, 0.9, 0.20, 0.075); tone(105, 42, 0.16, 0.065, "triangle"); },
+    elixir()  { tone(523.25, 523.25, 0.12, 0.07, "triangle", 0); tone(659.25, 659.25, 0.14, 0.07, "triangle", 0.07); tone(783.99, 783.99, 0.20, 0.08, "triangle", 0.14); },
+    hurt()    { tone(220, 72, 0.26, 0.12, "sawtooth"); burst(620, 1.0, 0.20, 0.085); },
     win()     {
-      // Iconic Persian Phrygian dominant fanfare!
       const notes = [293.66, 311.13, 369.99, 440.0, 587.33];
-      notes.forEach((f, i) => tone(f, f, 0.28, 0.08, "triangle", i * 0.095));
+      notes.forEach((f, i) => tone(f, f, 0.26, 0.08, "triangle", i * 0.09));
     },
   };
 }
 
-// ==================== 1989 2.5D OBLIQUE DUNGEON DRAWING PRIMITIVES ====================
+// ==================== ARTIFACT-FREE 1989 2.5D VGA DRAWING PRIMITIVES ====================
 function drawStoneBlock(g, x, y, w, h, seed, darkMode = false) {
   if (w <= 2 || h <= 2) return;
   const rx = Math.round(x), ry = Math.round(y), rw = Math.round(w), rh = Math.round(h);
@@ -177,15 +179,11 @@ function drawStoneBlock(g, x, y, w, h, seed, darkMode = false) {
   }
   const h1 = hash2(seed, 11);
   const h2 = hash2(seed, 29);
-  if (h1 > 0.56 && rw >= 14 && rh >= 12) {
+  if (h1 > 0.58 && rw >= 14 && rh >= 12) {
     const nx = rx + 4 + Math.floor(h2 * (rw - 10));
     const ny = (h1 > 0.78) ? ry + 1 : ry + rh - 4;
     g.fillStyle = colDeep; g.fillRect(nx, ny, 3, 2);
     g.fillStyle = colBevel; g.fillRect(nx - 1, ny + 1, 5, 1);
-  }
-  if (h2 > 0.42 && rw >= 10 && rh >= 10) {
-    g.fillStyle = colBevel;
-    g.fillRect(rx + 4 + Math.floor(h1 * (rw - 8)), ry + 4 + Math.floor(h2 * (rh - 8)), 1, 1);
   }
 }
 
@@ -294,12 +292,12 @@ function drawObliqueDeck(g, sx0, sx1, yFront, oblDepth, worldX0, opts = {}) {
 
 function drawFoundationWall(g, sx0, sx1, yTop, yBot, worldX0, darkMode = false) {
   const rx0 = Math.round(sx0), rx1 = Math.round(sx1);
-  if (rx1 <= -32 || rx0 >= LW + 32 || rx1 <= rx0) return;
+  if (rx1 <= -32 || rx0 >= LW + 32 || rx1 <= rx0 || yBot <= yTop) return;
   g.save();
   g.beginPath();
   g.rect(rx0, yTop, rx1 - rx0, yBot - yTop);
   g.clip();
-  const bw = 32, bh = 22;
+  const bw = 32, bh = 21;
   const rows = Math.ceil((yBot - yTop) / bh) + 1;
   for (let r = 0; r < rows; r++) {
     const yy = yTop + r * bh;
@@ -318,25 +316,25 @@ function drawObliqueDropWall(g, sx, yFront, yBot, oblDepth) {
   for (let d = 0; d < oblDepth; d++) {
     const x = rx + d;
     const topY = yFront - d;
-    g.fillStyle = (d < 4) ? C_SLATE_MID : (d < 9 ? C_SLATE_DK : C_NAVY_DARK);
+    g.fillStyle = (d < 4) ? C_SLATE_MID : (d < 8 ? C_SLATE_DK : C_NAVY_DARK);
     g.fillRect(x, topY, 1, Math.max(0, yBot - topY));
     g.fillStyle = C_NAVY_DEEP;
-    for (let my = yFront + 4; my < yBot; my += 22) g.fillRect(x, my - d, 1, 2);
+    for (let my = yFront + 4; my < yBot; my += 21) g.fillRect(x, my - d, 1, 2);
   }
 }
 
 function drawBackCrosshatchPillar(g, sx, yTop, yBot) {
   const rx = Math.round(sx);
   if (rx < -24 || rx > LW + 24) return;
-  const pw = 12;
+  const pw = 11;
   g.fillStyle = C_NAVY_DARK;
   g.fillRect(rx, yTop, pw, yBot - yTop);
   for (let y = yTop; y < yBot; y++) {
     for (let x = 0; x < pw; x++) {
       if ((x + y) % 2 === 0) {
-        g.fillStyle = (x < 9) ? C_VOID : C_NAVY_DEEP;
+        g.fillStyle = (x < 8) ? C_VOID : C_NAVY_DEEP;
         g.fillRect(rx + x, y, 1, 1);
-      } else if (x >= 9) {
+      } else if (x >= 8) {
         g.fillStyle = C_SLATE_DK;
         g.fillRect(rx + x, y, 1, 1);
       }
@@ -350,12 +348,12 @@ function drawBackCrosshatchPillar(g, sx, yTop, yBot) {
   }
 }
 
-function drawFrontStonePillar(g, sx, yTop, yBot, seed) {
+function drawStoneColumn(g, sx, yTop, yBot, seed, darkMode = false) {
   const rx = Math.round(sx);
   if (rx < -24 || rx > LW + 24) return;
-  const pw = 15, bh = 18;
+  const pw = 14, bh = 18;
   for (let y = yTop, i = 0; y < yBot; y += bh, i++) {
-    drawStoneBlock(g, rx, y, pw, Math.min(bh, yBot - y), seed + i * 17, false);
+    drawStoneBlock(g, rx, y, pw, Math.min(bh, yBot - y), seed + i * 17, darkMode);
   }
   g.fillStyle = C_NAVY_DEEP;
   g.fillRect(rx + pw, yTop, 1, yBot - yTop);
@@ -385,17 +383,20 @@ function drawObliqueBarredWindow(g, sx, yTop, yBot) {
   }
 }
 
-function drawSpikes(g, sx0, sx1, baseY, rise, maxH) {
+function drawSpikes(g, sx0, sx1, baseY, rise, maxH, isFloorTrap = false) {
   const rx0 = Math.round(sx0), rx1 = Math.round(sx1);
   if (rx1 < -12 || rx0 > LW + 12) return;
-  const curH = Math.round(5 + rise * (maxH - 5));
-  for (let sx = rx0 + 8, i = 0; sx <= rx1 - 6; sx += 12, i++) {
-    const sh = curH + ((i % 2) ? 3 : 0);
+  const curH = isFloorTrap ? Math.round(rise * maxH) : Math.round(5 + rise * (maxH - 5));
+  const step = isFloorTrap ? 9 : 12;
+  for (let sx = rx0 + 6, i = 0; sx <= rx1 - 4; sx += step, i++) {
+    // Dark recessed spike socket in stone floor
     g.fillStyle = C_VOID;
-    g.fillRect(sx - 3, baseY - 1, 7, 3);
+    g.fillRect(sx - 2, baseY - 1, 5, 2);
+    if (curH <= 1) continue;
+    const sh = curH + ((i % 2) ? 2 : 0);
     for (let r = 0; r < sh; r++) {
       const yy = baseY - r;
-      const hw = Math.max(1, Math.round((1 - r / sh) * 3.6));
+      const hw = Math.max(1, Math.round((1 - r / sh) * (isFloorTrap ? 2.4 : 3.5)));
       g.fillStyle = C_NAVY_DARK; g.fillRect(sx - hw, yy, hw * 2, 1);
       g.fillStyle = C_IRON_LT;   g.fillRect(sx - hw + 1, yy, Math.max(1, hw), 1);
       g.fillStyle = C_WHITE;     g.fillRect(sx - Math.max(0, hw - 1), yy, 1, 1);
@@ -406,81 +407,205 @@ function drawSpikes(g, sx0, sx1, baseY, rise, maxH) {
   }
 }
 
-// ==================== 4-CHAMBER PLAYABLE LEVEL DEFINITION ====================
-// Floor Y coordinates are HERO FOOT plane (`frontLipY = footY + 5`).
-// Lower deck: footY = 128 (frontLipY = 133). Raised terrace: footY = 96 (frontLipY = 101) — exact 32px ledge climb!
-const FLOOR_LOW = 128;
-const FLOOR_HIGH = 96;
-const LOWER_PIT_Y = 172;
-const LEVEL_END_X = 1438;
+// Iconic 1989 Clanging Steel Chomper / Guillotine Jaws!
+function drawChomper(g, sx, floorY, closedFrac) {
+  const rx = Math.round(sx);
+  if (rx < -30 || rx > LW + 30) return;
+  const topY = floorY - 56;
+  const botY = floorY + 2;
+  // Stone housing pillars
+  g.fillStyle = C_SLATE_MID;
+  g.fillRect(rx - 14, topY, 6, botY - topY);
+  g.fillRect(rx + 8, topY, 6, botY - topY);
+  g.fillStyle = C_STONE;
+  g.fillRect(rx - 13, topY, 3, botY - topY);
+  g.fillRect(rx + 9, topY, 3, botY - topY);
+
+  // Serrated steel jaws protruding inward as closedFrac -> 1!
+  const reach = Math.round(2 + closedFrac * 9);
+  for (let y = topY + 5; y < botY - 4; y += 8) {
+    // Left steel tooth pointing right
+    g.fillStyle = C_IRON_DK; g.fillRect(rx - 8, y, reach, 5);
+    g.fillStyle = C_IRON_LT; g.fillRect(rx - 8, y + 1, Math.max(1, reach - 1), 3);
+    g.fillStyle = C_WHITE;   g.fillRect(rx - 8 + reach - 1, y + 2, 1, 1);
+    // Right steel tooth pointing left
+    g.fillStyle = C_IRON_DK; g.fillRect(rx + 8 - reach, y + 2, reach, 5);
+    g.fillStyle = C_IRON_LT; g.fillRect(rx + 9 - reach, y + 3, Math.max(1, reach - 1), 3);
+    g.fillStyle = C_WHITE;   g.fillRect(rx + 8 - reach, y + 4, 1, 1);
+  }
+  // Sparks on slam!
+  if (closedFrac > 0.92) {
+    g.fillStyle = "#ffff00";
+    g.fillRect(rx - 1, topY + 22, 2, 2);
+    g.fillRect(rx + 1, topY + 34, 2, 1);
+  }
+}
+
+// Glowing Ruby Health Elixir Flask!
+function drawElixir(g, sx, footY, t) {
+  const rx = Math.round(sx), ry = Math.round(footY);
+  if (rx < -12 || rx > LW + 12) return;
+  const bob = Math.round(Math.sin(t * 5) * 0.6);
+  // Glass neck
+  g.fillStyle = C_WHITE;   g.fillRect(rx - 1, ry - 10 + bob, 3, 2);
+  g.fillStyle = C_IRON_LT; g.fillRect(rx - 1, ry - 8 + bob, 3, 2);
+  // Round ruby flask body
+  g.fillStyle = "#ba0000"; g.fillRect(rx - 3, ry - 6 + bob, 7, 5);
+  g.fillStyle = "#e70000"; g.fillRect(rx - 2, ry - 5 + bob, 5, 4);
+  g.fillStyle = "#ff8600"; g.fillRect(rx - 2, ry - 5 + bob, 2, 2);
+  g.fillStyle = C_WHITE;   g.fillRect(rx - 2, ry - 5 + bob, 1, 1);
+  // Tiny rising magic sparkle
+  const spY = ry - 12 - Math.floor((t * 14) % 8);
+  g.fillStyle = "#ffffdb";
+  g.fillRect(rx + (Math.floor(t * 7) % 3) - 1, spY, 1, 1);
+}
+
+// Gorgeous Pointed Persian Stone Exit Archway with Ascending Lit Steps!
+function drawPersianExitArch(g, sx, floorY, t) {
+  const cx = Math.round(sx);
+  if (cx < -45 || cx > LW + 45) return;
+  const archTop = floorY - 56;
+  const archBot = floorY + 1;
+  const hwMax = 18;
+
+  // Heavy limestone arch surround
+  for (let y = archTop - 4; y < archBot; y++) {
+    let hw = hwMax + 4;
+    if (y < archTop + 18) {
+      const p = clamp((y - (archTop - 4)) / 22, 0, 1);
+      hw = Math.round(Math.pow(p, 0.58) * (hwMax + 4));
+    }
+    if (hw > 0) {
+      g.fillStyle = C_NAVY_DEEP; g.fillRect(cx - hw - 1, y, hw * 2 + 2, 1);
+      g.fillStyle = C_STONE;     g.fillRect(cx - hw, y, hw * 2, 1);
+      g.fillStyle = C_RIM;       g.fillRect(cx - hw, y, 2, 1);
+    }
+  }
+  // Pointed Moorish inner dark golden archway
+  for (let y = archTop; y < archBot; y++) {
+    let hw = hwMax;
+    if (y < archTop + 18) {
+      const p = clamp((y - archTop) / 18, 0, 1);
+      hw = Math.round(Math.pow(p, 0.58) * hwMax);
+    }
+    if (hw > 0) {
+      const grad = (y - archTop) / (archBot - archTop);
+      g.fillStyle = grad < 0.35 ? "#3a2514" : (grad < 0.7 ? "#7a4d1e" : "#c98524");
+      g.fillRect(cx - hw, y, hw * 2, 1);
+    }
+  }
+  // Ascending golden-lit stone exit stairs inside the arch!
+  for (let s = 0; s < 5; s++) {
+    const sy = archBot - 4 - s * 7;
+    const sw = Math.max(8, 28 - s * 4);
+    g.fillStyle = s % 2 === 0 ? "#ffd875" : "#eab354";
+    g.fillRect(cx - Math.round(sw * 0.5), sy, sw, 3);
+    g.fillStyle = "#5c3b16";
+    g.fillRect(cx - Math.round(sw * 0.5), sy + 3, sw, 4);
+  }
+  // Subtle shimmering exit dust motes
+  for (let i = 0; i < 4; i++) {
+    const mx = cx - 8 + ((i * 7 + Math.floor(t * 6)) % 16);
+    const my = archTop + 12 + ((i * 11 + Math.floor(t * 9)) % 36);
+    g.fillStyle = "#ffffdb";
+    g.fillRect(mx, my, 1, 1);
+  }
+}
+
+// ==================== 5-ROOM HANDCRAFTED LEVEL TEMPLATE ====================
+const FLOOR_LOW = 126;
+const FLOOR_HIGH = 94;     // Exact 32px climbable stone terrace!
+const LOWER_PIT_Y = 162;   // Cleanly inside PLAY_BOT (170)!
+const LEVEL_W = 1780;
+const EXIT_X = 1700;
 
 function makeLevelTemplate() {
   return {
-    // Solid stone platforms: { id, x0, x1, y (footY), wallBot, cutRight, climbLeft, climbRight }
-    // Climbable 32px ledges at x=572 (up to Gallery) and x=1268 (up to Exit Terrace)!
+    // Strictly non-overlapping horizontal solid platforms -> ZERO walking through walls!
     platforms: [
-      { x0: 0,    x1: 256,  y: FLOOR_LOW,  wallBot: LH, cutRight: true },
-      // Loose tile #1 sits [256..284], Chasm #1 [284..364] (80px)
-      { x0: 364,  x1: 948,  y: FLOOR_LOW,  wallBot: LH, cutRight: true, grabLeft: true },
-      // Upper Stone Gallery (32px higher! Climb up at x=572 to hit Pressure Plate #1!)
-      { x0: 572,  x1: 778,  y: FLOOR_HIGH, wallBot: FLOOR_LOW + 5, cutRight: true, climbLeft: true },
-      // Crumbling Bridge Loose Tiles #2 [948..980] & #3 [980..1012], Chasm #2 [1012..1100] (88px)
-      { x0: 1100, x1: 1268, y: FLOOR_LOW,  wallBot: LH, cutRight: false, grabLeft: true },
-      // Elevated Grand Exit Terrace (32px higher! Climb up at x=1268 -> dash under Exit Portcullis!)
-      { x0: 1268, x1: 1520, y: FLOOR_HIGH, wallBot: LH, cutRight: false, climbLeft: true },
+      // Room 1 Left (Cell & Runway)
+      { x0: 0,    x1: 252,  y: FLOOR_LOW,  cutRight: true },
+      // [Chasm #1: 252..328 (76px)]
+      // Room 1 Right & Room 2 Approach
+      { x0: 328,  x1: 512,  y: FLOOR_LOW,  cutRight: false, grabLeft: true },
+      // Room 2 Solid Raised Stone Terrace (32px higher! Climbable from LEFT 512 AND RIGHT 716!)
+      { x0: 512,  x1: 716,  y: FLOOR_HIGH, cutRight: true,  climbLeft: true, climbRight: true },
+      // Room 2 Exit & Portcullis #1 Corridor
+      { x0: 716,  x1: 860,  y: FLOOR_LOW,  cutRight: true },
+      // [Crumbling Bridge: 860..956 (3 tiles x 32px)] + [Chasm #2: 956..1036 (80px)]
+      // Room 3 Landing + Room 4 Gauntlet (Elixir -> Chomper -> Plate #2)
+      { x0: 1036, x1: 1436, y: FLOOR_LOW,  cutRight: true,  grabLeft: true },
+      // [Chasm #3: 1436..1512 (76px)]
+      // Room 5 Approach
+      { x0: 1512, x1: 1556, y: FLOOR_LOW,  cutRight: false, grabLeft: true },
+      // Room 5 Grand Elevated Exit Terrace (32px higher!)
+      { x0: 1556, x1: 1780, y: FLOOR_HIGH, cutRight: false, climbLeft: true },
     ],
-    // Cantilevered loose stone tiles that tremble on step and drop into the chasm!
+    // 3-tile crumbling stone bridge in Room 3
     looseTiles: [
-      { id: "L1", x0: 256, x1: 284, y: FLOOR_LOW, state: "solid", timer: 0, dropY: 0 },
-      { id: "L2", x0: 948, x1: 980, y: FLOOR_LOW, state: "solid", timer: 0, dropY: 0 },
-      { id: "L3", x0: 980, x1: 1012, y: FLOOR_LOW, state: "solid", timer: 0, dropY: 0 },
+      { id: "L1", x0: 860, x1: 892, y: FLOOR_LOW, state: "solid", timer: 0, dropY: 0 },
+      { id: "L2", x0: 892, x1: 924, y: FLOOR_LOW, state: "solid", timer: 0, dropY: 0 },
+      { id: "L3", x0: 924, x1: 956, y: FLOOR_LOW, state: "solid", timer: 0, dropY: 0 },
     ],
-    // Pressure plates linked to portcullis gates!
+    // Pressure plates linked to portcullis gates
     plates: [
-      { id: "P1", x0: 668, x1: 700, y: FLOOR_HIGH, gateId: "G1", pressed: false },
-      { id: "P2", x0: 1164, x1: 1196, y: FLOOR_LOW, gateId: "G2", pressed: false },
+      { id: "P1", x0: 636,  x1: 668,  y: FLOOR_HIGH, gateId: "G1", pressed: false, timed: false },
+      { id: "P2", x0: 1320, x1: 1352, y: FLOOR_LOW,  gateId: "G2", pressed: false, timed: true, holdSec: 12.0 },
     ],
-    // Portcullis iron gates (blocking until opened by their pressure plate!)
+    // Iron portcullis gates
     gates: [
-      { id: "G1", x: 846, y: FLOOR_LOW,  topY: 50, open: 0, targetOpen: 0 },
-      { id: "G2", x: 1368, y: FLOOR_HIGH, topY: 22, open: 0, targetOpen: 0 },
+      { id: "G1", x: 768,  y: FLOOR_LOW,  topY: 46, open: 0, targetOpen: 0, closeTimer: 0 },
+      { id: "G2", x: 1624, y: FLOOR_HIGH, topY: 18, open: 0, targetOpen: 0, closeTimer: 0 },
     ],
-    // Springing steel spike pits (deadly if you land in them; leap or catch the far ledge!)
+    // Chasm spike pits + Room 2 timed floor spike trap
     spikes: [
-      { id: "S1", x0: 284, x1: 364, baseY: LOWER_PIT_Y, maxH: 48, triggerX0: 236, triggerX1: 382, rise: 0, armed: false, floorTrap: false },
-      { id: "S2", x0: 1012, x1: 1100, baseY: LOWER_PIT_Y, maxH: 48, triggerX0: 960, triggerX1: 1122, rise: 0, armed: false, floorTrap: false },
+      { id: "S1", x0: 252,  x1: 328,  baseY: LOWER_PIT_Y, maxH: 42, triggerX0: 215, triggerX1: 345, rise: 0, armed: false, floorTrap: false },
+      { id: "F1", x0: 556,  x1: 586,  baseY: FLOOR_HIGH + 1, maxH: 20, rise: 0, floorTrap: true, period: 2.3, phase: 0.4, lastSfxCycle: -1 },
+      { id: "S2", x0: 956,  x1: 1036, baseY: LOWER_PIT_Y, maxH: 42, triggerX0: 915, triggerX1: 1055, rise: 0, armed: false, floorTrap: false },
+      { id: "S3", x0: 1436, x1: 1512, baseY: LOWER_PIT_Y, maxH: 42, triggerX0: 1400, triggerX1: 1528, rise: 0, armed: false, floorTrap: false },
     ],
-    // Ceiling upper stone slabs & masonry overhangs (pure visual 2.5D depth!)
+    // Room 4 Clanging Steel Chomper Gate
+    chompers: [
+      { id: "C1", x: 1216, y: FLOOR_LOW, period: 1.85, phase: 0.0, closed: 0, lastSlamCycle: -1 },
+    ],
+    // Bonus Ruby Elixir Flask in Room 3
+    elixirs: [
+      { id: "E1", x: 1096, y: FLOOR_LOW, taken: false },
+    ],
+    // Upper stone ceilings & masonry (drawn cleanly above hero headroom!)
     ceilings: [
-      { x0: 140, x1: 310, yFront: 46, blockX0: 168, blockX1: 288 },
-      { x0: 410, x1: 556, yFront: 46, blockX0: 428, blockX1: 540 },
-      { x0: 792, x1: 938, yFront: 46, blockX0: 822, blockX1: 936 },
-      { x0: 1298, x1: 1510, yFront: 22, blockX0: 1344, blockX1: 1510 },
+      { x0: 112,  x1: 236,  yFront: 46, blockX0: 130,  blockX1: 222 },
+      { x0: 356,  x1: 486,  yFront: 46, blockX0: 374,  blockX1: 472 },
+      { x0: 736,  x1: 852,  yFront: 46, blockX0: 754,  blockX1: 846 },
+      { x0: 1068, x1: 1296, yFront: 46, blockX0: 1104, blockX1: 1272 },
+      { x0: 1582, x1: 1776, yFront: 18, blockX0: 1600, blockX1: 1776 },
     ],
-    // Paired 2.5D pillars (back cross-hatched + front occluding limestone column!)
+    // Background 2.5D paired columns (drawn BEHIND hero so silhouette is 100% crisp & never hidden!)
     pillars: [
-      { x: 156, yTop: 51, yBot: FLOOR_LOW + 5 },
-      { x: 426, yTop: 51, yBot: FLOOR_LOW + 5 },
-      { x: 808, yTop: 51, yBot: FLOOR_LOW + 5 },
-      { x: 1314, yTop: 27, yBot: FLOOR_HIGH + 5 },
-      { x: 1466, yTop: 27, yBot: FLOOR_HIGH + 5 },
+      { x: 126,  yTop: 51, yBot: FLOOR_LOW - 6 },
+      { x: 372,  yTop: 51, yBot: FLOOR_LOW - 6 },
+      { x: 1084, yTop: 51, yBot: FLOOR_LOW - 6 },
+      { x: 1270, yTop: 51, yBot: FLOOR_LOW - 6 },
     ],
     torches: [
-      [112, 86, 1], [218, 86, 2], [392, 86, 3], [520, 86, 4],
-      [626, 56, 5], [740, 56, 6], [916, 86, 7], [1132, 86, 8],
-      [1234, 86, 9], [1340, 56, 10], [1438, 56, 11],
+      [88, 84, 1], [198, 84, 2], [356, 84, 3], [462, 84, 4],
+      [534, 54, 5], [612, 54, 6], [692, 54, 7], [826, 84, 8],
+      [1066, 84, 9], [1156, 84, 10], [1302, 84, 11], [1396, 84, 12],
+      [1586, 54, 13], [1666, 54, 14], [1736, 54, 15],
     ],
     voidBricks: [
-      [84, 20, 1], [318, 18, 2], [478, 72, 3], [600, 16, 4],
-      [718, 18, 5], [990, 22, 6], [1072, 16, 7], [1190, 24, 8], [1396, 60, 9],
+      [62, 18, 1], [278, 18, 2], [412, 68, 3], [566, 16, 4],
+      [660, 18, 5], [906, 20, 6], [992, 16, 7], [1166, 68, 8],
+      [1352, 20, 9], [1468, 18, 10],
     ],
     checkpoints: [
-      { x: 76,   y: FLOOR_LOW },
-      { x: 404,  y: FLOOR_LOW },
-      { x: 604,  y: FLOOR_HIGH },
-      { x: 896,  y: FLOOR_LOW },
-      { x: 1136, y: FLOOR_LOW },
-      { x: 1300, y: FLOOR_HIGH },
+      { x: 72,   y: FLOOR_LOW },
+      { x: 364,  y: FLOOR_LOW },
+      { x: 534,  y: FLOOR_HIGH },
+      { x: 734,  y: FLOOR_LOW },
+      { x: 1068, y: FLOOR_LOW },
+      { x: 1368, y: FLOOR_LOW },
+      { x: 1584, y: FLOOR_HIGH },
     ],
   };
 }
@@ -489,7 +614,6 @@ function makeLevelTemplate() {
 export function createPlayableDungeon() {
   const sfx = createDungeonSfx();
 
-  // Pre-build left & right sprite canvases for ALL 47 rotoscoped frames + stiff comparison frames!
   const sprIdle  = buildSpritePair(IDLE_SPRITE);
   const sprRun   = RUN_SPRITES.map(buildSpritePair);
   const sprJump  = JUMP_SPRITES.map(buildSpritePair);
@@ -499,7 +623,6 @@ export function createPlayableDungeon() {
   const sprStiffRun  = STIFF_RUN_SPRITES.map(buildSpritePair);
   const sprStiffJump = buildSpritePair(STIFF_JUMP_SPRITE);
 
-  // Offscreen 320x180 VGA pixel buffer (rendered twice only if Split is enabled!)
   const dCanvas = document.createElement("canvas");
   dCanvas.width = LW; dCanvas.height = LH;
   const dctx = dCanvas.getContext("2d");
@@ -512,60 +635,70 @@ export function createPlayableDungeon() {
   let time = 0;
   let camX = 0;
   let shakeT = 0;
-  let autoDemo = true;
+  let autoDemo = false;   // Start LIVE & READY TO PLAY immediately!
+  let startedPlaying = false;
   let runTimer = 0;
   let deaths = 0;
   let ledgeSaves = 0;
+  let elixirsGot = 0;
   let winTime = 0;
+  let toastText = "";
+  let toastT = 0;
 
-  // Input state (keyboard + touch/click buttons)
-  const keys = { left: false, right: false, jump: false, jumpPressed: false };
-  let touchRects = []; // Updated on render for touch/mouse button hit testing
+  const keys = { left: false, right: false, jump: false };
+  let jumpBufT = 0;  // 0.16s jump input buffer!
+  let coyoteT = 0;   // 0.13s coyote time after stepping off any ledge!
+  let touchRects = [];
   let activePointers = new Map();
 
-  // Player state machine
   const P = {
-    x: 76, y: FLOOR_LOW,
+    x: 72, y: FLOOR_LOW,
     vx: 0, vy: 0,
-    dir: 1, // 1 = right, -1 = left
-    state: "IDLE", // IDLE | RUN | TURN | JUMP | RISE | CLIMB | FALL | HURT | WIN
+    dir: 1,
+    state: "IDLE", // IDLE | RUN | TURN | JUMP | FALL | LAND | RISE | CLIMB | HURT | WIN
     stTime: 0,
     runPhase: 0,
     lastStepHalf: -1,
-    jumpStartX: 0, jumpStartY: 0, jumpSpan: 146, jumpDur: 1.18, jumpDir: 1, jumpTouchdownDone: false,
-    climbLedgeX: 0, climbLedgeY: 0, climbDir: 1, climbStartIdx: 0, climbDur: 0.92,
+    climbLedgeX: 0, climbLedgeY: 0, climbDir: 1, climbStartIdx: 0, climbDur: 0.78,
     turnFromDir: 1,
     hp: 3,
     cpIdx: 0,
-    dust: [], // { x, y, vx, vy, age, life }
+    dust: [],
     flashT: 0,
   };
 
-  function spawnDust(x, y, count = 9, dirSpread = 0) {
+  function showToast(msg, dur = 1.1) { toastText = msg; toastT = dur; }
+
+  function spawnDust(x, y, count = 8, vxBias = 0) {
     for (let i = 0; i < count; i++) {
       const ang = -Math.PI * (0.1 + (i / Math.max(1, count - 1)) * 0.8);
-      const spd = 16 + (i % 3) * 12;
+      const spd = 14 + (i % 3) * 11;
       P.dust.push({
-        x: x + (i - count * 0.5) * 1.1,
+        x: x + (i - count * 0.5) * 1.0,
         y: y - 1,
-        vx: Math.cos(ang) * spd + dirSpread,
-        vy: Math.sin(ang) * spd * 0.55 - 4,
+        vx: Math.cos(ang) * spd + vxBias,
+        vy: Math.sin(ang) * spd * 0.5 - 4,
         age: 0,
-        life: 0.34 + (i % 3) * 0.08,
+        life: 0.30 + (i % 3) * 0.07,
       });
     }
   }
 
-  function resetLevel(keepAutoDemo = false) {
+  function resetLevel(enableDemo = false) {
     level = makeLevelTemplate();
     time = 0;
     runTimer = 0;
     deaths = 0;
     ledgeSaves = 0;
+    elixirsGot = 0;
     winTime = 0;
     shakeT = 0;
-    autoDemo = keepAutoDemo;
-    P.x = 76; P.y = FLOOR_LOW; P.vx = 0; P.vy = 0; P.dir = 1;
+    toastT = 0;
+    autoDemo = enableDemo;
+    startedPlaying = enableDemo;
+    jumpBufT = 0;
+    coyoteT = 0;
+    P.x = 72; P.y = FLOOR_LOW; P.vx = 0; P.vy = 0; P.dir = 1;
     P.state = "IDLE"; P.stTime = 0; P.runPhase = 0; P.lastStepHalf = -1;
     P.hp = 3; P.cpIdx = 0; P.dust = []; P.flashT = 0;
     camX = 0;
@@ -573,121 +706,122 @@ export function createPlayableDungeon() {
 
   function respawnAtCheckpoint() {
     const cp = level.checkpoints[P.cpIdx] || level.checkpoints[0];
-    // Restore any fallen loose tiles so player is never softlocked!
     for (const lt of level.looseTiles) { lt.state = "solid"; lt.timer = 0; lt.dropY = 0; }
-    for (const sp of level.spikes) { sp.rise = 0; sp.armed = false; }
+    for (const sp of level.spikes) { if (!sp.floorTrap) { sp.rise = 0; sp.armed = false; } }
     P.x = cp.x; P.y = cp.y; P.vx = 0; P.vy = 0; P.dir = 1;
-    P.state = "IDLE"; P.stTime = 0; P.runPhase = 0; P.flashT = 0.6;
+    P.state = "IDLE"; P.stTime = 0; P.runPhase = 0; P.flashT = 0.65;
+    jumpBufT = 0; coyoteT = 0;
     if (P.hp <= 0) P.hp = 3;
   }
 
-  // Return highest walkable floor surface Y directly under (x, curY), or null if over chasm!
+  // Exact non-overlapping floor lookup at (x, curY)
   function findFloorUnder(x, curY, tolUp = 6, tolDown = 10) {
     let bestY = null;
     for (const pl of level.platforms) {
-      if (x >= pl.x0 - 4 && x <= pl.x1 + 4) {
-        if (pl.y >= curY - tolUp && pl.y <= curY + tolDown) {
-          if (bestY === null || pl.y < bestY) bestY = pl.y;
-        }
+      if (x >= pl.x0 - 4 && x <= pl.x1 + 4 && pl.y >= curY - tolUp && pl.y <= curY + tolDown) {
+        if (bestY === null || pl.y < bestY) bestY = pl.y;
       }
     }
     for (const lt of level.looseTiles) {
-      if (lt.state !== "fallen" && x >= lt.x0 - 3 && x <= lt.x1 + 3) {
-        if (lt.y >= curY - tolUp && lt.y <= curY + tolDown) {
-          if (bestY === null || lt.y < bestY) bestY = lt.y;
-        }
+      if (lt.state !== "fallen" && lt.state !== "falling" && x >= lt.x0 - 3 && x <= lt.x1 + 3
+          && lt.y >= curY - tolUp && lt.y <= curY + tolDown) {
+        if (bestY === null || lt.y < bestY) bestY = lt.y;
       }
     }
     return bestY;
   }
 
-  // Check if a closed portcullis or high stone step wall blocks horizontal movement to nextX!
-  function clampHorizontalCollision(prevX, nextX, curY) {
-    let x = clamp(nextX, 34, 1490);
-    // Closed portcullis gates block passage when open < 0.72!
+  // Solid horizontal collision against raised stone terrace cliffs & closed portcullis gates!
+  function resolveHorizontal(prevX, nextX, curY) {
+    let x = clamp(nextX, 26, LEVEL_W - 26);
+    let hitWall = false;
+    // Closed portcullis gates
     for (const gt of level.gates) {
-      if (gt.open < 0.72 && Math.abs(curY - gt.y) < 28) {
-        const wallX = gt.x + 2;
-        if (prevX <= wallX && x > wallX) x = wallX;
-        if (prevX >= wallX + 20 && x < wallX + 20) x = wallX + 20;
+      if (gt.open < 0.72 && Math.abs(curY - gt.y) < 30) {
+        const leftWall = gt.x + 1;
+        const rightWall = gt.x + 21;
+        if (prevX <= leftWall && x > leftWall) { x = leftWall; hitWall = true; }
+        if (prevX >= rightWall && x < rightWall) { x = rightWall; hitWall = true; }
       }
     }
-    // 32px raised stone terraces act as solid vertical step walls until climbed!
+    // Solid raised 32px stone terraces (block BOTH left & right cliffs cleanly!)
     for (const pl of level.platforms) {
-      if (pl.climbLeft && curY > pl.y + 12) {
-        const wallX = pl.x0 - 11;
-        if (prevX <= wallX && x > wallX) x = wallX;
-      }
-    }
-    return x;
-  }
-
-  // Check if hero is standing in front of a 32px climbable stone ledge (to trigger full 13-frame climb-up!)
-  function findClimbableStepAhead() {
-    if (P.dir !== 1) return null;
-    for (const pl of level.platforms) {
-      if (!pl.climbLeft) continue;
-      if (P.y > pl.y + 12 && P.y <= pl.y + 38 && P.x >= pl.x0 - 42 && P.x <= pl.x0 + 4) {
-        return { ledgeX: pl.x0, ledgeY: pl.y };
-      }
-    }
-    return null;
-  }
-
-  // Check if airborne hero can grab the far stone edge of a chasm or raised ledge by the fingertips!
-  function findAirLedgeGrab(x, feetY) {
-    if (P.dir !== 1) return null;
-    for (const pl of level.platforms) {
-      if (!pl.grabLeft && !pl.climbLeft) continue;
-      // Hands are roughly 32..44 px above feet; grab if hands pass near the stone ledge corner!
-      if (x >= pl.x0 - 28 && x <= pl.x0 + 10) {
-        if (feetY >= pl.y + 4 && feetY <= pl.y + 42) {
-          return { ledgeX: pl.x0, ledgeY: pl.y, isSave: !!pl.grabLeft };
+      if (curY > pl.y + 8) {
+        if (pl.climbLeft) {
+          const wL = pl.x0 - 8;
+          if (prevX <= wL && x > wL) { x = wL; hitWall = true; }
+        }
+        if (pl.climbRight) {
+          const wR = pl.x1 + 8;
+          if (prevX >= wR && x < wR) { x = wR; hitWall = true; }
         }
       }
     }
+    return { x, hitWall };
+  }
+
+  // Ground climbable 32px stone terrace directly in front of hero (BOTH Left & Right!)
+  function findClimbableStepAhead() {
+    for (const pl of level.platforms) {
+      if (P.y <= pl.y + 10 || P.y > pl.y + 40) continue;
+      if (P.dir === 1 && pl.climbLeft && P.x >= pl.x0 - 36 && P.x <= pl.x0 + 2) {
+        return { ledgeX: pl.x0, ledgeY: pl.y, dir: 1 };
+      }
+      if (P.dir === -1 && pl.climbRight && P.x <= pl.x1 + 36 && P.x >= pl.x1 - 2) {
+        return { ledgeX: pl.x1, ledgeY: pl.y, dir: -1 };
+      }
+    }
     return null;
   }
 
-  function startClimb(ledgeX, ledgeY, startIdx = 0, isSave = false) {
+  // Airborne fingertip ledge grab (works BOTH Left & Right on chasm edges AND raised terraces!)
+  function findAirLedgeGrab(x, feetY) {
+    for (const pl of level.platforms) {
+      if (feetY < pl.y + 3 || feetY > pl.y + 40) continue;
+      if (P.dir === 1 && (pl.grabLeft || pl.climbLeft) && x >= pl.x0 - 24 && x <= pl.x0 + 8) {
+        return { ledgeX: pl.x0, ledgeY: pl.y, dir: 1, isSave: !!pl.grabLeft };
+      }
+      if (P.dir === -1 && pl.climbRight && x <= pl.x1 + 24 && x >= pl.x1 - 8) {
+        return { ledgeX: pl.x1, ledgeY: pl.y, dir: -1, isSave: false };
+      }
+    }
+    return null;
+  }
+
+  function startClimb(ledgeX, ledgeY, dir, startIdx = 0, isSave = false) {
     P.state = "CLIMB";
     P.stTime = 0;
     P.vx = 0; P.vy = 0;
-    P.dir = 1;
+    P.dir = dir;
     P.climbLedgeX = ledgeX;
     P.climbLedgeY = ledgeY;
-    P.climbDir = 1;
+    P.climbDir = dir;
     P.climbStartIdx = startIdx;
-    P.climbDur = startIdx === 0 ? 0.96 : 0.78;
-    if (isSave) { ledgeSaves++; shakeT = 0.14; }
+    P.climbDur = startIdx === 0 ? 0.78 : 0.64;
+    jumpBufT = 0;
+    coyoteT = 0;
+    if (isSave) {
+      ledgeSaves++;
+      shakeT = 0.12;
+      showToast("LEDGE SAVE!", 1.1);
+    }
     sfx.grab();
   }
 
-  function startJump(running) {
-    // If standing right in front of a 32px climbable terrace, jump directly into the iconic 13-frame ledge climb!
+  function executeJump() {
+    jumpBufT = 0;
+    coyoteT = 0;
     const stepLedge = findClimbableStepAhead();
     if (stepLedge) {
-      startClimb(stepLedge.ledgeX, stepLedge.ledgeY, 0, false);
+      startClimb(stepLedge.ledgeX, stepLedge.ledgeY, stepLedge.dir, 0, false);
       return;
     }
+    const isRunning = Math.abs(P.vx) > 45;
     P.state = "JUMP";
     P.stTime = 0;
-    P.jumpStartX = P.x;
-    P.jumpStartY = P.y;
-    P.jumpDir = P.dir;
-    P.jumpSpan = running ? 148 : 88;
-    P.jumpDur = running ? 1.24 : 0.92;
-    P.jumpTouchdownDone = false;
+    P.vx = P.dir * (isRunning ? 126.0 : 70.0);
+    P.vy = isRunning ? -168.0 : -178.0;
     sfx.jump();
-  }
-
-  function startTurn() {
-    P.state = "TURN";
-    P.stTime = 0;
-    P.turnFromDir = P.dir;
-    P.vx = P.dir * RUN_SPEED * 0.65;
-    spawnDust(P.x + P.dir * 8, P.y, 7, P.dir * 18);
-    sfx.skid();
   }
 
   function triggerHurt() {
@@ -697,37 +831,50 @@ export function createPlayableDungeon() {
     P.vx = 0; P.vy = 0;
     P.hp = Math.max(0, P.hp - 1);
     deaths++;
-    shakeT = 0.28;
+    shakeT = 0.25;
     sfx.hurt();
   }
 
-  // Smart Auto-Demo AI that plays through all 4 chambers showcasing EVERY move (jump, ledge climb, pressure plate, crumbling bridge, skid)!
+  // Smart Auto-Demo AI that cleanly beats all 5 rooms (including timed spikes, chomper jaws & crumbling bridge!)
   function computeAutoDemoInput() {
     const out = { left: false, right: false, jump: false };
     if (P.state === "WIN" || P.state === "HURT") return out;
-    out.right = true;
-    // Jump over Chasm #1 right near takeoff edge!
-    if (P.y === FLOOR_LOW && P.x >= 242 && P.x <= 268 && P.state === "RUN") out.jump = true;
-    // Climb onto Upper Gallery at x=572!
-    if (P.y === FLOOR_LOW && P.x >= 544 && P.x <= 568 && (P.state === "RUN" || P.state === "IDLE")) out.jump = true;
-    // Jump over Chasm #2 right near edge of crumbling tile L3!
-    if (P.y === FLOOR_LOW && P.x >= 978 && P.x <= 1008 && P.state === "RUN") out.jump = true;
-    // Climb onto Grand Exit Terrace at x=1268!
-    if (P.y === FLOOR_LOW && P.x >= 1238 && P.x <= 1264 && (P.state === "RUN" || P.state === "IDLE")) out.jump = true;
-    return out;
-  }
 
-  function takeControl() {
-    if (autoDemo) autoDemo = false;
+    // Wait briefly before Room 2 timed floor spike trap [556..586] if spikes are extended!
+    const f1 = level.spikes.find(s => s.id === "F1");
+    if (P.y === FLOOR_HIGH && P.x >= 534 && P.x <= 552 && f1 && f1.rise > 0.25) {
+      return out; // Wait 0.4s for floor spikes to retract, then sprint!
+    }
+    // Wait briefly before Room 4 Chomper [1216] if jaws are about to close!
+    const c1 = level.chompers[0];
+    if (P.y === FLOOR_LOW && P.x >= 1174 && P.x <= 1200 && c1 && c1.closed > 0.22) {
+      return out; // Time the steel jaws cleanly!
+    }
+
+    out.right = true;
+    // Leap Chasm #1 [252..328]
+    if (P.y === FLOOR_LOW && P.x >= 232 && P.x <= 254 && P.state === "RUN") out.jump = true;
+    // Climb Room 2 Raised Terrace [512]
+    if (P.y === FLOOR_LOW && P.x >= 488 && P.x <= 510 && (P.state === "RUN" || P.state === "IDLE")) out.jump = true;
+    // Leap Chasm #2 [956..1036] right off crumbling bridge end!
+    if (P.y === FLOOR_LOW && P.x >= 936 && P.x <= 958 && P.state === "RUN") out.jump = true;
+    // Leap Chasm #3 [1436..1512]
+    if (P.y === FLOOR_LOW && P.x >= 1416 && P.x <= 1438 && P.state === "RUN") out.jump = true;
+    // Climb Room 5 Final Exit Terrace [1556]
+    if (P.y === FLOOR_LOW && P.x >= 1534 && P.x <= 1554 && (P.state === "RUN" || P.state === "IDLE")) out.jump = true;
+    return out;
   }
 
   function stepSimulation(dt) {
     time += dt;
-    if (P.state !== "WIN") runTimer += dt;
+    if (startedPlaying && P.state !== "WIN") runTimer += dt;
     if (shakeT > 0) shakeT = Math.max(0, shakeT - dt);
+    if (toastT > 0) toastT = Math.max(0, toastT - dt);
     if (P.flashT > 0) P.flashT = Math.max(0, P.flashT - dt);
+    if (jumpBufT > 0) jumpBufT = Math.max(0, jumpBufT - dt);
+    if (coyoteT > 0) coyoteT = Math.max(0, coyoteT - dt);
 
-    // Update dust particles
+    // Dust particles
     for (let i = P.dust.length - 1; i >= 0; i--) {
       const d = P.dust[i];
       d.age += dt;
@@ -737,296 +884,334 @@ export function createPlayableDungeon() {
       if (d.age >= d.life) P.dust.splice(i, 1);
     }
 
-    // Update checkpoints
+    // Checkpoints
     for (let i = P.cpIdx + 1; i < level.checkpoints.length; i++) {
       const cp = level.checkpoints[i];
-      if (P.x >= cp.x && Math.abs(P.y - cp.y) < 12 && P.state !== "JUMP" && P.state !== "FALL") {
+      if (P.x >= cp.x && Math.abs(P.y - cp.y) < 10 && (P.state === "RUN" || P.state === "IDLE" || P.state === "RISE")) {
         P.cpIdx = i;
       }
     }
 
-    // Update loose crumbling tiles
+    // Loose crumbling stone bridge tiles
     for (const lt of level.looseTiles) {
       if (lt.state === "solid") {
-        const standingOn = (P.state === "RUN" || P.state === "IDLE" || P.state === "RISE" || P.state === "TURN")
+        const onTile = (P.state === "RUN" || P.state === "IDLE" || P.state === "RISE" || P.state === "TURN" || P.state === "LAND")
           && Math.abs(P.y - lt.y) < 5 && P.x >= lt.x0 - 2 && P.x <= lt.x1 + 2;
-        if (standingOn) {
-          lt.state = "shaking";
-          lt.timer = 0;
+        if (onTile) {
+          lt.state = "shaking"; lt.timer = 0;
+          spawnDust((lt.x0 + lt.x1) * 0.5, lt.y + 6, 4, 0);
           sfx.crumble();
         }
       } else if (lt.state === "shaking") {
         lt.timer += dt;
-        if (lt.timer >= 0.38) {
-          lt.state = "falling";
-          lt.timer = 0;
-        }
+        if (lt.timer >= 0.42) { lt.state = "falling"; lt.timer = 0; }
       } else if (lt.state === "falling") {
         lt.timer += dt;
-        lt.dropY = lt.timer * lt.timer * 240;
+        lt.dropY = lt.timer * lt.timer * 230;
         if (lt.y + lt.dropY >= LOWER_PIT_Y + 6) lt.state = "fallen";
       }
     }
 
-    // Update pressure plates & portcullis gates
+    // Pressure plates & portcullis gates (G2 has generous 12s countdown timer!)
     for (const pl of level.plates) {
-      if (!pl.pressed && Math.abs(P.y - pl.y) < 6 && P.x >= pl.x0 - 4 && P.x <= pl.x1 + 4
-          && P.state !== "JUMP" && P.state !== "FALL" && P.state !== "CLIMB") {
-        pl.pressed = true;
-        sfx.plate();
+      const stepped = Math.abs(P.y - pl.y) < 6 && P.x >= pl.x0 - 4 && P.x <= pl.x1 + 4
+        && P.state !== "JUMP" && P.state !== "FALL" && P.state !== "CLIMB";
+      if (stepped && (!pl.pressed || pl.timed)) {
         const gt = level.gates.find(g => g.id === pl.gateId);
-        if (gt) { gt.targetOpen = 1; sfx.gate(); }
+        if (!pl.pressed) {
+          pl.pressed = true;
+          sfx.plate();
+          if (gt) { gt.targetOpen = 1; gt.closeTimer = pl.timed ? pl.holdSec : 0; sfx.gate(); }
+          showToast(pl.timed ? "EXIT GATE OPEN · HURRY!" : "GATE OPENED!", 1.3);
+        } else if (pl.timed && gt) {
+          gt.targetOpen = 1; gt.closeTimer = pl.holdSec;
+        }
       }
     }
     for (const gt of level.gates) {
-      if (gt.open < gt.targetOpen) gt.open = Math.min(gt.targetOpen, gt.open + dt * 0.72);
-    }
-
-    // Update springing steel spikes
-    for (const sp of level.spikes) {
-      if (!sp.armed && P.x >= sp.triggerX0 && P.x <= sp.triggerX1) {
-        sp.armed = true;
-        sfx.spikes();
+      if (gt.closeTimer > 0) {
+        gt.closeTimer = Math.max(0, gt.closeTimer - dt);
+        if (gt.closeTimer === 0) {
+          gt.targetOpen = 0;
+          const pl = level.plates.find(p => p.gateId === gt.id);
+          if (pl) pl.pressed = false;
+        }
       }
-      if (sp.armed && sp.rise < 1) sp.rise = Math.min(1, sp.rise + dt * 4.5);
+      if (gt.open < gt.targetOpen) gt.open = Math.min(gt.targetOpen, gt.open + dt * 0.95);
+      else if (gt.open > gt.targetOpen) gt.open = Math.max(gt.targetOpen, gt.open - dt * 0.35);
     }
 
-    // Read active controls (player or Auto-Demo)
-    const inp = autoDemo ? computeAutoDemoInput() : {
-      left: keys.left,
-      right: keys.right,
-      jump: keys.jump || keys.jumpPressed,
-    };
+    // Springing chasm spikes + Room 2 timed floor spike trap
+    for (const sp of level.spikes) {
+      if (sp.floorTrap) {
+        const cyc = Math.floor((time + sp.phase) / sp.period);
+        const ph = ((time + sp.phase) % sp.period) / sp.period;
+        // Retracted 0.00..0.52, spring out 0.52..0.60, extended 0.60..0.88, retract 0.88..1.00
+        if (ph < 0.52) sp.rise = 0;
+        else if (ph < 0.60) {
+          sp.rise = (ph - 0.52) / 0.08;
+          if (cyc !== sp.lastSfxCycle && Math.abs(P.x - sp.x0) < 190) { sp.lastSfxCycle = cyc; sfx.spikes(); }
+        } else if (ph < 0.88) sp.rise = 1;
+        else sp.rise = 1 - (ph - 0.88) / 0.12;
+      } else {
+        if (!sp.armed && P.x >= sp.triggerX0 && P.x <= sp.triggerX1) { sp.armed = true; sfx.spikes(); }
+        if (sp.armed && sp.rise < 1) sp.rise = Math.min(1, sp.rise + dt * 4.8);
+      }
+    }
+
+    // Room 4 Clanging Steel Chomper
+    for (const ch of level.chompers) {
+      const cyc = Math.floor((time + ch.phase) / ch.period);
+      const ph = ((time + ch.phase) % ch.period) / ch.period;
+      // Open 0.00..0.58, slam shut 0.58..0.66, shut 0.66..0.84, open 0.84..1.00
+      if (ph < 0.58) ch.closed = 0;
+      else if (ph < 0.66) {
+        ch.closed = (ph - 0.58) / 0.08;
+        if (cyc !== ch.lastSlamCycle && Math.abs(P.x - ch.x) < 220) { ch.lastSlamCycle = cyc; sfx.chomp(); }
+      } else if (ph < 0.84) ch.closed = 1;
+      else ch.closed = 1 - (ph - 0.84) / 0.16;
+    }
+
+    // Elixir pickup
+    for (const el of level.elixirs) {
+      if (!el.taken && Math.abs(P.x - el.x) < 14 && Math.abs(P.y - el.y) < 18) {
+        el.taken = true;
+        elixirsGot++;
+        P.hp = Math.min(3, P.hp + 1);
+        sfx.elixir();
+        showToast("+1 LIFE ELIXIR!", 1.2);
+      }
+    }
+
+    // Active inputs (live player OR Auto-Demo)
+    const inp = autoDemo ? computeAutoDemoInput() : keys;
+    if (autoDemo && inp.jump) jumpBufT = 0.12;
     const wantDir = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-    const wantJump = inp.jump;
-    keys.jumpPressed = false;
 
     P.stTime += dt;
 
-    // ---- PLAYER STATE MACHINE ----
+    // ---- TIGHT RESPONSIVE PLAYER STATE MACHINE ----
     if (P.state === "WIN") {
-      P.x = Math.min(1485, P.x + RUN_SPEED * 0.55 * dt);
+      P.x = Math.min(EXIT_X + 2, P.x + 56 * dt);
       P.runPhase = (P.runPhase + dt / RUN_CYCLE_SEC) % 1;
-      if (autoDemo && P.stTime > 2.2) resetLevel(true);
+      if (autoDemo && P.stTime > 2.4) resetLevel(true);
     } else if (P.state === "HURT") {
-      if (P.stTime >= 0.72) respawnAtCheckpoint();
+      if (P.stTime >= 0.58) respawnAtCheckpoint();
     } else if (P.state === "IDLE") {
       P.vx = 0; P.vy = 0;
       const fl = findFloorUnder(P.x, P.y, 4, 8);
-      if (fl === null) { P.state = "FALL"; P.stTime = 0; }
+      if (fl === null) { P.state = "FALL"; P.stTime = 0; coyoteT = 0.13; }
       else {
-        P.y = fl;
-        if (wantJump) {
-          startJump(false);
-        } else if (wantDir !== 0) {
+        P.y = fl; coyoteT = 0.13;
+        if (jumpBufT > 0) executeJump();
+        else if (wantDir !== 0) {
           P.dir = wantDir;
-          P.state = "RUN";
-          P.stTime = 0;
-          P.runPhase = 0.12;
-          P.lastStepHalf = -1;
+          P.state = "RUN"; P.stTime = 0; P.runPhase = 0.12; P.lastStepHalf = -1;
+          P.vx = P.dir * RUN_SPEED * 0.45;
         }
       }
     } else if (P.state === "RUN") {
-      if (wantJump) {
-        startJump(true);
+      coyoteT = 0.13;
+      if (jumpBufT > 0) {
+        executeJump();
+      } else if (wantDir === -P.dir && Math.abs(P.vx) > 85) {
+        // Crisp interruptible 180° barefoot skid brake!
+        P.state = "TURN"; P.stTime = 0; P.turnFromDir = P.dir;
+        spawnDust(P.x + P.dir * 8, P.y, 6, P.dir * 16);
+        sfx.skid();
       } else if (wantDir === -P.dir) {
-        startTurn();
+        // Low-speed quick turn (feels super nimble for ledge micro-adjustments!)
+        P.dir = wantDir; P.vx = P.dir * 48;
       } else if (wantDir === 0) {
-        // Quick deceleration into IDLE
         P.state = "IDLE"; P.stTime = 0; P.vx = 0;
       } else {
+        // Smooth 0.08s ramp up to exact zero-slide RUN_SPEED (116 px/s)
+        const targetVx = P.dir * RUN_SPEED;
+        P.vx = lerp(P.vx, targetVx, Math.min(1, dt * 18));
         const prevX = P.x;
-        P.vx = P.dir * RUN_SPEED;
-        const nextX = clampHorizontalCollision(prevX, P.x + P.vx * dt, P.y);
-        // If pushed right up against a 32px climbable ledge and pressing jump, climb; else wait cleanly
-        P.x = nextX;
-        P.runPhase = (P.runPhase + dt / RUN_CYCLE_SEC) % 1;
-
-        // Phase-locked barefoot step foley (f1 at 0.117, f5 at 0.617)!
-        const halfIdx = (P.runPhase >= 0.117 && P.runPhase < 0.617) ? 0 : 1;
-        if (halfIdx !== P.lastStepHalf && Math.abs(nextX - prevX) > 0.1) {
-          P.lastStepHalf = halfIdx;
-          sfx.step();
+        const res = resolveHorizontal(prevX, P.x + P.vx * dt, P.y);
+        P.x = res.x;
+        if (res.hitWall) {
+          P.vx = 0;
+          P.state = "IDLE"; P.stTime = 0;
+        } else {
+          const speedFrac = Math.abs(P.vx) / RUN_SPEED;
+          P.runPhase = (P.runPhase + (dt / RUN_CYCLE_SEC) * Math.max(0.55, speedFrac)) % 1;
+          const halfIdx = (P.runPhase >= 0.117 && P.runPhase < 0.617) ? 0 : 1;
+          if (halfIdx !== P.lastStepHalf && Math.abs(P.x - prevX) > 0.15) {
+            P.lastStepHalf = halfIdx;
+            sfx.step();
+          }
         }
-
         const fl = findFloorUnder(P.x, P.y, 5, 10);
         if (fl === null) {
-          P.state = "FALL";
-          P.stTime = 0;
-          P.vx = P.dir * RUN_SPEED * 0.75;
-          P.vy = 10;
+          P.state = "FALL"; P.stTime = 0;
+          P.vx = P.dir * Math.max(60, Math.abs(P.vx) * 0.78);
+          P.vy = 8;
         } else {
           P.y = fl;
         }
       }
     } else if (P.state === "TURN") {
-      // Iconic 7-frame barefoot skid & 180-degree turnaround!
-      const dur = 0.42;
+      // Snappy 0.24s skid turnaround (cancels cleanly into Jump if Space/↑ pressed!)
+      if (jumpBufT > 0) {
+        P.dir = -P.turnFromDir;
+        executeJump();
+        return;
+      }
+      const dur = 0.24;
       const p = clamp(P.stTime / dur, 0, 1);
-      const decel = Math.max(0, 1 - p * 1.85);
-      const prevX = P.x;
-      P.x = clampHorizontalCollision(prevX, P.x + P.turnFromDir * RUN_SPEED * 0.62 * decel * dt, P.y);
+      const decel = Math.max(0, 1 - p * 1.9);
+      const res = resolveHorizontal(P.x, P.x + P.turnFromDir * RUN_SPEED * 0.50 * decel * dt, P.y);
+      P.x = res.x;
       const fl = findFloorUnder(P.x, P.y, 5, 10);
-      if (fl === null) { P.state = "FALL"; P.stTime = 0; P.vx = P.turnFromDir * 40; P.vy = 10; }
+      if (fl === null) { P.state = "FALL"; P.stTime = 0; P.vx = P.turnFromDir * 42; P.vy = 8; }
       else P.y = fl;
       if (p >= 1) {
         P.dir = -P.turnFromDir;
-        if (wantDir === P.dir) { P.state = "RUN"; P.stTime = 0; P.runPhase = 0.12; P.lastStepHalf = -1; }
-        else { P.state = "IDLE"; P.stTime = 0; }
+        if (wantDir === P.dir) { P.state = "RUN"; P.stTime = 0; P.vx = P.dir * 65; P.runPhase = 0.12; P.lastStepHalf = -1; }
+        else { P.state = "IDLE"; P.stTime = 0; P.vx = 0; }
       }
-    } else if (P.state === "JUMP") {
-      // Authentic 11-frame rotoscoped running broad jump!
-      const jp = clamp(P.stTime / P.jumpDur, 0, 1);
-      const f = jp * 10;
-      const i0 = Math.min(10, Math.floor(f));
-      const i1 = Math.min(10, i0 + 1);
-      const src0 = JUMP_SPRITES[0].srcCx;
-      const srcSpan = Math.max(1, JUMP_SPRITES[10].srcCx - src0);
-      const xNorm = (lerp(JUMP_SPRITES[i0].srcCx, JUMP_SPRITES[i1].srcCx, f - i0) - src0) / srcSpan;
-      const lift = lerp(JUMP_SPRITES[i0].liftPx, JUMP_SPRITES[i1].liftPx, f - i0) * 1.32;
+    } else if (P.state === "JUMP" || P.state === "FALL") {
+      // Allow coyote-time jump if player stepped off edge within 0.13s!
+      if (P.state === "FALL" && coyoteT > 0 && jumpBufT > 0) {
+        executeJump();
+        return;
+      }
+      // Subtle responsive air control (enough to fine-tune landings without feeling floaty!)
+      if (wantDir !== 0 && P.state === "FALL") {
+        P.vx = clamp(P.vx + wantDir * 140 * dt, -110, 110);
+        if (Math.abs(P.vx) > 20) P.dir = P.vx > 0 ? 1 : -1;
+      }
 
       const prevX = P.x;
-      const targetX = P.jumpStartX + P.jumpDir * P.jumpSpan * xNorm;
-      P.x = clampHorizontalCollision(prevX, targetX, P.jumpStartY - lift);
-      P.y = P.jumpStartY - lift;
+      const prevY = P.y;
+      P.vy = Math.min(280, P.vy + GRAVITY * dt);
+      const res = resolveHorizontal(prevX, P.x + P.vx * dt, P.y);
+      P.x = res.x;
+      if (res.hitWall) P.vx = 0;
+      P.y += P.vy * dt;
 
-      // Mid-air ledge grab check when descending (jp > 0.45)!
-      if (jp > 0.45 && jp < 0.92) {
+      // Fingertip ledge grab whenever airborne & near peak/descending!
+      if (P.vy > -35) {
         const grab = findAirLedgeGrab(P.x, P.y);
-        if (grab && (grab.ledgeY < P.jumpStartY - 10 || findFloorUnder(P.x, P.jumpStartY, 4, 8) === null)) {
-          startClimb(grab.ledgeX, grab.ledgeY, 3, grab.isSave);
+        if (grab && (P.y > grab.ledgeY + 3)) {
+          startClimb(grab.ledgeX, grab.ledgeY, grab.dir, 3, grab.isSave);
           return;
         }
       }
 
-      // Check landing on a higher or lower deck once descending (jp >= 0.78)!
-      if (jp >= 0.78) {
-        const fl = findFloorUnder(P.x, P.y, 12, 12);
-        if (fl !== null) {
+      // Solid floor landing sweep (prevents tunneling through decks!)
+      if (P.vy >= 0) {
+        const sweepTol = Math.max(8, P.y - prevY + 4);
+        const fl = findFloorUnder(P.x, P.y, sweepTol, 8);
+        if (fl !== null && prevY <= fl + 6 && P.y >= fl - 2) {
           P.y = fl;
-          if (!P.jumpTouchdownDone) {
-            P.jumpTouchdownDone = true;
-            spawnDust(P.x, P.y, 10, P.jumpDir * 12);
-            shakeT = 0.14;
-            sfx.land();
-          }
-        } else if (jp >= 0.92) {
-          // Missed the far edge — fall cleanly into the chasm (still gets one last ledge-grab window in FALL!)
-          P.state = "FALL";
+          P.vy = 0;
+          spawnDust(P.x, P.y, 9, P.vx * 0.12);
+          shakeT = 0.11;
+          sfx.land();
+          P.state = "LAND";
           P.stTime = 0;
-          P.vx = P.jumpDir * 58;
-          P.vy = 48;
           return;
         }
       }
-
-      // Seamless handoff from deep crouch (JUMP[10]) straight into 7-frame RISE_SPRITES!!
-      if (jp >= 1.0) {
-        P.state = "RISE";
-        P.stTime = 0;
+    } else if (P.state === "LAND") {
+      // Crisp 0.09s barefoot crouch impact absorption -> flows straight into 5-frame RISE_SPRITES!
+      coyoteT = 0.13;
+      P.vx *= Math.max(0, 1 - dt * 10);
+      const res = resolveHorizontal(P.x, P.x + P.vx * dt, P.y);
+      P.x = res.x;
+      if (P.stTime >= 0.09) {
+        if (jumpBufT > 0) executeJump();
+        else { P.state = "RISE"; P.stTime = 0; }
       }
     } else if (P.state === "RISE") {
-      // 7-frame rotoscoped crouch-to-sprint launch (ZERO snap between landing/climb and sprint!)
-      const dur = 0.34;
+      // Silky 5-frame crouch-to-sprint launch [f107..f123]!
+      coyoteT = 0.13;
+      const dur = 0.22;
       const p = clamp(P.stTime / dur, 0, 1);
-      const wantFwd = wantDir === P.dir || autoDemo;
-      if (wantFwd) {
-        const spd = RUN_SPEED * lerp(0.35, 1.0, p);
-        P.x = clampHorizontalCollision(P.x, P.x + P.dir * spd * dt, P.y);
+      if (jumpBufT > 0 && p >= 0.25) { executeJump(); return; }
+      if (wantDir !== 0) {
+        P.dir = wantDir;
+        P.vx = P.dir * RUN_SPEED * lerp(0.55, 1.0, p);
+        const res = resolveHorizontal(P.x, P.x + P.vx * dt, P.y);
+        P.x = res.x;
+      } else {
+        P.vx = 0;
       }
       const fl = findFloorUnder(P.x, P.y, 5, 10);
-      if (fl === null) { P.state = "FALL"; P.stTime = 0; P.vx = P.dir * 55; P.vy = 12; }
+      if (fl === null) { P.state = "FALL"; P.stTime = 0; P.vy = 10; }
       else P.y = fl;
-
       if (p >= 1.0) {
-        if (wantJump) startJump(wantFwd);
-        else if (wantDir !== 0) {
-          P.dir = wantDir;
-          P.state = "RUN"; P.stTime = 0; P.runPhase = 0.04; P.lastStepHalf = -1;
-        } else {
-          P.state = "IDLE"; P.stTime = 0;
-        }
+        if (jumpBufT > 0) executeJump();
+        else if (wantDir !== 0) { P.state = "RUN"; P.stTime = 0; P.runPhase = 0.04; P.lastStepHalf = -1; }
+        else { P.state = "IDLE"; P.stTime = 0; P.vx = 0; }
       }
     } else if (P.state === "CLIMB") {
-      // Iconic 13-frame rotoscoped ledge grab & pull-up locked 1:1 to stone ledge corner!
+      // 13-frame rotoscoped ledge grab & climb-up welded 1:1 to exact stone edge (BOTH Left & Right!)
       const p = clamp(P.stTime / P.climbDur, 0, 1);
-      if (p > 0.35 && p < 0.42 && Math.abs(P.stTime - P.climbDur * 0.38) < dt) sfx.climb();
-      // Keep world X/Y smoothly tracking up onto the top of the stone ledge
-      P.x = lerp(P.climbLedgeX - 18, P.climbLedgeX + 10, easeInOut(p));
+      if (p > 0.34 && p < 0.42 && Math.abs(P.stTime - P.climbDur * 0.37) < dt) sfx.climb();
+      P.x = lerp(P.climbLedgeX - P.climbDir * 14, P.climbLedgeX + P.climbDir * 10, easeInOut(p));
       P.y = lerp(P.climbLedgeY + 26, P.climbLedgeY, easeInOut(p));
       if (p >= 1.0) {
-        P.x = P.climbLedgeX + 12;
+        P.x = P.climbLedgeX + P.climbDir * 12;
         P.y = P.climbLedgeY;
-        spawnDust(P.x, P.y, 6, 8);
+        spawnDust(P.x, P.y, 6, P.climbDir * 8);
         sfx.step();
         P.state = "RISE";
         P.stTime = 0;
       }
-    } else if (P.state === "FALL") {
-      P.vy = Math.min(260, P.vy + 420 * dt);
-      const prevY = P.y;
-      P.x = clampHorizontalCollision(P.x, P.x + P.vx * dt, P.y);
-      P.y += P.vy * dt;
+    }
 
-      // Fingertip ledge-grab rescue during fall!
-      const grab = findAirLedgeGrab(P.x, P.y);
-      if (grab) {
-        startClimb(grab.ledgeX, grab.ledgeY, 3, true);
-        return;
-      }
-
-      // Check landing on any solid stone platform below
-      const fl = findFloorUnder(P.x, P.y, Math.max(8, P.y - prevY + 4), 10);
-      if (fl !== null && prevY <= fl + 6) {
-        P.y = fl;
-        P.vy = 0; P.vx = 0;
-        spawnDust(P.x, P.y, 10, 0);
-        shakeT = 0.14;
-        sfx.land();
-        P.state = "RISE";
-        P.stTime = 0;
-        return;
-      }
-
-      // Check spike collision or deep chasm fall!
+    // ---- HAZARD CHECKS (forgiving, fair hitboxes!) ----
+    if (P.state !== "HURT" && P.state !== "WIN" && P.state !== "CLIMB" && P.flashT <= 0.1) {
+      // 1) Spikes (chasm pits + Room 2 timed floor trap)
       for (const sp of level.spikes) {
-        if (P.x >= sp.x0 + 4 && P.x <= sp.x1 - 4 && P.y >= sp.baseY - sp.maxH * Math.max(0.4, sp.rise) + 6) {
-          triggerHurt();
-          return;
+        if (sp.rise < 0.48) continue;
+        if (P.x >= sp.x0 + 5 && P.x <= sp.x1 - 5) {
+          const tipY = sp.baseY - sp.maxH * sp.rise + 5;
+          if (P.y >= tipY && P.y <= sp.baseY + 8) {
+            triggerHurt();
+            return;
+          }
         }
       }
+      // 2) Deep abyss fall
       if (P.y >= LOWER_PIT_Y - 2) {
         triggerHurt();
         return;
       }
+      // 3) Room 4 Chomper Steel Jaws (deadly only while closed/snapping directly inside jaws!)
+      for (const ch of level.chompers) {
+        if (ch.closed > 0.68 && Math.abs(P.x - ch.x) < 7 && Math.abs(P.y - ch.y) < 20) {
+          triggerHurt();
+          return;
+        }
+      }
     }
 
-    // Check victory doorway past Grand Exit Portcullis!
-    if (P.state !== "WIN" && P.state !== "HURT" && P.x >= LEVEL_END_X && Math.abs(P.y - FLOOR_HIGH) < 18) {
+    // Victory check at Persian Arched Exit Staircase!
+    if (P.state !== "WIN" && P.state !== "HURT" && P.x >= EXIT_X - 8 && Math.abs(P.y - FLOOR_HIGH) < 16) {
       P.state = "WIN";
       P.stTime = 0;
       winTime = runTimer;
       sfx.win();
     }
 
-    // Smooth camera tracking with slight look-ahead in facing direction!
-    const targetCamX = clamp(P.x - (P.dir > 0 ? 116 : 196), 0, 1520 - LW);
-    camX = lerp(camX, targetCamX, Math.min(1, dt * 6.5));
+    // Smooth camera tracking with clean look-ahead
+    const targetCamX = clamp(P.x - (P.dir > 0 ? 114 : 198), 0, LEVEL_W - LW);
+    camX = lerp(camX, targetCamX, Math.min(1, dt * 7.5));
   }
 
-  // Pick current hero sprite canvas & exact pixel draw position (supports both FULL 47-frame rotoscoped & STIFF 3-frame Split comparison!)
+  // Exact hero sprite frame + zero-clip pixel placement!
   function getHeroRenderSpec(stiffMode) {
-    const faceRight = (P.state === "TURN")
-      ? (P.turnFromDir > 0)
-      : (P.dir >= 0);
+    const faceRight = (P.state === "TURN") ? (P.turnFromDir > 0) : (P.dir >= 0);
 
     if (stiffMode) {
       let sp = sprStiffRun[0];
       if (P.state === "JUMP" || P.state === "FALL" || P.state === "CLIMB") sp = sprStiffJump;
-      else if (P.state === "RUN" || P.state === "RISE" || P.state === "WIN") {
-        const fi = Math.floor(P.runPhase * 3) % 3;
-        sp = sprStiffRun[fi];
-      }
+      else if (P.state === "RUN" || P.state === "RISE" || P.state === "WIN") sp = sprStiffRun[Math.floor(P.runPhase * 3) % 3];
       return {
         img: faceRight ? sp.r : sp.l,
         dx: Math.round(P.x - camX - SPRITE_W * 0.5),
@@ -1041,15 +1226,26 @@ export function createPlayableDungeon() {
     if (P.state === "RUN" || P.state === "WIN") {
       pair = sprRun[sampleRunFrameIdx(P.runPhase)];
     } else if (P.state === "JUMP") {
-      const jp = clamp(P.stTime / P.jumpDur, 0, 1);
-      pair = sprJump[Math.min(10, Math.floor(jp * 10.999))];
+      // Dynamic pose mapping based on true vertical velocity (works cleanly for any jump height!)
+      let ji = 4;
+      if (P.vy < -125) ji = 1;
+      else if (P.vy < -85) ji = 2;
+      else if (P.vy < -35) ji = 3;
+      else if (P.vy < 20)  ji = 4;
+      else if (P.vy < 70)  ji = 5;
+      else if (P.vy < 115) ji = 6;
+      else if (P.vy < 155) ji = 7;
+      else ji = 8;
+      pair = sprJump[ji];
     } else if (P.state === "FALL") {
-      pair = sprJump[Math.min(8, 6 + Math.floor(P.stTime * 7))];
+      pair = sprJump[P.vy < 90 ? 6 : 8];
+    } else if (P.state === "LAND") {
+      pair = sprJump[P.stTime < 0.04 ? 9 : 10];
     } else if (P.state === "RISE") {
-      const p = clamp(P.stTime / 0.34, 0, 1);
+      const p = clamp(P.stTime / 0.22, 0, 1);
       pair = sprRise[Math.min(sprRise.length - 1, Math.floor(p * sprRise.length * 0.999))];
     } else if (P.state === "TURN") {
-      const p = clamp(P.stTime / 0.42, 0, 1);
+      const p = clamp(P.stTime / 0.24, 0, 1);
       pair = sprTurn[Math.min(sprTurn.length - 1, Math.floor(p * sprTurn.length * 0.999))];
     } else if (P.state === "CLIMB") {
       const p = clamp(P.stTime / P.climbDur, 0, 1);
@@ -1057,9 +1253,13 @@ export function createPlayableDungeon() {
       const ci = Math.min(sprClimb.length - 1, P.climbStartIdx + Math.floor(p * count * 0.999));
       pair = sprClimb[ci];
       const meta = CLIMB_SPRITES[ci];
-      // Weld sprite pixel-perfectly to the stone ledge corner (climbLedgeX, climbLedgeY)!
-      dx = Math.round(P.climbLedgeX - camX + meta.ledgeOffX + 12);
-      dy = Math.round(P.climbLedgeY + meta.ledgeOffY + 2);
+      // EXACT ZERO-OFFSET LEDGE CORNER LOCK (0% wall clipping, hands welded to stone lip!)
+      if (P.climbDir === 1) {
+        dx = Math.round(P.climbLedgeX - camX + meta.ledgeOffX);
+      } else {
+        dx = Math.round(P.climbLedgeX - camX - SPRITE_W - meta.ledgeOffX);
+      }
+      dy = Math.round(P.climbLedgeY + meta.ledgeOffY + 1);
     } else if (P.state === "HURT") {
       pair = sprJump[10];
     }
@@ -1067,34 +1267,35 @@ export function createPlayableDungeon() {
     return { img: faceRight ? pair.r : pair.l, dx, dy };
   }
 
-  // Render complete 320x180 1989 2.5D Oblique VGA Dungeon into target offscreen 2D context!
-  function renderVgaBuffer(g, stiffMode) {
-    const shakeY = shakeT > 0 ? Math.round(Math.sin(time * 58) * Math.min(2.5, shakeT * 12)) : 0;
+  function renderVgaBuffer(g, stiffMode, portrait = false) {
+    const shakeY = shakeT > 0 ? Math.round(Math.sin(time * 58) * Math.min(2.0, shakeT * 10)) : 0;
 
-    // 1) Pitch-black 1989 dungeon void
+    // 1) Pure pitch-black 1989 VGA cavern void
     g.fillStyle = C_VOID;
-    g.fillRect(0, 0, LW, LH);
+    g.fillRect(0, 0, LW, PLAY_BOT);
 
-    // 2) Sparse floating dark-navy background bricks
+    // 2) Sparse subtle slate-blue floating void brick clusters
     for (const [bx, by, seed] of level.voidBricks) {
       drawVoidBrickCluster(g, bx - camX * 0.92, by + shakeY, seed);
     }
 
-    // 3) Starting barred iron dungeon window on far left wall
-    drawObliqueBarredWindow(g, 18 - camX, 4 + shakeY, 70 + shakeY);
-    drawFoundationWall(g, 0 - camX, 46 - camX, 73 + shakeY, FLOOR_LOW - 6 + shakeY, 0, true);
+    // 3) Room 1 far-left barred iron dungeon window
+    drawObliqueBarredWindow(g, 14 - camX, 4 + shakeY, 68 + shakeY);
+    drawFoundationWall(g, 0 - camX, 42 - camX, 71 + shakeY, FLOOR_LOW - 6 + shakeY, 0, true);
 
-    // 4) Recessed dark cross-hatched back pillars (drawn BEFORE ceiling slabs & hero!)
+    // 4) Background paired 2.5D stone columns (NEVER hide the hero!)
     for (const pl of level.pillars) {
-      drawBackCrosshatchPillar(g, pl.x + 14 - camX, pl.yTop - 4 + shakeY, pl.yBot - 12 + shakeY);
+      drawBackCrosshatchPillar(g, pl.x + 13 - camX, pl.yTop - 4 + shakeY, pl.yBot + shakeY);
+      drawStoneColumn(g, pl.x - camX, pl.yTop + shakeY, pl.yBot + shakeY, pl.x, true);
     }
-    // Recessed sub-dungeon columns visible inside spike pits
+    // Recessed columns visible down inside spike chasms
     for (const sp of level.spikes) {
-      drawBackCrosshatchPillar(g, (sp.x0 + 44) - camX, FLOOR_LOW + 14 + shakeY, LOWER_PIT_Y - 4 + shakeY);
-      drawFrontStonePillar(g, (sp.x0 + 30) - camX, FLOOR_LOW + 18 + shakeY, LOWER_PIT_Y + 2 + shakeY, sp.x0);
+      if (sp.floorTrap) continue;
+      drawBackCrosshatchPillar(g, (sp.x0 + 38) - camX, FLOOR_LOW + 12 + shakeY, LOWER_PIT_Y - 2 + shakeY);
+      drawStoneColumn(g, (sp.x0 + 25) - camX, FLOOR_LOW + 16 + shakeY, LOWER_PIT_Y + 2 + shakeY, sp.x0, true);
     }
 
-    // 5) Upper ceilings & cantilevered stone wall blocks
+    // 5) Upper ceilings & cantilevered masonry
     for (const c of level.ceilings) {
       drawFoundationWall(g, c.blockX0 - camX, c.blockX1 - camX, 0, c.yFront - OBL + 2 + shakeY, c.blockX0, false);
       drawObliqueDeck(g, c.x0 - camX, c.x1 - camX, c.yFront + shakeY, OBL, c.x0, { cutRight: true });
@@ -1106,82 +1307,64 @@ export function createPlayableDungeon() {
       drawVgaTorch(g, tx - camX, ty + shakeY, time, seed);
     }
 
-    // 7) Golden glowing Exit Archway Portal at LEVEL_END_X!
-    const exX = Math.round(LEVEL_END_X - camX);
-    if (exX > -40 && exX < LW + 40) {
-      const eTop = 36 + shakeY, eBot = FLOOR_HIGH + 1 + shakeY;
-      g.fillStyle = "#5c3b16";
-      g.fillRect(exX - 14, eTop, 30, eBot - eTop);
-      g.fillStyle = "#c98524";
-      g.fillRect(exX - 11, eTop + 3, 24, eBot - eTop - 3);
-      g.fillStyle = "#ffd875";
-      g.fillRect(exX - 8, eTop + 6, 18, eBot - eTop - 6);
-      // Pointed Moorish arch trim
-      g.fillStyle = C_STONE;
-      g.fillRect(exX - 16, eTop - 2, 34, 3);
-    }
+    // 7) Pointed Persian Stone Exit Archway with Ascending Golden Steps!
+    drawPersianExitArch(g, EXIT_X - camX, FLOOR_HIGH + shakeY, time);
 
-    // 8) Portcullis gates — back jamb & rising silver/white VGA iron bars!
+    // 8) Portcullis exit gates (back stone jamb + rising silver/white iron bars)
     for (const gt of level.gates) {
       const gx = Math.round(gt.x - camX);
       if (gx < -45 || gx > LW + 45) continue;
       const gTop = gt.topY + 5 + shakeY;
       const gBot = gt.y - 1 + shakeY;
-      const liftH = Math.round(easeInOut(gt.open) * (gBot - gTop - 10));
+      const liftH = Math.round(easeInOut(gt.open) * (gBot - gTop - 8));
       const barBot = gBot - liftH;
 
-      g.fillStyle = C_NAVY_DEEP; g.fillRect(gx - 2, gTop, 28, gBot - gTop + 6);
-      g.fillStyle = C_VOID;      g.fillRect(gx + 2, gTop, 22, gBot - gTop + 4);
-      drawFrontStonePillar(g, gx - 14, gTop, gt.y + 3 + shakeY, gt.x);
+      g.fillStyle = C_NAVY_DEEP; g.fillRect(gx - 2, gTop, 26, gBot - gTop + 6);
+      g.fillStyle = C_VOID;      g.fillRect(gx + 2, gTop, 20, gBot - gTop + 4);
+      drawStoneColumn(g, gx - 13, gTop, gt.y + 3 + shakeY, gt.x, false);
 
       if (barBot > gTop) {
-        for (let bx = gx + 3; bx <= gx + 21; bx += 6) {
+        for (let bx = gx + 3; bx <= gx + 20; bx += 6) {
           g.fillStyle = C_IRON_DK; g.fillRect(bx, gTop, 3, barBot - gTop);
           g.fillStyle = C_IRON_LT; g.fillRect(bx, gTop, 2, barBot - gTop);
           g.fillStyle = C_WHITE;   g.fillRect(bx, gTop, 1, barBot - gTop);
         }
         for (let by = barBot - 2; by >= gTop + 4; by -= 10) {
-          g.fillStyle = C_IRON_DK; g.fillRect(gx + 1, by, 23, 3);
-          g.fillStyle = C_IRON_LT; g.fillRect(gx + 1, by, 23, 2);
-          g.fillStyle = C_WHITE;   g.fillRect(gx + 1, by, 23, 1);
+          g.fillStyle = C_IRON_DK; g.fillRect(gx + 1, by, 21, 3);
+          g.fillStyle = C_IRON_LT; g.fillRect(gx + 1, by, 21, 2);
+          g.fillStyle = C_WHITE;   g.fillRect(gx + 1, by, 21, 1);
         }
       }
+      // Subtle right frame stone jamb (cleanly aligned with doorway)
+      drawStoneColumn(g, gx + 22, gTop, gt.y - 5 + shakeY, gt.x + 9, true);
     }
 
-    // 9) Spike chasm lower floor, stone rubble & razor-sharp VGA steel spikes!
+    // 9) Chasm spike pit floors, broken stone rubble & springing steel spikes
     for (const sp of level.spikes) {
+      if (sp.floorTrap) continue;
       const px0 = sp.x0 - camX, px1 = sp.x1 - camX;
-      drawObliqueDeck(g, px0 - 6, px1 + 6, LOWER_PIT_Y + shakeY, 10, sp.x0 - 6, {});
-      drawStoneBlock(g, px0 + 4, LOWER_PIT_Y - 5 + shakeY, 13, 6, sp.x0 + 1, false);
-      drawStoneBlock(g, px0 + 15, LOWER_PIT_Y - 3 + shakeY, 10, 5, sp.x0 + 2, true);
-      drawSpikes(g, px0 + 6, px1 - 4, LOWER_PIT_Y - 2 + shakeY, sp.rise, sp.maxH);
+      drawObliqueDeck(g, px0 - 4, px1 + 4, LOWER_PIT_Y + shakeY, 9, sp.x0 - 4, {});
+      drawStoneBlock(g, px0 + 4, LOWER_PIT_Y - 5 + shakeY, 12, 6, sp.x0 + 1, false);
+      drawStoneBlock(g, px0 + 14, LOWER_PIT_Y - 3 + shakeY, 10, 5, sp.x0 + 2, true);
+      drawSpikes(g, px0 + 5, px1 - 4, LOWER_PIT_Y - 2 + shakeY, sp.rise, sp.maxH, false);
     }
 
-    // 10) Solid 2.5D Oblique Stone Platforms & Massive Rounded Foundation Masonry!
+    // 10) Solid 2.5D Oblique Stone Platforms & Continuous Foundation Masonry (ZERO gaps or wall seams!)
     for (const pl of level.platforms) {
       const yF = pl.y + 5 + shakeY;
-      // Draw recessed shadow underneath upper gallery [572..778] so it clearly stands above lower corridor!
-      if (pl.y === FLOOR_HIGH && pl.x1 < 1000) {
-        drawFoundationWall(g, pl.x0 - camX, pl.x1 - camX, yF + 5, FLOOR_LOW - OBL + 2 + shakeY, pl.x0, false);
-      } else {
-        drawFoundationWall(g, pl.x0 - camX, pl.x1 - camX, yF + 5, pl.wallBot, pl.x0, false);
-      }
+      drawFoundationWall(g, pl.x0 - camX, pl.x1 - camX, yF + 5, PLAY_BOT, pl.x0, false);
       drawObliqueDeck(g, pl.x0 - camX, pl.x1 - camX, yF, OBL, pl.x0, { cutRight: !!pl.cutRight });
       if (pl.cutRight) {
-        const dropBot = (pl.y === FLOOR_HIGH && pl.x1 < 1000) ? (FLOOR_LOW - OBL + 2 + shakeY) : (LOWER_PIT_Y + 4 + shakeY);
-        drawObliqueDropWall(g, pl.x1 - camX, yF, dropBot, OBL);
+        drawObliqueDropWall(g, pl.x1 - camX, yF, PLAY_BOT, OBL);
       }
-      // Subtle climb-hint highlight glint on climbable 32px stone ledges!
+      // Crisp bright bevel glint on climbable terrace edges
       if (pl.climbLeft) {
         const lx = Math.round(pl.x0 - camX);
-        if (lx > -16 && lx < LW + 16) {
-          g.fillStyle = C_RIM;
-          g.fillRect(lx, yF, 6, 1);
-        }
+        if (lx > -16 && lx < LW + 16) { g.fillStyle = C_RIM; g.fillRect(lx, yF, 6, 1); }
       }
     }
 
-    // 11) Pressure plates sitting flush or raised -2px on their oblique stone decks!
+    // 11) Pressure plates sitting on their oblique stone decks
     for (const pl of level.plates) {
       drawObliqueDeck(g, pl.x0 - camX, pl.x1 - camX, pl.y + 5 + shakeY, OBL, pl.x0, {
         isPlate: true,
@@ -1189,33 +1372,44 @@ export function createPlayableDungeon() {
       });
     }
 
-    // 12) Cantilevered loose crumbling stone floor tiles!
+    // 12) Room 2 Timed Floor Spike Trap drawn cleanly on top of the raised terrace deck
+    for (const sp of level.spikes) {
+      if (!sp.floorTrap) continue;
+      drawSpikes(g, sp.x0 - camX, sp.x1 - camX, sp.baseY + shakeY, sp.rise, sp.maxH, true);
+    }
+
+    // 13) Room 3 Crumbling 3-Tile Stone Bridge
     for (const lt of level.looseTiles) {
       if (lt.state === "fallen") continue;
       const jig = lt.state === "shaking" ? ((Math.floor(time * 42) % 2) ? 1 : 0) : 0;
       const yf = lt.y + 5 + jig + Math.round(lt.dropY) + shakeY;
       drawObliqueDeck(g, lt.x0 - camX, lt.x1 - camX, yf, lt.state === "falling" ? 9 : OBL, lt.x0, {
-        cutRight: true,
+        cutRight: lt.id === "L3",
         isLoose: true,
       });
       if (lt.state !== "falling") {
-        g.fillStyle = C_VOID;
+        // Subtle crisp crack seam between loose bridge slabs
+        g.fillStyle = C_NAVY_DEEP;
         g.fillRect(Math.round(lt.x0 - camX), yf, 1, 5);
       }
     }
 
-    // 13) Contact shadow under bare feet on stone
+    // 14) Room 4 Steel Chomper Gate + Room 3 Ruby Elixir
+    for (const ch of level.chompers) drawChomper(g, ch.x - camX, ch.y + shakeY, ch.closed);
+    for (const el of level.elixirs) if (!el.taken) drawElixir(g, el.x - camX, el.y + shakeY, time);
+
+    // 15) Contact shadow under bare feet on stone
     const hx = Math.round(P.x - camX);
     const flNow = findFloorUnder(P.x, P.y, 4, 24);
     if (flNow !== null && P.state !== "CLIMB") {
       const lift = Math.max(0, flNow - P.y);
-      const shA = clamp(0.42 - lift * 0.014, 0.06, 0.42);
+      const shA = clamp(0.40 - lift * 0.014, 0.06, 0.40);
       const shW = Math.max(6, Math.round(14 - lift * 0.3));
       g.fillStyle = `rgba(12, 32, 60, ${shA})`;
       g.fillRect(hx - Math.round(shW * 0.5), Math.round(flNow - 1 + shakeY), shW, 2);
     }
 
-    // 14) Draw our rotoscoped hero (with subtle blink during post-respawn invuln / hurt flash!)
+    // 16) Draw our spotless 45-frame rotoscoped hero (100% unobstructed!)
     const blinkHide = (P.flashT > 0 && Math.floor(time * 18) % 2 === 0);
     if (!blinkHide) {
       const spec = getHeroRenderSpec(stiffMode);
@@ -1227,7 +1421,7 @@ export function createPlayableDungeon() {
       }
     }
 
-    // 15) Crisp pixel dust puffs on landing, skid brake, and climb-up!
+    // 17) Pixel stone dust puffs
     for (const d of P.dust) {
       const p = d.age / d.life;
       const sz = p < 0.45 ? 2 : 1;
@@ -1235,100 +1429,99 @@ export function createPlayableDungeon() {
       g.fillRect(Math.round(d.x - camX), Math.round(d.y - sz + shakeY), sz, sz);
     }
 
-    // 16) TRUE 2.5D FOREGROUND OCCLUSION (front stone columns & right gate jambs draw IN FRONT OF HERO!)
-    for (const pl of level.pillars) {
-      drawFrontStonePillar(g, pl.x - camX, pl.yTop + shakeY, pl.yBot + shakeY, pl.x);
-    }
-    for (const gt of level.gates) {
-      const gx = Math.round(gt.x - camX);
-      if (gx < -45 || gx > LW + 45) continue;
-      drawFrontStonePillar(g, gx + 23, gt.topY + 5 + shakeY, gt.y + 5 + shakeY, gt.x + 7);
-    }
-
-    // 17) Classic 1989 bottom black HUD strip (8px tall) with iconic ruby life triangles!
+    // 18) Clean bottom 10px VGA HUD strip (always 100% visible inside safe viewport!)
     g.fillStyle = C_VOID;
-    g.fillRect(0, LH - 8, LW, 8);
+    g.fillRect(0, PLAY_BOT, LW, HUD_H);
+    g.fillStyle = C_NAVY_DARK;
+    g.fillRect(0, PLAY_BOT, LW, 1);
+
+    // 3 Iconic ruby life triangles (centered cleanly in safe strip on desktop, left-aligned on mobile!)
+    const hudLeftX = portrait ? 6 : 118;
     for (let i = 0; i < 3; i++) {
-      const tx = 6 + i * 9;
-      const ty = LH - 6;
+      const tx = hudLeftX + i * 9;
+      const ty = PLAY_BOT + 2;
       g.fillStyle = i < P.hp ? "#e70000" : "#304559";
       g.fillRect(tx, ty, 2, 5);
       g.fillRect(tx + 2, ty + 1, 2, 3);
       g.fillRect(tx + 4, ty + 2, 2, 1);
-      if (i < P.hp) {
-        g.fillStyle = "#ff8600";
-        g.fillRect(tx, ty + 1, 1, 2);
-      }
+      if (i < P.hp) { g.fillStyle = "#ff8600"; g.fillRect(tx, ty + 1, 1, 2); }
     }
-    // Mini progress bar ticks in bottom-right of 8px VGA strip
-    const progW = 54;
-    const px = LW - progW - 6;
-    const py = LH - 5;
-    g.fillStyle = C_NAVY_DARK;
-    g.fillRect(px, py, progW, 2);
-    g.fillStyle = C_STONE;
-    g.fillRect(px, py, Math.round(clamp(P.x / LEVEL_END_X, 0, 1) * progW), 2);
-    g.fillStyle = "#ffd875";
-    g.fillRect(px + progW - 2, py - 1, 2, 4);
+
+    // 5-room map progress bar + golden exit marker (100% unobstructed on desktop & mobile!)
+    const progW = portrait ? 76 : 68;
+    const px = portrait ? (LW - progW - 6) : 154;
+    const py = PLAY_BOT + 4;
+    g.fillStyle = C_NAVY_DARK; g.fillRect(px, py, progW, 2);
+    g.fillStyle = C_STONE;     g.fillRect(px, py, Math.round(clamp(P.x / EXIT_X, 0, 1) * progW), 2);
+    g.fillStyle = "#ffd875";   g.fillRect(px + progW - 2, py - 1, 2, 4);
   }
 
-  // Draw clean crisp overlay HUD (mode pill, victory modal, and touch/click controls!) onto the full hi-res canvas
   function drawHiResOverlay(ctx, w, h, viewRect, lang, portrait) {
     const isPl = lang === "pl";
     ctx.save();
 
-    // Top-center subtle status pill (Auto-Demo vs Live Play + Timer)
-    const fontPx = portrait ? Math.max(10, Math.round(w * 0.024)) : Math.max(11, Math.round(w * 0.0095));
+    // Subtle crisp 1px slate bezel around integer-scaled VGA viewport
+    ctx.strokeStyle = "#1c304d";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(viewRect.x - 0.5, viewRect.y - 0.5, viewRect.w + 1, viewRect.h + 1);
+
+    // Top status pill cleanly ABOVE or at top of viewport
+    const fontPx = portrait ? Math.max(10, Math.round(w * 0.025)) : Math.max(11, Math.round(w * 0.009));
     ctx.font = `700 ${fontPx}px ui-monospace, "SF Mono", Menlo, monospace`;
-    const padX = 14, padY = 6;
+    const padX = 14, padY = 5;
     const pillH = fontPx + padY * 2;
-    const pillY = portrait ? Math.max(66, viewRect.y - pillH - 12) : Math.max(58, viewRect.y + 14);
+    const pillY = portrait ? Math.max(66, viewRect.y - pillH - 12) : Math.max(58, viewRect.y + 10);
     const cx = viewRect.x + viewRect.w * 0.5;
     const timerStr = `${(P.state === "WIN" ? winTime : runTimer).toFixed(1)}s`;
+    const roomNum = clamp(Math.floor(P.x / 356) + 1, 1, 5);
+
     let statusText = "";
     if (P.state === "WIN") {
       statusText = isPl
         ? `LOCH UKOŃCZONY · ${timerStr} · R ABY ZAGRAĆ PONOWNIE`
         : `DUNGEON ESCAPED · ${timerStr} · PRESS R TO PLAY AGAIN`;
+    } else if (toastT > 0 && toastText) {
+      statusText = `${toastText} · ${timerStr}`;
     } else if (autoDemo) {
       statusText = isPl
-        ? `AUTO-DEMO · STEROWANIE: ← → BIEG/HAMOWANIE · SPACJA/↑ SKOK/WSPINACZKA`
-        : `AUTO-DEMO · PLAY: ← → RUN/SKID · SPACE/↑ JUMP & LEDGE CLIMB`;
+        ? `AUTO-DEMO (KOMNATA ${roomNum}/5) · NACIŚNIJ ← → LUB SPACJĘ, BY GRAĆ`
+        : `AUTO-DEMO (ROOM ${roomNum}/5) · PRESS ← → OR SPACE TO PLAY`;
+    } else if (!startedPlaying) {
+      statusText = isPl
+        ? `← → BIEG / HAMOWANIE 180° · SPACJA / ↑ SKOK I WSPINACZKA · R RESTART`
+        : `← → RUN / SKID-TURN · SPACE / ↑ JUMP & LEDGE CLIMB · R RESTART`;
     } else {
-      const gate1Done = level.plates[0].pressed;
-      const gate2Done = level.plates[1].pressed;
-      const obj = !gate1Done
-        ? (isPl ? "CEL: WSPNIJ SIĘ NA PÓŁKĘ I NACIŚNIJ PŁYTĘ" : "GOAL: CLIMB UPPER LEDGE & HIT PRESSURE PLATE")
-        : (!gate2Done
-          ? (isPl ? "CEL: PRZESKOCZ PRZEPAŚĆ I OTWÓRZ BRAMĘ WYJŚCIOWĄ" : "GOAL: LEAP THE SPIKE CHASM & OPEN EXIT GATE")
-          : (isPl ? "CEL: WSPNIJ SIĘ I UCIEKNIJ PRZEZ ZŁOTĄ BRAMĘ!" : "GOAL: CLIMB THE FINAL LEDGE & ESCAPE!"));
-      statusText = `${obj} · ${timerStr}`;
+      const g2 = level.gates[1];
+      const gateWarn = g2.closeTimer > 0 ? (isPl ? ` · BRAMA: ${g2.closeTimer.toFixed(1)}s!` : ` · GATE: ${g2.closeTimer.toFixed(1)}s!`) : "";
+      statusText = isPl
+        ? `KOMNATA ${roomNum}/5 · ${timerStr}${gateWarn}`
+        : `ROOM ${roomNum}/5 · ${timerStr}${gateWarn}`;
     }
 
     const tw = ctx.measureText(statusText).width;
     const pillW = Math.min(w - 24, tw + padX * 2);
     const pillX = clamp(cx - pillW * 0.5, 12, w - pillW - 12);
 
-    ctx.fillStyle = P.state === "WIN" ? "rgba(186, 146, 0, 0.90)" : "rgba(7, 11, 18, 0.78)";
-    ctx.strokeStyle = P.state === "WIN" ? "#ffffdb" : (autoDemo ? "rgba(251, 191, 36, 0.65)" : "rgba(121, 134, 150, 0.55)");
+    ctx.fillStyle = P.state === "WIN" ? "rgba(186, 146, 0, 0.92)" : "rgba(7, 11, 18, 0.82)";
+    ctx.strokeStyle = (P.state === "WIN" || toastT > 0) ? "#fde68a" : (autoDemo || !startedPlaying ? "rgba(251, 191, 36, 0.65)" : "rgba(121, 134, 150, 0.55)");
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(pillX, pillY, pillW, pillH, 999);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = P.state === "WIN" ? "#0a0d12" : (autoDemo ? "#fde68a" : "#e2e8f0");
+    ctx.fillStyle = P.state === "WIN" ? "#0a0d12" : (toastT > 0 || !startedPlaying || autoDemo ? "#fde68a" : "#e2e8f0");
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(statusText, pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5, pillW - 14);
 
-    // Big crisp victory overlay card right in center of dungeon!
+    // Victory overlay card
     if (P.state === "WIN") {
-      const bw = Math.min(440, viewRect.w * 0.82);
-      const bh = 112;
+      const bw = Math.min(430, viewRect.w * 0.84);
+      const bh = 114;
       const bx = viewRect.x + (viewRect.w - bw) * 0.5;
-      const by = viewRect.y + (viewRect.h - bh) * 0.44;
-      ctx.fillStyle = "rgba(8, 12, 20, 0.88)";
+      const by = viewRect.y + (viewRect.h - bh) * 0.42;
+      ctx.fillStyle = "rgba(8, 12, 20, 0.90)";
       ctx.strokeStyle = "#fbbf24";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1341,27 +1534,25 @@ export function createPlayableDungeon() {
       ctx.fillText(isPl ? "UCIECZKA Z LOCHU!" : "DUNGEON ESCAPED!", bx + bw * 0.5, by + 34);
 
       ctx.fillStyle = "#cbd5e1";
-      ctx.font = `600 ${Math.round(fontPx * 1.05)}px ui-monospace, "SF Mono", Menlo, monospace`;
+      ctx.font = `600 ${Math.round(fontPx * 1.02)}px ui-monospace, "SF Mono", Menlo, monospace`;
       const statLine = isPl
-        ? `Czas: ${winTime.toFixed(1)}s  ·  Chwyty krawędzi: ${ledgeSaves}  ·  Upadki: ${deaths}`
-        : `Time: ${winTime.toFixed(1)}s  ·  Ledge Saves: ${ledgeSaves}  ·  Falls: ${deaths}`;
-      ctx.fillText(statLine, bx + bw * 0.5, by + 64);
+        ? `Czas: ${winTime.toFixed(1)}s  ·  Chwyty: ${ledgeSaves}  ·  Eliksiry: ${elixirsGot}/1  ·  Upadki: ${deaths}`
+        : `Time: ${winTime.toFixed(1)}s  ·  Saves: ${ledgeSaves}  ·  Elixirs: ${elixirsGot}/1  ·  Falls: ${deaths}`;
+      ctx.fillText(statLine, bx + bw * 0.5, by + 65);
 
       ctx.fillStyle = "#94a3b8";
       ctx.font = `600 ${Math.round(fontPx * 0.92)}px ui-monospace, "SF Mono", Menlo, monospace`;
-      ctx.fillText(isPl ? "Naciśnij R lub przycisk ↻, by zagrać ponownie" : "Press R or tap ↻ to run it back", bx + bw * 0.5, by + 90);
+      ctx.fillText(isPl ? "Wciśnij R lub ↻, by zagrać ponownie" : "Press R or tap ↻ to run it back", bx + bw * 0.5, by + 91);
     }
 
-    // Subtle tactile on-screen arcade buttons:
-    //   Desktop: centered cleanly at bottom-center (ZERO overlap with left card or right "Ask the mascot"!)
-    //   Mobile (portrait): ergonomic left-thumb [◀][▶] + right-thumb [↻][JUMP] cleanly right below the dungeon!
+    // Crisp on-screen tactile controls cleanly OUTSIDE the VGA dungeon frame (zero overlap!)
     touchRects = [];
-    const btnSz = portrait ? Math.round(Math.min(58, w * 0.145)) : Math.round(clamp(w * 0.036, 42, 52));
+    const btnSz = portrait ? Math.round(Math.min(58, w * 0.145)) : Math.round(clamp(w * 0.033, 38, 46));
     const gap = Math.round(btnSz * 0.22);
-    const btnJumpW = Math.round(btnSz * 1.95);
+    const btnJumpW = Math.round(btnSz * 2.0);
     let btns;
     if (portrait) {
-      const baseY = Math.min(h - btnSz - 134, viewRect.y + viewRect.h + 26);
+      const baseY = Math.min(h - btnSz - 134, viewRect.y + viewRect.h + 24);
       btns = [
         { id: "left",    label: "◀", x: 16, y: baseY, w: btnSz, h: btnSz, active: keys.left },
         { id: "right",   label: "▶", x: 16 + btnSz + gap, y: baseY, w: btnSz, h: btnSz, active: keys.right },
@@ -1371,7 +1562,7 @@ export function createPlayableDungeon() {
     } else {
       const totalW = btnSz * 3 + btnJumpW + gap * 3;
       const startX = Math.round((w - totalW) * 0.5);
-      const baseY = h - btnSz - 64;
+      const baseY = h - btnSz - 62;
       btns = [
         { id: "restart", label: "↻", x: startX, y: baseY, w: btnSz, h: btnSz, active: false },
         { id: "left",    label: "◀", x: startX + btnSz + gap, y: baseY, w: btnSz, h: btnSz, active: keys.left },
@@ -1379,13 +1570,14 @@ export function createPlayableDungeon() {
         { id: "jump",    label: isPl ? "SKOK" : "JUMP", x: startX + (btnSz + gap) * 3, y: baseY, w: btnJumpW, h: btnSz, active: keys.jump },
       ];
     }
+
     for (const b of btns) {
       touchRects.push(b);
-      ctx.fillStyle = b.active ? "rgba(251, 191, 36, 0.34)" : "rgba(10, 15, 24, 0.68)";
+      ctx.fillStyle = b.active ? "rgba(251, 191, 36, 0.34)" : "rgba(10, 15, 24, 0.78)";
       ctx.strokeStyle = b.active ? "#fbbf24" : "rgba(148, 163, 184, 0.45)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+      ctx.roundRect(b.x, b.y, b.w, b.h, 9);
       ctx.fill();
       ctx.stroke();
 
@@ -1401,25 +1593,28 @@ export function createPlayableDungeon() {
 
   return {
     reset() { resetLevel(false); },
-    enter() { resetLevel(true); },
+    enter() { resetLevel(false); },
     toggleAutoDemo() {
       autoDemo = !autoDemo;
-      if (autoDemo && P.state === "WIN") resetLevel(true);
+      if (autoDemo) {
+        startedPlaying = true;
+        if (P.state === "WIN") resetLevel(true);
+      }
     },
     isAutoDemo() { return autoDemo; },
     update(dt, paused) {
       if (paused) return;
-      const steps = Math.min(4, Math.max(1, Math.ceil(dt / 0.016)));
+      const steps = Math.min(4, Math.max(1, Math.ceil(dt / 0.015)));
       const subDt = Math.min(0.05, dt) / steps;
       for (let i = 0; i < steps; i++) stepSimulation(subDt);
     },
     onKeyDown(ev) {
       const k = ev.key;
-      if (k === "ArrowLeft" || k === "a" || k === "A") { takeControl(); keys.left = true; return true; }
-      if (k === "ArrowRight" || k === "d" || k === "D") { takeControl(); keys.right = true; return true; }
+      if (k === "ArrowLeft" || k === "a" || k === "A") { autoDemo = false; startedPlaying = true; keys.left = true; return true; }
+      if (k === "ArrowRight" || k === "d" || k === "D") { autoDemo = false; startedPlaying = true; keys.right = true; return true; }
       if (k === "ArrowUp" || k === "w" || k === "W" || k === " ") {
-        takeControl();
-        if (!keys.jump) keys.jumpPressed = true;
+        autoDemo = false; startedPlaying = true;
+        if (!keys.jump) jumpBufT = 0.16;
         keys.jump = true;
         return true;
       }
@@ -1436,11 +1631,11 @@ export function createPlayableDungeon() {
       for (const b of touchRects) {
         if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
           if (b.id === "restart") { resetLevel(false); return true; }
-          takeControl();
+          autoDemo = false; startedPlaying = true;
           activePointers.set(pointerId, b.id);
           if (b.id === "left") keys.left = true;
           else if (b.id === "right") keys.right = true;
-          else if (b.id === "jump") { keys.jump = true; keys.jumpPressed = true; }
+          else if (b.id === "jump") { keys.jump = true; jumpBufT = 0.16; }
           return true;
         }
       }
@@ -1449,7 +1644,6 @@ export function createPlayableDungeon() {
     onPointerUp(pointerId = 1) {
       const id = activePointers.get(pointerId);
       if (!id) {
-        // Release all on fallback pointerup
         if (activePointers.size > 0) {
           activePointers.clear();
           keys.left = false; keys.right = false; keys.jump = false;
@@ -1464,16 +1658,30 @@ export function createPlayableDungeon() {
     render(ctx, w, h, opts = {}) {
       const { wipeX = null, lang = "en", portrait = false } = opts;
 
-      // Render crisp 320x180 VGA buffer (always render rotoscoped right side; render stiff left only when Split is ON!)
-      renderVgaBuffer(dctx, false);
-      if (wipeX !== null) renderVgaBuffer(dStiffCtx, true);
+      renderVgaBuffer(dctx, false, portrait);
+      if (wipeX !== null) renderVgaBuffer(dStiffCtx, true, portrait);
 
-      // Fit crisp 16:9 VGA dungeon cleanly across the full viewport (letterboxed in pure #000000 void!)
-      const scale = Math.min(w / LW, h / LH);
-      const dw = Math.round(LW * scale);
-      const dh = Math.round(LH * scale);
-      const dx = Math.round((w - dw) * 0.5);
-      const dy = portrait ? Math.max(108, Math.round((h - dh) * 0.34)) : Math.round((h - dh) * 0.5);
+      // Compute clean safe viewport ABOVE footer/card/controls & BELOW header!
+      // Use PURE INTEGER PIXEL SCALING on desktop whenever possible -> ZERO mixels!
+      let dw, dh, dx, dy;
+      if (portrait) {
+        const scale = Math.min(w / LW, (h * 0.48) / LH);
+        dw = Math.round(LW * scale);
+        dh = Math.round(LH * scale);
+        dx = Math.round((w - dw) * 0.5);
+        dy = Math.max(114, Math.round((h - dh) * 0.34));
+      } else {
+        const safeTop = 56;
+        const safeBot = h - 118;
+        const availW = Math.max(LW, w - 24);
+        const availH = Math.max(LH, safeBot - safeTop);
+        const rawScale = Math.min(availW / LW, availH / LH);
+        const scale = rawScale >= 2.0 ? Math.floor(rawScale) : rawScale;
+        dw = Math.round(LW * scale);
+        dh = Math.round(LH * scale);
+        dx = Math.round((w - dw) * 0.5);
+        dy = Math.round(safeTop + (availH - dh) * 0.5);
+      }
 
       ctx.fillStyle = C_VOID;
       ctx.fillRect(0, 0, w, h);
@@ -1482,7 +1690,6 @@ export function createPlayableDungeon() {
       if (wipeX === null) {
         ctx.drawImage(dCanvas, dx, dy, dw, dh);
       } else {
-        // Live playable Split comparison: Left = 3-frame STIFF vs Right = 47-frame ROTOSCOPED!
         const splitX = clamp(Math.round(wipeX), 0, w);
         ctx.save();
         ctx.beginPath(); ctx.rect(0, 0, splitX, h); ctx.clip();
@@ -1498,7 +1705,11 @@ export function createPlayableDungeon() {
       drawHiResOverlay(ctx, w, h, { x: dx, y: dy, w: dw, h: dh }, lang, portrait);
     },
     getDebugState() {
-      return { x: Math.round(P.x), y: Math.round(P.y), state: P.state, dir: P.dir, hp: P.hp, autoDemo, camX: Math.round(camX) };
+      return {
+        x: Math.round(P.x), y: Math.round(P.y), vx: Math.round(P.vx), vy: Math.round(P.vy),
+        state: P.state, dir: P.dir, hp: P.hp, autoDemo, camX: Math.round(camX),
+        elixirsGot, ledgeSaves, deaths,
+      };
     },
   };
 }
