@@ -4,7 +4,7 @@
 // (3-band EQ, soft-clip saturation, compression, ConvolverNode room reverb, brickwall safety limiter).
 // Zero audio export or file download functionality.
 
-import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=8";
+import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=9";
 
 const ELEVEN_BASE = new URL("../../audio-pack-eleven/", import.meta.url);
 const PUBLIC_BASE = new URL("../../audio-pack/", import.meta.url);
@@ -40,15 +40,15 @@ export function createLayersEngine(ctx, destination) {
     manifestPromise = (async () => {
       try {
         const [elRes, pubRes] = await Promise.all([
-          fetch(new URL("manifest.json?v=8", ELEVEN_BASE)).catch(() => null),
-          fetch(new URL("manifest.json?v=8", PUBLIC_BASE)).catch(() => null),
+          fetch(new URL("manifest.json?v=9", ELEVEN_BASE)).catch(() => null),
+          fetch(new URL("manifest.json?v=9", PUBLIC_BASE)).catch(() => null),
         ]);
         if (elRes && elRes.ok) {
           const arr = await elRes.json();
           for (const item of arr) {
             layerManifest.set(`${item.category}_${item.slot}`, {
               ...item,
-              url: new URL(`${item.path}?v=8`, ELEVEN_BASE).href,
+              url: new URL(`${item.path}?v=9`, ELEVEN_BASE).href,
             });
           }
         }
@@ -58,7 +58,7 @@ export function createLayersEngine(ctx, destination) {
             if (item.slot === "ir") {
               irManifest.set(item.id, {
                 ...item,
-                url: new URL(`${item.path}?v=8`, PUBLIC_BASE).href,
+                url: new URL(`${item.path}?v=9`, PUBLIC_BASE).href,
               });
             }
           }
@@ -106,6 +106,19 @@ export function createLayersEngine(ctx, destination) {
     rack.setImpulseBuffer(fallback);
   }
 
+  async function preloadAllIrs() {
+    await ensureManifest();
+    await Promise.all([...irManifest.keys()].map(async (id) => {
+      if (irBuffers.has(id)) return;
+      const entry = irManifest.get(id);
+      if (!entry) return;
+      try {
+        const buf = await fetchDecode(entry.url);
+        if (buf) irBuffers.set(id, buf);
+      } catch {}
+    }));
+  }
+
   async function preloadCategory(categoryId) {
     await ensureManifest();
     const slots = ["transient", "body", "tail"];
@@ -142,10 +155,11 @@ export function createLayersEngine(ctx, destination) {
 
   async function playCategory(categoryId, fxParams) {
     await ensureManifest();
-    if (fxParams.ir && fxParams.ir !== currentIrId) {
-      loadIr(fxParams.ir); // fire-and-forget swap; fallback already ready
-    } else if (!irBuffers.has(currentIrId)) {
-      loadIr(currentIrId);
+    const targetIr = fxParams.ir || currentIrId || "synth_small_room";
+    if (targetIr !== currentIrId || !irBuffers.has(targetIr)) {
+      await loadIr(targetIr);
+    } else {
+      rack.setImpulseBuffer(irBuffers.get(targetIr));
     }
     rack.applySettings(fxParams);
 
@@ -210,6 +224,7 @@ export function createLayersEngine(ctx, destination) {
   return {
     rack,
     ensureManifest,
+    preloadAllIrs,
     preloadCategory,
     loadIr,
     playCategory,

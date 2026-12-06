@@ -14,9 +14,9 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=8";
-import { playRetroSfx } from "./synth.js?v=8";
-import { createLayersEngine } from "./layers.js?v=8";
+} from "./params.js?v=9";
+import { playRetroSfx } from "./synth.js?v=9";
+import { createLayersEngine } from "./layers.js?v=9";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -153,6 +153,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     layersEngine = createLayersEngine(actx, lessonBus);
     layersEngine.ensureManifest().then(() => {
       layersEngine.preloadCategory(SFX_CATEGORIES[catIdx].id);
+      layersEngine.preloadAllIrs();
       layersEngine.loadIr(preset.layers.ir);
       syncControlsUi();
     });
@@ -438,12 +439,15 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       subRow.appendChild(b);
     }
     for (const ir of IR_PRESETS) {
-      const b = mkBtn("is-sm is-mint", () => {
+      const b = mkBtn("is-sm is-mint", async () => {
+        ensureAudioGraph();
         preset.layers.ir = ir.id;
-        layersEngine?.loadIr(ir.id);
+        // Make room change unmistakably audible even if Room slider was low
+        if ((preset.layers.reverb || 0) < 0.38) preset.layers.reverb = 0.48;
         syncUrlSafe();
         syncControlsUi();
-        triggerLayers();
+        if (layersEngine) await layersEngine.loadIr(ir.id);
+        await triggerLayers();
       });
       b.dataset.ir = ir.id;
       irBtns[ir.id] = b;

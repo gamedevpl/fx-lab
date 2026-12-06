@@ -217,8 +217,8 @@ export function createProcessingRack(ctx, destination) {
     compMakeup.gain.setTargetAtTime(1 + compVal * 0.24, now, 0.025);
 
     const revVal = fx.reverbOn !== false ? Math.max(0, Math.min(1, fx.reverb || 0)) : 0;
-    dryGain.gain.setTargetAtTime(1.0 - revVal * 0.18, now, 0.025);
-    wetGain.gain.setTargetAtTime(revVal * 0.52, now, 0.025);
+    dryGain.gain.setTargetAtTime(1.0 - revVal * 0.30, now, 0.025);
+    wetGain.gain.setTargetAtTime(revVal * 1.18, now, 0.025);
   }
 
   function setImpulseBuffer(buf) {
