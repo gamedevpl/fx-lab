@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=18";
+import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=19";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js";
 import { createAudioEngine } from "./audio.js";
@@ -63,7 +63,7 @@ const LOADERS = {
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=17").then(m => m.createSfxgenEffect),
-  rotoscope: () => import("../effects/rotoscope/index.js").then(m => m.createRotoscopeEffect),
+  rotoscope: () => import("../effects/rotoscope/index.js?v=19").then(m => m.createRotoscopeEffect),
 };
 const engines = new Map();
 const moduleCache = new Map();
@@ -116,7 +116,11 @@ const split = {
   enabled: params.has("split") ? params.get("split") !== "0" : currentEffect.defaultSplit,
   pos: (() => {
     const p = parseFloat(params.get("pos"));
-    return Number.isFinite(p) ? clamp(p, 0.08, 0.92) : 0.5;
+    if (Number.isFinite(p)) return clamp(p, 0.08, 0.92);
+    const desk = !window.matchMedia("(max-width: 780px)").matches && params.get("hud") !== "0";
+    return (desk && typeof currentEffect.defaultSplitPosDesktop === "number")
+      ? clamp(currentEffect.defaultSplitPosDesktop, 0.08, 0.92)
+      : 0.5;
   })(),
 };
 let pendingInitUrlParams = params;
@@ -914,7 +918,13 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
   markVisited(nextFx.id);
   currentStepIdx = stepIdx === null ? currentEffect.defaultStep : clamp(stepIdx, 0, currentEffect.steps.length - 1);
   if (splitOpt !== null) split.enabled = !!splitOpt;
-  else if (changed) split.enabled = currentEffect.defaultSplit;
+  else if (changed) {
+    split.enabled = currentEffect.defaultSplit;
+    const desk = !window.matchMedia("(max-width: 780px)").matches && !document.body.classList.contains("no-hud") && !cardCollapsed;
+    split.pos = (desk && typeof nextFx.defaultSplitPosDesktop === "number")
+      ? clamp(nextFx.defaultSplitPosDesktop, 0.08, 0.92)
+      : 0.5;
+  }
   if (needsCompile) {
     loadingEffectId = nextFx.id;
     renderLoader(nextFx);

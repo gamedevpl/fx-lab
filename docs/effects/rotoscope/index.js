@@ -1,5 +1,5 @@
 // FX Lab #38: Rotoscoping & Long-Exposure Motion Study (Prince of Persia, 1989)
-// Wraps the crisp 2D chronophotography / pixel-art rotoscope renderer inside FX Lab's WebGL2 viewport!
+// Full-bleed WebGL2 nearest-neighbor viewport wrapping the unified 2D chronophotography studio.
 
 import { FULL_VS, linkPrograms } from "../../src/gl-utils.js";
 import { createRotoscopeRenderer } from "./renderer.js";
@@ -78,14 +78,13 @@ export function createRotoscopeEffect(gl) {
       return false;
     },
     onCanvasClick() {
-      // Restart the 11-frame running jump on click (or nudge tracing step!)
       jumpClock = 0;
     },
     getTechBadge(stepIdx) {
       return [
-        "1989 · LONG EXPOSURE SPLIT",
+        "1989 · LONG EXPOSURE",
         slowMo ? "1989 · LIVE ROTOSCOPE (0.35×)" : "1989 · LIVE VIDEO → 46px",
-        onionOnly ? "1989 · 8-FRAME ONION SKIN" : "1989 · 8-FRAME LONG EXPOSURE",
+        onionOnly ? "1989 · 8-FRAME ONION SKIN" : "1989 · 8-FRAME SPRINT",
         slowMo ? "1989 · 11-FRAME JUMP (0.35×)" : "1989 · 11-FRAME RUNNING JUMP",
       ][stepIdx] || "CANVAS2D + WEBGL2";
     },
@@ -103,47 +102,33 @@ export function createRotoscopeEffect(gl) {
       ensureSize(w, h);
       const lang = (document.documentElement.lang === "pl") ? "pl" : "en";
       const portrait = h > w * 1.15;
-      const mode = step.stage;
+      const hudHidden = document.body.classList.contains("no-hud");
 
-      // On desktop when the bottom-left info card is expanded, frame the chronophotography stage
-      // cleanly in the unobstructed right viewport so every sprite, curve, and jump arc stays 100% visible!
-      let stageRect = null;
-      if (!portrait && !document.body.classList.contains("no-hud")) {
+      // Measure expanded bottom-left card width ONLY to center focal props in the open canvas (floor stays 100% full-bleed!)
+      let safeLeft = 0;
+      if (!portrait && !hudHidden) {
         const card = document.getElementById("card");
         if (card && !card.classList.contains("is-collapsed")) {
           const cr = card.getBoundingClientRect();
           const winW = Math.max(1, window.innerWidth);
-          const winH = Math.max(1, window.innerHeight);
-          const padL = Math.round((cr.right / winW) * w) + Math.round(w * 0.015);
-          if (cr.width > 120 && cr.height > 140 && w - padL >= 360) {
-            const topPad = Math.round((56 / winH) * h);
-            const botPad = Math.round((56 / winH) * h);
-            stageRect = { x: padL, y: topPad, w: w - padL - Math.round(w * 0.012), h: h - topPad - botPad };
+          if (cr.width > 120 && cr.height > 140) {
+            safeLeft = Math.round((cr.right / winW) * w);
           }
         }
       }
 
-      let splitPos = null;
-      if (mode === 0 && split.enabled) {
-        if (stageRect) {
-          splitPos = Math.max(0.18, Math.min(0.82, (split.pos * w - stageRect.x) / stageRect.w));
-        } else {
-          splitPos = split.pos;
-        }
-      } else if (mode === 0) {
-        splitPos = 0.50;
-      }
+      const wipeX = split.enabled ? Math.round(split.pos * w) : null;
 
       renderer.render(ctx2d, w, h, {
-        mode,
+        mode: step.stage,
         time: simTime,
-        tracePhase: (traceClock % 7.2) / 7.2,
-        splitPos,
-        stageRect,
+        tracePhase: (traceClock % 6.8) / 6.8,
+        wipeX,
+        safeLeft,
+        hudHidden,
         showCurves,
-        showTrails: true,
         onionOnly,
-        jumpProgress: (jumpClock % 4.6) / 4.6,
+        jumpProgress: (jumpClock % 4.2) / 4.2,
         portrait,
         lang,
       });
