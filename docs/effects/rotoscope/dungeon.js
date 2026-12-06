@@ -1,4 +1,4 @@
-// FX Lab #38 — Step 5: Complete Playable 1989 2.5D Oblique VGA Dungeon (72 Traced Frames!)
+// FX Lab #38 — Step 5: Complete Playable 1989 2.5D Oblique VGA Dungeon (70 Traced Frames!)
 // 5 handcrafted rooms · integer-scaled 320x180 DOS VGA pixel art ·
 // 8-frame sprint · 11-frame broad jump · 5-frame crouch-to-sprint launch ·
 // 13-frame both-direction ledge grab & climb · 7-frame 180° barefoot skid turnaround ·
@@ -13,7 +13,7 @@ import {
   SWORD_W, DEATH_W,
   SWORD_GUARD_SPRITES, SWORD_ATTACK_SPRITES, SWORD_PARRY_SPRITES,
   DEATH_SPRITES, DRINK_SPRITES,
-} from "./sprites.js?v=29";
+} from "./sprites.js?v=30";
 
 const LW = 320;
 const LH = 180;
@@ -606,7 +606,7 @@ function makeLevelTemplate() {
 export function createPlayableDungeon() {
   const sfx = createDungeonSfx();
 
-  // Prince sprites (72 total frames!)
+  // Prince sprites (70 total frames!)
   const sprIdle  = buildSpritePair(IDLE_SPRITE, HERO_PAL);
   const sprRun   = RUN_SPRITES.map(s => buildSpritePair(s, HERO_PAL));
   const sprJump  = JUMP_SPRITES.map(s => buildSpritePair(s, HERO_PAL));
@@ -1259,7 +1259,7 @@ export function createPlayableDungeon() {
       P.x = lerp(P.climbLedgeX - P.climbDir * 14, P.climbLedgeX + P.climbDir * 10, easeInOut(p));
       P.y = lerp(P.climbLedgeY + 26, P.climbLedgeY, easeInOut(p));
       if (p >= 1.0) {
-        P.x = P.climbLedgeX + P.climbDir * 12; P.y = P.climbLedgeY;
+        P.x = P.climbLedgeX + P.climbDir * 8; P.y = P.climbLedgeY;
         spawnDust(P.x, P.y, 6, P.climbDir * 8);
         sfx.step(); P.state = "RISE"; P.stTime = 0;
       }
@@ -1475,7 +1475,7 @@ export function createPlayableDungeon() {
       g.fillRect(hx - Math.round(shW * 0.5), Math.round(flNow - 1 + shakeY), shW, 2);
     }
 
-    // Draw Prince (all 72 frames!)
+    // Draw Prince (all 70 frames!)
     const blinkHide = (P.flashT > 0 && P.state !== "DEATH" && Math.floor(time * 18) % 2 === 0);
     if (!blinkHide) {
       if (P.state === "CLIMB" && !stiffMode) {
@@ -1487,7 +1487,7 @@ export function createPlayableDungeon() {
         const dx = P.climbDir === 1
           ? Math.round(P.climbLedgeX - camX + meta.ledgeOffX)
           : Math.round(P.climbLedgeX - camX - SPRITE_W - meta.ledgeOffX);
-        const dy = Math.round(P.climbLedgeY + meta.ledgeOffY + 1 + shakeY);
+        const dy = Math.round(P.climbLedgeY + meta.ledgeOffY + shakeY);
         g.imageSmoothingEnabled = false;
         g.drawImage(P.climbDir === 1 ? pair.r : pair.l, dx, dy);
       } else {
