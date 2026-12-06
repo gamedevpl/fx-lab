@@ -23,19 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=11";
-import { playRetroSfx } from "./synth.js?v=11";
-import { createLayersEngine } from "./layers.js?v=11";
+} from "./params.js?v=12";
+import { playRetroSfx } from "./synth.js?v=12";
+import { createLayersEngine } from "./layers.js?v=12";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=12";
 import {
-  drawRoomBackdrop,
-  drawHeroProp,
   drawSubtleWaveRibbon,
-  drawSpatialFloor,
   drawChargeAura,
   drawGestureOverlay,
-  drawAcousticReflections,
   drawComboBadge,
-} from "./stage.js?v=11";
+} from "./stage.js?v=12";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -71,10 +68,13 @@ const TIMELINE_SPAN_MS = 460;
 export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
   const isShortTour = params?.get("short") === "1";
 
-  // Full-screen high-DPI 2D Foley Stage canvas at z-index -1 (above #c at -2, cleanly behind HUD/footer/card!)
+  // Build real-time WebGL2 3D renderer for the 3 Blender-sculpted rooms & 8 hero props!
+  const renderer3d = await createFoleyRenderer3D(gl);
+
+  // Transparent 2D FX & telemetry overlay canvas at z-index -1 (above WebGL2 #c at -2, behind HUD/footer/card!)
   const ov = document.createElement("canvas");
   ov.className = "sfx-stage-canvas";
-  ov.setAttribute("aria-label", "Interactive Living Foley Sandbox and SFX Playground");
+  ov.setAttribute("aria-label", "Interactive 3D Foley Sandbox overlay");
   Object.assign(ov.style, {
     position: "fixed",
     inset: "0",
@@ -82,8 +82,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     height: "100%",
     zIndex: "-1",
     display: "none",
-    cursor: "crosshair",
-    touchAction: "none",
+    pointerEvents: "none",
   });
   document.querySelector("main")?.insertBefore(ov, canvas.nextSibling);
   const ctx2d = ov.getContext("2d");
@@ -126,6 +125,14 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
   const gestureTrail = [];
   let retroPulse = 0;
   let layersPulse = 0;
+  let retroWaveAge = -1;
+  let layersWaveAge = -1;
+  let lastWaveEnergy = 0.45;
+  let lastProjPos = { x: cssW * 0.65, y: cssH * 0.40 };
+  let camParallaxX = 0;
+  let camParallaxY = 0;
+  let targetParallaxX = 0;
+  let targetParallaxY = 0;
   let lastWanderInfo = "";
   let slotFlashes = { transient: 0, body: 0, tail: 0 };
   let activeCaption = "";
@@ -325,10 +332,12 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       : (energy > 0.6 ? { ...preset.retro, punch: clamp(preset.retro.punch + 0.25, 0, 1), length: clamp(preset.retro.length * 1.15, 0.08, 0.95) } : preset.retro);
     if (actx && retroBus) playRetroSfx(actx, retroBus, p);
     retroPulse = Math.min(1.25, 0.85 + energy * 0.4);
+    retroWaveAge = 0.0;
+    lastWaveEnergy = energy;
     const { x0, w } = getStageBounds();
     const sx = cssW * lastSplitRef.pos;
-    const bx = originX ?? (lastSplitRef.enabled ? x0 + Math.max(60, (sx - x0) * 0.5) : x0 + w * 0.5);
-    const by = originY ?? cssH * 0.39;
+    const bx = originX ?? (lastSplitRef.enabled ? x0 + Math.max(60, (sx - x0) * 0.5) : lastProjPos.x);
+    const by = originY ?? (lastSplitRef.enabled ? cssH * 0.40 : lastProjPos.y);
     spawnBurst(bx, by, "#fbbf24", false, energy);
   }
 
@@ -338,12 +347,15 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     const energy = gesture.energy ?? 0.35;
     const bonusCents = gesture.useCombo ? bumpCombo() : (gesture.pitchBonusCents || 0);
     layersPulse = soloSlot ? 0.65 : Math.min(1.3, 0.82 + energy * 0.48);
+    if (!soloSlot) {
+      layersWaveAge = 0.0;
+      lastWaveEnergy = energy;
+    }
 
     const { x0, w } = getStageBounds();
-    const anchor = getPropAnchor(x0, w);
     const sx = cssW * lastSplitRef.pos;
-    const bx = originX ?? (lastSplitRef.enabled ? sx + Math.max(60, (cssW - sx) * 0.5) : anchor.px);
-    const by = originY ?? (lastSplitRef.enabled ? cssH * 0.40 : anchor.py);
+    const bx = originX ?? (lastSplitRef.enabled ? sx + Math.max(60, (cssW - sx) * 0.5) : lastProjPos.x);
+    const by = originY ?? (lastSplitRef.enabled ? cssH * 0.40 : lastProjPos.y);
     spawnBurst(bx, by, cat.accent, true, energy);
 
     if (layersEngine && actx) {
@@ -1186,6 +1198,11 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
   });
 
   window.addEventListener("pointermove", (ev) => {
+    if (visible && cssW > 780) {
+      const { x0, w } = getStageBounds();
+      targetParallaxX = clamp(((ev.clientX - (x0 + w * 0.5)) / Math.max(180, w * 0.5)) * 0.16, -0.18, 0.18);
+      targetParallaxY = clamp(((ev.clientY - cssH * 0.45) / Math.max(180, cssH * 0.5)) * -0.10, -0.12, 0.12);
+    }
     if (!ptrDown || ev.pointerId !== ptrId) return;
     const dx = ev.clientX - ptrLastX;
     const dy = ev.clientY - ptrLastY;
@@ -1277,10 +1294,8 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     positionStageHud();
   }
 
-  function renderStage(splitState) {
+  function renderStage(glW, glH, splitState) {
     resizeOverlay();
-    ctx2d.save();
-    ctx2d.scale(dpr, dpr);
 
     if (retroAnalyserWave) retroAnalyserWave.getByteTimeDomainData(retroWaveBuf);
     else retroWaveBuf.fill(128);
@@ -1295,95 +1310,113 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     const splitPos = clamp(splitState?.pos ?? 0.5, 0.16, 0.84);
     lastSplitRef = { enabled: splitOn, pos: splitPos };
     const { x0: stageX0, w: stageW } = getStageBounds();
-    const propScale = clamp(Math.min(stageW, cssH) / 480, 0.72, 1.24);
+    const isRetro = mode === "retro";
+    const isMobile = cssW <= 780;
+
+    // 1. Render Real-Time 3D Blender Acoustic Room + Sculpted 3D Hero Prop via WebGL2!
+    const projOut = renderer3d.render(glW, glH, {
+      cssW,
+      cssH,
+      stageX0,
+      stageW,
+      splitOn,
+      splitPos,
+      mode,
+      catId: cat.id,
+      irId: preset.layers.ir,
+      accentHex: cat.accent,
+      pan: preset.layers.pan || 0,
+      distance: preset.layers.distance ?? 0.18,
+      time,
+      retroPulse,
+      layersPulse,
+      charge: chargeVal,
+      retroWaveAge,
+      layersWaveAge,
+      waveEnergy: lastWaveEnergy,
+      camYaw: camParallaxX,
+      camPitch: camParallaxY,
+    });
+
+    if (projOut.screenPos) lastProjPos = projOut.screenPos;
+
+    // 2. Transparent 2D Overlay: subtle waveform ribbon, charge halo, swipe trail, combo badge & sparks!
+    ctx2d.save();
+    ctx2d.scale(dpr, dpr);
+    ctx2d.clearRect(0, 0, cssW, cssH);
 
     if (splitOn) {
       const sx = cssW * splitPos;
-      const leftVisX0 = stageX0;
-      const leftVisW = Math.max(120, sx - leftVisX0);
+      const leftVisW = Math.max(120, sx - stageX0);
       const rightVisW = Math.max(120, cssW - sx);
-      const leftCx = leftVisX0 + leftVisW * 0.5;
+      const leftCx = stageX0 + leftVisW * 0.5;
       const rightCx = sx + rightVisW * 0.5;
-      const propY = cssH * 0.41;
-      const waveY = cssH * 0.67;
-      const splitScale = clamp(Math.min(Math.min(leftVisW, rightVisW), cssH) / 380, 0.68, 1.15);
+      const waveY = cssH * 0.72;
 
-      // LEFT: 8-BIT RETRO
-      ctx2d.save();
-      ctx2d.beginPath(); ctx2d.rect(0, 0, sx, cssH); ctx2d.clip();
-      drawRoomBackdrop(ctx2d, 0, sx, cssH, "retro", "#fbbf24", retroPulse, true, time, leftCx);
-      drawHeroProp(ctx2d, cat.id, leftCx, propY, splitScale, retroPulse, time, true, "#fbbf24", 0);
-      drawSubtleWaveRibbon(ctx2d, leftCx, waveY, Math.min(leftVisW - 36, 300), 42, retroWaveBuf, retroHoldWave, retroHoldAlpha, "#fbbf24", true);
+      drawSubtleWaveRibbon(ctx2d, leftCx, waveY, Math.min(leftVisW - 36, 280), 36, retroWaveBuf, retroHoldWave, retroHoldAlpha, "#fbbf24", true);
+      drawSubtleWaveRibbon(ctx2d, rightCx, waveY, Math.min(rightVisW - 36, 280), 42, layersWaveBuf, layersHoldWave, layersHoldAlpha, cat.accent, false);
+
       ctx2d.textAlign = "center";
       ctx2d.font = "800 12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx2d.shadowColor = "rgba(0,0,0,0.85)";
+      ctx2d.shadowBlur = 8;
       ctx2d.fillStyle = "#fbbf24";
-      ctx2d.fillText(pl ? "8-BIT · TANI UKŁAD" : "8-BIT · CHEAP SYNTH", leftCx, cssH * 0.20);
-      ctx2d.restore();
-
-      // RIGHT: 3-LAYER FOLEY
-      ctx2d.save();
-      ctx2d.beginPath(); ctx2d.rect(sx, 0, cssW - sx, cssH); ctx2d.clip();
-      drawRoomBackdrop(ctx2d, sx, cssW - sx, cssH, preset.layers.ir, cat.accent, layersPulse, false, time, rightCx);
-      drawAcousticReflections(ctx2d, echoes);
-      drawHeroProp(ctx2d, cat.id, rightCx, propY, splitScale, layersPulse, time, false, cat.accent, 0);
-      drawSubtleWaveRibbon(ctx2d, rightCx, waveY, Math.min(rightVisW - 36, 300), 48, layersWaveBuf, layersHoldWave, layersHoldAlpha, cat.accent, false);
-      ctx2d.textAlign = "center";
-      ctx2d.font = "800 12px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx2d.fillText(pl ? "8-BIT · TANI UKŁAD" : "8-BIT · CHEAP SYNTH", leftCx, cssH * 0.19);
       ctx2d.fillStyle = cat.accent;
-      ctx2d.fillText(pl ? "3 WARSTWY + POGŁOS" : "3 LAYERS + REAL ROOM", rightCx, cssH * 0.20);
-      ctx2d.restore();
+      ctx2d.fillText(pl ? "3 WARSTWY + POKÓJ 3D" : "3 LAYERS + 3D ROOM", rightCx, cssH * 0.19);
+      ctx2d.shadowBlur = 0;
     } else {
-      const isRetro = mode === "retro";
-      const isMobile = cssW <= 780;
-      const anchor = getPropAnchor(stageX0, stageW);
-      const px = isRetro ? anchor.baseCx : anchor.px;
-      const py = isRetro ? anchor.baseCy : anchor.py;
-      const depthScale = isRetro ? 1.0 : (1.06 - (preset.layers.distance ?? 0.18) * 0.26);
-      const effScale = propScale * (isMobile ? 0.80 : 0.96) * depthScale;
-      const floorY = isMobile ? cssH * 0.48 : cssH * 0.56;
-      const waveY = isMobile ? cssH * 0.50 : (isRetro ? cssH * 0.65 : cssH * 0.575);
+      const baseCx = stageX0 + stageW * 0.5;
+      const px = lastProjPos.x;
+      const py = lastProjPos.y;
+      const waveY = isMobile ? cssH * 0.53 : (isRetro ? cssH * 0.69 : cssH * 0.61);
 
-      drawRoomBackdrop(ctx2d, 0, cssW, cssH, isRetro ? "retro" : preset.layers.ir, isRetro ? "#fbbf24" : cat.accent, isRetro ? retroPulse : layersPulse, isRetro, time, anchor.baseCx);
-      drawSpatialFloor(ctx2d, stageX0, stageW, floorY, px, py, preset.layers.pan || 0, preset.layers.distance ?? 0.18, cat.accent, isRetro);
-      drawAcousticReflections(ctx2d, echoes);
-      drawChargeAura(ctx2d, px, py, effScale, chargeVal, isRetro ? "#fbbf24" : cat.accent, time);
-      drawHeroProp(ctx2d, cat.id, px, py, effScale, isRetro ? retroPulse : layersPulse, time, isRetro, cat.accent, chargeVal);
+      drawChargeAura(ctx2d, px, py, isMobile ? 0.85 : 1.0, chargeVal, isRetro ? "#fbbf24" : cat.accent, time);
       drawSubtleWaveRibbon(
-        ctx2d, anchor.baseCx, waveY, Math.min(stageW - 60, 420), isRetro ? 40 : 44,
+        ctx2d, baseCx, waveY, Math.min(stageW - 60, 410), isRetro ? 36 : 40,
         isRetro ? retroWaveBuf : layersWaveBuf,
         isRetro ? retroHoldWave : layersHoldWave,
         isRetro ? retroHoldAlpha : layersHoldAlpha,
         isRetro ? "#fbbf24" : cat.accent,
         isRetro
       );
-      drawComboBadge(ctx2d, px, py - 84 * effScale, comboCount, comboTimer, lastComboCents, isRetro ? "#fbbf24" : cat.accent);
+      drawComboBadge(ctx2d, px, py - (isMobile ? 74 : 92), comboCount, comboTimer, lastComboCents, isRetro ? "#fbbf24" : cat.accent);
 
-      // Single inviting tactile gesture hint beneath the prop
+      // Subtle readable gesture prompt & spatial stereo/depth readout
       const verb = ACTION_VERBS[cat.id] || ACTION_VERBS.explosion;
       ctx2d.save();
       ctx2d.textAlign = "center";
+      ctx2d.shadowColor = "rgba(0,0,0,0.9)";
+      ctx2d.shadowBlur = 8;
       ctx2d.font = "700 11.5px system-ui, -apple-system, sans-serif";
-      ctx2d.fillStyle = "rgba(226, 232, 240, 0.72)";
-      ctx2d.fillText(pl ? verb.pl : verb.en, anchor.baseCx, floorY - 22);
-      if (!isRetro && lastWanderInfo) {
+      ctx2d.fillStyle = "rgba(241, 245, 249, 0.88)";
+      ctx2d.fillText(pl ? verb.pl : verb.en, baseCx, waveY - 26);
+
+      const moved = !isRetro && (Math.abs(preset.layers.pan || 0) > 0.06 || Math.abs((preset.layers.distance ?? 0.18) - 0.18) > 0.08);
+      if (moved) {
+        const pan = preset.layers.pan || 0;
+        const panStr = Math.abs(pan) < 0.05 ? "CENTER" : (pan < 0 ? `L ${Math.round(-pan * 100)}%` : `R ${Math.round(pan * 100)}%`);
+        const distM = (1.2 + (preset.layers.distance ?? 0.18) * 14.8).toFixed(1);
+        ctx2d.font = "800 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx2d.fillStyle = cat.accent;
+        ctx2d.fillText(`STEREO ${panStr} · DEPTH ${distM}m`, px, py + 76);
+      } else if (!isRetro && lastWanderInfo) {
         ctx2d.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx2d.fillStyle = "rgba(148, 163, 184, 0.68)";
-        ctx2d.fillText(lastWanderInfo, anchor.baseCx, waveY + 26);
+        ctx2d.fillStyle = "rgba(203, 213, 225, 0.80)";
+        ctx2d.fillText(lastWanderInfo, baseCx, waveY + 22);
       }
       ctx2d.restore();
     }
 
-    // Gesture swipe slash trail
-    drawGestureOverlay(ctx2d, gestureTrail, mode === "retro" ? "#fbbf24" : cat.accent);
-
-    // Ripples & particles
+    // Gesture swipe slash trail + particles + ripples
+    drawGestureOverlay(ctx2d, gestureTrail, isRetro ? "#fbbf24" : cat.accent);
     for (const rp of ripples) {
       const u = clamp(rp.t / rp.dur, 0, 1);
-      const rad = 22 + u * rp.maxR;
+      const rad = 22 + u * rp.maxR * 0.7;
       ctx2d.save();
-      ctx2d.globalAlpha = (1 - u) * 0.68;
+      ctx2d.globalAlpha = (1 - u) * 0.55;
       ctx2d.strokeStyle = rp.color;
-      ctx2d.lineWidth = rp.pixel ? 3 : 2.2;
+      ctx2d.lineWidth = rp.pixel ? 3 : 2.0;
       if (rp.pixel) ctx2d.strokeRect(rp.x - rad, rp.y - rad, rad * 2, rad * 2);
       else { ctx2d.beginPath(); ctx2d.arc(rp.x, rp.y, rad, 0, Math.PI * 2); ctx2d.stroke(); }
       ctx2d.restore();
@@ -1435,7 +1468,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
   return {
     id: "sfxgen",
-    usesExternalCanvas: true,
+    usesExternalCanvas: false,
     defaultCamera: { yaw: 0, pitch: 0.2, dist: 5.0, target: [0, 0, 0], autoOrbitSpeed: 0 },
 
     setVisible(v) {
@@ -1521,6 +1554,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     },
 
     isActionActive() { return false; },
+    onPointerDown() { return true; },
     triggerAction() { triggerCurrent(); },
     onReset() {
       preset = clonePreset(catIdx);
@@ -1537,6 +1571,16 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       time += d;
       retroPulse = Math.max(0, retroPulse - d * 2.5);
       layersPulse = Math.max(0, layersPulse - d * 2.0);
+      if (retroWaveAge >= 0) {
+        retroWaveAge += d;
+        if (retroWaveAge > 1.2) retroWaveAge = -1;
+      }
+      if (layersWaveAge >= 0) {
+        layersWaveAge += d;
+        if (layersWaveAge > 3.2) layersWaveAge = -1;
+      }
+      camParallaxX += (targetParallaxX - camParallaxX) * Math.min(1, d * 5.0);
+      camParallaxY += (targetParallaxY - camParallaxY) * Math.min(1, d * 5.0);
       if (comboTimer > 0) {
         comboTimer = Math.max(0, comboTimer - d);
         if (comboTimer === 0) comboCount = 0;
@@ -1667,9 +1711,9 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       }
     },
 
-    render(_w, _h, _st, splitState) {
+    render(w, h, _st, splitState) {
       if (!visible) return;
-      renderStage(splitState);
+      renderStage(w, h, splitState);
     },
   };
 }

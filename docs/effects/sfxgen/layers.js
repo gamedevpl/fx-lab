@@ -7,8 +7,8 @@
 //  - Real studio-headroom processing rack (3-band EQ, 4x soft saturation, glue comp, ConvolverNode IR, limiter)
 // Zero audio export or file download functionality.
 
-import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=11";
-import { SFX_CATEGORIES, DEFAULT_SLOT_OFFSETS_MS } from "./params.js?v=11";
+import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=12";
+import { SFX_CATEGORIES, DEFAULT_SLOT_OFFSETS_MS } from "./params.js?v=12";
 
 const ELEVEN_BASE = new URL("../../audio-pack-eleven/", import.meta.url);
 const PUBLIC_BASE = new URL("../../audio-pack/", import.meta.url);
