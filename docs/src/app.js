@@ -62,7 +62,7 @@ const LOADERS = {
   styles: () => import("../effects/styles/index.js").then(m => m.createStylesEffect),
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
-  sfxgen: () => import("../effects/sfxgen/index.js?v=18").then(m => m.createSfxgenEffect),
+  sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=29").then(m => m.createRotoscopeEffect),
 };
 const engines = new Map();

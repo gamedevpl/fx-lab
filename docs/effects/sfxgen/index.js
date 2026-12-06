@@ -23,16 +23,16 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=18";
-import { playRetroSfx } from "./synth.js?v=18";
-import { createLayersEngine } from "./layers.js?v=18";
-import { createFoleyRenderer3D } from "./renderer3d.js?v=18";
+} from "./params.js?v=19";
+import { playRetroSfx } from "./synth.js?v=19";
+import { createLayersEngine } from "./layers.js?v=19";
+import { createFoleyRenderer3D } from "./renderer3d.js?v=19";
 import {
   drawSubtleWaveRibbon,
   drawChargeAura,
   drawGestureOverlay,
   drawComboBadge,
-} from "./stage.js?v=18";
+} from "./stage.js?v=19";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -157,6 +157,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
   // Core state
   let visible = false;
+  let visibleSinceMs = 0;
   let catIdx = 3; // Default: Fireball Explosion
   let mode = "layers"; // "retro" | "layers"
   let preset = clonePreset(catIdx);
@@ -758,15 +759,18 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       b.className = "sfx-room-btn";
       b.dataset.ir = ir.id;
       b.innerHTML = `<span class="ico">${roomIcons[ir.id]}</span><span class="lbl"></span>`;
-      b.addEventListener("click", async () => {
-        ensureAudioGraph();
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
         preset.layers.ir = ir.id;
         renderer3d.preloadWorld?.(ir.id);
         if ((preset.layers.reverb || 0) < 0.42) preset.layers.reverb = 0.50;
+        // Clear stale acoustic wave so switching spaces is crisp & silent (never auto-plays unexpectedly!)
+        layersWaveAge = -1;
+        retroWaveAge = -1;
+        layersPulse = 0;
         syncUrlSafe();
         syncAllUi();
-        if (layersEngine) await layersEngine.loadIr(ir.id);
-        await triggerLayers();
+        if (layersEngine) layersEngine.loadIr(ir.id);
       });
       roomDock.appendChild(b);
       roomPills[ir.id] = b;
@@ -1230,8 +1234,8 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
           ? (pl ? "▶ Start: Tani vs Dobry SFX" : "▶ Start: Cheap vs Good SFX")
           : (pl ? "🔊 Wejdź na scenę Foley" : "🔊 Enter the Foley Sandbox")}</h3>
         <p>${isShortTour
-          ? (pl ? "15-sekundowe porównanie: 8-bit kontra 3 warstwy, rozsuwanie w czasie i krzyżowanie." : "15-second tour: 8-bit synth vs 3 layers, time-exploded anatomy & 512 hybrid combos.")
-          : (pl ? "Klikaj i ładuj obiekty, przeciągaj je w przestrzeni stereo, rozsuwaj warstwy w czasie i krzyżuj 512 kombinacji." : "Tap, hold to charge, swipe, drag in 2D stereo space, pull layers apart in time, and crossbreed 512 combos.")}</p>
+          ? (pl ? "15-sekundowe porównanie: 8-bit kontra 3 warstwy, rozsuwanie w czasie i krzyżowanie." : "15-second tour: 8-bit synth vs 3 layers, time-exploded anatomy & 1,728 hybrid combos.")
+          : (pl ? "Klikaj i ładuj obiekty, przeciągaj je w przestrzeni stereo, rozsuwaj warstwy w czasie i krzyżuj 1 728 kombinacji." : "Tap, hold to charge, swipe, drag in 2D stereo space, pull layers apart in time, and crossbreed 1,728 combos.")}</p>
         <span class="sfx-unlock-cta">${pl ? "Włącz dźwięk ▶" : "Start ▶"}</span>
       </div>
     `;
@@ -1552,6 +1556,8 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       split: { ...lastSplitRef },
       tourActive,
       comboCount,
+      warmWorlds: renderer3d.getWarmCount?.() ?? 0,
+      layersWaveAge,
     });
   }
 
@@ -1566,6 +1572,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       ov.style.display = visible ? "block" : "none";
       document.body.classList.toggle("is-sfxgen", visible);
       if (visible) {
+        visibleSinceMs = performance.now();
         buildHudAndDrawer();
         syncAllUi();
         updateUnlockUi();
@@ -1592,7 +1599,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
           layersEngine.loadIr(preset.layers.ir);
         }
         syncAllUi();
-        if (audioReady && visible && !tourActive) triggerCurrent();
+        if (audioReady && visible && !tourActive && (performance.now() - visibleSinceMs > 180)) triggerCurrent();
       } else {
         layersEngine?.preloadCategory(SFX_CATEGORIES[catIdx].id).then(() => updateDissectorWaveforms());
         syncAllUi();

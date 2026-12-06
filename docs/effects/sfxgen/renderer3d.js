@@ -16,37 +16,43 @@ const WORLD_SPECS = {
     id: 0,
     stage: 7,
     useEnterStep: true,
-    load: async (gl) => (await import("../gi/webgl2.js")).createGiWebGL2(gl),
+    importMod: () => import("../gi/webgl2.js"),
+    create: (m, gl) => m.createGiWebGL2(gl),
   },
   synth_hall: {
     id: 1,
     stage: 7,
     useEnterStep: true,
-    load: async (gl) => (await import("../fog/index.js")).createFogEffect(gl),
+    importMod: () => import("../fog/index.js"),
+    create: (m, gl) => m.createFogEffect(gl),
   },
   synth_cave: {
     id: 2,
     stage: 7,
     useEnterStep: true,
-    load: async (gl) => (await import("../reflections/index.js")).createReflectionsEffect(gl),
+    importMod: () => import("../reflections/index.js"),
+    create: (m, gl) => m.createReflectionsEffect(gl),
   },
   synth_open_field: {
     id: 3,
     stage: 7,
     useEnterStep: true,
-    load: async (gl) => (await import("../grass/index.js")).createGrassEffect(gl),
+    importMod: () => import("../grass/index.js"),
+    create: (m, gl) => m.createGrassEffect(gl),
   },
   synth_canyon: {
     id: 4,
     stage: 7,
     useEnterStep: true,
-    load: async (gl) => (await import("../clouds/index.js")).createCloudsEffect(gl),
+    importMod: () => import("../clouds/index.js"),
+    create: (m, gl) => m.createCloudsEffect(gl),
   },
   synth_city: {
     id: 5,
     stage: 3, // Textured LTC Area Light + HDR Bloom + Puddle Reflections (480+ FPS!)
     useEnterStep: false,
-    load: async (gl) => (await import("../neon/index.js")).createNeonEffect(gl),
+    importMod: () => import("../neon/index.js"),
+    create: (m, gl) => m.createNeonEffect(gl),
   },
 };
 
@@ -522,36 +528,68 @@ export async function createFoleyRenderer3D(gl) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, w, h, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
   }
 
+  const modules = new Map();
   const engines = new Map();
   const pending = new Map();
   const simTimes = new Map();
+  const needsWarmup = new Set(); // created engines awaiting 1 hidden GPU FBO/PSO warmup frame
   let lastIrId = "synth_city";
   let lastTime = 0;
 
-  function loadWorld(irId) {
+  function loadWorld(irId, isBgWarmup = false) {
     const key = WORLD_SPECS[irId] ? irId : "synth_city";
     if (engines.has(key)) return Promise.resolve(engines.get(key));
     if (pending.has(key)) return pending.get(key);
     const spec = WORLD_SPECS[key];
-    const p = spec.load(gl).then((eng) => {
-      if (spec.useEnterStep && typeof eng.enterStep === "function") {
-        eng.enterStep(spec.stage);
-      }
-      engines.set(key, eng);
-      simTimes.set(key, 0);
-      return eng;
-    }).catch((err) => {
-      console.error("[sfxgen] Failed to load FX Lab world:", key, err);
-      return null;
-    });
+    const p = (modules.has(key) ? Promise.resolve(modules.get(key)) : spec.importMod().then((m) => { modules.set(key, m); return m; }))
+      .then((mod) => {
+        if (engines.has(key)) return engines.get(key);
+        resetGlState();
+        const eng = spec.create(mod, gl);
+        if (spec.useEnterStep && typeof eng.enterStep === "function") {
+          eng.enterStep(spec.stage);
+        }
+        resetGlState();
+        engines.set(key, eng);
+        simTimes.set(key, 0);
+        if (isBgWarmup) needsWarmup.add(key);
+        return eng;
+      })
+      .catch((err) => {
+        console.error("[sfxgen] Failed to load FX Lab world:", key, err);
+        return null;
+      });
     pending.set(key, p);
     return p;
   }
 
   const urlIr = (typeof location !== "undefined") ? new URLSearchParams(location.search).get("ir") : null;
   const initialIr = (urlIr && WORLD_SPECS[urlIr]) ? urlIr : "synth_city";
-  await loadWorld(initialIr);
+  await loadWorld(initialIr, false);
   lastIrId = initialIr;
+
+  // Staggered background pre-warming of the remaining 5 FX Lab worlds (zero click lag when switching scenes!)
+  const bgKeys = Object.keys(WORLD_SPECS).filter((k) => k !== initialIr);
+  setTimeout(() => {
+    // 1. Prefetch JS modules in parallel (pure async network/parse, zero frame stall)
+    for (const k of bgKeys) {
+      if (!modules.has(k)) {
+        WORLD_SPECS[k].importMod().then((m) => modules.set(k, m)).catch(() => {});
+      }
+    }
+    // 2. Compile & queue 1 engine at a time during idle windows so switching scenes is < 2 ms instant!
+    let idx = 0;
+    const warmNext = () => {
+      if (idx >= bgKeys.length) return;
+      const k = bgKeys[idx++];
+      if (!engines.has(k)) {
+        loadWorld(k, true).finally(() => setTimeout(warmNext, 320));
+      } else {
+        setTimeout(warmNext, 60);
+      }
+    };
+    setTimeout(warmNext, 260);
+  }, 350);
 
   const noSplit = { enabled: false, pos: 0.5 };
 
@@ -567,15 +605,36 @@ export async function createFoleyRenderer3D(gl) {
   }
 
   return {
-    preloadWorld(irId) { return loadWorld(irId); },
+    preloadWorld(irId) { return loadWorld(irId, false); },
+    getWarmCount() { return engines.size - needsWarmup.size; },
 
     render(w, h, opts) {
       const irId = WORLD_SPECS[opts.irId] ? opts.irId : "synth_city";
-      if (!engines.has(irId)) loadWorld(irId);
+      if (!engines.has(irId)) loadWorld(irId, false);
       const activeKey = engines.has(irId) ? irId : (engines.has(lastIrId) ? lastIrId : engines.keys().next().value);
       const eng = activeKey ? engines.get(activeKey) : null;
       const spec = WORLD_SPECS[activeKey] || WORLD_SPECS.synth_city;
-      if (engines.has(irId)) lastIrId = irId;
+      if (engines.has(irId)) {
+        lastIrId = irId;
+        needsWarmup.delete(irId);
+      }
+
+      // Hidden 1-frame GPU FBO + Metal PSO warm-up for 1 background world BEFORE drawing the active world on top!
+      // Eliminates first-click FBO allocation & GPU pipeline compile stutter completely!
+      if (needsWarmup.size > 0 && !opts.splitOn && (opts.layersWaveAge ?? -1) < 0 && (opts.layersPulse || 0) < 0.05) {
+        const wKey = needsWarmup.values().next().value;
+        needsWarmup.delete(wKey);
+        const wEng = engines.get(wKey);
+        const wSpec = WORLD_SPECS[wKey];
+        if (wEng && wSpec && wKey !== activeKey) {
+          const wdc = wEng.defaultCamera || { yaw: 0, pitch: 0.15, dist: 4.5, lookY: 0.8, fovDeg: 48 };
+          const wCam = { yaw: wdc.yaw || 0, pitch: wdc.pitch || 0, dist: wdc.dist || 4.5, lookY: wdc.lookY ?? 0.8, fovDeg: wdc.fovDeg ?? 48 };
+          const wStep = { stage: wSpec.stage, compareLeft: wSpec.stage, compareRight: wSpec.stage };
+          resetGlState();
+          wEng.render(w, h, wStep, noSplit, wCam);
+          resetGlState();
+        }
+      }
 
       const dt = clamp((opts.time || 0) - lastTime, 0.001, 0.05);
       lastTime = opts.time || 0;

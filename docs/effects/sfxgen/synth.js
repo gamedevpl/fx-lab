@@ -2,7 +2,7 @@
 // Clean, punchy 8-bit/16-bit chip SFX engine with proper headroom, smooth fade envelopes,
 // 4x oversampled lo-fi grit (zero aliasing crackles), and warm filtered retro noise.
 // Zero external dependencies, zero WAV export.
-import { makeBitcrushCurve } from "../../src/audio-utils.js?v=18";
+import { makeBitcrushCurve } from "../../src/audio-utils.js?v=19";
 
 let cachedNoiseBuf = null;
 let cachedNoiseSr = 0;
