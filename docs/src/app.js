@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=20";
+import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=21";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js";
 import { createAudioEngine } from "./audio.js";
