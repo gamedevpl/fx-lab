@@ -4,7 +4,7 @@
 // (3-band EQ, soft-clip saturation, compression, ConvolverNode room reverb, brickwall safety limiter).
 // Zero audio export or file download functionality.
 
-import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=9";
+import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=10";
 
 const ELEVEN_BASE = new URL("../../audio-pack-eleven/", import.meta.url);
 const PUBLIC_BASE = new URL("../../audio-pack/", import.meta.url);
@@ -153,6 +153,41 @@ export function createLayersEngine(ctx, destination) {
       : { custom: false, name: slot, duration: 0 };
   }
 
+  function getSlotPeaks(categoryId, slot, numBars = 28) {
+    const key = `${categoryId}_${slot}`;
+    let buf = userSlots.get(key)?.buffer || null;
+    if (!buf) {
+      const entry = layerManifest.get(key);
+      if (entry) buf = bufferCache.get(entry.url) || null;
+    }
+    if (!buf) return null;
+    const d = buf.getChannelData(0);
+    const out = new Float32Array(numBars);
+    const step = Math.max(1, Math.floor(d.length / numBars));
+    let maxV = 0.001;
+    for (let i = 0; i < numBars; i++) {
+      let pk = 0;
+      const start = i * step;
+      const end = Math.min(d.length, start + step);
+      for (let j = start; j < end; j += 4) {
+        const a = Math.abs(d[j]);
+        if (a > pk) pk = a;
+      }
+      out[i] = pk;
+      if (pk > maxV) maxV = pk;
+    }
+    for (let i = 0; i < numBars; i++) out[i] /= maxV;
+    return out;
+  }
+
+  async function playSingleSlot(categoryId, slot, fxParams) {
+    return playCategory(categoryId, {
+      ...fxParams,
+      slotMuted: { transient: false, body: false, tail: false },
+      slotSolo: slot,
+    });
+  }
+
   async function playCategory(categoryId, fxParams) {
     await ensureManifest();
     const targetIr = fxParams.ir || currentIrId || "synth_small_room";
@@ -228,6 +263,8 @@ export function createLayersEngine(ctx, destination) {
     preloadCategory,
     loadIr,
     playCategory,
+    playSingleSlot,
+    getSlotPeaks,
     setUserFile,
     clearUserSlot,
     getSlotInfo,

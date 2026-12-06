@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=9";
+import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=10";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js";
 import { createAudioEngine } from "./audio.js";
@@ -62,7 +62,7 @@ const LOADERS = {
   styles: () => import("../effects/styles/index.js").then(m => m.createStylesEffect),
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
-  sfxgen: () => import("../effects/sfxgen/index.js?v=9").then(m => m.createSfxgenEffect),
+  sfxgen: () => import("../effects/sfxgen/index.js?v=10").then(m => m.createSfxgenEffect),
 };
 const engines = new Map();
 const moduleCache = new Map();
