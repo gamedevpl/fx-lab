@@ -4,10 +4,10 @@
     "path": "sfx/pickup/transient.ogg",
     "category": "pickup",
     "slot": "transient",
-    "durationSec": 0.48,
+    "durationSec": 0.504,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -3.4,
+    "peakDbfs": -5.2,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -16,10 +16,10 @@
     "path": "sfx/pickup/body.ogg",
     "category": "pickup",
     "slot": "body",
-    "durationSec": 0.88,
+    "durationSec": 0.904,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.4,
+    "peakDbfs": -3.1,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -31,7 +31,7 @@
     "durationSec": 1.36,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -1.5,
+    "peakDbfs": -5.1,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -43,7 +43,7 @@
     "durationSec": 0.36,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.3,
+    "peakDbfs": -3.2,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -55,7 +55,7 @@
     "durationSec": 0.8,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -5.0,
+    "peakDbfs": -3.7,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -67,7 +67,7 @@
     "durationSec": 1.2,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.7,
+    "peakDbfs": -3.9,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -76,10 +76,10 @@
     "path": "sfx/laser/transient.ogg",
     "category": "laser",
     "slot": "transient",
-    "durationSec": 0.472,
+    "durationSec": 0.498,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.2,
+    "peakDbfs": -3.8,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -91,7 +91,7 @@
     "durationSec": 0.88,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.3,
+    "peakDbfs": -3.1,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -103,7 +103,7 @@
     "durationSec": 1.36,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -3.0,
+    "peakDbfs": -5.6,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -115,7 +115,7 @@
     "durationSec": 0.6,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.6,
+    "peakDbfs": -2.8,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -127,7 +127,7 @@
     "durationSec": 1.2,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -1.8,
+    "peakDbfs": -2.6,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -139,7 +139,7 @@
     "durationSec": 2.0,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.6,
+    "peakDbfs": -4.1,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -148,10 +148,10 @@
     "path": "sfx/hit/transient.ogg",
     "category": "hit",
     "slot": "transient",
-    "durationSec": 0.48,
+    "durationSec": 0.504,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.5,
+    "peakDbfs": -4.1,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -163,7 +163,7 @@
     "durationSec": 0.88,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -3.3,
+    "peakDbfs": -2.8,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -175,7 +175,7 @@
     "durationSec": 1.28,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.1,
+    "peakDbfs": -2.9,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -187,7 +187,7 @@
     "durationSec": 0.48,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.0,
+    "peakDbfs": -3.9,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -211,7 +211,7 @@
     "durationSec": 1.6,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.2,
+    "peakDbfs": -3.8,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -223,7 +223,7 @@
     "durationSec": 0.38,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.2,
+    "peakDbfs": -2.9,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -232,10 +232,10 @@
     "path": "sfx/ui_blip/body.ogg",
     "category": "ui_blip",
     "slot": "body",
-    "durationSec": 0.6,
+    "durationSec": 0.625,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.4,
+    "peakDbfs": -3.8,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -247,7 +247,7 @@
     "durationSec": 0.88,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.2,
+    "peakDbfs": -3.5,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -259,7 +259,7 @@
     "durationSec": 0.48,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -1.9,
+    "peakDbfs": -3.3,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -271,7 +271,7 @@
     "durationSec": 1.0,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -2.4,
+    "peakDbfs": -3.2,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   },
@@ -283,7 +283,7 @@
     "durationSec": 1.36,
     "sampleRate": 44100,
     "channels": 1,
-    "peakDbfs": -1.6,
+    "peakDbfs": -4.7,
     "license": "all-rights-reserved",
     "model": "eleven_text_to_sound_v3"
   }

@@ -4,7 +4,7 @@
 // (3-band EQ, soft-clip saturation, compression, ConvolverNode room reverb, brickwall safety limiter).
 // Zero audio export or file download functionality.
 
-import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js";
+import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=8";
 
 const ELEVEN_BASE = new URL("../../audio-pack-eleven/", import.meta.url);
 const PUBLIC_BASE = new URL("../../audio-pack/", import.meta.url);
@@ -16,9 +16,9 @@ const SLOT_OFFSETS = {
 };
 
 const SLOT_BASE_GAINS = {
-  transient: 0.88,
-  body: 0.86,
-  tail: 0.72,
+  transient: 0.48,
+  body: 0.50,
+  tail: 0.38,
 };
 
 export function createLayersEngine(ctx, destination) {
@@ -40,15 +40,15 @@ export function createLayersEngine(ctx, destination) {
     manifestPromise = (async () => {
       try {
         const [elRes, pubRes] = await Promise.all([
-          fetch(new URL("manifest.json", ELEVEN_BASE)).catch(() => null),
-          fetch(new URL("manifest.json", PUBLIC_BASE)).catch(() => null),
+          fetch(new URL("manifest.json?v=8", ELEVEN_BASE)).catch(() => null),
+          fetch(new URL("manifest.json?v=8", PUBLIC_BASE)).catch(() => null),
         ]);
         if (elRes && elRes.ok) {
           const arr = await elRes.json();
           for (const item of arr) {
             layerManifest.set(`${item.category}_${item.slot}`, {
               ...item,
-              url: new URL(item.path, ELEVEN_BASE).href,
+              url: new URL(`${item.path}?v=8`, ELEVEN_BASE).href,
             });
           }
         }
@@ -58,7 +58,7 @@ export function createLayersEngine(ctx, destination) {
             if (item.slot === "ir") {
               irManifest.set(item.id, {
                 ...item,
-                url: new URL(item.path, PUBLIC_BASE).href,
+                url: new URL(`${item.path}?v=8`, PUBLIC_BASE).href,
               });
             }
           }
@@ -185,14 +185,21 @@ export function createLayersEngine(ctx, destination) {
       src.playbackRate.value = rate;
 
       const g = ctx.createGain();
-      g.gain.value = gainVal;
-
       const t0 = now + (SLOT_OFFSETS[slot] || 0);
+      const dur = buf.duration / rate;
+      // Smooth per-voice micro fade-in & fade-out eliminates any click even on dropped user files
+      const atk = slot === "transient" ? 0.003 : 0.010;
+      const rel = Math.min(0.06, dur * 0.18);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(gainVal, t0 + atk);
+      g.gain.setValueAtTime(gainVal, t0 + Math.max(atk + 0.004, dur - rel));
+      g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+
       src.connect(g);
       g.connect(rack.input);
       src.start(t0);
+      src.stop(t0 + dur + 0.01);
 
-      const dur = buf.duration / rate;
       maxEnd = Math.max(maxEnd, (SLOT_OFFSETS[slot] || 0) + dur);
       played.push({ slot, startOffset: SLOT_OFFSETS[slot] || 0, duration: dur, cents: Math.round(cents), db: Number(db.toFixed(1)) });
     }

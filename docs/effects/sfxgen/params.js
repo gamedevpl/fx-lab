@@ -27,7 +27,7 @@ export const SFX_CATEGORIES = [
     era: "SFX 03",
     accent: "#38bdf8",
     retro: { wave: "sawtooth", pitch: 1180, slide: -82, length: 0.28, punch: 0.72, fade: 0.50, noise: 0.16, grit: 0.28, echo: 0.26, tremor: 0.20 },
-    layers: { eqLow: -1, eqMid: 3, eqHigh: 5, saturation: 0.35, compression: 0.55, reverb: 0.30, ir: "synth_hall", pitchWander: 60, volWander: 1.5 },
+    layers: { eqLow: -1, eqMid: 2, eqHigh: 2.5, saturation: 0.22, compression: 0.38, reverb: 0.24, ir: "synth_hall", pitchWander: 60, volWander: 1.4 },
   },
   {
     id: "explosion",
@@ -35,8 +35,8 @@ export const SFX_CATEGORIES = [
     en: "Fireball Explosion", pl: "Wybuch i huk",
     era: "SFX 04",
     accent: "#fb7185",
-    retro: { wave: "noise", pitch: 145, slide: -65, length: 0.62, punch: 0.85, fade: 0.75, noise: 0.90, grit: 0.62, echo: 0.32, tremor: 0.30 },
-    layers: { eqLow: 6, eqMid: 2, eqHigh: 1, saturation: 0.48, compression: 0.68, reverb: 0.42, ir: "synth_cave", pitchWander: 40, volWander: 1.2 },
+    retro: { wave: "noise", pitch: 155, slide: -62, length: 0.56, punch: 0.80, fade: 0.74, noise: 0.85, grit: 0.28, echo: 0.22, tremor: 0.16 },
+    layers: { eqLow: 3.5, eqMid: 1.5, eqHigh: 0.5, saturation: 0.26, compression: 0.42, reverb: 0.30, ir: "synth_cave", pitchWander: 40, volWander: 1.2 },
   },
   {
     id: "hit",
@@ -44,8 +44,8 @@ export const SFX_CATEGORIES = [
     en: "Heavy Impact Hit", pl: "Ciężkie trafienie",
     era: "SFX 05",
     accent: "#f97316",
-    retro: { wave: "sawtooth", pitch: 195, slide: -74, length: 0.19, punch: 0.90, fade: 0.45, noise: 0.58, grit: 0.46, echo: 0.10, tremor: 0.0 },
-    layers: { eqLow: 5, eqMid: 4, eqHigh: 2, saturation: 0.42, compression: 0.64, reverb: 0.24, ir: "synth_small_room", pitchWander: 50, volWander: 1.6 },
+    retro: { wave: "sawtooth", pitch: 195, slide: -70, length: 0.19, punch: 0.85, fade: 0.46, noise: 0.48, grit: 0.24, echo: 0.08, tremor: 0.0 },
+    layers: { eqLow: 3.0, eqMid: 2.5, eqHigh: 1.0, saturation: 0.24, compression: 0.44, reverb: 0.20, ir: "synth_small_room", pitchWander: 50, volWander: 1.4 },
   },
   {
     id: "powerup",

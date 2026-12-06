@@ -14,9 +14,9 @@ import {
   randomizeLayers,
   encodeStateToUrl,
   applyUrlToState,
-} from "./params.js";
-import { playRetroSfx } from "./synth.js";
-import { createLayersEngine } from "./layers.js";
+} from "./params.js?v=8";
+import { playRetroSfx } from "./synth.js?v=8";
+import { createLayersEngine } from "./layers.js?v=8";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
