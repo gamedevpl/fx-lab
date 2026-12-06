@@ -1,7 +1,7 @@
 // FX Lab #38 — Step 5: Complete Playable 1989 2.5D Oblique VGA Dungeon (70 Traced Frames!)
 // 5 handcrafted rooms · integer-scaled 320x180 DOS VGA pixel art ·
 // 8-frame sprint · 11-frame broad jump · 5-frame crouch-to-sprint launch ·
-// 13-frame both-direction ledge grab & climb · 7-frame 180° barefoot skid turnaround ·
+// 11-frame both-direction ledge grab & climb · 7-frame 180° barefoot skid turnaround ·
 // 12-frame fencing duel (en-garde, thrust slash, overhead parry vs Crimson Palace Guard) ·
 // 8-frame recoil & flat collapse death · 7-frame heroic ruby elixir drink!
 

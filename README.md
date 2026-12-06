@@ -265,8 +265,8 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
     </td>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/rotoscope/"><img src="./docs/thumbs/rotoscope.jpg" width="260" alt="Rotoscoping & Long-Exposure Motion Study (1989)"></a><br>
-      <b><a href="https://gamedevpl.github.io/fx-lab/rotoscope/">Rotoscoping &amp; Long Exposure</a></b> · 4 steps<br>
-      <sub>3 stiff frames vs 8-frame traced sprint, live video peel &amp; 11-frame running jump.</sub><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/rotoscope/">Rotoscoping &amp; Long Exposure</a></b> · 5 steps<br>
+      <sub>3 stiff frames vs 70 traced frames: long exposure, video peel, running jump &amp; playable 5-room 1989 dungeon.</sub><br>
       <sub><a href="./docs/effects/rotoscope/">Code &amp; notes</a></sub>
     </td>
   </tr>
