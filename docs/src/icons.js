@@ -537,6 +537,15 @@ const ICONS = {
     `<rect x="5" y="3" width="2" height="2" fill="#ff3b24"/>` +
     `<rect x="6" y="8" width="4" height="2" fill="#c9291e"/>` +
     `<rect x="9" y="2" width="1" height="7" fill="#2b2626"/>`,
+
+  // SFX Generator: glowing acoustic speaker cone + cyan/amber waveform arcs
+  sfxgen:
+    `<rect x="1" y="4" width="2" height="4" fill="#d8c8ae"/>` +
+    `<rect x="3" y="3" width="2" height="6" fill="#fff3dc"/>` +
+    `<rect x="5" y="2" width="1" height="8" fill="#eea75e"/>` +
+    `<rect x="7" y="4" width="1" height="4" fill="#38bdf8"/>` +
+    `<rect x="9" y="2" width="1" height="8" fill="#34d399"/>` +
+    `<rect x="10" y="5" width="1" height="2" fill="#c084fc"/>`,
 };
 
 const FALLBACK_ICON =

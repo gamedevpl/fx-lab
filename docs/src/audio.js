@@ -148,6 +148,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
   let sfxGain = null;
   let ambMasterGain = null;
   let musicGain = null;
+  let lessonGain = null;
   let delayL = null;
   let delayR = null;
   let delaySend = null;
@@ -161,6 +162,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
   let unlocked = false;
   let paused = false;
   let tabHidden = false;
+  let lessonMode = false;
 
   let curFxId = "splats";
   let curCategory = "stylization";
@@ -267,6 +269,18 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     musicGain.gain.value = musicEnabled ? 0.34 : 0.0001;
     musicGain.connect(comp);
 
+    // Dedicated pristine bus for interactive audio lessons (e.g. sfxgen) with brickwall safety limiter
+    const lessonLimiter = ctx.createDynamicsCompressor();
+    lessonLimiter.threshold.value = -1.2;
+    lessonLimiter.knee.value = 3.0;
+    lessonLimiter.ratio.value = 20.0;
+    lessonLimiter.attack.value = 0.001;
+    lessonLimiter.release.value = 0.06;
+    lessonGain = ctx.createGain();
+    lessonGain.gain.value = 0.96;
+    lessonGain.connect(lessonLimiter);
+    lessonLimiter.connect(masterGain);
+
     // Warm stereo ping-pong ambience delay send (studio depth with tiny CPU cost)
     delaySend = ctx.createGain();
     delaySend.gain.value = 0.28;
@@ -299,11 +313,19 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     const wantMaster = soundEnabled && !tabHidden ? 0.85 : 0.0001;
     masterGain.gain.setTargetAtTime(wantMaster, now, 0.06);
 
-    const wantAmb = (soundEnabled && !paused && !tabHidden) ? 0.55 : 0.08;
-    ambMasterGain.gain.setTargetAtTime(wantAmb, now, 0.14);
+    const wantUi = lessonMode ? 0.0001 : 0.52;
+    uiGain.gain.setTargetAtTime(wantUi, now, 0.04);
 
-    const wantMusic = (soundEnabled && musicEnabled && !paused && !tabHidden) ? 0.34 : 0.0001;
-    musicGain.gain.setTargetAtTime(wantMusic, now, 0.18);
+    const wantAmb = (!lessonMode && soundEnabled && !paused && !tabHidden) ? 0.55 : 0.0001;
+    ambMasterGain.gain.setTargetAtTime(wantAmb, now, 0.10);
+
+    const wantMusic = (!lessonMode && soundEnabled && musicEnabled && !paused && !tabHidden) ? 0.34 : 0.0001;
+    musicGain.gain.setTargetAtTime(wantMusic, now, 0.12);
+
+    if (lessonGain) {
+      const wantLesson = (lessonMode && soundEnabled && !tabHidden) ? 0.96 : 0.0001;
+      lessonGain.gain.setTargetAtTime(wantLesson, now, 0.03);
+    }
   }
 
   function unlock() {
@@ -923,6 +945,31 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       paused = !!isPaused;
       applyBusGains();
       notify();
+    },
+    setLessonMode(active) {
+      const next = !!active;
+      if (lessonMode === next) return;
+      lessonMode = next;
+      if (lessonMode && activeAmb) {
+        try { activeAmb.stop(); } catch {}
+        activeAmb = null;
+      } else if (!lessonMode && unlocked) {
+        rebuildSceneAmbience();
+      }
+      applyBusGains();
+      notify();
+    },
+    isLessonMode() {
+      return lessonMode;
+    },
+    getContext() {
+      if (!ctx) initGraph();
+      if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+      return ctx;
+    },
+    getLessonBus() {
+      if (!ctx) initGraph();
+      return lessonGain;
     },
     toggleSound() {
       soundEnabled = !soundEnabled;

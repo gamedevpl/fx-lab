@@ -1,0 +1,251 @@
+// Parameter schema, original 8-category presets, plain-word EN/PL labels, and URL serialization
+// for FX Lab #37: SFX Generator (RETRO + LAYERS). Zero audio export; share URL carries settings only.
+
+export const SFX_CATEGORIES = [
+  {
+    id: "pickup",
+    tabEn: "Pickup", tabPl: "Moneta",
+    en: "Coin & Pickup", pl: "Moneta i znajdźka",
+    era: "SFX 01",
+    accent: "#facc15",
+    retro: { wave: "square", pitch: 740, slide: 42, length: 0.24, punch: 0.55, fade: 0.58, noise: 0.05, grit: 0.15, echo: 0.18, tremor: 0.08 },
+    layers: { eqLow: -2, eqMid: 2, eqHigh: 4, saturation: 0.12, compression: 0.35, reverb: 0.32, ir: "synth_small_room", pitchWander: 45, volWander: 1.4 },
+  },
+  {
+    id: "jump",
+    tabEn: "Jump", tabPl: "Skok",
+    en: "Jump & Spring", pl: "Skok i odbicie",
+    era: "SFX 02",
+    accent: "#34d399",
+    retro: { wave: "square", pitch: 230, slide: 68, length: 0.26, punch: 0.60, fade: 0.62, noise: 0.08, grit: 0.10, echo: 0.05, tremor: 0.0 },
+    layers: { eqLow: 3, eqMid: 1, eqHigh: 2, saturation: 0.18, compression: 0.45, reverb: 0.20, ir: "synth_small_room", pitchWander: 55, volWander: 1.5 },
+  },
+  {
+    id: "laser",
+    tabEn: "Laser", tabPl: "Laser",
+    en: "Energy Laser", pl: "Wiązka lasera",
+    era: "SFX 03",
+    accent: "#38bdf8",
+    retro: { wave: "sawtooth", pitch: 1180, slide: -82, length: 0.28, punch: 0.72, fade: 0.50, noise: 0.16, grit: 0.28, echo: 0.26, tremor: 0.20 },
+    layers: { eqLow: -1, eqMid: 3, eqHigh: 5, saturation: 0.35, compression: 0.55, reverb: 0.30, ir: "synth_hall", pitchWander: 60, volWander: 1.5 },
+  },
+  {
+    id: "explosion",
+    tabEn: "Explosion", tabPl: "Wybuch",
+    en: "Fireball Explosion", pl: "Wybuch i huk",
+    era: "SFX 04",
+    accent: "#fb7185",
+    retro: { wave: "noise", pitch: 145, slide: -65, length: 0.62, punch: 0.85, fade: 0.75, noise: 0.90, grit: 0.62, echo: 0.32, tremor: 0.30 },
+    layers: { eqLow: 6, eqMid: 2, eqHigh: 1, saturation: 0.48, compression: 0.68, reverb: 0.42, ir: "synth_cave", pitchWander: 40, volWander: 1.2 },
+  },
+  {
+    id: "hit",
+    tabEn: "Hit", tabPl: "Cios",
+    en: "Heavy Impact Hit", pl: "Ciężkie trafienie",
+    era: "SFX 05",
+    accent: "#f97316",
+    retro: { wave: "sawtooth", pitch: 195, slide: -74, length: 0.19, punch: 0.90, fade: 0.45, noise: 0.58, grit: 0.46, echo: 0.10, tremor: 0.0 },
+    layers: { eqLow: 5, eqMid: 4, eqHigh: 2, saturation: 0.42, compression: 0.64, reverb: 0.24, ir: "synth_small_room", pitchWander: 50, volWander: 1.6 },
+  },
+  {
+    id: "powerup",
+    tabEn: "Power-up", tabPl: "Power-up",
+    en: "Power-Up Surge", pl: "Wzmocnienie mocy",
+    era: "SFX 06",
+    accent: "#a855f7",
+    retro: { wave: "triangle", pitch: 310, slide: 78, length: 0.54, punch: 0.45, fade: 0.70, noise: 0.10, grit: 0.12, echo: 0.38, tremor: 0.45 },
+    layers: { eqLow: 2, eqMid: 2, eqHigh: 4, saturation: 0.20, compression: 0.42, reverb: 0.46, ir: "synth_hall", pitchWander: 35, volWander: 1.2 },
+  },
+  {
+    id: "ui_blip",
+    tabEn: "UI Blip", tabPl: "Klik UI",
+    en: "Tactile UI Blip", pl: "Dotykowy klik UI",
+    era: "SFX 07",
+    accent: "#2dd4bf",
+    retro: { wave: "sine", pitch: 620, slide: 18, length: 0.11, punch: 0.48, fade: 0.40, noise: 0.04, grit: 0.0, echo: 0.08, tremor: 0.0 },
+    layers: { eqLow: -3, eqMid: 2, eqHigh: 3, saturation: 0.08, compression: 0.30, reverb: 0.14, ir: "synth_small_room", pitchWander: 25, volWander: 0.8 },
+  },
+  {
+    id: "whoosh",
+    tabEn: "Whoosh", tabPl: "Świst",
+    en: "Blade & Air Whoosh", pl: "Świst powietrza",
+    era: "SFX 08",
+    accent: "#60a5fa",
+    retro: { wave: "noise", pitch: 440, slide: -38, length: 0.38, punch: 0.30, fade: 0.82, noise: 0.94, grit: 0.18, echo: 0.20, tremor: 0.18 },
+    layers: { eqLow: 1, eqMid: 3, eqHigh: 3, saturation: 0.22, compression: 0.48, reverb: 0.35, ir: "synth_hall", pitchWander: 65, volWander: 1.5 },
+  },
+];
+
+export const WAVES = [
+  { id: "square",   en: "Square",   pl: "Kwadrat" },
+  { id: "sawtooth", en: "Saw",      pl: "Piła" },
+  { id: "triangle", en: "Triangle", pl: "Trójkąt" },
+  { id: "sine",     en: "Sine",     pl: "Sinus" },
+  { id: "noise",    en: "Noise",    pl: "Szum" },
+];
+
+export const IR_PRESETS = [
+  { id: "synth_small_room", en: "Small Room", pl: "Mały pokój" },
+  { id: "synth_hall",       en: "Hall",       pl: "Sala" },
+  { id: "synth_cave",       en: "Cave",       pl: "Jaskinia" },
+];
+
+export const RETRO_SLIDERS = [
+  { key: "pitch",  min: 70,   max: 1800, step: 5,    unit: "Hz", en: "Pitch",  pl: "Wysokość", tipEn: "Starting note — low for booms, high for coins", tipPl: "Ton startowy — nisko dla wybuchów, wysoko dla monet" },
+  { key: "slide",  min: -100, max: 100,  step: 1,    unit: "%",  en: "Slide",  pl: "Zjazd",    tipEn: "Bends pitch up (jump/coin) or down (laser/hit)", tipPl: "Płynnie podnosi (skok) lub obniża ton (laser/cios)" },
+  { key: "length", min: 0.06, max: 0.90, step: 0.01, unit: "s",  en: "Length", pl: "Długość",  tipEn: "How long the synthesized beep lasts", tipPl: "Jak długo brzmi cały dźwięk" },
+  { key: "punch",  min: 0,    max: 1,    step: 0.02, unit: "",   en: "Punch",  pl: "Uderzenie",tipEn: "Extra snap right at the start of the sound", tipPl: "Mocniejszy strzał na samym początku" },
+  { key: "fade",   min: 0.1,  max: 1,    step: 0.02, unit: "",   en: "Fade",   pl: "Wybrzm.",  tipEn: "How smoothly the volume trails off", tipPl: "Jak miękko dźwięk cichnie na końcu" },
+  { key: "noise",  min: 0,    max: 1,    step: 0.02, unit: "",   en: "Noise",  pl: "Szum",     tipEn: "Adds fuzzy air or static for blasts & whooshes", tipPl: "Dodaje szum powietrza do wybuchów i świstów" },
+  { key: "grit",   min: 0,    max: 1,    step: 0.02, unit: "",   en: "Grit",   pl: "Chropow.", tipEn: "Lo-fi bit-crunch like an old 8-bit chip", tipPl: "Chropowaty efekt starego układu 8-bit" },
+  { key: "echo",   min: 0,    max: 0.8,  step: 0.02, unit: "",   en: "Echo",   pl: "Echo",     tipEn: "Quick bouncy slapback repeat", tipPl: "Krótkie, szybkie powtórzenie echa" },
+  { key: "tremor", min: 0,    max: 1,    step: 0.02, unit: "",   en: "Tremor", pl: "Drżenie",  tipEn: "Rapid volume wobble for power-ups & lasers", tipPl: "Szybkie pulsowanie głośności" },
+];
+
+export const LAYER_SLIDERS = [
+  { key: "pitchWander", min: 0,   max: 150, step: 5,    unit: "¢",  en: "Pitch vary", pl: "Los. ton",   tipEn: "Each play is a little higher or lower, so it never sounds robotic", tipPl: "Każde odtworzenie jest minimalnie wyżej lub niżej — zero robotyzacji" },
+  { key: "volWander",   min: 0,   max: 4.0, step: 0.2,  unit: "dB", en: "Loud vary",  pl: "Los. głoś.", tipEn: "Each play is slightly louder or quieter for natural feel", tipPl: "Każde odtworzenie jest odrobinę głośniejsze lub cichsze" },
+  { key: "eqLow",       min: -10, max: 10,  step: 0.5,  unit: "dB", en: "Bass (EQ)",  pl: "Bas (EQ)",   tipEn: "Boosts chesty weight or trims muddiness", tipPl: "Dodaje ciężaru w dole lub usuwa zamulenie" },
+  { key: "eqMid",       min: -10, max: 10,  step: 0.5,  unit: "dB", en: "Mid (EQ)",   pl: "Środek",     tipEn: "Shapes body punch and presence", tipPl: "Kształtuje mięso i obecność ciosu" },
+  { key: "eqHigh",      min: -10, max: 10,  step: 0.5,  unit: "dB", en: "Treble",     pl: "Góra (EQ)",  tipEn: "Adds crisp sparkle or softens harsh clicks", tipPl: "Dodaje iskry albo łagodzi ostre trzaski" },
+  { key: "saturation",  min: 0,   max: 1,   step: 0.02, unit: "",   en: "Warmth",     pl: "Nasycenie",  tipEn: "A little warmth and grit, like pushing a louder speaker", tipPl: "Ciepło i chrupkość, jak przy mocniej rozkręconym głośniku" },
+  { key: "compression", min: 0,   max: 1,   step: 0.02, unit: "",   en: "Glue",       pl: "Kompresja",  tipEn: "Evens out volume so all 3 layers hit as one solid sound", tipPl: "Wyrównuje głośność, żeby 3 warstwy brzmiały jak jeden zwarty cios" },
+  { key: "reverb",      min: 0,   max: 0.9, step: 0.02, unit: "",   en: "Room",       pl: "Pogłos",     tipEn: "Adds the sound of a real room using an impulse response", tipPl: "Dodaje prawdziwą przestrzeń pokoju (odpowiedź impulsowa)" },
+];
+
+export function clonePreset(catIdx) {
+  const c = SFX_CATEGORIES[Math.max(0, Math.min(SFX_CATEGORIES.length - 1, catIdx))];
+  return {
+    retro: { ...c.retro },
+    layers: {
+      ...c.layers,
+      eqOn: true,
+      satOn: true,
+      compOn: true,
+      reverbOn: true,
+      slotMuted: { transient: false, body: false, tail: false },
+      slotSolo: null,
+    },
+  };
+}
+
+function rnd(lo, hi) { return lo + Math.random() * (hi - lo); }
+
+export function randomizeRetro(catId) {
+  const waves = ["square", "sawtooth", "triangle", "sine", "noise"];
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  if (catId === "explosion" || catId === "whoosh") {
+    return {
+      wave: pick(["noise", "sawtooth"]),
+      pitch: Math.round(rnd(90, 480)),
+      slide: Math.round(rnd(-90, -15)),
+      length: Number(rnd(0.28, 0.78).toFixed(2)),
+      punch: Number(rnd(0.35, 0.95).toFixed(2)),
+      fade: Number(rnd(0.45, 0.95).toFixed(2)),
+      noise: Number(rnd(0.65, 1.0).toFixed(2)),
+      grit: Number(rnd(0.15, 0.85).toFixed(2)),
+      echo: Number(rnd(0.05, 0.45).toFixed(2)),
+      tremor: Number(rnd(0.0, 0.45).toFixed(2)),
+    };
+  }
+  if (catId === "pickup" || catId === "powerup" || catId === "jump") {
+    return {
+      wave: pick(["square", "triangle", "sine", "sawtooth"]),
+      pitch: Math.round(rnd(200, 960)),
+      slide: Math.round(rnd(18, 92)),
+      length: Number(rnd(0.14, 0.58).toFixed(2)),
+      punch: Number(rnd(0.25, 0.85).toFixed(2)),
+      fade: Number(rnd(0.35, 0.85).toFixed(2)),
+      noise: Number(rnd(0.0, 0.18).toFixed(2)),
+      grit: Number(rnd(0.0, 0.35).toFixed(2)),
+      echo: Number(rnd(0.0, 0.45).toFixed(2)),
+      tremor: Number(rnd(0.0, 0.55).toFixed(2)),
+    };
+  }
+  return {
+    wave: pick(waves),
+    pitch: Math.round(rnd(120, 1450)),
+    slide: Math.round(rnd(-92, 65)),
+    length: Number(rnd(0.10, 0.45).toFixed(2)),
+    punch: Number(rnd(0.30, 0.96).toFixed(2)),
+    fade: Number(rnd(0.30, 0.80).toFixed(2)),
+    noise: Number(rnd(0.0, 0.65).toFixed(2)),
+    grit: Number(rnd(0.0, 0.65).toFixed(2)),
+    echo: Number(rnd(0.0, 0.40).toFixed(2)),
+    tremor: Number(rnd(0.0, 0.35).toFixed(2)),
+  };
+}
+
+export function mutateRetro(cur) {
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  return {
+    ...cur,
+    pitch: Math.round(clamp(cur.pitch + rnd(-110, 110), 70, 1800)),
+    slide: Math.round(clamp(cur.slide + rnd(-18, 18), -100, 100)),
+    length: Number(clamp(cur.length + rnd(-0.06, 0.06), 0.06, 0.90).toFixed(2)),
+    punch: Number(clamp(cur.punch + rnd(-0.15, 0.15), 0, 1).toFixed(2)),
+    fade: Number(clamp(cur.fade + rnd(-0.12, 0.12), 0.1, 1).toFixed(2)),
+    noise: Number(clamp(cur.noise + rnd(-0.12, 0.12), 0, 1).toFixed(2)),
+    grit: Number(clamp(cur.grit + rnd(-0.14, 0.14), 0, 1).toFixed(2)),
+    echo: Number(clamp(cur.echo + rnd(-0.10, 0.10), 0, 0.8).toFixed(2)),
+    tremor: Number(clamp(cur.tremor + rnd(-0.12, 0.12), 0, 1).toFixed(2)),
+  };
+}
+
+export function randomizeLayers(cur) {
+  const ir = IR_PRESETS[Math.floor(Math.random() * IR_PRESETS.length)].id;
+  return {
+    ...cur,
+    eqLow: Math.round(rnd(-5, 7) * 2) / 2,
+    eqMid: Math.round(rnd(-4, 5) * 2) / 2,
+    eqHigh: Math.round(rnd(-4, 6) * 2) / 2,
+    saturation: Number(rnd(0.08, 0.72).toFixed(2)),
+    compression: Number(rnd(0.25, 0.85).toFixed(2)),
+    reverb: Number(rnd(0.10, 0.65).toFixed(2)),
+    ir,
+    pitchWander: Math.round(rnd(20, 110) / 5) * 5,
+    volWander: Number(rnd(0.6, 2.8).toFixed(1)),
+  };
+}
+
+// Compact settings-only URL encoding (zero audio file export)
+export function encodeStateToUrl(url, { mode, retro, layers }) {
+  url.searchParams.set("mode", mode);
+  if (mode === "retro") {
+    url.searchParams.set("w", retro.wave);
+    url.searchParams.set("p", String(Math.round(retro.pitch)));
+    url.searchParams.set("sl", String(Math.round(retro.slide)));
+    url.searchParams.set("len", retro.length.toFixed(2));
+    url.searchParams.set("gr", retro.grit.toFixed(2));
+    url.searchParams.delete("ir");
+    url.searchParams.delete("rv");
+  } else {
+    url.searchParams.set("ir", layers.ir);
+    url.searchParams.set("rv", layers.reverb.toFixed(2));
+    url.searchParams.set("sat", layers.saturation.toFixed(2));
+    url.searchParams.delete("w");
+    url.searchParams.delete("p");
+    url.searchParams.delete("sl");
+    url.searchParams.delete("len");
+    url.searchParams.delete("gr");
+  }
+}
+
+export function applyUrlToState(params, state) {
+  const m = params.get("mode");
+  if (m === "retro" || m === "layers") state.mode = m;
+  const w = params.get("w");
+  if (w && WAVES.some(x => x.id === w)) state.retro.wave = w;
+  const num = (k, lo, hi) => {
+    const v = parseFloat(params.get(k));
+    return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null;
+  };
+  const p = num("p", 70, 1800); if (p != null) state.retro.pitch = p;
+  const sl = num("sl", -100, 100); if (sl != null) state.retro.slide = sl;
+  const len = num("len", 0.06, 0.90); if (len != null) state.retro.length = len;
+  const gr = num("gr", 0, 1); if (gr != null) state.retro.grit = gr;
+  const ir = params.get("ir");
+  if (ir && IR_PRESETS.some(x => x.id === ir)) state.layers.ir = ir;
+  const rv = num("rv", 0, 0.9); if (rv != null) state.layers.reverb = rv;
+  const sat = num("sat", 0, 1); if (sat != null) state.layers.saturation = sat;
+}
