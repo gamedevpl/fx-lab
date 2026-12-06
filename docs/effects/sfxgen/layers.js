@@ -1,19 +1,17 @@
-// LAYERS audio engine for FX Lab #37 (sfxgen).
-// Plays 3 overlapping acoustic layers (transient, body, tail) with per-play pitch/volume wander,
-// solo/mute per slot, optional local drag-and-drop replacement, and a real Web Audio processing rack
-// (3-band EQ, soft-clip saturation, compression, ConvolverNode room reverb, brickwall safety limiter).
+// LAYERS audio engine for FX Lab #37 (sfxgen v11 — Living Foley Sandbox & Sound Dissector).
+// Supports:
+//  - 512-combo crossbreeding (mix any Attack x Body x Tail across all 8 sound categories)
+//  - Magnetic Timeline micro-timing offsets (0..340 ms per slot, Exploded View vs Glued Hit)
+//  - Live 2D Spatial Stage DSP (StereoPannerNode L/R + distance air-absorption lowpass + room depth)
+//  - Expressive gesture dynamics (hold-to-charge tension hum + energy punch + combo pitch ramp)
+//  - Real studio-headroom processing rack (3-band EQ, 4x soft saturation, glue comp, ConvolverNode IR, limiter)
 // Zero audio export or file download functionality.
 
-import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=10";
+import { createProcessingRack, centsToRate, dbToGain, synthImpulseResponse } from "../../src/audio-utils.js?v=11";
+import { SFX_CATEGORIES, DEFAULT_SLOT_OFFSETS_MS } from "./params.js?v=11";
 
 const ELEVEN_BASE = new URL("../../audio-pack-eleven/", import.meta.url);
 const PUBLIC_BASE = new URL("../../audio-pack/", import.meta.url);
-
-const SLOT_OFFSETS = {
-  transient: 0.0,
-  body: 0.014,
-  tail: 0.048,
-};
 
 const SLOT_BASE_GAINS = {
   transient: 0.48,
@@ -33,6 +31,9 @@ export function createLayersEngine(ctx, destination) {
   let manifestLoaded = false;
   let manifestPromise = null;
   let currentIrId = "synth_small_room";
+
+  // Smooth live hold-to-charge tension hum (zero-click envelope)
+  let chargeNodes = null;
 
   async function ensureManifest() {
     if (manifestLoaded) return true;
@@ -130,6 +131,13 @@ export function createLayersEngine(ctx, destination) {
     }));
   }
 
+  async function preloadAllCategories() {
+    await ensureManifest();
+    for (const c of SFX_CATEGORIES) {
+      await preloadCategory(c.id);
+    }
+  }
+
   async function setUserFile(categoryId, slot, file) {
     const ab = await file.arrayBuffer();
     const buf = await ctx.decodeAudioData(ab.slice(0));
@@ -141,23 +149,25 @@ export function createLayersEngine(ctx, destination) {
     userSlots.delete(`${categoryId}_${slot}`);
   }
 
-  function getSlotInfo(categoryId, slot) {
-    const key = `${categoryId}_${slot}`;
-    if (userSlots.has(key)) {
-      const u = userSlots.get(key);
+  function getSlotInfo(categoryId, slot, sourceCatId = null) {
+    const userKey = `${categoryId}_${slot}`;
+    if (userSlots.has(userKey)) {
+      const u = userSlots.get(userKey);
       return { custom: true, name: u.name, duration: u.buffer.duration };
     }
-    const entry = layerManifest.get(key);
+    const srcCat = sourceCatId || categoryId;
+    const entry = layerManifest.get(`${srcCat}_${slot}`);
     return entry
-      ? { custom: false, name: slot, duration: entry.durationSec, peakDbfs: entry.peakDbfs }
-      : { custom: false, name: slot, duration: 0 };
+      ? { custom: false, name: slot, sourceCat: srcCat, duration: entry.durationSec, peakDbfs: entry.peakDbfs }
+      : { custom: false, name: slot, sourceCat: srcCat, duration: 0 };
   }
 
-  function getSlotPeaks(categoryId, slot, numBars = 28) {
-    const key = `${categoryId}_${slot}`;
-    let buf = userSlots.get(key)?.buffer || null;
+  function getSlotPeaks(categoryId, slot, numBars = 36, sourceCatId = null) {
+    const userKey = `${categoryId}_${slot}`;
+    let buf = userSlots.get(userKey)?.buffer || null;
     if (!buf) {
-      const entry = layerManifest.get(key);
+      const srcCat = sourceCatId || categoryId;
+      const entry = layerManifest.get(`${srcCat}_${slot}`);
       if (entry) buf = bufferCache.get(entry.url) || null;
     }
     if (!buf) return null;
@@ -180,15 +190,76 @@ export function createLayersEngine(ctx, destination) {
     return out;
   }
 
-  async function playSingleSlot(categoryId, slot, fxParams) {
+  // Smooth analog tension hum while user holds down on the hero prop to charge
+  function startChargeHum(pan = 0) {
+    stopChargeHum();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(68, now);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(136, now);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(220, now);
+    lp.Q.value = 3.2;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.08);
+
+    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (panner) panner.pan.setValueAtTime(Math.max(-0.85, Math.min(0.85, pan)), now);
+
+    osc.connect(lp);
+    osc2.connect(lp);
+    lp.connect(gain);
+    if (panner) { gain.connect(panner); panner.connect(rack.input); }
+    else gain.connect(rack.input);
+
+    osc.start(now);
+    osc2.start(now);
+    chargeNodes = { osc, osc2, lp, gain, panner };
+  }
+
+  function updateChargeHum(charge01, pan = 0) {
+    if (!chargeNodes) return;
+    const now = ctx.currentTime;
+    const c = Math.max(0, Math.min(1, charge01));
+    chargeNodes.osc.frequency.setTargetAtTime(68 + c * 170, now, 0.04);
+    chargeNodes.osc2.frequency.setTargetAtTime(136 + c * 420, now, 0.04);
+    chargeNodes.lp.frequency.setTargetAtTime(220 + c * 1900, now, 0.04);
+    chargeNodes.gain.gain.setTargetAtTime(0.05 + c * 0.08, now, 0.04);
+    if (chargeNodes.panner) {
+      chargeNodes.panner.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, pan)), now, 0.03);
+    }
+  }
+
+  function stopChargeHum() {
+    if (!chargeNodes) return;
+    const n = chargeNodes;
+    chargeNodes = null;
+    const now = ctx.currentTime;
+    try {
+      n.gain.gain.cancelScheduledValues(now);
+      n.gain.gain.setTargetAtTime(0.0001, now, 0.015);
+      n.osc.stop(now + 0.07);
+      n.osc2.stop(now + 0.07);
+    } catch {}
+  }
+
+  async function playSingleSlot(categoryId, slot, fxParams, gesture = {}) {
     return playCategory(categoryId, {
       ...fxParams,
       slotMuted: { transient: false, body: false, tail: false },
       slotSolo: slot,
-    });
+    }, gesture);
   }
 
-  async function playCategory(categoryId, fxParams) {
+  async function playCategory(categoryId, fxParams, gesture = {}) {
     await ensureManifest();
     const targetIr = fxParams.ir || currentIrId || "synth_small_room";
     if (targetIr !== currentIrId || !irBuffers.has(targetIr)) {
@@ -196,25 +267,56 @@ export function createLayersEngine(ctx, destination) {
     } else {
       rack.setImpulseBuffer(irBuffers.get(targetIr));
     }
-    rack.applySettings(fxParams);
+
+    const energy = Math.max(0, Math.min(1, gesture.energy ?? 0.35));
+    const panVal = Math.max(-0.85, Math.min(0.85, gesture.pan ?? fxParams.pan ?? 0));
+    const dist = Math.max(0, Math.min(1, gesture.distance ?? fxParams.distance ?? 0.18));
+    const pitchBonusCents = gesture.pitchBonusCents || 0;
+
+    // Spatial depth dynamically enhances room reverb while keeping studio headroom safe
+    const effectiveReverb = Math.min(0.88, (fxParams.reverb ?? 0.3) + dist * 0.38);
+    rack.applySettings({ ...fxParams, reverb: effectiveReverb });
 
     const now = ctx.currentTime + 0.008;
     const pitchMax = Math.max(0, fxParams.pitchWander ?? 50);
     const volMax = Math.max(0, fxParams.volWander ?? 1.5);
     const muted = fxParams.slotMuted || {};
     const solo = fxParams.slotSolo || null;
+    const slotSource = fxParams.slotSource || {};
+    const slotOffsetMs = fxParams.slotOffsetMs || DEFAULT_SLOT_OFFSETS_MS;
+
+    // Shared per-trigger spatial chain: air-absorption lowpass + StereoPanner
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = "lowpass";
+    // Close = crisp 15.5 kHz, Far = warm 2.8 kHz air absorption; high energy opens air slightly
+    airLp.frequency.setValueAtTime(15500 * Math.pow(0.18, dist) * (0.9 + energy * 0.2), now);
+    airLp.Q.value = 0.7;
+
+    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.setValueAtTime(panVal, now);
+      airLp.connect(panner);
+      panner.connect(rack.input);
+    } else {
+      airLp.connect(rack.input);
+    }
 
     const played = [];
-    let maxEnd = 0.25;
+    let maxEnd = 0.28;
+
+    // Energy scales punch (+2.2 dB at full charge) and pitch slightly (heavier on blast, brighter on swipe)
+    const energyGain = 0.84 + energy * 0.32;
+    const distGain = 1.0 - dist * 0.24;
 
     for (const slot of ["transient", "body", "tail"]) {
       const isMuted = solo ? (solo !== slot) : !!muted[slot];
       if (isMuted) continue;
 
-      const key = `${categoryId}_${slot}`;
-      let buf = userSlots.get(key)?.buffer || null;
+      const userKey = `${categoryId}_${slot}`;
+      const srcCat = slotSource[slot] || categoryId;
+      let buf = userSlots.get(userKey)?.buffer || null;
       if (!buf) {
-        const entry = layerManifest.get(key);
+        const entry = layerManifest.get(`${srcCat}_${slot}`);
         if (entry) {
           buf = bufferCache.get(entry.url) || null;
           if (!buf) {
@@ -224,19 +326,21 @@ export function createLayersEngine(ctx, destination) {
       }
       if (!buf) continue;
 
-      const cents = (Math.random() * 2 - 1) * pitchMax;
+      const wanderCents = (Math.random() * 2 - 1) * pitchMax;
+      const totalCents = wanderCents + pitchBonusCents + (energy > 0.65 && slot === "body" ? -(energy - 0.65) * 260 : 0);
       const db = (Math.random() * 2 - 1) * volMax;
-      const rate = centsToRate(cents);
-      const gainVal = (SLOT_BASE_GAINS[slot] || 0.8) * dbToGain(db);
+      const rate = Math.max(0.45, Math.min(2.2, centsToRate(totalCents)));
+      const gainVal = (SLOT_BASE_GAINS[slot] || 0.45) * dbToGain(db) * energyGain * distGain;
+
+      const offsetSec = solo ? 0 : Math.max(0, Math.min(0.42, (slotOffsetMs[slot] ?? DEFAULT_SLOT_OFFSETS_MS[slot] ?? 0) / 1000));
+      const t0 = now + offsetSec;
+      const dur = buf.duration / rate;
 
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.playbackRate.value = rate;
 
       const g = ctx.createGain();
-      const t0 = now + (SLOT_OFFSETS[slot] || 0);
-      const dur = buf.duration / rate;
-      // Smooth per-voice micro fade-in & fade-out eliminates any click even on dropped user files
       const atk = slot === "transient" ? 0.003 : 0.010;
       const rel = Math.min(0.06, dur * 0.18);
       g.gain.setValueAtTime(0.0001, t0);
@@ -245,15 +349,22 @@ export function createLayersEngine(ctx, destination) {
       g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
 
       src.connect(g);
-      g.connect(rack.input);
+      g.connect(airLp);
       src.start(t0);
-      src.stop(t0 + dur + 0.01);
+      src.stop(t0 + dur + 0.015);
 
-      maxEnd = Math.max(maxEnd, (SLOT_OFFSETS[slot] || 0) + dur);
-      played.push({ slot, startOffset: SLOT_OFFSETS[slot] || 0, duration: dur, cents: Math.round(cents), db: Number(db.toFixed(1)) });
+      maxEnd = Math.max(maxEnd, offsetSec + dur);
+      played.push({
+        slot,
+        sourceCat: srcCat,
+        startOffset: offsetSec,
+        duration: dur,
+        cents: Math.round(totalCents),
+        db: Number(db.toFixed(1)),
+      });
     }
 
-    return { played, totalDuration: maxEnd };
+    return { played, totalDuration: maxEnd, pan: panVal, distance: dist, energy };
   }
 
   return {
@@ -261,6 +372,7 @@ export function createLayersEngine(ctx, destination) {
     ensureManifest,
     preloadAllIrs,
     preloadCategory,
+    preloadAllCategories,
     loadIr,
     playCategory,
     playSingleSlot,
@@ -268,5 +380,8 @@ export function createLayersEngine(ctx, destination) {
     setUserFile,
     clearUserSlot,
     getSlotInfo,
+    startChargeHum,
+    updateChargeHum,
+    stopChargeHum,
   };
 }

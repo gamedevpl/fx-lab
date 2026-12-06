@@ -1,5 +1,6 @@
-// Parameter schema, original 8-category presets, plain-word EN/PL labels, and URL serialization
-// for FX Lab #37: SFX Generator (RETRO + LAYERS). Zero audio export; share URL carries settings only.
+// Parameter schema, original 8-category presets, 512-combo crossbreed recipes,
+// magnetic timeline offsets, plain-word EN/PL labels, and settings-only URL serialization
+// for FX Lab #37: Living Foley Sandbox & Sound Dissector. Zero audio export.
 
 export const SFX_CATEGORIES = [
   {
@@ -76,6 +77,18 @@ export const SFX_CATEGORIES = [
   },
 ];
 
+export const DEFAULT_SLOT_OFFSETS_MS = {
+  transient: 0,
+  body: 14,
+  tail: 48,
+};
+
+export const EXPLODED_SLOT_OFFSETS_MS = {
+  transient: 0,
+  body: 165,
+  tail: 320,
+};
+
 export const WAVES = [
   { id: "square",   en: "Square",   pl: "Kwadrat" },
   { id: "sawtooth", en: "Saw",      pl: "Piła" },
@@ -125,15 +138,48 @@ export function clonePreset(catIdx) {
       reverbOn: true,
       slotMuted: { transient: false, body: false, tail: false },
       slotSolo: null,
+      slotSource: { transient: c.id, body: c.id, tail: c.id },
+      slotOffsetMs: { ...DEFAULT_SLOT_OFFSETS_MS },
+      pan: 0,
+      distance: 0.18,
     },
   };
 }
 
+export function isCrossbred(layers, catId) {
+  const src = layers?.slotSource;
+  if (!src) return false;
+  return src.transient !== catId || src.body !== catId || src.tail !== catId;
+}
+
+export function isExplodedOffsets(layers) {
+  const off = layers?.slotOffsetMs;
+  if (!off) return false;
+  return (off.body >= 90) || (off.tail >= 180);
+}
+
 function rnd(lo, hi) { return lo + Math.random() * (hi - lo); }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+export function crossbreedLayers(cur) {
+  const ids = SFX_CATEGORIES.map(c => c.id);
+  const a = pick(ids);
+  const b = pick(ids.filter(x => x !== a));
+  const c = pick(ids.filter(x => x !== b));
+  const ir = pick(IR_PRESETS).id;
+  return {
+    ...cur,
+    ir,
+    reverb: Math.max(0.28, Number(rnd(0.28, 0.56).toFixed(2))),
+    slotMuted: { transient: false, body: false, tail: false },
+    slotSolo: null,
+    slotSource: { transient: a, body: b, tail: c },
+    slotOffsetMs: { transient: 0, body: Math.round(rnd(8, 28)), tail: Math.round(rnd(36, 75)) },
+  };
+}
 
 export function randomizeRetro(catId) {
   const waves = ["square", "sawtooth", "triangle", "sine", "noise"];
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
   if (catId === "explosion" || catId === "whoosh") {
     return {
       wave: pick(["noise", "sawtooth"]),
@@ -193,7 +239,7 @@ export function mutateRetro(cur) {
 }
 
 export function randomizeLayers(cur) {
-  const ir = IR_PRESETS[Math.floor(Math.random() * IR_PRESETS.length)].id;
+  const ir = pick(IR_PRESETS).id;
   return {
     ...cur,
     eqLow: Math.round(rnd(-5, 7) * 2) / 2,
@@ -201,7 +247,7 @@ export function randomizeLayers(cur) {
     eqHigh: Math.round(rnd(-4, 6) * 2) / 2,
     saturation: Number(rnd(0.08, 0.72).toFixed(2)),
     compression: Number(rnd(0.25, 0.85).toFixed(2)),
-    reverb: Number(rnd(0.10, 0.65).toFixed(2)),
+    reverb: Number(rnd(0.16, 0.65).toFixed(2)),
     ir,
     pitchWander: Math.round(rnd(20, 110) / 5) * 5,
     volWander: Number(rnd(0.6, 2.8).toFixed(1)),
@@ -209,7 +255,7 @@ export function randomizeLayers(cur) {
 }
 
 // Compact settings-only URL encoding (zero audio file export)
-export function encodeStateToUrl(url, { mode, retro, layers }) {
+export function encodeStateToUrl(url, { mode, retro, layers, catId }) {
   url.searchParams.set("mode", mode);
   if (mode === "retro") {
     url.searchParams.set("w", retro.wave);
@@ -217,17 +263,25 @@ export function encodeStateToUrl(url, { mode, retro, layers }) {
     url.searchParams.set("sl", String(Math.round(retro.slide)));
     url.searchParams.set("len", retro.length.toFixed(2));
     url.searchParams.set("gr", retro.grit.toFixed(2));
-    url.searchParams.delete("ir");
-    url.searchParams.delete("rv");
+    for (const k of ["ir", "rv", "sat", "at", "bd", "tl", "to"]) url.searchParams.delete(k);
   } else {
     url.searchParams.set("ir", layers.ir);
     url.searchParams.set("rv", layers.reverb.toFixed(2));
     url.searchParams.set("sat", layers.saturation.toFixed(2));
-    url.searchParams.delete("w");
-    url.searchParams.delete("p");
-    url.searchParams.delete("sl");
-    url.searchParams.delete("len");
-    url.searchParams.delete("gr");
+    const src = layers.slotSource || {};
+    if (src.transient && src.transient !== catId) url.searchParams.set("at", src.transient);
+    else url.searchParams.delete("at");
+    if (src.body && src.body !== catId) url.searchParams.set("bd", src.body);
+    else url.searchParams.delete("bd");
+    if (src.tail && src.tail !== catId) url.searchParams.set("tl", src.tail);
+    else url.searchParams.delete("tl");
+    const off = layers.slotOffsetMs || DEFAULT_SLOT_OFFSETS_MS;
+    if (off.transient !== 0 || off.body !== 14 || off.tail !== 48) {
+      url.searchParams.set("to", `${Math.round(off.transient)},${Math.round(off.body)},${Math.round(off.tail)}`);
+    } else {
+      url.searchParams.delete("to");
+    }
+    for (const k of ["w", "p", "sl", "len", "gr"]) url.searchParams.delete(k);
   }
 }
 
@@ -248,4 +302,16 @@ export function applyUrlToState(params, state) {
   if (ir && IR_PRESETS.some(x => x.id === ir)) state.layers.ir = ir;
   const rv = num("rv", 0, 0.9); if (rv != null) state.layers.reverb = rv;
   const sat = num("sat", 0, 1); if (sat != null) state.layers.saturation = sat;
+
+  const validCat = (id) => id && SFX_CATEGORIES.some(c => c.id === id);
+  const at = params.get("at"); if (validCat(at)) state.layers.slotSource.transient = at;
+  const bd = params.get("bd"); if (validCat(bd)) state.layers.slotSource.body = bd;
+  const tl = params.get("tl"); if (validCat(tl)) state.layers.slotSource.tail = tl;
+  const to = params.get("to");
+  if (to) {
+    const parts = to.split(",").map(s => Math.max(0, Math.min(340, parseInt(s, 10) || 0)));
+    if (parts.length === 3) {
+      state.layers.slotOffsetMs = { transient: parts[0], body: parts[1], tail: parts[2] };
+    }
+  }
 }

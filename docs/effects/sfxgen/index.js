@@ -1,9 +1,10 @@
-// FX Lab #37: Interactive Foley Stage — 8-Bit Chip vs 3-Layer Sound Design.
-// Zero button-wall clutter: a tactile physical hero prop reacts to every click,
-// 3 real-waveform layer pads let you audition Attack / Body / Tail solo or peel them off,
-// 3 visual rooms (Studio / Hall / Cave) transform both the stage architecture and live IR reverb,
-// and an optional collapsed "Tune" drawer hides geek sliders until you want them.
-// Zero external dependencies. Zero audio export (settings share URL only).
+// FX Lab #37: Living Foley Sandbox & Magnetic Sound Dissector (v11).
+// - Direct Physical Stage: Tap (with musical combo ramp), Press & Hold (charge-up tension hum + overcharged blast),
+//   Swipe (luminous slash trail + velocity scaling), or Drag in 2D Acoustic Space (live Stereo Pan + Distance depth).
+// - Magnetic Sound Dissector: 3 draggable real-waveform timeline tracks (0..340 ms) with a live sweeping playhead,
+//   one-click "Explode / Glue" sound anatomy mode, and 512-combo Layer Crossbreeder (8 Attacks x 8 Bodies x 8 Tails).
+// - Visual Acoustic Rooms: Small Room / Hall / Cave transform room architecture + animated wall reflections + live IR.
+// Zero external dependencies. Zero audio export (settings-only share URL).
 
 import {
   SFX_CATEGORIES,
@@ -11,15 +12,30 @@ import {
   IR_PRESETS,
   RETRO_SLIDERS,
   LAYER_SLIDERS,
+  DEFAULT_SLOT_OFFSETS_MS,
+  EXPLODED_SLOT_OFFSETS_MS,
   clonePreset,
+  crossbreedLayers,
+  isCrossbred,
+  isExplodedOffsets,
   randomizeRetro,
   mutateRetro,
   randomizeLayers,
+  encodeStateToUrl,
   applyUrlToState,
-} from "./params.js?v=10";
-import { playRetroSfx } from "./synth.js?v=10";
-import { createLayersEngine } from "./layers.js?v=10";
-import { drawRoomBackdrop, drawHeroProp, drawSubtleWaveRibbon } from "./stage.js?v=10";
+} from "./params.js?v=11";
+import { playRetroSfx } from "./synth.js?v=11";
+import { createLayersEngine } from "./layers.js?v=11";
+import {
+  drawRoomBackdrop,
+  drawHeroProp,
+  drawSubtleWaveRibbon,
+  drawSpatialFloor,
+  drawChargeAura,
+  drawGestureOverlay,
+  drawAcousticReflections,
+  drawComboBadge,
+} from "./stage.js?v=11";
 import { clamp } from "../../src/gl-utils.js";
 
 function hexToRgb(hex) {
@@ -39,23 +55,26 @@ const LAYER_LABELS = {
 };
 
 const ACTION_VERBS = {
-  pickup:    { en: "Click gem to grab",    pl: "Kliknij klejnot" },
-  jump:      { en: "Click cube to launch", pl: "Kliknij, by skoczyć" },
-  laser:     { en: "Click cannon to fire", pl: "Kliknij, by strzelić" },
-  explosion: { en: "Click bomb to detonate", pl: "Kliknij bombę!" },
-  hit:       { en: "Click crate to smash", pl: "Kliknij, by uderzyć" },
-  powerup:   { en: "Click core to charge", pl: "Kliknij kryształ" },
-  ui_blip:   { en: "Click keycap to press", pl: "Wciśnij klawisz" },
-  whoosh:    { en: "Click blade to slash", pl: "Kliknij, by ciąć" },
+  pickup:    { en: "Tap fast for combo · Hold to charge · Drag in space",  pl: "Klikaj szybko (combo) · Przytrzymaj · Przesuń w przestrzeni" },
+  jump:      { en: "Hold to coil spring · Release to launch · Drag L/R",   pl: "Przytrzymaj, by napiąć · Puść, by skoczyć · Przesuń L/P" },
+  laser:     { en: "Hold to overcharge cannon · Swipe or tap to fire",     pl: "Przytrzymaj, by naładować · Przeciągnij lub kliknij" },
+  explosion: { en: "Tap or hold bomb to charge · Drag L/R for stereo",     pl: "Kliknij lub przytrzymaj bombę · Przesuń L/P (stereo)" },
+  hit:       { en: "Swipe fast to smash · Hold to wind up heavy blow",     pl: "Machnij szybko, by uderzyć · Przytrzymaj dla ciężkiego ciosu" },
+  powerup:   { en: "Hold core to surge · Tap fast for musical combo",      pl: "Przytrzymaj kryształ · Klikaj szybko (combo tonów)" },
+  ui_blip:   { en: "Tap rapidly for combo scale · Drag L/R for pan",       pl: "Klikaj szybko (skala combo) · Przesuń L/P dla panoramy" },
+  whoosh:    { en: "Swipe across stage to slash · Faster = brighter",      pl: "Przeciągnij po scenie, by ciąć · Szybciej = ostrzej" },
 };
+
+const COMBO_CENTS = [0, 0, 200, 400, 700, 900, 1200, 1400, 1600];
+const TIMELINE_SPAN_MS = 460;
 
 export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
   const isShortTour = params?.get("short") === "1";
 
-  // Dedicated full-screen high-DPI 2D Foley Stage canvas sitting at z-index 0 (behind HUD)
+  // Full-screen high-DPI 2D Foley Stage canvas at z-index -1 (above #c at -2, cleanly behind HUD/footer/card!)
   const ov = document.createElement("canvas");
   ov.className = "sfx-stage-canvas";
-  ov.setAttribute("aria-label", "Interactive Foley Stage and SFX playground");
+  ov.setAttribute("aria-label", "Interactive Living Foley Sandbox and SFX Playground");
   Object.assign(ov.style, {
     position: "fixed",
     inset: "0",
@@ -63,31 +82,31 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     height: "100%",
     zIndex: "-1",
     display: "none",
-    cursor: "pointer",
+    cursor: "crosshair",
     touchAction: "none",
   });
   document.querySelector("main")?.insertBefore(ov, canvas.nextSibling);
   const ctx2d = ov.getContext("2d");
 
-  // Clean floating stage HUD (only 3 minimalist islands: Top Mode Switch, Right Room Switch, Bottom 3 Layer Pads!)
+  // Clean floating stage HUD (Top Mode Switch, Right Room Dock, Bottom Magnetic Sound Dissector)
   const hudEl = document.createElement("div");
   hudEl.className = "sfx-hud";
   hudEl.hidden = true;
   document.querySelector("main")?.appendChild(hudEl);
 
-  // Unlock overlay (shown cleanly until AudioContext unlocks, or Start tap for ?short=1)
+  // Unlock overlay
   const unlockEl = document.createElement("div");
   unlockEl.className = "sfx-unlock";
   unlockEl.hidden = true;
   document.body.appendChild(unlockEl);
 
-  // State
+  // Core state
   let visible = false;
   let catIdx = 3; // Default: Fireball Explosion
   let mode = "layers"; // "retro" | "layers"
   let preset = clonePreset(catIdx);
   let lang = document.documentElement.lang === "pl" ? "pl" : "en";
-  let tuneOpen = false; // Geek sliders COLLAPSED by default!
+  let tuneOpen = false;
   let time = 0;
   let cssW = window.innerWidth;
   let cssH = window.innerHeight;
@@ -100,9 +119,11 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
   let layersEngine = null;
   let audioReady = false;
 
-  // Stage animation state
+  // Living Stage animation & gesture state
   const particles = [];
   const ripples = [];
+  const echoes = [];
+  const gestureTrail = [];
   let retroPulse = 0;
   let layersPulse = 0;
   let lastWanderInfo = "";
@@ -111,21 +132,42 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
   let activeCaptionTimer = 0;
   let lastSplitRef = { enabled: false, pos: 0.5 };
 
+  // Playhead animation state across the Magnetic Sound Dissector
+  let playheadActive = false;
+  let playheadElapsedMs = 0;
+  let playheadTotalMs = 520;
+  let scheduledFlashes = []; // { ms, slot }
+
+  // Interactive gesture state (Hold-to-Charge, Swipe-to-Slash, Drag-in-Space, Rapid Combo)
+  let ptrDown = false;
+  let ptrId = null;
+  let ptrStartX = 0;
+  let ptrStartY = 0;
+  let ptrLastX = 0;
+  let ptrLastY = 0;
+  let ptrDownTime = 0;
+  let ptrMaxSpeed = 0;
+  let ptrMovedDist = 0;
+  let chargeActive = false;
+  let chargeVal = 0;
+  let comboCount = 0;
+  let comboTimer = 0;
+  let lastComboCents = 0;
+
   // ?short=1 automated 15-second vertical Short tour
   let tourActive = false;
   let tourT = 0;
   let tourNextCueIdx = 0;
   const TOUR_CUES = [
-    { t: 0.15, action: "retro",  cat: 3, random: false, en: "8-bit synth — cheap & instant", pl: "synteza — tanio i od razu" },
-    { t: 1.60, action: "retro",  cat: 4, random: true,  en: "8-bit synth — cheap & instant", pl: "synteza — tanio i od razu" },
-    { t: 3.10, action: "layers", cat: 3, random: false, en: "3 acoustic layers + real cave", pl: "trzy warstwy + pogłos jaskini" },
-    { t: 5.20, action: "layers", cat: 4, random: false, en: "3 acoustic layers + real room", pl: "trzy warstwy + prawdziwy pokój" },
-    { t: 6.80, action: "layers", cat: 3, random: false, en: "3 acoustic layers + real cave", pl: "trzy warstwy + pogłos jaskini" },
-    { t: 8.30, action: "splitR", cat: 3, random: false, en: "cheap vs good",                 pl: "tani vs dobry" },
-    { t: 9.80, action: "splitL", cat: 3, random: false, en: "cheap vs good",                 pl: "tani vs dobry" },
-    { t: 11.40, action: "splitR", cat: 4, random: false, en: "cheap vs good",                pl: "tani vs dobry" },
-    { t: 12.80, action: "splitL", cat: 4, random: false, en: "cheap vs good",                pl: "tani vs dobry" },
-    { t: 14.30, action: "splitL", cat: 3, random: false, en: "cheap vs good",                pl: "tani vs dobry" },
+    { t: 0.15, action: "retro",   cat: 3, en: "8-bit synth — cheap & instant", pl: "synteza — tanio i od razu" },
+    { t: 1.70, action: "layers",  cat: 3, en: "3 acoustic layers + real cave", pl: "trzy warstwy + pogłos jaskini" },
+    { t: 3.60, action: "explode", cat: 3, en: "Pull layers apart in time…",    pl: "Rozsuń warstwy w czasie…" },
+    { t: 5.80, action: "glue",    cat: 3, en: "Snap them together → KABOOM!",  pl: "Złóż razem → KABOOM!" },
+    { t: 7.70, action: "breed",   cat: 3, en: "Crossbreed 512 hybrid recipes", pl: "Krzyżuj 512 hybrydowych dźwięków" },
+    { t: 9.80, action: "splitL",  cat: 4, en: "cheap vs good",                 pl: "tani vs dobry" },
+    { t: 11.40, action: "splitR", cat: 4, en: "cheap vs good",                 pl: "tani vs dobry" },
+    { t: 13.00, action: "splitL", cat: 3, en: "cheap vs good",                 pl: "tani vs dobry" },
+    { t: 14.20, action: "splitR", cat: 3, en: "cheap vs good",                 pl: "tani vs dobry" },
   ];
 
   // Wave analyser & phosphor hold buffers
@@ -175,6 +217,8 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       ]);
       await layersEngine.loadIr(preset.layers.ir);
       syncAllUi();
+      // Lazily preload all 24 layers in background so 512-combo crossbreeding is 100% instant!
+      layersEngine.preloadAllCategories().then(() => updateDissectorWaveforms()).catch(() => {});
     });
 
     audioReady = true;
@@ -190,20 +234,63 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     return { x0: cardRight, w: Math.max(260, cssW - cardRight) };
   }
 
-  function spawnBurst(cx, cy, accentHex, isLayers) {
+  // Maps spatial (pan, distance) -> stage (px, py) for the physical hero prop
+  function getPropAnchor(stageX0, stageW) {
+    const isMobile = cssW <= 780;
+    const baseCx = stageX0 + stageW * 0.5;
+    const baseCy = isMobile ? cssH * 0.33 : cssH * 0.38;
+    const panSpan = Math.min(stageW * 0.30, isMobile ? 105 : 185);
+    const distSpan = isMobile ? 48 : 74;
+    const px = baseCx + (preset.layers.pan || 0) * panSpan;
+    const py = baseCy - ((preset.layers.distance ?? 0.18) - 0.18) * distSpan;
+    return { px, py, baseCx, baseCy, panSpan, distSpan };
+  }
+
+  function screenToSpatial(clientX, clientY) {
+    const { x0, w } = getStageBounds();
+    const { baseCx, baseCy, panSpan, distSpan } = getPropAnchor(x0, w);
+    const pan = clamp((clientX - baseCx) / Math.max(60, panSpan), -0.82, 0.82);
+    const distance = clamp(0.18 - (clientY - baseCy) / Math.max(60, distSpan), 0.0, 0.92);
+    return { pan, distance };
+  }
+
+  function spawnAcousticReflections(cx, cy, accentHex, irId, energy) {
+    const count = irId === "synth_cave" ? 5 : (irId === "synth_hall" ? 3 : 2);
+    const baseDur = irId === "synth_cave" ? 1.45 : (irId === "synth_hall" ? 1.05 : 0.45);
+    for (let k = 0; k < count; k++) {
+      const delay = k * (irId === "synth_cave" ? 0.19 : (irId === "synth_hall" ? 0.14 : 0.07));
+      const maxR = Math.min(cssW, cssH) * (0.28 + k * 0.09 + energy * 0.08);
+      echoes.push({
+        x: cx,
+        y: cy,
+        t: -delay,
+        dur: baseDur,
+        startR: 32,
+        endR: maxR,
+        a0: irId === "synth_hall" ? Math.PI * 1.05 : 0,
+        a1: irId === "synth_hall" ? Math.PI * 1.95 : Math.PI * 2,
+        color: accentHex,
+        strength: (0.48 / (1 + k * 0.45)) * (0.7 + energy * 0.45),
+        lw: k === 0 ? 2.0 : 1.3,
+        dashed: k > 0,
+      });
+    }
+  }
+
+  function spawnBurst(cx, cy, accentHex, isLayers, energy = 0.4) {
     const [r, g, b] = hexToRgb(accentHex);
-    const count = isLayers ? 42 : 16;
+    const count = isLayers ? Math.round(30 + energy * 38) : Math.round(14 + energy * 12);
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = isLayers ? (90 + Math.random() * 300) : (60 + Math.random() * 190);
+      const spd = (isLayers ? (85 + Math.random() * 260) : (60 + Math.random() * 180)) * (0.8 + energy * 0.55);
       particles.push({
         x: cx,
         y: cy,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - (isLayers ? 40 : 0),
+        vy: Math.sin(a) * spd - (isLayers ? 38 : 0),
         life: 0,
         maxLife: isLayers ? (0.45 + Math.random() * 0.55) : (0.28 + Math.random() * 0.25),
-        size: isLayers ? (2.5 + Math.random() * 5.0) : (6 + Math.random() * 4),
+        size: (isLayers ? (2.2 + Math.random() * 4.6) : (5.5 + Math.random() * 4)) * (0.85 + energy * 0.4),
         r: isLayers ? clamp(r + (Math.random() - 0.5) * 80, 0, 255) : 251,
         g: isLayers ? clamp(g + (Math.random() - 0.5) * 80, 0, 255) : 191,
         b: isLayers ? clamp(b + (Math.random() - 0.5) * 80, 0, 255) : 36,
@@ -214,69 +301,105 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       x: cx,
       y: cy,
       t: 0,
-      dur: isLayers ? 0.78 : 0.42,
-      maxR: isLayers ? Math.min(cssW, cssH) * 0.34 : Math.min(cssW, cssH) * 0.20,
+      dur: isLayers ? (0.72 + energy * 0.25) : 0.42,
+      maxR: Math.min(cssW, cssH) * (isLayers ? (0.28 + energy * 0.16) : 0.20),
       color: isLayers ? accentHex : "#fbbf24",
       pixel: !isLayers,
     });
+    if (isLayers) spawnAcousticReflections(cx, cy, accentHex, preset.layers.ir, energy);
   }
 
-  function triggerRetro(originX = null, originY = null) {
+  function bumpCombo() {
+    if (comboTimer > 0) comboCount = Math.min(8, comboCount + 1);
+    else comboCount = 1;
+    comboTimer = 1.15;
+    lastComboCents = COMBO_CENTS[Math.min(comboCount, COMBO_CENTS.length - 1)] || 0;
+    return lastComboCents;
+  }
+
+  function triggerRetro(originX = null, originY = null, energy = 0.4, useCombo = false) {
     ensureAudioGraph();
-    if (actx && retroBus) playRetroSfx(actx, retroBus, preset.retro);
-    retroPulse = 1.0;
+    const bonusCents = useCombo ? bumpCombo() : 0;
+    const p = bonusCents > 0
+      ? { ...preset.retro, pitch: clamp(preset.retro.pitch * Math.pow(2, bonusCents / 1200), 60, 2200) }
+      : (energy > 0.6 ? { ...preset.retro, punch: clamp(preset.retro.punch + 0.25, 0, 1), length: clamp(preset.retro.length * 1.15, 0.08, 0.95) } : preset.retro);
+    if (actx && retroBus) playRetroSfx(actx, retroBus, p);
+    retroPulse = Math.min(1.25, 0.85 + energy * 0.4);
     const { x0, w } = getStageBounds();
-    const bx = originX ?? (lastSplitRef.enabled ? x0 + w * lastSplitRef.pos * 0.5 : x0 + w * 0.5);
-    const by = originY ?? cssH * 0.44;
-    spawnBurst(bx, by, "#fbbf24", false);
+    const sx = cssW * lastSplitRef.pos;
+    const bx = originX ?? (lastSplitRef.enabled ? x0 + Math.max(60, (sx - x0) * 0.5) : x0 + w * 0.5);
+    const by = originY ?? cssH * 0.39;
+    spawnBurst(bx, by, "#fbbf24", false, energy);
   }
 
-  async function triggerLayers(originX = null, originY = null, soloSlot = null) {
+  async function triggerLayers(originX = null, originY = null, soloSlot = null, gesture = {}) {
     ensureAudioGraph();
     const cat = SFX_CATEGORIES[catIdx];
-    layersPulse = soloSlot ? 0.65 : 1.0;
+    const energy = gesture.energy ?? 0.35;
+    const bonusCents = gesture.useCombo ? bumpCombo() : (gesture.pitchBonusCents || 0);
+    layersPulse = soloSlot ? 0.65 : Math.min(1.3, 0.82 + energy * 0.48);
+
     const { x0, w } = getStageBounds();
-    const bx = originX ?? (lastSplitRef.enabled ? x0 + w * (lastSplitRef.pos + (1 - lastSplitRef.pos) * 0.5) : x0 + w * 0.5);
-    const by = originY ?? cssH * 0.44;
-    spawnBurst(bx, by, cat.accent, true);
+    const anchor = getPropAnchor(x0, w);
+    const sx = cssW * lastSplitRef.pos;
+    const bx = originX ?? (lastSplitRef.enabled ? sx + Math.max(60, (cssW - sx) * 0.5) : anchor.px);
+    const by = originY ?? (lastSplitRef.enabled ? cssH * 0.40 : anchor.py);
+    spawnBurst(bx, by, cat.accent, true, energy);
 
     if (layersEngine && actx) {
+      const gArg = {
+        energy,
+        pan: gesture.pan ?? preset.layers.pan ?? 0,
+        distance: gesture.distance ?? preset.layers.distance ?? 0.18,
+        pitchBonusCents: bonusCents,
+      };
       const res = soloSlot
-        ? await layersEngine.playSingleSlot(cat.id, soloSlot, preset.layers)
-        : await layersEngine.playCategory(cat.id, preset.layers);
-      for (const p of res.played) slotFlashes[p.slot] = 1.0;
+        ? await layersEngine.playSingleSlot(cat.id, soloSlot, preset.layers, gArg)
+        : await layersEngine.playCategory(cat.id, preset.layers, gArg);
+
+      // Kick off live Magnetic Sound Dissector playhead beam + scheduled per-slot flashes!
+      scheduledFlashes = [];
+      for (const p of res.played) {
+        const ms = Math.round((p.startOffset || 0) * 1000);
+        if (ms <= 12) slotFlashes[p.slot] = 1.0;
+        else scheduledFlashes.push({ ms, slot: p.slot });
+      }
+      playheadActive = true;
+      playheadElapsedMs = 0;
+      playheadTotalMs = Math.max(TIMELINE_SPAN_MS, Math.round((res.totalDuration || 0.45) * 1000));
+
       if (res.played.length) {
         const p0 = res.played[0];
         const sc = p0.cents >= 0 ? "+" : "";
         const sd = p0.db >= 0 ? "+" : "";
         lastWanderInfo = `${sc}${p0.cents}¢ · ${sd}${p0.db} dB`;
       }
-      updatePadWaveforms();
+      updateDissectorWaveforms();
     }
   }
 
-  function triggerCurrent(originX = null, originY = null) {
-    if (mode === "retro") triggerRetro(originX, originY);
-    else triggerLayers(originX, originY);
+  function triggerCurrent(originX = null, originY = null, gesture = {}) {
+    if (mode === "retro") triggerRetro(originX, originY, gesture.energy ?? 0.4, !!gesture.useCombo);
+    else triggerLayers(originX, originY, null, gesture);
   }
 
   function syncUrlSafe() {
     try { window.FXLAB?.syncUrl?.(); } catch {}
   }
 
-  // ---- Minimalist Studio Styles & Clean Floating Stage HUD ----
+  // ---- Minimalist Studio Styles & Floating Stage HUD + Magnetic Sound Dissector ----
   let tuneWrap = null;
   let tuneBtn = null;
   let tuneBody = null;
   let modePills = {};
   let roomPills = {};
-  let padEls = {};
+  let laneEls = {};
   let langBound = false;
 
   function ensureStyles() {
-    if (document.getElementById("sfxgenStyleV10")) return;
+    if (document.getElementById("sfxgenStyleV11")) return;
     const st = document.createElement("style");
-    st.id = "sfxgenStyleV10";
+    st.id = "sfxgenStyleV11";
     st.textContent = `
       .sfx-hud{position:fixed;inset:0;z-index:3;pointer-events:none;font-family:var(--sans)}
       .sfx-hud[hidden],body.no-hud .sfx-hud,body.no-hud .sfx-tune-wrap{display:none!important}
@@ -291,7 +414,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         box-shadow:0 8px 28px rgba(0,0,0,.45);
       }
       .sfx-seg{
-        padding:7px 14px;border:0;border-radius:8px;cursor:pointer;
+        padding:7px 14px;border:0;border-radius:8px;cursor:pointer;min-height:0;
         font:800 11.5px/1 var(--sans);letter-spacing:.03em;
         background:transparent;color:rgba(226,232,240,.72);transition:all .14s;
         white-space:nowrap;
@@ -301,19 +424,19 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       .sfx-seg.is-retro.is-on{background:#fbbf24;color:#111;box-shadow:0 2px 10px rgba(251,191,36,.35)}
       .sfx-seg.is-split.is-on{background:#38bdf8;color:#08111f;box-shadow:0 2px 10px rgba(56,189,248,.35)}
 
-      /* Right-side compact Room Space selector (Studio / Hall / Cave) */
+      /* Right-side compact Room Space selector */
       .sfx-room-dock{
-        position:fixed;right:18px;top:50%;transform:translateY(-50%);
+        position:fixed;right:18px;top:46%;transform:translateY(-50%);
         pointer-events:auto;display:flex;flex-direction:column;gap:6px;padding:6px;
-        background:rgba(12,15,28,.82);backdrop-filter:blur(8px);
+        background:rgba(12,15,28,.84);backdrop-filter:blur(8px);
         border:1.5px solid rgba(255,243,220,.16);border-radius:14px;
         box-shadow:0 8px 24px rgba(0,0,0,.4);
       }
       .sfx-room-dock[hidden]{display:none!important}
       .sfx-room-lbl{font:800 9px/1 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:rgba(203,213,225,.6);text-align:center;padding:2px 0 3px}
       .sfx-room-btn{
-        display:flex;flex-direction:column;align-items:center;gap:3px;
-        padding:8px 10px;min-width:62px;border:1px solid rgba(255,255,255,.08);border-radius:10px;
+        display:flex;flex-direction:column;align-items:center;gap:3px;min-height:0;
+        padding:7px 9px;min-width:62px;border:1px solid rgba(255,255,255,.08);border-radius:10px;
         background:rgba(30,34,56,.65);color:#cbd5e1;cursor:pointer;
         font:700 10.5px/1 var(--sans);transition:all .14s;
       }
@@ -321,42 +444,113 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       .sfx-room-btn:hover{background:rgba(56,64,102,.8);color:#fff}
       .sfx-room-btn.is-on{background:rgba(52,211,153,.20);border-color:#34d399;color:#a7f3d0;box-shadow:0 0 14px rgba(52,211,153,.24)}
 
-      /* Bottom-center 3 Tactile Layer Waveform Pads */
-      .sfx-pad-dock{
-        position:fixed;bottom:84px;left:50%;transform:translateX(-50%);
-        pointer-events:auto;display:grid;grid-template-columns:repeat(3,minmax(126px,148px));gap:9px;
+      /* Bottom Magnetic Sound Dissector (Timeline + Explode/Glue + 512-Combo Crossbreeder) */
+      .sfx-dissector{
+        position:fixed;bottom:82px;left:50%;transform:translateX(-50%);
+        width:min(452px,calc(100vw - 24px));
+        pointer-events:auto;display:flex;flex-direction:column;gap:4px;
+        padding:8px 10px 8px;
+        background:rgba(12,16,30,.90);backdrop-filter:blur(10px);
+        border:1.5px solid rgba(255,243,220,.17);border-radius:14px;
+        box-shadow:0 12px 34px rgba(0,0,0,.52);
+        user-select:none;
       }
-      .sfx-pad-dock[hidden]{display:none!important}
-      .sfx-pad{
-        position:relative;display:flex;flex-direction:column;gap:5px;padding:9px 11px;
-        background:rgba(13,17,32,.88);backdrop-filter:blur(8px);
-        border:1.5px solid rgba(255,243,220,.16);border-radius:12px;
-        cursor:pointer;transition:transform .08s,border-color .14s,opacity .16s,box-shadow .16s;
-        box-shadow:0 8px 22px rgba(0,0,0,.42);user-select:none;
+      .sfx-dissector[hidden]{display:none!important}
+      .sfx-dis-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:3px;border-bottom:1px solid rgba(255,243,220,.10)}
+      .sfx-dis-recipe{display:flex;align-items:center;gap:6px;min-width:0}
+      .sfx-dis-name{font:800 10.5px/1 var(--mono);letter-spacing:.04em;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase}
+      .sfx-dis-name.is-hybrid{color:#5eead4}
+      .sfx-dis-reset{
+        border:0;background:rgba(255,255,255,.10);color:#cbd5e1;border-radius:6px;
+        padding:2px 6px;font:700 10px/1 var(--sans);cursor:pointer;min-height:0;
       }
-      .sfx-pad:hover{border-color:var(--pad-col,#38bdf8);transform:translateY(-2px)}
-      .sfx-pad:active{transform:translateY(0)}
-      .sfx-pad.is-off{opacity:.38}
-      .sfx-pad.is-drop{border-color:#fff;box-shadow:0 0 0 2px #38bdf8}
-      .sfx-pad-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
-      .sfx-pad-title{font:800 10.5px/1.1 var(--mono);text-transform:uppercase;letter-spacing:.04em;color:var(--pad-col,#38bdf8);white-space:nowrap}
-      .sfx-pad-sub{font:600 10.5px/1.2 var(--sans);color:#e2e8f0;margin-top:2px}
-      .sfx-pad-dot{
-        width:14px!important;height:14px!important;min-width:14px!important;min-height:14px!important;
-        padding:0!important;box-sizing:border-box;border-radius:50%!important;
-        border:1.5px solid rgba(255,255,255,.45);
-        background:var(--pad-col,#38bdf8);cursor:pointer;flex:none;
-        box-shadow:0 0 8px var(--pad-col,#38bdf8);transition:all .14s;
+      .sfx-dis-reset:hover{background:rgba(255,255,255,.22);color:#fff}
+      .sfx-dis-actions{display:flex;align-items:center;gap:5px;flex:none}
+      .sfx-chip-btn{
+        padding:4px 9px;border-radius:7px;border:1px solid rgba(255,243,220,.18);min-height:0;
+        background:rgba(36,39,66,.85);color:#e2e8f0;cursor:pointer;
+        font:800 10px/1 var(--sans);letter-spacing:.02em;white-space:nowrap;transition:all .14s;
       }
-      .sfx-pad.is-off .sfx-pad-dot{background:transparent!important;box-shadow:none}
-      .sfx-pad-wave{width:100%;height:26px;display:block}
-      .sfx-pad-hint{font:600 9px/1 var(--mono);color:rgba(148,163,184,.72);text-align:right}
+      .sfx-chip-btn:hover{border-color:#38bdf8;color:#fff;background:rgba(52,58,96,.95)}
+      .sfx-chip-btn.is-explode{background:rgba(251,191,36,.20);border-color:#fbbf24;color:#fde68a}
+      .sfx-chip-btn.is-breed{background:rgba(52,211,153,.14);border-color:rgba(52,211,153,.45);color:#a7f3d0}
 
-      /* Collapsed Geek Tune Drawer inside #card (ONLY 1 small button until opened!) */
+      .sfx-lanes-wrap{position:relative;display:flex;flex-direction:column;gap:4px}
+      .sfx-playhead{
+        position:absolute;top:0;bottom:0;left:130px;width:2px;pointer-events:none;z-index:4;
+        background:linear-gradient(180deg,#ffffff,#38bdf8);
+        box-shadow:0 0 10px #38bdf8;opacity:0;transition:opacity .12s;
+      }
+      .sfx-playhead.is-live{opacity:1}
+
+      .sfx-lane{
+        display:grid;grid-template-columns:126px 1fr;align-items:center;gap:8px;
+        min-height:30px;border-radius:8px;transition:opacity .15s;
+      }
+      .sfx-lane.is-off{opacity:.36}
+      .sfx-lane.is-drop{outline:1.5px dashed #38bdf8;background:rgba(56,189,248,.10)}
+
+      .sfx-lane-meta{display:flex;align-items:center;gap:6px;min-width:0}
+      .sfx-lane-dot{
+        width:12px!important;height:12px!important;min-width:12px!important;min-height:12px!important;
+        padding:0!important;box-sizing:border-box;border-radius:50%!important;
+        border:1.5px solid rgba(255,255,255,.45);background:var(--lane-col,#38bdf8);
+        cursor:pointer;flex:none;box-shadow:0 0 7px var(--lane-col,#38bdf8);transition:all .14s;
+      }
+      .sfx-lane.is-off .sfx-lane-dot{background:transparent!important;box-shadow:none}
+      .sfx-lane-txt{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+      .sfx-lane-lbl{font:800 9px/1 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--lane-col,#38bdf8)}
+      .sfx-src-row{display:flex;align-items:center;gap:2px}
+      .sfx-src-arr{
+        width:15px!important;height:15px!important;min-width:15px!important;min-height:15px!important;
+        padding:0!important;border:0;border-radius:4px;background:rgba(255,255,255,.07);
+        color:#cbd5e1;font:800 10px/1 var(--sans);cursor:pointer;display:grid;place-items:center;
+      }
+      .sfx-src-arr:hover{background:rgba(255,255,255,.20);color:#fff}
+      .sfx-src-name{
+        font:700 10px/1.1 var(--sans);color:#f1f5f9;flex:1;text-align:center;
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      }
+
+      /* Timeline rail + draggable waveform capsule */
+      .sfx-rail{
+        position:relative;height:28px;border-radius:7px;overflow:hidden;
+        background:linear-gradient(90deg,rgba(255,255,255,.03) 0%,rgba(255,255,255,.015) 100%);
+        border:1px solid rgba(255,255,255,.07);
+      }
+      .sfx-rail::before,.sfx-rail::after{
+        content:"";position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.05);pointer-events:none;
+      }
+      .sfx-rail::before{left:33.3%}
+      .sfx-rail::after{left:66.6%}
+      .sfx-cap{
+        position:absolute;top:2px;bottom:2px;left:0;width:44%;min-width:74px;
+        border-radius:6px;padding:2px 6px;box-sizing:border-box;
+        background:rgba(22,28,50,.92);border:1.5px solid var(--lane-col,#38bdf8);
+        display:flex;align-items:center;gap:4px;cursor:grab;
+        transition:box-shadow .12s,background .12s;
+      }
+      .sfx-cap:hover{background:rgba(32,42,74,.96);box-shadow:0 0 12px rgba(56,189,248,.22)}
+      .sfx-cap.is-drag{cursor:grabbing;box-shadow:0 0 16px var(--lane-col,#38bdf8)}
+      .sfx-cap.is-flash{background:rgba(255,255,255,.22)!important;box-shadow:0 0 18px var(--lane-col,#38bdf8)!important}
+      .sfx-cap-wave{width:100%;height:18px;display:block;pointer-events:none}
+      .sfx-cap-ms{
+        position:absolute;right:4px;top:50%;transform:translateY(-50%);
+        font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace!important;
+        color:rgba(241,245,249,.92);background:rgba(10,14,26,.82);padding:2px 4px;border-radius:4px;
+        pointer-events:none;white-space:nowrap;
+      }
+      .sfx-dis-foot{
+        display:flex;justify-content:space-between;align-items:center;gap:8px;
+        font:600 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace!important;
+        color:rgba(148,163,184,.68);padding-top:2px;white-space:nowrap;overflow:hidden;
+      }
+
+      /* Collapsed Geek Tune Drawer inside #card */
       .sfx-tune-wrap{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,243,220,.12);display:flex;flex-direction:column;gap:6px}
       .sfx-tune-bar{display:flex;align-items:center;gap:6px}
       .sfx-tune-btn{
-        padding:5px 10px;font:700 11px/1 var(--sans);background:#252136;color:#d8c8ae;
+        padding:5px 10px;font:700 11px/1 var(--sans);background:#252136;color:#d8c8ae;min-height:0;
         border:1px solid rgba(255,243,220,.18);border-radius:6px;cursor:pointer;
       }
       .sfx-tune-btn:hover{background:#342e4d;color:#fff}
@@ -393,13 +587,12 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         .sfx-seg{padding:5px 9px;font-size:10px}
         .sfx-room-dock{top:98px;left:10px;right:auto;transform:none;flex-direction:row;padding:3px;gap:3px}
         .sfx-room-lbl{display:none}
-        .sfx-room-btn{min-width:44px;padding:4px 6px;font-size:9px;min-height:0}
-        .sfx-pad-dock{bottom:170px;grid-template-columns:repeat(3,minmax(102px,118px));gap:6px}
-        .sfx-pad{padding:6px 7px;gap:3px}
-        .sfx-pad-title{font-size:9.5px}
-        .sfx-pad-sub{font-size:9.5px}
-        .sfx-pad-wave{height:20px}
-        .sfx-pad-hint{display:none}
+        .sfx-room-btn{min-width:44px;padding:4px 6px;font-size:9px}
+        .sfx-dissector{width:calc(100vw - 16px);padding:7px 8px;gap:4px}
+        .sfx-lane{grid-template-columns:108px 1fr;gap:6px;min-height:26px}
+        .sfx-rail{height:24px}
+        .sfx-cap-wave{height:14px}
+        .sfx-dis-foot{display:none}
       }
     `;
     document.head.appendChild(st);
@@ -409,7 +602,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     if (tuneWrap) return;
     ensureStyles();
 
-    // 1. Minimalist Floating Stage HUD
+    // 1. Minimalist Floating Stage HUD + Magnetic Sound Dissector
     hudEl.innerHTML = `
       <div class="sfx-top-bar" id="sfxTopBar">
         <button type="button" class="sfx-seg is-retro" data-mode="retro"></button>
@@ -417,9 +610,27 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         <button type="button" class="sfx-seg is-split" data-mode="split"></button>
       </div>
       <div class="sfx-room-dock" id="sfxRoomDock">
-        <div class="sfx-room-lbl" id="sfxRoomLbl">ROOM</div>
+        <div class="sfx-room-lbl" id="sfxRoomLbl">SPACE</div>
       </div>
-      <div class="sfx-pad-dock" id="sfxPadDock"></div>
+      <div class="sfx-dissector" id="sfxDissector">
+        <div class="sfx-dis-head">
+          <div class="sfx-dis-recipe">
+            <span class="sfx-dis-name" id="sfxRecipeName"></span>
+            <button type="button" class="sfx-dis-reset" id="sfxRecipeReset" hidden>↺</button>
+          </div>
+          <div class="sfx-dis-actions">
+            <button type="button" class="sfx-chip-btn" id="sfxExplodeBtn"></button>
+            <button type="button" class="sfx-chip-btn is-breed" id="sfxBreedBtn"></button>
+          </div>
+        </div>
+        <div class="sfx-lanes-wrap" id="sfxLanesWrap">
+          <div class="sfx-playhead" id="sfxPlayhead"></div>
+        </div>
+        <div class="sfx-dis-foot" id="sfxDisFoot">
+          <span id="sfxDisHint"></span>
+          <span>0ms · 150ms · 300ms</span>
+        </div>
+      </div>
     `;
 
     modePills.retro = hudEl.querySelector('[data-mode="retro"]');
@@ -452,7 +663,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       }
     });
 
-    // Right-side 3 Room Buttons (Studio / Hall / Cave)
+    // Right-side 3 Room Buttons
     const roomDock = hudEl.querySelector("#sfxRoomDock");
     const roomIcons = { synth_small_room: "🪵", synth_hall: "🏛️", synth_cave: "🪨" };
     for (const ir of IR_PRESETS) {
@@ -474,73 +685,174 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       roomPills[ir.id] = b;
     }
 
-    // Bottom 3 Tactile Layer Waveform Pads
-    const padDock = hudEl.querySelector("#sfxPadDock");
-    const padDefs = [
-      { key: "transient", num: "1", col: "#38bdf8" },
-      { key: "body",      num: "2", col: "#34d399" },
-      { key: "tail",      num: "3", col: "#c084fc" },
+    // Dissector header controls: Explode/Glue, Crossbreed, Reset recipe
+    hudEl.querySelector("#sfxExplodeBtn").addEventListener("click", () => {
+      const exploded = isExplodedOffsets(preset.layers);
+      preset.layers.slotOffsetMs = exploded
+        ? { ...DEFAULT_SLOT_OFFSETS_MS }
+        : { ...EXPLODED_SLOT_OFFSETS_MS };
+      syncUrlSafe();
+      syncAllUi();
+      triggerLayers();
+    });
+    hudEl.querySelector("#sfxBreedBtn").addEventListener("click", async () => {
+      ensureAudioGraph();
+      preset.layers = crossbreedLayers(preset.layers);
+      if (layersEngine) await layersEngine.loadIr(preset.layers.ir);
+      syncUrlSafe();
+      syncAllUi();
+      triggerLayers();
+    });
+    hudEl.querySelector("#sfxRecipeReset").addEventListener("click", () => {
+      const cid = SFX_CATEGORIES[catIdx].id;
+      preset.layers.slotSource = { transient: cid, body: cid, tail: cid };
+      preset.layers.slotOffsetMs = { ...DEFAULT_SLOT_OFFSETS_MS };
+      preset.layers.pan = 0;
+      preset.layers.distance = 0.18;
+      syncUrlSafe();
+      syncAllUi();
+      triggerLayers();
+    });
+
+    // 3 Magnetic Timeline Tracks (1. ATTACK / 2. BODY / 3. TAIL)
+    const lanesWrap = hudEl.querySelector("#sfxLanesWrap");
+    const laneDefs = [
+      { key: "transient", col: "#38bdf8" },
+      { key: "body",      col: "#34d399" },
+      { key: "tail",      col: "#c084fc" },
     ];
-    for (const pd of padDefs) {
-      const el = document.createElement("div");
-      el.className = "sfx-pad";
-      el.style.setProperty("--pad-col", pd.col);
-      el.innerHTML = `
-        <div class="sfx-pad-head">
-          <div>
-            <div class="sfx-pad-title"></div>
-            <div class="sfx-pad-sub"></div>
+    for (const ld of laneDefs) {
+      const lane = document.createElement("div");
+      lane.className = "sfx-lane";
+      lane.style.setProperty("--lane-col", ld.col);
+      lane.innerHTML = `
+        <div class="sfx-lane-meta">
+          <button type="button" class="sfx-lane-dot" aria-label="Toggle layer"></button>
+          <div class="sfx-lane-txt">
+            <div class="sfx-lane-lbl"></div>
+            <div class="sfx-src-row">
+              <button type="button" class="sfx-src-arr" data-dir="-1" aria-label="Previous source">‹</button>
+              <span class="sfx-src-name"></span>
+              <button type="button" class="sfx-src-arr" data-dir="1" aria-label="Next source">›</button>
+            </div>
           </div>
-          <button type="button" class="sfx-pad-dot" aria-label="Toggle layer"></button>
         </div>
-        <canvas class="sfx-pad-wave" width="140" height="26"></canvas>
-        <div class="sfx-pad-hint"></div>
+        <div class="sfx-rail">
+          <div class="sfx-cap">
+            <canvas class="sfx-cap-wave" width="140" height="18"></canvas>
+            <span class="sfx-cap-ms">0ms</span>
+          </div>
+        </div>
       `;
-      const dotBtn = el.querySelector(".sfx-pad-dot");
-      dotBtn.addEventListener("click", (e) => {
+
+      // Mute dot toggle
+      lane.querySelector(".sfx-lane-dot").addEventListener("click", (e) => {
         e.stopPropagation();
-        preset.layers.slotMuted[pd.key] = !preset.layers.slotMuted[pd.key];
+        preset.layers.slotMuted[ld.key] = !preset.layers.slotMuted[ld.key];
         syncAllUi();
         triggerLayers();
       });
-      // Clicking the pad itself solo-auditions that exact layer!
-      el.addEventListener("click", () => {
-        if (preset.layers.slotMuted[pd.key]) {
-          preset.layers.slotMuted[pd.key] = false;
+
+      // Cycle layer source across all 8 sound categories (512-combo Crossbreeder!)
+      lane.querySelectorAll(".sfx-src-arr").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          ensureAudioGraph();
+          const dir = parseInt(btn.dataset.dir, 10) || 1;
+          const curSrc = preset.layers.slotSource[ld.key] || SFX_CATEGORIES[catIdx].id;
+          const curI = Math.max(0, SFX_CATEGORIES.findIndex(c => c.id === curSrc));
+          const nextCat = SFX_CATEGORIES[(curI + dir + SFX_CATEGORIES.length) % SFX_CATEGORIES.length];
+          preset.layers.slotSource[ld.key] = nextCat.id;
+          if (layersEngine) await layersEngine.preloadCategory(nextCat.id);
+          syncUrlSafe();
           syncAllUi();
-        }
-        triggerLayers(null, null, pd.key);
+          triggerLayers();
+        });
       });
-      // Optional drag-and-drop local audio file directly onto a layer pad
-      el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("is-drop"); });
-      el.addEventListener("dragleave", () => el.classList.remove("is-drop"));
-      el.addEventListener("drop", async (e) => {
+
+      // Draggable waveform capsule on the magnetic timeline rail (click = solo, drag = scrub ms offset!)
+      const rail = lane.querySelector(".sfx-rail");
+      const cap = lane.querySelector(".sfx-cap");
+      const msBadge = lane.querySelector(".sfx-cap-ms");
+      let capDrag = false;
+      let capStartX = 0;
+      let capStartMs = 0;
+      let capDragged = false;
+
+      cap.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        capDrag = true;
+        capDragged = false;
+        capStartX = e.clientX;
+        capStartMs = preset.layers.slotOffsetMs[ld.key] ?? 0;
+        cap.classList.add("is-drag");
+        cap.setPointerCapture?.(e.pointerId);
+      });
+      cap.addEventListener("pointermove", (e) => {
+        if (!capDrag) return;
+        const dx = e.clientX - capStartX;
+        if (Math.abs(dx) > 4) capDragged = true;
+        if (!capDragged) return;
+        const railW = Math.max(80, rail.clientWidth - cap.clientWidth);
+        const deltaMs = (dx / railW) * 340;
+        let nextMs = Math.round(clamp(capStartMs + deltaMs, 0, 340));
+        // Gentle magnetic snap near 0 ms
+        if (nextMs < 8) nextMs = 0;
+        preset.layers.slotOffsetMs[ld.key] = nextMs;
+        positionCap(ld.key);
+      });
+      const finishCap = () => {
+        if (!capDrag) return;
+        capDrag = false;
+        cap.classList.remove("is-drag");
+        if (capDragged) {
+          syncUrlSafe();
+          syncAllUi();
+          triggerLayers();
+        } else {
+          // Clean click = Solo audition this exact layer!
+          if (preset.layers.slotMuted[ld.key]) {
+            preset.layers.slotMuted[ld.key] = false;
+            syncAllUi();
+          }
+          triggerLayers(null, null, ld.key);
+        }
+      };
+      cap.addEventListener("pointerup", finishCap);
+      cap.addEventListener("pointercancel", finishCap);
+
+      // Local audio file drag-and-drop onto lane
+      lane.addEventListener("dragover", (e) => { e.preventDefault(); lane.classList.add("is-drop"); });
+      lane.addEventListener("dragleave", () => lane.classList.remove("is-drop"));
+      lane.addEventListener("drop", async (e) => {
         e.preventDefault();
-        el.classList.remove("is-drop");
+        lane.classList.remove("is-drop");
         const file = e.dataTransfer?.files?.[0];
         if (!file) return;
         ensureAudioGraph();
         if (layersEngine) {
           try {
-            await layersEngine.setUserFile(SFX_CATEGORIES[catIdx].id, pd.key, file);
+            await layersEngine.setUserFile(SFX_CATEGORIES[catIdx].id, ld.key, file);
             syncAllUi();
-            triggerLayers(null, null, pd.key);
+            triggerLayers(null, null, ld.key);
           } catch {}
         }
       });
-      padDock.appendChild(el);
-      padEls[pd.key] = {
-        el,
-        col: pd.col,
-        num: pd.num,
-        titleEl: el.querySelector(".sfx-pad-title"),
-        subEl: el.querySelector(".sfx-pad-sub"),
-        hintEl: el.querySelector(".sfx-pad-hint"),
-        waveCanvas: el.querySelector(".sfx-pad-wave"),
+
+      lanesWrap.appendChild(lane);
+      laneEls[ld.key] = {
+        lane,
+        rail,
+        cap,
+        msBadge,
+        col: ld.col,
+        lblEl: lane.querySelector(".sfx-lane-lbl"),
+        srcNameEl: lane.querySelector(".sfx-src-name"),
+        waveCanvas: lane.querySelector(".sfx-cap-wave"),
       };
     }
 
-    // 2. Super-Clean Collapsed "Tune ▾" Drawer inside #card (NO wall of 29 buttons!)
+    // 2. Clean Collapsed "Tune Sound ▾" Drawer inside #card
     const card = document.getElementById("card");
     if (card) {
       tuneWrap = document.createElement("div");
@@ -593,26 +905,35 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     syncAllUi();
   }
 
-  function updatePadWaveforms() {
+  function positionCap(slotKey) {
+    const obj = laneEls[slotKey];
+    if (!obj) return;
+    const ms = Math.max(0, Math.min(340, preset.layers.slotOffsetMs?.[slotKey] ?? 0));
+    const pct = (ms / 340) * 55; // Keeps capsule cleanly inside rail (width = 44%)
+    obj.cap.style.left = `${pct.toFixed(1)}%`;
+    obj.msBadge.textContent = ms === 0 ? "0ms" : `+${ms}ms`;
+  }
+
+  function updateDissectorWaveforms() {
     const catId = SFX_CATEGORIES[catIdx].id;
-    for (const [key, obj] of Object.entries(padEls)) {
+    for (const [key, obj] of Object.entries(laneEls)) {
       const c = obj.waveCanvas;
       const g = c.getContext("2d");
       g.clearRect(0, 0, c.width, c.height);
-      const peaks = layersEngine?.getSlotPeaks(catId, key, 26);
-      const bars = 26;
+      const srcCat = preset.layers.slotSource?.[key] || catId;
+      const peaks = layersEngine?.getSlotPeaks(catId, key, 34, srcCat);
+      const bars = 34;
       const bw = c.width / bars;
       const mid = c.height * 0.5;
       g.fillStyle = obj.col;
       for (let i = 0; i < bars; i++) {
-        // Fallback pleasing acoustic envelope preview before audio decodes
         const fallback = key === "transient"
-          ? Math.exp(-i * 0.24)
-          : (key === "body" ? Math.sin((i / bars) * Math.PI) * 0.9 : Math.pow(1 - i / bars, 1.4) * 0.85);
-        const v = peaks ? Math.max(0.08, peaks[i]) : Math.max(0.08, fallback);
-        const h = v * (c.height - 4);
+          ? Math.exp(-i * 0.22)
+          : (key === "body" ? Math.sin((i / bars) * Math.PI) * 0.92 : Math.pow(1 - i / bars, 1.35) * 0.88);
+        const v = peaks ? Math.max(0.10, peaks[i]) : Math.max(0.10, fallback);
+        const h = v * (c.height - 2);
         g.globalAlpha = 0.45 + v * 0.55;
-        g.fillRect(i * bw + 1, mid - h * 0.5, Math.max(2, bw - 2), h);
+        g.fillRect(i * bw + 0.5, mid - h * 0.5, Math.max(1.8, bw - 1.5), h);
       }
       g.globalAlpha = 1.0;
     }
@@ -626,7 +947,6 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     const tipEl = tuneBody.querySelector("#sfxTuneTip");
 
     waveRow.innerHTML = "";
-    waveRow.hidden = mode !== "retro";
     if (mode === "retro") {
       for (const w of WAVES) {
         const b = document.createElement("button");
@@ -636,7 +956,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         b.addEventListener("click", () => {
           preset.retro.wave = w.id;
           syncUrlSafe();
-          renderTuneSliders();
+          syncAllUi();
           triggerRetro();
         });
         waveRow.appendChild(b);
@@ -646,14 +966,18 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     const defs = mode === "retro" ? RETRO_SLIDERS : LAYER_SLIDERS;
     const target = mode === "retro" ? preset.retro : preset.layers;
     grid.innerHTML = "";
+    tipEl.textContent = pl ? "Najedź na suwak, żeby zobaczyć podpowiedź." : "Hover any slider for a plain-English tip.";
+
     for (const d of defs) {
       const wrap = document.createElement("div");
       wrap.className = "sfx-srow";
-      const val = target[d.key] ?? 0;
+      const val = target[d.key];
       const fmt = (v) => {
-        if (d.unit === "Hz" || d.unit === "%" || d.unit === "¢") return `${Math.round(v)}${d.unit}`;
-        if (d.unit === "dB") return `${v > 0 ? "+" : ""}${Number(v).toFixed(1)} dB`;
+        if (d.unit === "Hz") return `${Math.round(v)} Hz`;
+        if (d.unit === "%") return `${v > 0 ? "+" : ""}${Math.round(v)}%`;
         if (d.unit === "s") return `${Number(v).toFixed(2)}s`;
+        if (d.unit === "¢") return `${Math.round(v)}¢`;
+        if (d.unit === "dB") return `${v > 0 ? "+" : ""}${Number(v).toFixed(1)} dB`;
         return `${Math.round(v * 100)}%`;
       };
       wrap.innerHTML = `
@@ -685,28 +1009,28 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     const { x0, w } = getStageBounds();
     const cx = x0 + w * 0.5;
     const topBar = hudEl.querySelector("#sfxTopBar");
-    const padDock = hudEl.querySelector("#sfxPadDock");
+    const dis = hudEl.querySelector("#sfxDissector");
     if (topBar) topBar.style.left = `${Math.round(cx)}px`;
-    if (padDock) {
+    if (dis) {
       if (cssW <= 780) {
-        padDock.style.left = `${Math.round(cssW * 0.5)}px`;
+        dis.style.left = `${Math.round(cssW * 0.5)}px`;
         const cardEl = document.getElementById("card");
         const cardTop = cardEl ? cardEl.getBoundingClientRect().top : (cssH - 170);
-        const padBottom = Math.max(120, Math.round(cssH - cardTop + 10));
-        padDock.style.bottom = `${padBottom}px`;
+        const padBottom = Math.max(122, Math.round(cssH - cardTop + 8));
+        dis.style.bottom = `${padBottom}px`;
       } else {
-        const padW = padDock.offsetWidth || 454;
+        const disW = dis.offsetWidth || 476;
         const askEl = document.querySelector(".ask");
         const askRect = (askEl && !askEl.hidden) ? askEl.getBoundingClientRect() : null;
         const rightClear = (askRect && askRect.width > 40) ? (askRect.left - 16) : (cssW - 24);
         const availW = rightClear - (x0 + 16);
-        if (availW >= padW) {
-          const padCx = clamp(cx, x0 + 16 + padW * 0.5, rightClear - padW * 0.5);
-          padDock.style.left = `${Math.round(padCx)}px`;
-          padDock.style.bottom = "84px";
+        if (availW >= disW) {
+          const disCx = clamp(cx, x0 + 16 + disW * 0.5, rightClear - disW * 0.5);
+          dis.style.left = `${Math.round(disCx)}px`;
+          dis.style.bottom = "82px";
         } else {
-          padDock.style.left = `${Math.round(cx)}px`;
-          padDock.style.bottom = "150px";
+          dis.style.left = `${Math.round(cx)}px`;
+          dis.style.bottom = "148px";
         }
       }
     }
@@ -729,9 +1053,9 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
 
     const showLayersUi = splitOn || mode === "layers";
     const roomDock = hudEl.querySelector("#sfxRoomDock");
-    const padDock = hudEl.querySelector("#sfxPadDock");
+    const dissector = hudEl.querySelector("#sfxDissector");
     roomDock.hidden = !showLayersUi;
-    padDock.hidden = !showLayersUi || splitOn; // Keep Split super clean & uncluttered!
+    dissector.hidden = !showLayersUi || splitOn;
     hudEl.querySelector("#sfxRoomLbl").textContent = pl ? "POKÓJ" : "SPACE";
 
     for (const ir of IR_PRESETS) {
@@ -740,22 +1064,62 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       b.classList.toggle("is-on", preset.layers.ir === ir.id);
     }
 
-    const catId = SFX_CATEGORIES[catIdx].id;
-    const names = LAYER_LABELS[catId] || LAYER_LABELS.explosion;
+    // Dissector header: Recipe title + Explode/Glue + Crossbreed
+    const cat = SFX_CATEGORIES[catIdx];
+    const hybrid = isCrossbred(preset.layers, cat.id);
+    const exploded = isExplodedOffsets(preset.layers);
+    const recipeEl = hudEl.querySelector("#sfxRecipeName");
+    const resetEl = hudEl.querySelector("#sfxRecipeReset");
+    const catName = (id) => {
+      const c = SFX_CATEGORIES.find(x => x.id === id) || cat;
+      return pl ? c.tabPl : c.tabEn;
+    };
+    if (hybrid) {
+      const s = preset.layers.slotSource;
+      recipeEl.textContent = `🧬 ${catName(s.transient)} + ${catName(s.body)} + ${catName(s.tail)}`;
+      recipeEl.classList.add("is-hybrid");
+    } else {
+      recipeEl.textContent = pl
+        ? `${cat.tabPl.toUpperCase()} · 3 WARSTWY`
+        : `${cat.tabEn.toUpperCase()} · 3 LAYERS`;
+      recipeEl.classList.remove("is-hybrid");
+    }
+    const spatialMoved = Math.abs(preset.layers.pan || 0) > 0.06 || Math.abs((preset.layers.distance ?? 0.18) - 0.18) > 0.08;
+    resetEl.hidden = !hybrid && !exploded && !spatialMoved;
+    resetEl.title = pl ? "Przywróć przepis bazowy" : "Reset recipe & timing";
+
+    const explodeBtn = hudEl.querySelector("#sfxExplodeBtn");
+    explodeBtn.textContent = exploded ? (pl ? "🧲 Złóż razem" : "🧲 Glue Hit") : (pl ? "⫶ Rozsuń warstwy" : "⫶ Explode View");
+    explodeBtn.classList.toggle("is-explode", exploded);
+
+    const breedBtn = hudEl.querySelector("#sfxBreedBtn");
+    breedBtn.textContent = pl ? "🧬 Krzyżuj" : "🧬 Crossbreed";
+
+    const hintEl = hudEl.querySelector("#sfxDisHint");
+    if (hintEl) {
+      hintEl.textContent = pl
+        ? "Przeciągnij w czasie · klik = solo · ‹ › źródło"
+        : "Drag in time · click = solo · ‹ › swap source";
+    }
+
     const slotTitles = {
       transient: pl ? "1. ATAK" : "1. ATTACK",
       body:      pl ? "2. ŚRODEK" : "2. BODY",
       tail:      pl ? "3. OGON" : "3. TAIL",
     };
-    for (const [key, obj] of Object.entries(padEls)) {
+    for (const [key, obj] of Object.entries(laneEls)) {
       const muted = !!preset.layers.slotMuted[key];
-      const info = layersEngine?.getSlotInfo(catId, key);
-      obj.titleEl.textContent = slotTitles[key];
-      obj.subEl.textContent = info?.custom ? info.name : (pl ? names[key][1] : names[key][0]);
-      obj.hintEl.textContent = muted ? (pl ? "wyciszona" : "muted") : (pl ? "klik = solo" : "click = solo");
-      obj.el.classList.toggle("is-off", muted);
+      const srcCat = preset.layers.slotSource?.[key] || cat.id;
+      const info = layersEngine?.getSlotInfo(cat.id, key, srcCat);
+      const srcLabels = LAYER_LABELS[srcCat] || LAYER_LABELS.explosion;
+      obj.lblEl.textContent = slotTitles[key];
+      obj.srcNameEl.textContent = info?.custom
+        ? info.name
+        : (srcCat === cat.id ? (pl ? srcLabels[key][1] : srcLabels[key][0]) : `${catName(srcCat)}·${pl ? srcLabels[key][1] : srcLabels[key][0]}`);
+      obj.lane.classList.toggle("is-off", muted);
+      positionCap(key);
     }
-    updatePadWaveforms();
+    updateDissectorWaveforms();
 
     if (tuneBtn && tuneBody) {
       tuneBtn.textContent = tuneOpen ? (pl ? "Strój dźwięk ▴" : "Tune Sound ▴") : (pl ? "Strój dźwięk ▾" : "Tune Sound ▾");
@@ -777,10 +1141,10 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       <div class="sfx-unlock-box">
         <h3>${isShortTour
           ? (pl ? "▶ Start: Tani vs Dobry SFX" : "▶ Start: Cheap vs Good SFX")
-          : (pl ? "🔊 Kliknij, by wejść na scenę Foley" : "🔊 Tap to Enter the Foley Stage")}</h3>
+          : (pl ? "🔊 Wejdź na scenę Foley" : "🔊 Enter the Foley Sandbox")}</h3>
         <p>${isShortTour
-          ? (pl ? "15-sekundowe porównanie: synteza 8-bit kontra 3 warstwy i pogłos jaskini." : "15-second tour: 8-bit synth vs 3 acoustic layers + real cavern reverb.")
-          : (pl ? "Klikaj obiekty na scenie, rozkładaj dźwięki na 3 warstwy i zmieniaj pokoje akustyczne." : "Click physical props on stage, peel sounds into 3 layers, and switch acoustic rooms.")}</p>
+          ? (pl ? "15-sekundowe porównanie: 8-bit kontra 3 warstwy, rozsuwanie w czasie i krzyżowanie." : "15-second tour: 8-bit synth vs 3 layers, time-exploded anatomy & 512 hybrid combos.")
+          : (pl ? "Klikaj i ładuj obiekty, przeciągaj je w przestrzeni stereo, rozsuwaj warstwy w czasie i krzyżuj 512 kombinacji." : "Tap, hold to charge, swipe, drag in 2D stereo space, pull layers apart in time, and crossbreed 512 combos.")}</p>
         <span class="sfx-unlock-cta">${pl ? "Włącz dźwięk ▶" : "Start ▶"}</span>
       </div>
     `;
@@ -799,23 +1163,105 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     updateUnlockUi();
   });
 
-  // Direct stage click -> poke the hero prop (or click Left / Right in Split Compare!)
+  // ---- Physical Stage Gesture Controller (Tap / Combo / Hold-to-Charge / Swipe-to-Slash / Drag-in-Space) ----
+  const IGNORE_SEL = "#card, header, footer, #splitHit, #catalogModal, #siteMenu, .sfx-unlock, .sfx-top-bar, .sfx-room-dock, .sfx-dissector, #askBtn, .ask, button, input, a";
+
   window.addEventListener("pointerdown", (ev) => {
     if (!visible || !unlockEl.hidden) return;
     if (ev.button !== 0 && ev.pointerType === "mouse") return;
-    const t = ev.target;
-    if (t && t.closest && t.closest("#card, header, footer, #splitHit, #catalogModal, #siteMenu, .sfx-unlock, .sfx-top-bar, .sfx-room-dock, .sfx-pad-dock, #askBtn, .ask-root, button, input, a")) {
-      return;
+    if (ev.target?.closest?.(IGNORE_SEL)) return;
+
+    ensureAudioGraph();
+    ptrDown = true;
+    ptrId = ev.pointerId;
+    ptrStartX = ptrLastX = ev.clientX;
+    ptrStartY = ptrLastY = ev.clientY;
+    ptrDownTime = performance.now();
+    ptrMaxSpeed = 0;
+    ptrMovedDist = 0;
+    chargeActive = false;
+    chargeVal = 0;
+    gestureTrail.length = 0;
+    gestureTrail.push({ x: ev.clientX, y: ev.clientY, age: 0 });
+  });
+
+  window.addEventListener("pointermove", (ev) => {
+    if (!ptrDown || ev.pointerId !== ptrId) return;
+    const dx = ev.clientX - ptrLastX;
+    const dy = ev.clientY - ptrLastY;
+    const step = Math.hypot(dx, dy);
+    ptrMovedDist += step;
+    ptrLastX = ev.clientX;
+    ptrLastY = ev.clientY;
+    const speed = step * 60;
+    if (speed > ptrMaxSpeed) ptrMaxSpeed = speed;
+
+    if (ptrMovedDist > 10) {
+      gestureTrail.push({ x: ev.clientX, y: ev.clientY, age: 0 });
+      if (gestureTrail.length > 26) gestureTrail.shift();
+      // Live spatial sculpting in non-split Layers mode!
+      if (!lastSplitRef.enabled && mode === "layers") {
+        const sp = screenToSpatial(ev.clientX, ev.clientY);
+        preset.layers.pan = sp.pan;
+        preset.layers.distance = sp.distance;
+        if (chargeActive && layersEngine) layersEngine.updateChargeHum(chargeVal, sp.pan);
+      }
     }
-    const x = ev.clientX;
-    const y = ev.clientY;
+  });
+
+  function finishPointerGesture(ev) {
+    if (!ptrDown || (ev && ev.pointerId !== ptrId)) return;
+    ptrDown = false;
+    ptrId = null;
+    if (chargeActive) layersEngine?.stopChargeHum?.();
+
+    const heldSec = (performance.now() - ptrDownTime) / 1000;
+    const endX = ev?.clientX ?? ptrLastX;
+    const endY = ev?.clientY ?? ptrLastY;
+
     if (lastSplitRef.enabled) {
       const splitX = cssW * lastSplitRef.pos;
-      if (x < splitX) triggerRetro(x, y);
-      else triggerLayers(x, y);
+      const energy = clamp(0.35 + chargeVal * 0.65, 0.35, 1.0);
+      if (endX < splitX) triggerRetro(endX, endY, energy, !chargeActive && ptrMovedDist < 14);
+      else triggerLayers(endX, endY, null, { energy, pan: 0, distance: 0.15, useCombo: !chargeActive && ptrMovedDist < 14 });
+    } else if (mode === "retro") {
+      const energy = clamp(0.35 + chargeVal * 0.65 + (ptrMaxSpeed > 500 ? 0.3 : 0), 0.35, 1.0);
+      triggerRetro(endX, endY, energy, !chargeActive && ptrMovedDist < 18);
     } else {
-      triggerCurrent(x, y);
+      // Layers Living Sandbox: Swipe, Overcharged Release, Spatial Drag, or Rapid Combo Tap!
+      const isSwipe = ptrMaxSpeed > 520 && ptrMovedDist > 55;
+      const sp = screenToSpatial(endX, endY);
+      if (ptrMovedDist > 16) {
+        preset.layers.pan = sp.pan;
+        preset.layers.distance = sp.distance;
+        syncAllUi();
+      }
+      const energy = chargeActive
+        ? clamp(0.55 + chargeVal * 0.45, 0.55, 1.0)
+        : (isSwipe ? clamp(0.45 + (ptrMaxSpeed - 520) / 1600, 0.45, 1.0) : 0.35);
+      const useCombo = !chargeActive && !isSwipe && ptrMovedDist < 18;
+      const { x0, w } = getStageBounds();
+      const anchor = getPropAnchor(x0, w);
+      triggerLayers(isSwipe ? endX : anchor.px, isSwipe ? endY : anchor.py, null, {
+        energy,
+        pan: preset.layers.pan,
+        distance: preset.layers.distance,
+        useCombo,
+      });
     }
+    chargeActive = false;
+    chargeVal = 0;
+  }
+
+  window.addEventListener("pointerup", finishPointerGesture);
+  window.addEventListener("pointercancel", finishPointerGesture);
+
+  // Double-click open stage resets spatial anchor cleanly back to center
+  window.addEventListener("dblclick", (ev) => {
+    if (!visible || ev.target?.closest?.(IGNORE_SEL)) return;
+    preset.layers.pan = 0;
+    preset.layers.distance = 0.18;
+    syncAllUi();
   });
 
   function resizeOverlay() {
@@ -849,7 +1295,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     const splitPos = clamp(splitState?.pos ?? 0.5, 0.16, 0.84);
     lastSplitRef = { enabled: splitOn, pos: splitPos };
     const { x0: stageX0, w: stageW } = getStageBounds();
-    const propScale = clamp(Math.min(stageW, cssH) / 480, 0.72, 1.28);
+    const propScale = clamp(Math.min(stageW, cssH) / 480, 0.72, 1.24);
 
     if (splitOn) {
       const sx = cssW * splitPos;
@@ -862,11 +1308,11 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       const waveY = cssH * 0.67;
       const splitScale = clamp(Math.min(Math.min(leftVisW, rightVisW), cssH) / 380, 0.68, 1.15);
 
-      // LEFT: 8-BIT RETRO (fills 0..sx seamlessly so zero seam behind #card)
+      // LEFT: 8-BIT RETRO
       ctx2d.save();
       ctx2d.beginPath(); ctx2d.rect(0, 0, sx, cssH); ctx2d.clip();
       drawRoomBackdrop(ctx2d, 0, sx, cssH, "retro", "#fbbf24", retroPulse, true, time, leftCx);
-      drawHeroProp(ctx2d, cat.id, leftCx, propY, splitScale, retroPulse, time, true, "#fbbf24");
+      drawHeroProp(ctx2d, cat.id, leftCx, propY, splitScale, retroPulse, time, true, "#fbbf24", 0);
       drawSubtleWaveRibbon(ctx2d, leftCx, waveY, Math.min(leftVisW - 36, 300), 42, retroWaveBuf, retroHoldWave, retroHoldAlpha, "#fbbf24", true);
       ctx2d.textAlign = "center";
       ctx2d.font = "800 12px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -878,7 +1324,8 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       ctx2d.save();
       ctx2d.beginPath(); ctx2d.rect(sx, 0, cssW - sx, cssH); ctx2d.clip();
       drawRoomBackdrop(ctx2d, sx, cssW - sx, cssH, preset.layers.ir, cat.accent, layersPulse, false, time, rightCx);
-      drawHeroProp(ctx2d, cat.id, rightCx, propY, splitScale, layersPulse, time, false, cat.accent);
+      drawAcousticReflections(ctx2d, echoes);
+      drawHeroProp(ctx2d, cat.id, rightCx, propY, splitScale, layersPulse, time, false, cat.accent, 0);
       drawSubtleWaveRibbon(ctx2d, rightCx, waveY, Math.min(rightVisW - 36, 300), 48, layersWaveBuf, layersHoldWave, layersHoldAlpha, cat.accent, false);
       ctx2d.textAlign = "center";
       ctx2d.font = "800 12px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -887,36 +1334,47 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       ctx2d.restore();
     } else {
       const isRetro = mode === "retro";
-      const cx = stageX0 + stageW * 0.5;
       const isMobile = cssW <= 780;
-      const propY = isMobile ? cssH * 0.34 : cssH * 0.40;
-      const waveY = isMobile ? cssH * 0.52 : (isRetro ? cssH * 0.66 : cssH * 0.61);
+      const anchor = getPropAnchor(stageX0, stageW);
+      const px = isRetro ? anchor.baseCx : anchor.px;
+      const py = isRetro ? anchor.baseCy : anchor.py;
+      const depthScale = isRetro ? 1.0 : (1.06 - (preset.layers.distance ?? 0.18) * 0.26);
+      const effScale = propScale * (isMobile ? 0.80 : 0.96) * depthScale;
+      const floorY = isMobile ? cssH * 0.48 : cssH * 0.56;
+      const waveY = isMobile ? cssH * 0.50 : (isRetro ? cssH * 0.65 : cssH * 0.575);
 
-      drawRoomBackdrop(ctx2d, 0, cssW, cssH, isRetro ? "retro" : preset.layers.ir, isRetro ? "#fbbf24" : cat.accent, isRetro ? retroPulse : layersPulse, isRetro, time, cx);
-      drawHeroProp(ctx2d, cat.id, cx, propY, propScale * (isMobile ? 0.85 : 1), isRetro ? retroPulse : layersPulse, time, isRetro, cat.accent);
+      drawRoomBackdrop(ctx2d, 0, cssW, cssH, isRetro ? "retro" : preset.layers.ir, isRetro ? "#fbbf24" : cat.accent, isRetro ? retroPulse : layersPulse, isRetro, time, anchor.baseCx);
+      drawSpatialFloor(ctx2d, stageX0, stageW, floorY, px, py, preset.layers.pan || 0, preset.layers.distance ?? 0.18, cat.accent, isRetro);
+      drawAcousticReflections(ctx2d, echoes);
+      drawChargeAura(ctx2d, px, py, effScale, chargeVal, isRetro ? "#fbbf24" : cat.accent, time);
+      drawHeroProp(ctx2d, cat.id, px, py, effScale, isRetro ? retroPulse : layersPulse, time, isRetro, cat.accent, chargeVal);
       drawSubtleWaveRibbon(
-        ctx2d, cx, waveY, Math.min(stageW - 60, 440), isRetro ? 42 : 48,
+        ctx2d, anchor.baseCx, waveY, Math.min(stageW - 60, 420), isRetro ? 40 : 44,
         isRetro ? retroWaveBuf : layersWaveBuf,
         isRetro ? retroHoldWave : layersHoldWave,
         isRetro ? retroHoldAlpha : layersHoldAlpha,
         isRetro ? "#fbbf24" : cat.accent,
         isRetro
       );
+      drawComboBadge(ctx2d, px, py - 84 * effScale, comboCount, comboTimer, lastComboCents, isRetro ? "#fbbf24" : cat.accent);
 
-      // Single inviting tactile action prompt right under the prop!
+      // Single inviting tactile gesture hint beneath the prop
       const verb = ACTION_VERBS[cat.id] || ACTION_VERBS.explosion;
       ctx2d.save();
       ctx2d.textAlign = "center";
-      ctx2d.font = "700 12.5px system-ui, -apple-system, sans-serif";
-      ctx2d.fillStyle = "rgba(226, 232, 240, 0.74)";
-      ctx2d.fillText(pl ? verb.pl : verb.en, cx, propY + 84 * propScale * (isMobile ? 0.85 : 1));
+      ctx2d.font = "700 11.5px system-ui, -apple-system, sans-serif";
+      ctx2d.fillStyle = "rgba(226, 232, 240, 0.72)";
+      ctx2d.fillText(pl ? verb.pl : verb.en, anchor.baseCx, floorY - 22);
       if (!isRetro && lastWanderInfo) {
-        ctx2d.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx2d.fillStyle = "rgba(148, 163, 184, 0.72)";
-        ctx2d.fillText(lastWanderInfo, cx, waveY + 30);
+        ctx2d.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx2d.fillStyle = "rgba(148, 163, 184, 0.68)";
+        ctx2d.fillText(lastWanderInfo, anchor.baseCx, waveY + 26);
       }
       ctx2d.restore();
     }
+
+    // Gesture swipe slash trail
+    drawGestureOverlay(ctx2d, gestureTrail, mode === "retro" ? "#fbbf24" : cat.accent);
 
     // Ripples & particles
     for (const rp of ripples) {
@@ -965,41 +1423,54 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
       category: SFX_CATEGORIES[catIdx].id,
       audioReady,
       tuneOpen,
+      crossbred: isCrossbred(preset.layers, SFX_CATEGORIES[catIdx].id),
+      exploded: isExplodedOffsets(preset.layers),
       retro: { ...preset.retro },
       layers: { ...preset.layers },
       split: { ...lastSplitRef },
       tourActive,
+      comboCount,
     });
   }
 
   return {
     id: "sfxgen",
-    backend: "webaudio",
     usesExternalCanvas: true,
-    disableDblClickReset: true,
-    defaultCamera: { yaw: 0, pitch: 0, dist: 5, minDist: 2, maxDist: 10, minPitch: -1, maxPitch: 1, lookY: 0, fovDeg: 45, autoOrbitSpeed: 0 },
+    defaultCamera: { yaw: 0, pitch: 0.2, dist: 5.0, target: [0, 0, 0], autoOrbitSpeed: 0 },
 
     setVisible(v) {
       visible = !!v;
       ov.style.display = visible ? "block" : "none";
       document.body.classList.toggle("is-sfxgen", visible);
-      hudEl.hidden = !visible;
-      audio?.setLessonMode?.(visible);
       if (visible) {
         buildHudAndDrawer();
-        resizeOverlay();
+        syncAllUi();
+        updateUnlockUi();
+      } else {
+        if (hudEl) hudEl.hidden = true;
+        if (tuneWrap) tuneWrap.hidden = true;
+        unlockEl.hidden = true;
+        layersEngine?.stopChargeHum?.();
       }
-      if (tuneWrap) tuneWrap.hidden = !visible;
-      syncAllUi();
-      updateUnlockUi();
     },
 
-    enterStep(idx) {
-      catIdx = clamp(idx, 0, SFX_CATEGORIES.length - 1);
-      preset = clonePreset(catIdx);
-      layersEngine?.preloadCategory(SFX_CATEGORIES[catIdx].id).then(() => updatePadWaveforms());
-      syncAllUi();
-      if (visible && audioReady) triggerCurrent();
+    enterStep(st) {
+      const idx = typeof st === "number" ? st : (st?.stage ?? 3);
+      const next = clamp(Math.round(idx), 0, SFX_CATEGORIES.length - 1);
+      if (next !== catIdx) {
+        catIdx = next;
+        preset = clonePreset(catIdx);
+        comboCount = 0;
+        if (layersEngine) {
+          layersEngine.preloadCategory(SFX_CATEGORIES[catIdx].id).then(() => updateDissectorWaveforms());
+          layersEngine.loadIr(preset.layers.ir);
+        }
+        syncAllUi();
+        if (audioReady && visible && !tourActive) triggerCurrent();
+      } else {
+        layersEngine?.preloadCategory(SFX_CATEGORIES[catIdx].id).then(() => updateDissectorWaveforms());
+        syncAllUi();
+      }
     },
 
     applyUrlParams(p) {
@@ -1015,6 +1486,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
     getUrlParams() {
       const out = { mode };
       if (isShortTour) out.short = "1";
+      const catId = SFX_CATEGORIES[catIdx].id;
       if (mode === "retro") {
         out.w = preset.retro.wave;
         out.p = Math.round(preset.retro.pitch);
@@ -1025,12 +1497,21 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         out.ir = preset.layers.ir;
         out.rv = preset.layers.reverb.toFixed(2);
         out.sat = preset.layers.saturation.toFixed(2);
+        const s = preset.layers.slotSource || {};
+        if (s.transient && s.transient !== catId) out.at = s.transient;
+        if (s.body && s.body !== catId) out.bd = s.body;
+        if (s.tail && s.tail !== catId) out.tl = s.tail;
+        const off = preset.layers.slotOffsetMs || DEFAULT_SLOT_OFFSETS_MS;
+        if (off.transient !== 0 || off.body !== 14 || off.tail !== 48) {
+          out.to = `${Math.round(off.transient)},${Math.round(off.body)},${Math.round(off.tail)}`;
+        }
       }
       return out;
     },
 
     getTechBadge() {
-      return mode === "retro" ? "8-BIT CHIP SYNTH" : "3-LAYER FOLEY + ROOM IR";
+      if (mode === "retro") return "8-BIT CHIP SYNTH";
+      return isCrossbred(preset.layers, SFX_CATEGORIES[catIdx].id) ? "512-COMBO HYBRID FOLEY" : "3-LAYER FOLEY + ROOM IR";
     },
 
     getSplitLabels(_st, l) {
@@ -1039,47 +1520,111 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         : { left: "8-BIT · Cheap synth", right: "3 LAYERS + ROOM" };
     },
 
-    triggerAction() { triggerCurrent(); },
     isActionActive() { return false; },
-    onReset() { preset = clonePreset(catIdx); syncAllUi(); },
+    triggerAction() { triggerCurrent(); },
+    onReset() {
+      preset = clonePreset(catIdx);
+      comboCount = 0;
+      layersEngine?.loadIr(preset.layers.ir);
+      syncUrlSafe();
+      syncAllUi();
+    },
     resize() { resizeOverlay(); },
 
     update(dt, paused, _st, splitState) {
-      if (paused) return;
-      time += dt;
-      retroPulse = Math.max(0, retroPulse - dt * 2.2);
-      layersPulse = Math.max(0, layersPulse - dt * 1.5);
-      slotFlashes.transient = Math.max(0, slotFlashes.transient - dt * 3.0);
-      slotFlashes.body = Math.max(0, slotFlashes.body - dt * 1.9);
-      slotFlashes.tail = Math.max(0, slotFlashes.tail - dt * 1.1);
-      if (activeCaptionTimer > 0) activeCaptionTimer = Math.max(0, activeCaptionTimer - dt);
+      if (!visible || paused) return;
+      const d = Math.min(0.05, dt || 0.016);
+      time += d;
+      retroPulse = Math.max(0, retroPulse - d * 2.5);
+      layersPulse = Math.max(0, layersPulse - d * 2.0);
+      if (comboTimer > 0) {
+        comboTimer = Math.max(0, comboTimer - d);
+        if (comboTimer === 0) comboCount = 0;
+      }
+
+      // Hold-to-charge progression while pointer stays down > 160 ms
+      if (ptrDown && ptrMovedDist < 28) {
+        const held = (performance.now() - ptrDownTime) / 1000;
+        if (held > 0.16) {
+          if (!chargeActive) {
+            chargeActive = true;
+            if (mode === "layers" && layersEngine) layersEngine.startChargeHum(preset.layers.pan || 0);
+          }
+          chargeVal = clamp((held - 0.16) / 0.85, 0, 1);
+          if (mode === "layers" && layersEngine) layersEngine.updateChargeHum(chargeVal, preset.layers.pan || 0);
+        }
+      }
+
+      // Live Magnetic Sound Dissector playhead beam + scheduled layer flash illumination
+      const phEl = hudEl.querySelector("#sfxPlayhead");
+      if (playheadActive) {
+        playheadElapsedMs += d * 1000;
+        for (let i = scheduledFlashes.length - 1; i >= 0; i--) {
+          if (playheadElapsedMs >= scheduledFlashes[i].ms) {
+            slotFlashes[scheduledFlashes[i].slot] = 1.0;
+            scheduledFlashes.splice(i, 1);
+          }
+        }
+        const lanesWrap = hudEl.querySelector("#sfxLanesWrap");
+        const firstRail = laneEls.transient?.rail;
+        if (phEl && lanesWrap && firstRail) {
+          const wrapRect = lanesWrap.getBoundingClientRect();
+          const railRect = firstRail.getBoundingClientRect();
+          const frac = clamp(playheadElapsedMs / Math.max(260, playheadTotalMs), 0, 1);
+          phEl.style.left = `${Math.round((railRect.left - wrapRect.left) + frac * railRect.width)}px`;
+          phEl.classList.add("is-live");
+        }
+        if (playheadElapsedMs >= playheadTotalMs) {
+          playheadActive = false;
+          if (phEl) phEl.classList.remove("is-live");
+        }
+      }
+
+      for (const k of ["transient", "body", "tail"]) {
+        slotFlashes[k] = Math.max(0, slotFlashes[k] - d * 3.4);
+        if (laneEls[k]?.cap) laneEls[k].cap.classList.toggle("is-flash", slotFlashes[k] > 0.25);
+      }
+
+      if (activeCaptionTimer > 0) activeCaptionTimer = Math.max(0, activeCaptionTimer - d);
+
+      for (let i = gestureTrail.length - 1; i >= 0; i--) {
+        gestureTrail[i].age += d;
+        if (gestureTrail[i].age > 0.36) gestureTrail.splice(i, 1);
+      }
+
+      for (let i = echoes.length - 1; i >= 0; i--) {
+        echoes[i].t += d;
+        if (echoes[i].t >= echoes[i].dur) echoes.splice(i, 1);
+      }
 
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
-        p.life += dt;
-        if (p.life >= p.maxLife) { particles.splice(i, 1); continue; }
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
+        p.life += d;
+        p.x += p.vx * d;
+        p.y += p.vy * d;
         p.vx *= 0.96;
-        p.vy = p.vy * 0.96 + (p.pixel ? 0 : 150 * dt);
+        p.vy = p.vy * 0.96 + (p.pixel ? 0 : 120 * d);
+        if (p.life >= p.maxLife) particles.splice(i, 1);
       }
       for (let i = ripples.length - 1; i >= 0; i--) {
-        ripples[i].t += dt;
+        ripples[i].t += d;
         if (ripples[i].t >= ripples[i].dur) ripples.splice(i, 1);
       }
 
       if (tourActive) {
-        tourT += dt;
+        tourT += d;
         while (tourNextCueIdx < TOUR_CUES.length && tourT >= TOUR_CUES[tourNextCueIdx].t) {
           const cue = TOUR_CUES[tourNextCueIdx++];
-          catIdx = cue.cat;
-          preset = clonePreset(catIdx);
+          if (cue.cat !== catIdx) {
+            catIdx = cue.cat;
+            preset = clonePreset(catIdx);
+            window.FXLAB?.setStep?.(catIdx);
+          }
           activeCaption = lang === "pl" ? cue.pl : cue.en;
-          activeCaptionTimer = 2.6;
+          activeCaptionTimer = 1.9;
           if (cue.action === "retro") {
             mode = "retro";
             window.FXLAB?.setSplit?.(false);
-            if (cue.random) preset.retro = randomizeRetro(SFX_CATEGORIES[catIdx].id);
             syncAllUi();
             triggerRetro();
           } else if (cue.action === "layers") {
@@ -1087,11 +1632,26 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
             window.FXLAB?.setSplit?.(false);
             syncAllUi();
             triggerLayers();
-          } else if (cue.action === "splitR") {
+          } else if (cue.action === "explode") {
+            mode = "layers";
+            preset.layers.slotOffsetMs = { ...EXPLODED_SLOT_OFFSETS_MS };
+            syncAllUi();
+            triggerLayers();
+          } else if (cue.action === "glue") {
+            mode = "layers";
+            preset.layers.slotOffsetMs = { ...DEFAULT_SLOT_OFFSETS_MS };
+            syncAllUi();
+            triggerLayers(null, null, null, { energy: 0.9 });
+          } else if (cue.action === "breed") {
+            mode = "layers";
+            preset.layers = crossbreedLayers(preset.layers);
+            syncAllUi();
+            triggerLayers();
+          } else if (cue.action === "splitL") {
             window.FXLAB?.setSplit?.(true, 0.5);
             syncAllUi();
             triggerRetro();
-          } else if (cue.action === "splitL") {
+          } else if (cue.action === "splitR") {
             window.FXLAB?.setSplit?.(true, 0.5);
             syncAllUi();
             triggerLayers();
@@ -1099,6 +1659,7 @@ export async function createSfxgenEffect(gl, { canvas, params, audio } = {}) {
         }
         if (tourT >= 15.6) { tourT = 0; tourNextCueIdx = 0; }
       }
+
       if (splitState) {
         const changed = !!splitState.enabled !== lastSplitRef.enabled;
         lastSplitRef = { enabled: !!splitState.enabled, pos: splitState.pos };

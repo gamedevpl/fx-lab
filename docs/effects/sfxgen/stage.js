@@ -136,18 +136,20 @@ export function drawRoomBackdrop(ctx, x0, w, h, irId, accentHex, pulse, isRetro,
 }
 
 // 2. Handcrafted Interactive Physical Hero Prop (8 distinct toys, both Lush Foley & 8-Bit Pixel!)
-export function drawHeroProp(ctx, catId, cx, cy, scale, pulse, time, isRetro, accentHex) {
+export function drawHeroProp(ctx, catId, cx, cy, scale, pulse, time, isRetro, accentHex, charge01 = 0) {
   ctx.save();
-  // Subtle micro screen-shake on big hits
-  const shake = (catId === "explosion" || catId === "hit") ? pulse * pulse * 7 : pulse * 2.5;
-  const sx = (Math.sin(time * 74) * shake);
-  const sy = (Math.cos(time * 88) * shake);
+  // Subtle micro screen-shake on big hits OR rapid tremble at high charge
+  const shake = ((catId === "explosion" || catId === "hit") ? pulse * pulse * 7 : pulse * 2.5) + charge01 * charge01 * 5.5;
+  const sx = (Math.sin(time * (74 + charge01 * 40)) * shake);
+  const sy = (Math.cos(time * (88 + charge01 * 44)) * shake);
   ctx.translate(cx + sx, cy + sy);
 
-  // Squash-and-stretch spring bounce on trigger
+  // Squash-and-stretch spring bounce on trigger + elastic compression while charging!
   const bounce = Math.sin(pulse * Math.PI * 2.5) * pulse;
-  const scaleX = scale * (1 + bounce * 0.20);
-  const scaleY = scale * (1 - bounce * 0.16);
+  const chargeSquashX = 1 + charge01 * 0.14;
+  const chargeSquashY = 1 - charge01 * 0.16;
+  const scaleX = scale * (1 + bounce * 0.20) * chargeSquashX;
+  const scaleY = scale * (1 - bounce * 0.16) * chargeSquashY;
   ctx.scale(scaleX, scaleY);
 
   if (isRetro) {
@@ -470,5 +472,188 @@ export function drawSubtleWaveRibbon(ctx, cx, y, width, height, waveData, holdWa
     else ctx.lineTo(px, py);
   }
   ctx.stroke();
+  ctx.restore();
+}
+
+// 4. Perspective 2D Acoustic Floor & Spatial Listener Tether (L/R stereo pan + Close/Far depth!)
+export function drawSpatialFloor(ctx, stageX0, stageW, floorY, propX, propY, pan, distance, accentHex, isRetro) {
+  if (isRetro) return;
+  const cx = stageX0 + stageW * 0.5;
+  const [r, g, b] = hexToRgb(accentHex);
+  ctx.save();
+
+  // Perspective sonar depth rings around listener position
+  for (let k = 1; k <= 3; k++) {
+    const rx = Math.min(stageW * 0.44, 110 + k * 78);
+    const ry = 18 + k * 14;
+    ctx.strokeStyle = `rgba(${r},${g},${b},${(0.11 - k * 0.024).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(cx, floorY, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Subtle L / C / R stereo horizon ticks
+  const span = Math.min(stageW * 0.40, 240);
+  ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+  ctx.textAlign = "center";
+  ctx.fillText("L", cx - span, floorY + 4);
+  ctx.fillText("R", cx + span, floorY + 4);
+
+  // Live glowing tether from listener center to current spatial prop anchor
+  const moved = Math.abs(pan) > 0.06 || Math.abs(distance - 0.18) > 0.08;
+  if (moved) {
+    const grd = ctx.createLinearGradient(cx, floorY, propX, propY);
+    grd.addColorStop(0, `rgba(${r},${g},${b},0.10)`);
+    grd.addColorStop(1, `rgba(${r},${g},${b},0.55)`);
+    ctx.strokeStyle = grd;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(cx, floorY);
+    ctx.lineTo(propX, propY + 34);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Crisp spatial telemetry pill directly under the prop shadow
+    const panStr = Math.abs(pan) < 0.05 ? "C" : (pan < 0 ? `L ${Math.round(-pan * 100)}%` : `R ${Math.round(pan * 100)}%`);
+    const distM = (1.2 + distance * 14.8).toFixed(1);
+    ctx.font = "700 9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.fillStyle = `rgba(${r},${g},${b},0.90)`;
+    ctx.fillText(`${panStr} · ${distM}m`, propX, floorY + 2);
+  }
+  ctx.restore();
+}
+
+// 5. Hold-to-Charge Energy Aura & Radial Gauge around the prop
+export function drawChargeAura(ctx, cx, cy, scale, charge01, accentHex, time) {
+  if (charge01 <= 0.01) return;
+  const [r, g, b] = hexToRgb(accentHex);
+  const rad = (76 - charge01 * 14) * scale;
+  ctx.save();
+
+  // Pulsing radial core glow
+  const glow = ctx.createRadialGradient(cx, cy, 8, cx, cy, rad * 1.45);
+  glow.addColorStop(0, `rgba(${r},${g},${b},${(0.16 + charge01 * 0.36).toFixed(2)})`);
+  glow.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rad * 1.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Track ring
+  ctx.strokeStyle = "rgba(255,255,255,0.14)";
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Active charge arc
+  ctx.strokeStyle = charge01 > 0.85 ? "#fff3dc" : accentHex;
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = "round";
+  ctx.shadowColor = accentHex;
+  ctx.shadowBlur = 14;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rad, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * charge01);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Crackling energy orbiting sparks
+  const sparkCount = 4 + Math.floor(charge01 * 8);
+  for (let i = 0; i < sparkCount; i++) {
+    const ang = time * (4 + charge01 * 8) + (i / sparkCount) * Math.PI * 2;
+    const rr = rad + Math.sin(time * 24 + i * 3.1) * (4 + charge01 * 8);
+    const sx = cx + Math.cos(ang) * rr;
+    const sy = cy + Math.sin(ang) * rr;
+    ctx.fillStyle = i % 2 === 0 ? "#ffffff" : accentHex;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1.8 + charge01 * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp charge % label
+  ctx.font = "800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.fillText(`CHARGE ${Math.round(charge01 * 100)}%`, cx, cy - rad - 10);
+  ctx.restore();
+}
+
+// 6. Luminous Katana / Swipe Trail & Slingshot Vector
+export function drawGestureOverlay(ctx, trail, accentHex) {
+  if (!trail || trail.length < 2) return;
+  const [r, g, b] = hexToRgb(accentHex);
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (let i = 1; i < trail.length; i++) {
+    const p0 = trail[i - 1];
+    const p1 = trail[i];
+    const alpha = clamp(1 - p1.age / 0.34, 0, 1);
+    if (alpha <= 0.01) continue;
+    const frac = i / trail.length;
+    ctx.strokeStyle = `rgba(${r},${g},${b},${(alpha * 0.72).toFixed(2)})`;
+    ctx.lineWidth = (2 + frac * 11) * alpha;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255,255,255,${(alpha * 0.85).toFixed(2)})`;
+    ctx.lineWidth = (1 + frac * 3.5) * alpha;
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 7. Animated Acoustic Wall Reflections (makes Small Room / Hall / Cave visibly bounce!)
+export function drawAcousticReflections(ctx, echoes) {
+  if (!echoes || !echoes.length) return;
+  ctx.save();
+  for (const ec of echoes) {
+    const u = clamp(ec.t / ec.dur, 0, 1);
+    if (u <= 0 || u >= 1) continue;
+    const alpha = Math.sin(u * Math.PI) * ec.strength;
+    const rad = ec.startR + u * (ec.endR - ec.startR);
+    ctx.globalAlpha = clamp(alpha, 0, 0.8);
+    ctx.strokeStyle = ec.color;
+    ctx.lineWidth = ec.lw || 1.6;
+    ctx.setLineDash(ec.dashed ? [6, 8] : []);
+    ctx.beginPath();
+    ctx.arc(ec.x, ec.y, Math.max(4, rad), ec.a0, ec.a1);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+// 8. Floating Musical Combo Streak Pill (×2, ×3, ×4...)
+export function drawComboBadge(ctx, cx, y, comboCount, comboTimer, pitchCents, accentHex) {
+  if (comboCount < 2 || comboTimer <= 0) return;
+  const alpha = clamp(comboTimer / 0.35, 0, 1);
+  const pop = 1 + Math.min(0.28, (comboTimer > 0.9 ? (comboTimer - 0.9) * 1.4 : 0));
+  ctx.save();
+  ctx.translate(cx, y - (1 - alpha) * 14);
+  ctx.scale(pop, pop);
+  ctx.globalAlpha = alpha;
+  const text = `COMBO ×${comboCount}  +${pitchCents}¢`;
+  ctx.font = "900 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+  const tw = ctx.measureText(text).width + 20;
+  ctx.fillStyle = "rgba(12, 16, 30, 0.90)";
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.roundRect(-tw * 0.5, -13, tw, 24, 12);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 0, -1);
   ctx.restore();
 }
