@@ -33,6 +33,7 @@ export function createRotoscopeEffect(gl) {
   const renderer = createRotoscopeRenderer();
 
   let simTime = 0;
+  let traceClock = 0;
   let jumpClock = 0;
   let showCurves = true;
   let onionOnly = true;
@@ -53,10 +54,12 @@ export function createRotoscopeEffect(gl) {
       minDist: 5, maxDist: 5, minPitch: 0, maxPitch: 0, autoOrbitSpeed: 0,
     },
     enterStep(stepIdx) {
+      if (stepIdx === 1) traceClock = 0;
       if (stepIdx === 3) jumpClock = 0;
     },
     onReset() {
       simTime = 0;
+      traceClock = 0;
       jumpClock = 0;
       showCurves = true;
       onionOnly = true;
@@ -81,7 +84,7 @@ export function createRotoscopeEffect(gl) {
     getTechBadge(stepIdx) {
       return [
         "1989 · LONG EXPOSURE SPLIT",
-        "1989 · REF → CONTOUR → 46px",
+        slowMo ? "1989 · LIVE ROTOSCOPE (0.35×)" : "1989 · LIVE VIDEO → 46px",
         onionOnly ? "1989 · 8-FRAME ONION SKIN" : "1989 · 8-FRAME LONG EXPOSURE",
         slowMo ? "1989 · 11-FRAME JUMP (0.35×)" : "1989 · 11-FRAME RUNNING JUMP",
       ][stepIdx] || "CANVAS2D + WEBGL2";
@@ -93,6 +96,7 @@ export function createRotoscopeEffect(gl) {
       if (paused) return;
       const mult = slowMo ? 0.35 : 1.0;
       simTime += dt * mult;
+      traceClock += dt * mult;
       jumpClock += dt * mult;
     },
     render(w, h, step, split) {
@@ -133,6 +137,7 @@ export function createRotoscopeEffect(gl) {
       renderer.render(ctx2d, w, h, {
         mode,
         time: simTime,
+        tracePhase: (traceClock % 7.2) / 7.2,
         splitPos,
         stageRect,
         showCurves,
