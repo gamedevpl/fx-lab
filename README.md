@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**38 interactive WebGL2, WebGPU & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
+**39 interactive WebGL2, WebGPU & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-38%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-39%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -51,7 +51,7 @@ Hit `S` or drag the amber divider in any scene to compare eras side by side in r
 
 ---
 
-## All 38 effects
+## All 39 effects
 
 Click any thumbnail to jump straight into that sandbox, or open **Code & notes** for a plain-English breakdown of every step and shader file.
 
@@ -331,8 +331,19 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/sfxgen/"><img src="./docs/thumbs/sfxgen.jpg" width="260" alt="SFX Generator: Retro Synth vs 3-Layer Sound Design"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/sfxgen/">SFX Lab: Retro vs Layers</a></b> · Web Audio<br>
-      <sub>8 game SFX categories comparing 8-bit synthesis against 3-layer sound design, EQ, saturation &amp; room IR reverb.</sub><br>
+      <sub>12 game SFX categories comparing 8-bit synthesis against 3-layer sound design &amp; 6 live 3D room IR worlds.</sub><br>
       <sub><a href="./docs/effects/sfxgen/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/music/"><img src="./docs/thumbs/music.jpg" width="260" alt="Music Lab: 80s Synthwave & Live AI Mixer (WebMCP)"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/music/">Music Lab: 80s Synthwave</a></b> · Web Audio + WebMCP<br>
+      <sub>5-track 100 BPM nostalgic 80s synthwave with MIT multi-samples, gated reverb drums, 8-bit A|B split &amp; live AI remixing.</sub><br>
+      <sub><a href="./docs/effects/music/">Code &amp; notes</a></sub>
+    </td>
+    <td colspan="2" align="center" valign="middle">
+      <sub><b>Live AI Mixing (WebMCP):</b> Open Music Lab and remix tempo, chords, arpeggios, MIT samples &amp; 80s FX live via WebMCP, the built-in Mascot, or Claude in Chrome.</sub>
     </td>
   </tr>
 </table>
@@ -363,7 +374,7 @@ python3 -m http.server 8080 --directory docs
 Then open <http://localhost:8080/>.
 
 <details>
-<summary><b>Project layout</b> (all 38 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (all 39 self-contained effect modules)</summary>
 
 ```text
 docs/

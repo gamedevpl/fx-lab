@@ -59,25 +59,43 @@ const tools = [
     name: "about",
     description: "What FX Lab is, where the code lives and its licence.",
     run: () => [
-      "FX Lab is an interactive WebGL2 sandbox by GamedevPL showcasing real-time graphics effects from short technical breakdowns.",
-      "It includes Pixel-Art Gaussian Splats (5 steps), Evolution of Fire (8 eras), Evolution of Water (8 eras), Evolution of Shadows (8 eras), Evolution of Cloth (8 eras), Evolution of Fur (8 eras), Evolution of Glass & Caustics (8 eras), and Evolution of Clouds & Sky (8 eras from 1992 2D pixel sprites to a 64³ Perlin–Worley volumetric raymarcher with live crepuscular god-rays).",
-      "Plain JavaScript and raw WebGL2, zero external libraries. Source code: https://github.com/gamedevpl/fx-lab (MIT).",
+      "FX Lab is an interactive WebGL2, WebGPU & Web Audio sandbox by GamedevPL showcasing real-time graphics and audio effects.",
+      "It includes 39 interactive effects — from Pixel-Art Gaussian Splats, Fire, Water, Shadows, Cloth, Fur, Glass, Clouds, Neon Alley, Rotoscoping, SFX Lab, and Music Lab (a live 5-track 80s synthwave & MIT multi-sample mixer with WebMCP support).",
+      "Plain JavaScript, raw WebGL2/WebGPU and Web Audio, zero external libraries. Source code: https://github.com/gamedevpl/fx-lab (MIT).",
     ].join("\n"),
   },
 ];
 
+// Dynamic tool list: appends all 7 live Music Lab mixer tools whenever Music Lab is active (or exposes them via window.FXLAB.music).
+function getActiveTools() {
+  const musicApi = window.FXLAB?.music;
+  if (FX.current()?.effect?.id === "music" && musicApi && typeof musicApi.getToolDefs === "function") {
+    return [
+      ...tools,
+      ...musicApi.getToolDefs().map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+        run: (args) => t.run(args),
+      })),
+    ];
+  }
+  return tools;
+}
+
 const agent = createPageAgent({
   name: "mascot",
   instructions: [
-    "You are the gamedev.pl mascot on FX Lab, an interactive WebGL2 sandbox of graphics effects (Pixel-Art Gaussian Splats, Evolution of Fire, Evolution of Water, Evolution of Shadows, Evolution of Cloth, Evolution of Fur, Evolution of Glass & Caustics, Evolution of Clouds & Sky).",
+    "You are the gamedev.pl mascot on FX Lab, an interactive WebGL2, WebGPU & Web Audio sandbox (including Music Lab, a live 5-track 80s synthwave & multi-sample mixer).",
     "Use the tools for every fact. Never invent steps or techniques the tools do not return.",
     "When the user asks to see an effect or technique, call show_step (and trigger_action or set_split when helpful).",
-    "Name steps by their id in backticks, like `S5`, `F8`, `W8`, `SH8`, `C8`, `FU8`, `G8`, or `CL8`.",
+    "When Music Lab is active and the user asks to play, pause, change tempo/BPM, mute/solo/mix tracks (drums, bass, pads, arp, lead), swap sampled instruments, tweak 80s FX (gatedReverb, chorus, tapeWarmth, delayMix, reverbMix), change chord mood/arpeggio, or fire a drum fill, call the music_* tools directly!",
+    "Name steps by their id in backticks, like `S5`, `F8`, `W8`, `M1`, or `CL8`.",
     "Answer in English, in one to four short sentences.",
     "If the tools do not answer the question, say you do not know.",
   ].join(" "),
-  tools,
-  nano: { language: "en", maxSteps: 4, ...(self.__fxLabModel ? { languageModel: self.__fxLabModel } : {}) },
+  tools: getActiveTools,
+  nano: { language: "en", maxSteps: 5, ...(self.__fxLabModel ? { languageModel: self.__fxLabModel } : {}) },
 });
 
 const T = {
@@ -89,9 +107,13 @@ const T = {
     askHello: "Hi! Ask how any shader step works, or tell me which effect you want to inspect.",
     askThinking: "Thinking…",
     askChips: ["What am I looking at?", "Show me Doom fire", "Drop the sphere in water"],
+    askMusicChips: ["Play the 80s track", "Make it darker & 90 BPM", "Mute drums & boost chorus", "Fire an 80s drum fill"],
     askTool: {
       list_effects: "effects", current_view: "this view", find_technique: "searching",
       show_step: "switching step", set_split: "split view", trigger_action: "running action", about: "about",
+      music_get_mix: "reading mix", music_transport: "transport", music_set_track: "mixing track",
+      music_set_fx: "tuning 80s FX", music_remix_pattern: "remixing chords", music_load_preset: "loading preset",
+      music_trigger_fill: "drum fill",
     },
   },
   pl: {
@@ -102,9 +124,13 @@ const T = {
     askHello: "Cześć! Zapytaj jak działa wybrany krok albo powiedz, który efekt chcesz zobaczyć.",
     askThinking: "Myślę…",
     askChips: ["What am I looking at?", "Show me Doom fire", "Drop the sphere in water"],
+    askMusicChips: ["Play the 80s track", "Make it darker & 90 BPM", "Mute drums & boost chorus", "Fire an 80s drum fill"],
     askTool: {
       list_effects: "efekty", current_view: "ten widok", find_technique: "szukam",
       show_step: "przełączam krok", set_split: "podział", trigger_action: "akcja", about: "o stronie",
+      music_get_mix: "czytam miks", music_transport: "transport", music_set_track: "miksuję ścieżkę",
+      music_set_fx: "stroję FX 80s", music_remix_pattern: "remiks akordów", music_load_preset: "zmieniam preset",
+      music_trigger_fill: "przejście bębnów",
     },
   },
 };
@@ -119,7 +145,13 @@ function rich(s) {
 }
 
 const { redraw } = mountAsk(agent, {
-  texts: () => T[FX.lang()],
+  texts: () => {
+    const base = T[FX.lang()];
+    if (FX.current()?.effect?.id === "music") {
+      return { ...base, askChips: base.askMusicChips };
+    }
+    return base;
+  },
   rich,
   onClick: t => {
     const a = t.closest("[data-step]");

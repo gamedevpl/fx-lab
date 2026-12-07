@@ -561,6 +561,20 @@ const ICONS = {
     `<rect x="7" y="7" width="2" height="2" fill="#e59a45"/>` +
     `<rect x="9" y="7" width="1" height="2" fill="#e59a45"/>` +
     `<rect x="1" y="9" width="10" height="1" fill="#f59e0b"/>`,
+
+  // Music Lab: 80s synthwave neon keyboard + glowing purple/cyan equalizer bars
+  music:
+    `<rect x="1" y="1" width="10" height="10" fill="#0d1326"/>` +
+    `<rect x="2" y="3" width="1" height="4" fill="#fb7185"/>` +
+    `<rect x="4" y="2" width="1" height="5" fill="#a855f7"/>` +
+    `<rect x="6" y="4" width="1" height="3" fill="#38bdf8"/>` +
+    `<rect x="8" y="2" width="1" height="5" fill="#34d399"/>` +
+    `<rect x="10" y="3" width="1" height="4" fill="#fbbf24"/>` +
+    `<rect x="1" y="7" width="10" height="4" fill="#f8fafc"/>` +
+    `<rect x="3" y="7" width="1" height="2" fill="#111827"/>` +
+    `<rect x="5" y="7" width="1" height="2" fill="#111827"/>` +
+    `<rect x="8" y="7" width="1" height="2" fill="#111827"/>` +
+    `<rect x="1" y="10" width="10" height="1" fill="#cbd5e1"/>`,
 };
 
 const FALLBACK_ICON =

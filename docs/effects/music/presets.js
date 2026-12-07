@@ -1,0 +1,385 @@
+// FX Lab #39 (Music Lab) — Musical Presets, Chord Voicings, Scales & Default 80s Synthwave Track.
+// Default track: 80s Synthwave, 100 BPM, 8 bars (~19.2 s seamless loop), warm analog pads,
+// gated reverb drums, slow dreamy arpeggio, nostalgic & dreamy, instrumental.
+
+export const NOTE_TO_SEMI = {
+  C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4,
+  F: 5, "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11,
+};
+
+export function noteToMidi(name) {
+  if (typeof name === "number") return name;
+  const m = String(name || "").trim().match(/^([A-Ga-g])([#b]?)(-?\d)$/);
+  if (!m) return 60;
+  const key = m[1].toUpperCase() + (m[2] || "");
+  const oct = parseInt(m[3], 10);
+  return (oct + 1) * 12 + (NOTE_TO_SEMI[key] ?? 0);
+}
+
+export function midiToFreq(midi) {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+// Parse chord symbols like "Am9", "Fmaj7", "Cmaj7", "G6", "Dm9", "E7sus4", "Fm7", "Dbmaj7" -> MIDI voicings!
+export function parseChordSymbol(sym, rootOct = 3) {
+  const s = String(sym || "Am9").trim();
+  const m = s.match(/^([A-G][#b]?)(.*)$/i);
+  if (!m) return { symbol: "Am9", bass: 45, pad: [57, 60, 64, 67, 71], arp: [69, 72, 76, 79, 83] };
+  const rootName = m[1][0].toUpperCase() + (m[1][1] || "");
+  const qual = (m[2] || "").toLowerCase();
+  const semi = NOTE_TO_SEMI[rootName] ?? 9;
+  const bass = 36 + ((semi >= 7) ? semi - 12 : semi); // keep bass warm in C2..G2 range
+  const r = (rootOct + 1) * 12 + semi;
+
+  let intervals;
+  if (qual.includes("sus4")) intervals = [0, 5, 7, 10, 14];
+  else if (qual.includes("sus2")) intervals = [0, 2, 7, 12, 14];
+  else if (qual.includes("maj9")) intervals = [0, 4, 7, 11, 14];
+  else if (qual.includes("maj7")) intervals = [0, 4, 7, 11, 12];
+  else if (qual.includes("m9"))   intervals = [0, 3, 7, 10, 14];
+  else if (qual.includes("m7"))   intervals = [0, 3, 7, 10, 12];
+  else if (qual.startsWith("m"))  intervals = [0, 3, 7, 12, 15];
+  else if (qual.includes("6"))    intervals = [0, 4, 7, 9, 12];
+  else if (qual.includes("7"))    intervals = [0, 4, 7, 10, 14];
+  else                            intervals = [0, 4, 7, 12, 16];
+
+  const pad = intervals.map((iv) => r + iv);
+  const arp = intervals.map((iv) => r + 12 + iv);
+  return { symbol: s, bass, pad, arp };
+}
+
+export const INSTRUMENTS = [
+  { id: "pad_warm",   label: "Warm Analog Pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "epiano",     label: "80s Electric Piano", anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "synth_bass", label: "Analog Synth Bass",  anchors: ["C2", "G2", "C3", "G3"] },
+  { id: "lead_saw",   label: "80s Sawtooth Lead",  anchors: ["C4", "G4", "C5", "G5"] },
+  { id: "piano",      label: "Grand Piano",        anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "harp",       label: "Orchestral Harp",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+];
+
+export const TRACK_META = [
+  { id: "drums", en: "Drums", pl: "Perkusja", color: "#fb7185" },
+  { id: "bass",  en: "Bass",  pl: "Bas",      color: "#f97316" },
+  { id: "pads",  en: "Pads",  pl: "Pady",     color: "#a855f7" },
+  { id: "arp",   en: "Arp",   pl: "Arpeggio", color: "#38bdf8" },
+  { id: "lead",  en: "Lead",  pl: "Melodia",  color: "#34d399" },
+];
+
+export const CHORD_MOODS = {
+  nostalgic: ["Am9", "Fmaj7", "Cmaj7", "G6", "Fmaj7", "Dm9", "Am9", "E7sus4"],
+  dreamier:  ["Fmaj9", "G6", "Am9", "Em7", "Fmaj9", "Dm9", "Cmaj7", "G6"],
+  darker:    ["Fm9", "Dbmaj7", "Bbm9", "C7sus4", "Fm9", "Dbmaj7", "Eb6", "C7sus4"],
+  uplifting: ["Cmaj9", "G6", "Am9", "Fmaj7", "Cmaj9", "Em7", "Fmaj7", "G6"],
+  dorian:    ["Dm9", "G6", "Dm9", "Cmaj7", "Bbmaj7", "Am7", "Gm7", "A7sus4"],
+};
+
+export const ARP_STYLES = {
+  slow8:     { div: 2, pattern: [0, 1, 2, 4, 2, 1, 3, 2], gate: 0.72 }, // nostalgic slow 8th-note wave
+  dreamy:    { div: 2, pattern: [0, 2, 4, 3, 1, 2, 4, -1], gate: 0.85 },
+  driving16: { div: 1, pattern: [0, 1, 2, 3, 4, 3, 2, 1, 0, 2, 3, 4, 3, 2, 1, 2], gate: 0.42 },
+  sparse:    { div: 4, pattern: [0, 2, 4, 3], gate: 0.92 },
+  off:       { div: 4, pattern: [-1, -1, -1, -1], gate: 0.5 },
+};
+
+// 5 Full 8-Bar Musical Presets (Step 1 = Grzegorz's exact 80s Synthwave, 100 BPM, ~19.2s loop!)
+export const MUSIC_PRESETS = [
+  {
+    id: "synthwave80s",
+    stepId: "M1",
+    era: "100 BPM · 80s",
+    tabEn: "80s Synthwave",
+    tabPl: "80s Synthwave",
+    en: "1. 80s Synthwave — Nostalgic & Dreamy",
+    pl: "1. 80s Synthwave — Nostalgiczny i senny",
+    noteEn: "Warm detuned analog pads, gated-reverb 80s drums, slow stereo-delayed arpeggio, and sampled electric piano at 100 BPM (8-bar ~19.2 s loop). Click the neon alley to jam in key, or ask the Mascot / WebMCP agent to remix it live.",
+    notePl: "Ciepłe analogowe pady, bębny z bramkowanym pogłosem lat 80., wolne arpeggio w stereo-delayu i samplowane EP w 100 BPM (8 taktów ≈ 19,2 s). Klikaj po neonowej alei, by dogrywać melodię w skali, albo poproś Maskotkę / WebMCP o miks na żywo.",
+    worldId: "synth_city",
+    irId: "synth_city",
+    accent: "#38bdf8",
+    bpm: 100,
+    swing: 0.04,
+    bars: 8,
+    scaleRoot: 57, // A3
+    scaleIntervals: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], // A natural minor
+    chords: ["Am9", "Fmaj7", "Cmaj7", "G6", "Fmaj7", "Dm9", "Am9", "E7sus4"],
+    arpStyle: "slow8",
+    drums: {
+      kick:  "x.......x..x....",
+      snare: "....x.......x...",
+      hat:   "x.x.x.x.x.x.x.x.",
+      tom:   "................",
+    },
+    bassSteps: [0, -1, 0, -1, 0, -1, 0, 7, 0, -1, 0, -1, 0, -1, 5, -1], // warm 8th pulse (offsets in semitones)
+    // Nostalgic dreamy 8-bar melody (32 eighth-note slots across 4-bar phrase, repeated with gentle variation)
+    leadPhrase: [
+      { bar: 0, step: 0,  midi: 76, dur: 4, vel: 0.78 },
+      { bar: 0, step: 6,  midi: 74, dur: 2, vel: 0.65 },
+      { bar: 0, step: 8,  midi: 72, dur: 6, vel: 0.72 },
+      { bar: 1, step: 0,  midi: 76, dur: 4, vel: 0.75 },
+      { bar: 1, step: 6,  midi: 79, dur: 4, vel: 0.80 },
+      { bar: 1, step: 12, midi: 76, dur: 4, vel: 0.68 },
+      { bar: 2, step: 0,  midi: 74, dur: 6, vel: 0.76 },
+      { bar: 2, step: 8,  midi: 72, dur: 4, vel: 0.70 },
+      { bar: 2, step: 12, midi: 71, dur: 4, vel: 0.66 },
+      { bar: 3, step: 0,  midi: 74, dur: 8, vel: 0.74 },
+      { bar: 4, step: 0,  midi: 76, dur: 4, vel: 0.82 },
+      { bar: 4, step: 6,  midi: 79, dur: 2, vel: 0.72 },
+      { bar: 4, step: 8,  midi: 81, dur: 6, vel: 0.84 },
+      { bar: 5, step: 0,  midi: 79, dur: 4, vel: 0.76 },
+      { bar: 5, step: 6,  midi: 76, dur: 4, vel: 0.72 },
+      { bar: 5, step: 12, midi: 74, dur: 4, vel: 0.68 },
+      { bar: 6, step: 0,  midi: 72, dur: 6, vel: 0.76 },
+      { bar: 6, step: 8,  midi: 76, dur: 6, vel: 0.72 },
+      { bar: 7, step: 0,  midi: 74, dur: 6, vel: 0.74 },
+      { bar: 7, step: 8,  midi: 71, dur: 6, vel: 0.68 },
+    ],
+    tracks: {
+      drums: { volume: 0.86, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.20, delay: 0.04, instrument: "drums_80s" },
+      bass:  { volume: 0.82, mute: false, solo: false, pan:  0.00, cutoffHz:  1450, reverb: 0.10, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.78, mute: false, solo: false, pan: -0.08, cutoffHz:  2600, reverb: 0.58, delay: 0.14, instrument: "pad_warm" },
+      arp:   { volume: 0.66, mute: false, solo: false, pan:  0.18, cutoffHz:  4400, reverb: 0.42, delay: 0.48, instrument: "epiano" },
+      lead:  { volume: 0.70, mute: false, solo: false, pan: -0.14, cutoffHz:  5200, reverb: 0.48, delay: 0.42, instrument: "epiano" },
+    },
+    fx: {
+      gatedReverb: 0.76,
+      chorus: 0.68,
+      tapeWarmth: 0.34,
+      delayMix: 0.44,
+      reverbMix: 0.46,
+      masterCutoffHz: 14500,
+    },
+  },
+  {
+    id: "midnight_drive",
+    stepId: "M2",
+    era: "108 BPM · OUTRUN",
+    tabEn: "Midnight Drive",
+    tabPl: "Nocna Trasa",
+    en: "2. Midnight Outrun — Rain-Slicked Pulse",
+    pl: "2. Nocna Trasa — Puls Outrun",
+    noteEn: "Darker F-minor synthwave at 108 BPM with driving 16th arpeggios, booming gated snare, and soaring 80s sawtooth lead over the ray-traced reflection chamber.",
+    notePl: "Ciemniejszy synthwave w F-moll (108 BPM) z napędzającym arpeggio szesnastkowym, mocnym bramkowanym werblem i analogowym leadem w komorze odbić.",
+    worldId: "synth_cave",
+    irId: "synth_hall",
+    accent: "#f472b6",
+    bpm: 108,
+    swing: 0.02,
+    bars: 8,
+    scaleRoot: 53, // F3
+    scaleIntervals: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19],
+    chords: ["Fm9", "Dbmaj7", "Abmaj7", "Eb6", "Fm9", "Dbmaj7", "Bbm9", "C7sus4"],
+    arpStyle: "driving16",
+    drums: {
+      kick:  "x...x...x..xx...",
+      snare: "....x.......x...",
+      hat:   "x.xxx.xxx.xxx.xx",
+      tom:   "................",
+    },
+    bassSteps: [0, 0, 0, 12, 0, 0, 0, 7, 0, 0, 0, 12, 0, 0, 5, 7],
+    leadPhrase: [
+      { bar: 0, step: 0,  midi: 72, dur: 6, vel: 0.80 },
+      { bar: 0, step: 8,  midi: 75, dur: 6, vel: 0.82 },
+      { bar: 1, step: 0,  midi: 77, dur: 8, vel: 0.84 },
+      { bar: 2, step: 0,  midi: 75, dur: 6, vel: 0.78 },
+      { bar: 2, step: 8,  midi: 72, dur: 6, vel: 0.74 },
+      { bar: 3, step: 0,  midi: 70, dur: 10, vel: 0.76 },
+      { bar: 4, step: 0,  midi: 77, dur: 6, vel: 0.84 },
+      { bar: 4, step: 8,  midi: 80, dur: 6, vel: 0.86 },
+      { bar: 5, step: 0,  midi: 79, dur: 8, vel: 0.82 },
+      { bar: 6, step: 0,  midi: 75, dur: 6, vel: 0.78 },
+      { bar: 6, step: 8,  midi: 73, dur: 6, vel: 0.74 },
+      { bar: 7, step: 0,  midi: 72, dur: 10, vel: 0.80 },
+    ],
+    tracks: {
+      drums: { volume: 0.92, mute: false, solo: false, pan:  0.00, cutoffHz: 12500, reverb: 0.24, delay: 0.05, instrument: "drums_80s" },
+      bass:  { volume: 0.90, mute: false, solo: false, pan:  0.00, cutoffHz:  1950, reverb: 0.08, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.74, mute: false, solo: false, pan: -0.10, cutoffHz:  2400, reverb: 0.62, delay: 0.16, instrument: "pad_warm" },
+      arp:   { volume: 0.64, mute: false, solo: false, pan:  0.22, cutoffHz:  4800, reverb: 0.36, delay: 0.45, instrument: "lead_saw" },
+      lead:  { volume: 0.72, mute: false, solo: false, pan: -0.18, cutoffHz:  5400, reverb: 0.50, delay: 0.46, instrument: "lead_saw" },
+    },
+    fx: {
+      gatedReverb: 0.88,
+      chorus: 0.72,
+      tapeWarmth: 0.44,
+      delayMix: 0.48,
+      reverbMix: 0.48,
+      masterCutoffHz: 15000,
+    },
+  },
+  {
+    id: "cozy_meadow",
+    stepId: "M3",
+    era: "92 BPM · RPG",
+    tabEn: "Cozy Meadow",
+    tabPl: "Słoneczna Polana",
+    en: "3. Cozy RPG Meadow — Sampled Piano & Harp",
+    pl: "3. Słoneczna Polana — Fortepian i Harfa",
+    noteEn: "Sunlit pastoral game music at 92 BPM using sampled FluidR3 Grand Piano, Orchestral Harp arpeggio, warm string pad, and gentle groove over the 15,000-blade meadow.",
+    notePl: "Ciepła muzyka eksploracyjna (92 BPM) na samplowanym fortepianie, harfie, miękkim padzie i lekkiej perkusji nad łąką z 15 000 źdźbeł trawy.",
+    worldId: "synth_open_field",
+    irId: "synth_open_field",
+    accent: "#4ade80",
+    bpm: 92,
+    swing: 0.08,
+    bars: 8,
+    scaleRoot: 55, // G3
+    scaleIntervals: [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24], // G major pentatonic
+    chords: ["G6", "Em7", "Cmaj9", "D6", "G6", "Bm7", "Cmaj9", "Dsus4"],
+    arpStyle: "dreamy",
+    drums: {
+      kick:  "x.........x.....",
+      snare: "....x.......x...",
+      hat:   "x...x.x.x...x.x.",
+      tom:   "................",
+    },
+    bassSteps: [0, -1, -1, -1, 0, -1, 7, -1, 0, -1, -1, -1, 0, -1, 5, -1],
+    leadPhrase: [
+      { bar: 0, step: 0,  midi: 79, dur: 4, vel: 0.74 },
+      { bar: 0, step: 6,  midi: 76, dur: 4, vel: 0.68 },
+      { bar: 0, step: 12, midi: 74, dur: 4, vel: 0.66 },
+      { bar: 1, step: 0,  midi: 71, dur: 8, vel: 0.70 },
+      { bar: 2, step: 0,  midi: 76, dur: 6, vel: 0.74 },
+      { bar: 2, step: 8,  midi: 74, dur: 6, vel: 0.68 },
+      { bar: 3, step: 0,  midi: 74, dur: 8, vel: 0.72 },
+      { bar: 4, step: 0,  midi: 79, dur: 4, vel: 0.78 },
+      { bar: 4, step: 6,  midi: 81, dur: 4, vel: 0.76 },
+      { bar: 4, step: 12, midi: 83, dur: 4, vel: 0.80 },
+      { bar: 5, step: 0,  midi: 79, dur: 8, vel: 0.74 },
+      { bar: 6, step: 0,  midi: 76, dur: 6, vel: 0.72 },
+      { bar: 6, step: 8,  midi: 79, dur: 6, vel: 0.74 },
+      { bar: 7, step: 0,  midi: 74, dur: 10, vel: 0.70 },
+    ],
+    tracks: {
+      drums: { volume: 0.52, mute: false, solo: false, pan:  0.00, cutoffHz:  8200, reverb: 0.16, delay: 0.00, instrument: "drums_80s" },
+      bass:  { volume: 0.66, mute: false, solo: false, pan:  0.00, cutoffHz:  1100, reverb: 0.10, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.68, mute: false, solo: false, pan: -0.10, cutoffHz:  2800, reverb: 0.44, delay: 0.10, instrument: "pad_warm" },
+      arp:   { volume: 0.76, mute: false, solo: false, pan:  0.22, cutoffHz:  6800, reverb: 0.36, delay: 0.28, instrument: "harp" },
+      lead:  { volume: 0.82, mute: false, solo: false, pan: -0.12, cutoffHz:  7200, reverb: 0.38, delay: 0.24, instrument: "piano" },
+    },
+    fx: {
+      gatedReverb: 0.22,
+      chorus: 0.36,
+      tapeWarmth: 0.18,
+      delayMix: 0.28,
+      reverbMix: 0.34,
+      masterCutoffHz: 16000,
+    },
+  },
+  {
+    id: "cathedral_dream",
+    stepId: "M4",
+    era: "84 BPM · DORIAN",
+    tabEn: "Cathedral Dream",
+    tabPl: "Sen Katedry",
+    en: "4. Cathedral Dream — Lush Dorian Reverb",
+    pl: "4. Sen Katedry — Dorycki Pogłos",
+    noteEn: "Atmospheric 84 BPM Dorian soundtrack inside the stained-glass cathedral: soaring warm pads, echoing harp & electric piano chimes, and deep reverberant pulse.",
+    notePl: "Klimatyczna dorycka ścieżka (84 BPM) w gotyckiej katedrze: rozległe pady, pogłosowa harfa i głębokie wolne bębny z długim ogonem.",
+    worldId: "synth_hall",
+    irId: "synth_hall",
+    accent: "#c084fc",
+    bpm: 84,
+    swing: 0.05,
+    bars: 8,
+    scaleRoot: 50, // D3
+    scaleIntervals: [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 17, 19], // D Dorian
+    chords: ["Dm9", "G6", "Dm9", "Cmaj7", "Bbmaj7", "Am7", "Gm7", "A7sus4"],
+    arpStyle: "sparse",
+    drums: {
+      kick:  "x...........x...",
+      snare: "........x.......",
+      hat:   "x...x...x...x...",
+      tom:   "................",
+    },
+    bassSteps: [0, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, 7, -1, -1, -1],
+    leadPhrase: [
+      { bar: 0, step: 0,  midi: 74, dur: 8, vel: 0.74 },
+      { bar: 1, step: 0,  midi: 76, dur: 6, vel: 0.72 },
+      { bar: 1, step: 8,  midi: 79, dur: 6, vel: 0.76 },
+      { bar: 2, step: 0,  midi: 77, dur: 8, vel: 0.76 },
+      { bar: 3, step: 0,  midi: 76, dur: 8, vel: 0.72 },
+      { bar: 4, step: 0,  midi: 74, dur: 6, vel: 0.78 },
+      { bar: 4, step: 8,  midi: 72, dur: 6, vel: 0.72 },
+      { bar: 5, step: 0,  midi: 76, dur: 8, vel: 0.74 },
+      { bar: 6, step: 0,  midi: 70, dur: 8, vel: 0.72 },
+      { bar: 7, step: 0,  midi: 73, dur: 10, vel: 0.74 },
+    ],
+    tracks: {
+      drums: { volume: 0.64, mute: false, solo: false, pan:  0.00, cutoffHz:  7500, reverb: 0.56, delay: 0.14, instrument: "drums_80s" },
+      bass:  { volume: 0.74, mute: false, solo: false, pan:  0.00, cutoffHz:  1050, reverb: 0.22, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.88, mute: false, solo: false, pan:  0.00, cutoffHz:  2300, reverb: 0.76, delay: 0.24, instrument: "pad_warm" },
+      arp:   { volume: 0.72, mute: false, solo: false, pan:  0.24, cutoffHz:  5400, reverb: 0.68, delay: 0.52, instrument: "harp" },
+      lead:  { volume: 0.70, mute: false, solo: false, pan: -0.20, cutoffHz:  4800, reverb: 0.72, delay: 0.48, instrument: "epiano" },
+    },
+    fx: {
+      gatedReverb: 0.45,
+      chorus: 0.78,
+      tapeWarmth: 0.28,
+      delayMix: 0.52,
+      reverbMix: 0.68,
+      masterCutoffHz: 13000,
+    },
+  },
+  {
+    id: "alpine_horizon",
+    stepId: "M5",
+    era: "104 BPM · EPIC",
+    tabEn: "Alpine Horizon",
+    tabPl: "Alpejski Horyzont",
+    en: "5. Alpine Horizon — Volumetric Sunset Anthem",
+    pl: "5. Alpejski Horyzont — Filmowy Zachód",
+    noteEn: "Wide cinematic 104 BPM uplifting synth-orchestra hybrid soaring above the volumetric clouds and snow-capped Dolomite peaks.",
+    notePl: "Szeroki, filmowy utwór (104 BPM) łączący analogowe pady, fortepian i arpeggio nad wolumetrycznymi chmurami i szczytami gór.",
+    worldId: "synth_canyon",
+    irId: "synth_canyon",
+    accent: "#facc15",
+    bpm: 104,
+    swing: 0.03,
+    bars: 8,
+    scaleRoot: 52, // E3
+    scaleIntervals: [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 17, 19],
+    chords: ["Cmaj9", "G6", "Am9", "Fmaj7", "Cmaj9", "Em7", "Fmaj7", "G6"],
+    arpStyle: "slow8",
+    drums: {
+      kick:  "x...x...x..x....",
+      snare: "....x.......x...",
+      hat:   "x.x.x.x.x.x.x.xx",
+      tom:   "................",
+    },
+    bassSteps: [0, -1, 0, -1, 0, -1, 7, -1, 0, -1, 0, -1, 0, 7, 12, -1],
+    leadPhrase: [
+      { bar: 0, step: 0,  midi: 76, dur: 6, vel: 0.80 },
+      { bar: 0, step: 8,  midi: 79, dur: 6, vel: 0.82 },
+      { bar: 1, step: 0,  midi: 83, dur: 8, vel: 0.84 },
+      { bar: 2, step: 0,  midi: 81, dur: 6, vel: 0.80 },
+      { bar: 2, step: 8,  midi: 79, dur: 6, vel: 0.76 },
+      { bar: 3, step: 0,  midi: 76, dur: 10, vel: 0.78 },
+      { bar: 4, step: 0,  midi: 79, dur: 6, vel: 0.84 },
+      { bar: 4, step: 8,  midi: 84, dur: 6, vel: 0.86 },
+      { bar: 5, step: 0,  midi: 83, dur: 8, vel: 0.82 },
+      { bar: 6, step: 0,  midi: 81, dur: 6, vel: 0.80 },
+      { bar: 6, step: 8,  midi: 79, dur: 6, vel: 0.76 },
+      { bar: 7, step: 0,  midi: 79, dur: 10, vel: 0.80 },
+    ],
+    tracks: {
+      drums: { volume: 0.84, mute: false, solo: false, pan:  0.00, cutoffHz: 11800, reverb: 0.34, delay: 0.08, instrument: "drums_80s" },
+      bass:  { volume: 0.80, mute: false, solo: false, pan:  0.00, cutoffHz:  1600, reverb: 0.14, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.82, mute: false, solo: false, pan:  0.00, cutoffHz:  3100, reverb: 0.62, delay: 0.18, instrument: "pad_warm" },
+      arp:   { volume: 0.72, mute: false, solo: false, pan:  0.20, cutoffHz:  5600, reverb: 0.44, delay: 0.46, instrument: "piano" },
+      lead:  { volume: 0.76, mute: false, solo: false, pan: -0.16, cutoffHz:  5800, reverb: 0.52, delay: 0.42, instrument: "epiano" },
+    },
+    fx: {
+      gatedReverb: 0.64,
+      chorus: 0.66,
+      tapeWarmth: 0.32,
+      delayMix: 0.44,
+      reverbMix: 0.54,
+      masterCutoffHz: 15200,
+    },
+  },
+];
+
+export function cloneMusicPreset(idx) {
+  const p = MUSIC_PRESETS[Math.max(0, Math.min(MUSIC_PRESETS.length - 1, idx || 0))];
+  return JSON.parse(JSON.stringify(p));
+}

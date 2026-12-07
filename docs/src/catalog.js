@@ -1,5 +1,6 @@
 // Bilingual (EN / PL) catalog for all effects and stages in FX Lab.
 import { STYLES as ART_STYLES } from "../effects/styles/presets.js";
+import { MUSIC_PRESETS } from "../effects/music/presets.js";
 
 export const REPO_TREE_BASE = "https://github.com/gamedevpl/fx-lab/tree/main/";
 
@@ -76,6 +77,7 @@ export const UI = {
     borderlandsClickHint: "Click the desert sky to move the harsh sun · Drag to orbit the wasteland outpost · S for split · E for effects",
     sfxgenClickHint: "Hold prop to charge · Swipe to slash · Switch 6 3D worlds (Studio/Hall/Cave/Glade/Canyon/City) · Crossbreed 1,728 combos · S Split",
     rotoscopeClickHint: "Steps 1–4: drag Split (S) to compare · Step 5 (Playable Level): ← → / A D run & skid-turn, Space/↑ jump & ledge-climb, R restart",
+    musicClickHint: "Press Space or Play · Click/drag the 3D scene to jam in key · Mix 5 stems below · Ask the Mascot or WebMCP agent to remix live · S Split",
     videoPrefix: "Watch the Short:",
     channelPrefix: "More demos:",
     channelLink: "GamedevPL on YouTube ↗",
@@ -181,6 +183,7 @@ export const UI = {
     borderlandsClickHint: "Kliknij niebo, by przesunąć pustynne słońce · Przeciągnij, by obrócić posterunek · S podział · E katalog",
     sfxgenClickHint: "Przytrzymaj obiekt, by naładować · Zmieniaj 6 światów 3D (Studio/Sala/Jaskinia/Polana/Kanion/Miasto) · Krzyżuj 1728 kombinacji · S podział",
     rotoscopeClickHint: "Kroki 1–4: przesuń Podział (S) · Krok 5 (Grywalny Level): ← → / A D bieg i hamowanie, Spacja/↑ skok i wspinaczka, R restart",
+    musicClickHint: "Spacja lub Graj uruchamia track · Klikaj/przeciągaj po scenie 3D, by dogrywać melodię w skali · Miksuj 5 ścieżek lub przez Maskotkę / WebMCP · S podział",
     videoPrefix: "Zobacz filmik:",
     channelPrefix: "Więcej na kanale:",
     channelLink: "GamedevPL na YouTube ↗",
@@ -6040,6 +6043,45 @@ export const EFFECTS = [
         action: { id: "autodemo", en: "Watch Demo", pl: "Zobacz Demo", toggle: true },
       },
     ],
+  },
+  {
+    id: "music",
+    sourcePath: "docs/effects/music",
+    category: "audio",
+    categoryEn: "Audio & Music",
+    categoryPl: "Dźwięk i Muzyka",
+    accent: "#38bdf8",
+    isEra: false,
+    isAudioLesson: true,
+    defaultStep: 0,
+    defaultSplit: false,
+    en: "Music Lab: 80s Synthwave & Live AI Mixer",
+    pl: "Music Lab: 80s Synthwave i Mikser AI na żywo",
+    shortEn: "Music Lab",
+    shortPl: "Music Lab",
+    summaryEn: "Live 5-track Web Audio music studio starting on nostalgic 100 BPM 80s synthwave (~19.2 s 8-bar loop): MIT FluidR3_GM multi-samples, true gated reverb drums, Juno chorus, dotted-8th ping-pong delay, 8-bit A|B split, scale-locked 3D jamming, and live remixing via WebMCP, Mascot, or Claude in Chrome.",
+    summaryPl: "Interaktywne 5-ścieżkowe studio muzyczne Web Audio startujące od nostalgicznego 80s synthwave (100 BPM, pętla 8 taktów ≈ 19,2 s): multi-sample MIT FluidR3_GM, bramkowany pogłos bębnów, Juno chorus, delay ping-pong, porównanie 8-bit A|B i miks na żywo przez WebMCP, Maskotkę lub Claude in Chrome.",
+    tags: ["80s Synthwave", "MIT Samples", "Gated Reverb", "WebMCP AI Mixer"],
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
+    steps: MUSIC_PRESETS.map((p, idx) => ({
+      id: p.stepId,
+      era: p.era,
+      tabEn: p.tabEn,
+      tabPl: p.tabPl,
+      en: p.en,
+      pl: p.pl,
+      noteEn: p.noteEn,
+      notePl: p.notePl,
+      stage: idx,
+      compareLeft: idx,
+      compareRight: idx,
+      leftTagEn: "8-BIT CHIP SYNTH",
+      rightTagEn: "80s ANALOG + SAMPLES",
+      leftTagPl: "CHIP 8-BIT",
+      rightTagPl: "80s ANALOG + SAMPLE",
+      action: { id: "play", en: "Play / Pause", pl: "Graj / Pauza", toggle: true },
+    })),
   },
 ];
 
