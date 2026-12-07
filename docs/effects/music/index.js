@@ -6,9 +6,9 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=10";
-import { createMusicEngine, midiToName } from "./engine.js?v=10";
-import { createMusicTools } from "./tools.js?v=10";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=11";
+import { createMusicEngine, midiToName } from "./engine.js?v=11";
+import { createMusicTools } from "./tools.js?v=11";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -625,6 +625,20 @@ export async function createMusicEffect(gl) {
     ];
   }
 
+  // Build categorized <optgroup> HTML once for all melodic track pickers (34 MIT instruments!)
+  const INST_OPTIONS_HTML = (() => {
+    const groups = new Map();
+    for (const inst of INSTRUMENTS) {
+      const g = inst.group || "Instruments";
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(inst);
+    }
+    return [...groups.entries()].map(([gName, list]) =>
+      `<optgroup label="${gName}">${list.map((i) => `<option value="${i.id}">${i.label}</option>`).join("")}</optgroup>`
+    ).join("");
+  })();
+  const DRUM_OPTIONS_HTML = DRUM_KITS.map((k) => `<option value="${k.id}">${k.label}</option>`).join("");
+
   function buildTrackRow(meta) {
     const row = document.createElement("div");
     row.className = "daw-track-row";
@@ -632,10 +646,8 @@ export async function createMusicEffect(gl) {
     row.dataset.musicTrack = meta.id;
 
     const instHtml = meta.id === "drums"
-      ? `<span class="daw-tstatic">80s Linn / Simmons</span>`
-      : `<select class="daw-tsel" data-music-instrument="${meta.id}" aria-label="${meta.en} sample">${
-          INSTRUMENTS.map((i) => `<option value="${i.id}">${i.label}</option>`).join("")
-        }</select>`;
+      ? `<select class="daw-tsel" data-music-instrument="drums" aria-label="Drum Kit">${DRUM_OPTIONS_HTML}</select>`
+      : `<select class="daw-tsel" data-music-instrument="${meta.id}" aria-label="${meta.en} instrument">${INST_OPTIONS_HTML}</select>`;
     const delHtml = meta.isCustom
       ? `<button type="button" class="daw-ms is-del" data-music-remove="${meta.id}" aria-label="Remove ${meta.en}" title="Remove track">×</button>`
       : "";
@@ -712,8 +724,7 @@ export async function createMusicEffect(gl) {
     rec.sel?.addEventListener("change", () => {
       engine.setTrack(meta.id, { instrument: rec.sel.value });
       if (!engine.isPlaying) {
-        const previewMidi = meta.id === "bass" ? 45 : (engine.state.scaleRoot || 50) + 12;
-        engine.playPreviewNote(previewMidi, meta.id, 0.76);
+        engine.auditionTrack(meta.id);
       }
       syncAppUrl();
     });
@@ -1390,7 +1401,8 @@ export async function createMusicEffect(gl) {
     $play.classList.toggle("is-playing", snap.playing);
     $bpmVal.textContent = `${snap.bpm} BPM`;
     $trackCount.textContent = `${allMetas.length} TRK · ${bars}B`;
-    $sampleBadge.textContent = `${snap.samplesLoaded}/${snap.samplesTotal}`;
+    $sampleBadge.textContent = `${snap.instrumentsTotal || 34} INST`;
+    $sampleBadge.title = `${snap.instrumentsTotal || 34} MIT Instruments + ${snap.drumKitsTotal || 6} Drum Kits (${snap.samplesLoaded}/${snap.samplesTotal} decoded on demand)`;
     $addTrackBtn.disabled = (snap.customTracks?.length || 0) >= 4;
     $addTrackBtn.textContent = pl ? "+ Ścieżka" : "+ Track";
     $newSongBtn.textContent = pl ? "+ Nowy" : "+ New";

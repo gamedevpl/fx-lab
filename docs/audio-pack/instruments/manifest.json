@@ -328,5 +328,1295 @@
     "license": "MIT",
     "source": "FluidR3_GM (synth_strings_1) via gleitz/midi-js-soundfonts",
     "author": "Frank Wen"
+  },
+  {
+    "id": "lead_square_C4",
+    "instrument": "lead_square",
+    "note": "C4",
+    "path": "instruments/lead_square/C4.ogg",
+    "bytes": 12741,
+    "license": "MIT",
+    "source": "FluidR3_GM (lead_1_square) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "lead_square_G4",
+    "instrument": "lead_square",
+    "note": "G4",
+    "path": "instruments/lead_square/G4.ogg",
+    "bytes": 13662,
+    "license": "MIT",
+    "source": "FluidR3_GM (lead_1_square) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "lead_square_C5",
+    "instrument": "lead_square",
+    "note": "C5",
+    "path": "instruments/lead_square/C5.ogg",
+    "bytes": 13129,
+    "license": "MIT",
+    "source": "FluidR3_GM (lead_1_square) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "lead_square_G5",
+    "instrument": "lead_square",
+    "note": "G5",
+    "path": "instruments/lead_square/G5.ogg",
+    "bytes": 12451,
+    "license": "MIT",
+    "source": "FluidR3_GM (lead_1_square) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_brass_C3",
+    "instrument": "synth_brass",
+    "note": "C3",
+    "path": "instruments/synth_brass/C3.ogg",
+    "bytes": 10763,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_brass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_brass_G3",
+    "instrument": "synth_brass",
+    "note": "G3",
+    "path": "instruments/synth_brass/G3.ogg",
+    "bytes": 11339,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_brass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_brass_C4",
+    "instrument": "synth_brass",
+    "note": "C4",
+    "path": "instruments/synth_brass/C4.ogg",
+    "bytes": 11784,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_brass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_brass_G4",
+    "instrument": "synth_brass",
+    "note": "G4",
+    "path": "instruments/synth_brass/G4.ogg",
+    "bytes": 12264,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_brass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_brass_C5",
+    "instrument": "synth_brass",
+    "note": "C5",
+    "path": "instruments/synth_brass/C5.ogg",
+    "bytes": 12938,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_brass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_poly_C3",
+    "instrument": "pad_poly",
+    "note": "C3",
+    "path": "instruments/pad_poly/C3.ogg",
+    "bytes": 9994,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_3_polysynth) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_poly_G3",
+    "instrument": "pad_poly",
+    "note": "G3",
+    "path": "instruments/pad_poly/G3.ogg",
+    "bytes": 10303,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_3_polysynth) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_poly_C4",
+    "instrument": "pad_poly",
+    "note": "C4",
+    "path": "instruments/pad_poly/C4.ogg",
+    "bytes": 10342,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_3_polysynth) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_poly_G4",
+    "instrument": "pad_poly",
+    "note": "G4",
+    "path": "instruments/pad_poly/G4.ogg",
+    "bytes": 11050,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_3_polysynth) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_poly_C5",
+    "instrument": "pad_poly",
+    "note": "C5",
+    "path": "instruments/pad_poly/C5.ogg",
+    "bytes": 11885,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_3_polysynth) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_choir_C3",
+    "instrument": "pad_choir",
+    "note": "C3",
+    "path": "instruments/pad_choir/C3.ogg",
+    "bytes": 12962,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_4_choir) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_choir_G3",
+    "instrument": "pad_choir",
+    "note": "G3",
+    "path": "instruments/pad_choir/G3.ogg",
+    "bytes": 13196,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_4_choir) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_choir_C4",
+    "instrument": "pad_choir",
+    "note": "C4",
+    "path": "instruments/pad_choir/C4.ogg",
+    "bytes": 13996,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_4_choir) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_choir_G4",
+    "instrument": "pad_choir",
+    "note": "G4",
+    "path": "instruments/pad_choir/G4.ogg",
+    "bytes": 14197,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_4_choir) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "pad_choir_C5",
+    "instrument": "pad_choir",
+    "note": "C5",
+    "path": "instruments/pad_choir/C5.ogg",
+    "bytes": 14809,
+    "license": "MIT",
+    "source": "FluidR3_GM (pad_4_choir) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_crystal_C3",
+    "instrument": "fx_crystal",
+    "note": "C3",
+    "path": "instruments/fx_crystal/C3.ogg",
+    "bytes": 9748,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_3_crystal) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_crystal_G3",
+    "instrument": "fx_crystal",
+    "note": "G3",
+    "path": "instruments/fx_crystal/G3.ogg",
+    "bytes": 10113,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_3_crystal) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_crystal_C4",
+    "instrument": "fx_crystal",
+    "note": "C4",
+    "path": "instruments/fx_crystal/C4.ogg",
+    "bytes": 10582,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_3_crystal) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_crystal_G4",
+    "instrument": "fx_crystal",
+    "note": "G4",
+    "path": "instruments/fx_crystal/G4.ogg",
+    "bytes": 10132,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_3_crystal) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_crystal_C5",
+    "instrument": "fx_crystal",
+    "note": "C5",
+    "path": "instruments/fx_crystal/C5.ogg",
+    "bytes": 9905,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_3_crystal) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_atmo_C3",
+    "instrument": "fx_atmo",
+    "note": "C3",
+    "path": "instruments/fx_atmo/C3.ogg",
+    "bytes": 10454,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_4_atmosphere) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_atmo_G3",
+    "instrument": "fx_atmo",
+    "note": "G3",
+    "path": "instruments/fx_atmo/G3.ogg",
+    "bytes": 11446,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_4_atmosphere) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_atmo_C4",
+    "instrument": "fx_atmo",
+    "note": "C4",
+    "path": "instruments/fx_atmo/C4.ogg",
+    "bytes": 12283,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_4_atmosphere) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_atmo_G4",
+    "instrument": "fx_atmo",
+    "note": "G4",
+    "path": "instruments/fx_atmo/G4.ogg",
+    "bytes": 12399,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_4_atmosphere) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "fx_atmo_C5",
+    "instrument": "fx_atmo",
+    "note": "C5",
+    "path": "instruments/fx_atmo/C5.ogg",
+    "bytes": 13071,
+    "license": "MIT",
+    "source": "FluidR3_GM (fx_4_atmosphere) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "dx7_ep_C3",
+    "instrument": "dx7_ep",
+    "note": "C3",
+    "path": "instruments/dx7_ep/C3.ogg",
+    "bytes": 9412,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_piano_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "dx7_ep_G3",
+    "instrument": "dx7_ep",
+    "note": "G3",
+    "path": "instruments/dx7_ep/G3.ogg",
+    "bytes": 9781,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_piano_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "dx7_ep_C4",
+    "instrument": "dx7_ep",
+    "note": "C4",
+    "path": "instruments/dx7_ep/C4.ogg",
+    "bytes": 10154,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_piano_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "dx7_ep_G4",
+    "instrument": "dx7_ep",
+    "note": "G4",
+    "path": "instruments/dx7_ep/G4.ogg",
+    "bytes": 10226,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_piano_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "dx7_ep_C5",
+    "instrument": "dx7_ep",
+    "note": "C5",
+    "path": "instruments/dx7_ep/C5.ogg",
+    "bytes": 10589,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_piano_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "clavinet_C3",
+    "instrument": "clavinet",
+    "note": "C3",
+    "path": "instruments/clavinet/C3.ogg",
+    "bytes": 11643,
+    "license": "MIT",
+    "source": "FluidR3_GM (clavinet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "clavinet_G3",
+    "instrument": "clavinet",
+    "note": "G3",
+    "path": "instruments/clavinet/G3.ogg",
+    "bytes": 13134,
+    "license": "MIT",
+    "source": "FluidR3_GM (clavinet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "clavinet_C4",
+    "instrument": "clavinet",
+    "note": "C4",
+    "path": "instruments/clavinet/C4.ogg",
+    "bytes": 13098,
+    "license": "MIT",
+    "source": "FluidR3_GM (clavinet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "clavinet_G4",
+    "instrument": "clavinet",
+    "note": "G4",
+    "path": "instruments/clavinet/G4.ogg",
+    "bytes": 13498,
+    "license": "MIT",
+    "source": "FluidR3_GM (clavinet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "clavinet_C5",
+    "instrument": "clavinet",
+    "note": "C5",
+    "path": "instruments/clavinet/C5.ogg",
+    "bytes": 12935,
+    "license": "MIT",
+    "source": "FluidR3_GM (clavinet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "rock_organ_C3",
+    "instrument": "rock_organ",
+    "note": "C3",
+    "path": "instruments/rock_organ/C3.ogg",
+    "bytes": 11790,
+    "license": "MIT",
+    "source": "FluidR3_GM (rock_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "rock_organ_G3",
+    "instrument": "rock_organ",
+    "note": "G3",
+    "path": "instruments/rock_organ/G3.ogg",
+    "bytes": 12113,
+    "license": "MIT",
+    "source": "FluidR3_GM (rock_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "rock_organ_C4",
+    "instrument": "rock_organ",
+    "note": "C4",
+    "path": "instruments/rock_organ/C4.ogg",
+    "bytes": 11380,
+    "license": "MIT",
+    "source": "FluidR3_GM (rock_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "rock_organ_G4",
+    "instrument": "rock_organ",
+    "note": "G4",
+    "path": "instruments/rock_organ/G4.ogg",
+    "bytes": 11440,
+    "license": "MIT",
+    "source": "FluidR3_GM (rock_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "rock_organ_C5",
+    "instrument": "rock_organ",
+    "note": "C5",
+    "path": "instruments/rock_organ/C5.ogg",
+    "bytes": 12419,
+    "license": "MIT",
+    "source": "FluidR3_GM (rock_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "church_organ_C3",
+    "instrument": "church_organ",
+    "note": "C3",
+    "path": "instruments/church_organ/C3.ogg",
+    "bytes": 13639,
+    "license": "MIT",
+    "source": "FluidR3_GM (church_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "church_organ_G3",
+    "instrument": "church_organ",
+    "note": "G3",
+    "path": "instruments/church_organ/G3.ogg",
+    "bytes": 13899,
+    "license": "MIT",
+    "source": "FluidR3_GM (church_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "church_organ_C4",
+    "instrument": "church_organ",
+    "note": "C4",
+    "path": "instruments/church_organ/C4.ogg",
+    "bytes": 14409,
+    "license": "MIT",
+    "source": "FluidR3_GM (church_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "church_organ_G4",
+    "instrument": "church_organ",
+    "note": "G4",
+    "path": "instruments/church_organ/G4.ogg",
+    "bytes": 14462,
+    "license": "MIT",
+    "source": "FluidR3_GM (church_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "church_organ_C5",
+    "instrument": "church_organ",
+    "note": "C5",
+    "path": "instruments/church_organ/C5.ogg",
+    "bytes": 14118,
+    "license": "MIT",
+    "source": "FluidR3_GM (church_organ) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "vibraphone_C3",
+    "instrument": "vibraphone",
+    "note": "C3",
+    "path": "instruments/vibraphone/C3.ogg",
+    "bytes": 8490,
+    "license": "MIT",
+    "source": "FluidR3_GM (vibraphone) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "vibraphone_G3",
+    "instrument": "vibraphone",
+    "note": "G3",
+    "path": "instruments/vibraphone/G3.ogg",
+    "bytes": 8578,
+    "license": "MIT",
+    "source": "FluidR3_GM (vibraphone) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "vibraphone_C4",
+    "instrument": "vibraphone",
+    "note": "C4",
+    "path": "instruments/vibraphone/C4.ogg",
+    "bytes": 9071,
+    "license": "MIT",
+    "source": "FluidR3_GM (vibraphone) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "vibraphone_G4",
+    "instrument": "vibraphone",
+    "note": "G4",
+    "path": "instruments/vibraphone/G4.ogg",
+    "bytes": 8314,
+    "license": "MIT",
+    "source": "FluidR3_GM (vibraphone) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "vibraphone_C5",
+    "instrument": "vibraphone",
+    "note": "C5",
+    "path": "instruments/vibraphone/C5.ogg",
+    "bytes": 7991,
+    "license": "MIT",
+    "source": "FluidR3_GM (vibraphone) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "marimba_C3",
+    "instrument": "marimba",
+    "note": "C3",
+    "path": "instruments/marimba/C3.ogg",
+    "bytes": 6670,
+    "license": "MIT",
+    "source": "FluidR3_GM (marimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "marimba_G3",
+    "instrument": "marimba",
+    "note": "G3",
+    "path": "instruments/marimba/G3.ogg",
+    "bytes": 7011,
+    "license": "MIT",
+    "source": "FluidR3_GM (marimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "marimba_C4",
+    "instrument": "marimba",
+    "note": "C4",
+    "path": "instruments/marimba/C4.ogg",
+    "bytes": 6553,
+    "license": "MIT",
+    "source": "FluidR3_GM (marimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "marimba_G4",
+    "instrument": "marimba",
+    "note": "G4",
+    "path": "instruments/marimba/G4.ogg",
+    "bytes": 6467,
+    "license": "MIT",
+    "source": "FluidR3_GM (marimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "marimba_C5",
+    "instrument": "marimba",
+    "note": "C5",
+    "path": "instruments/marimba/C5.ogg",
+    "bytes": 6082,
+    "license": "MIT",
+    "source": "FluidR3_GM (marimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "music_box_C4",
+    "instrument": "music_box",
+    "note": "C4",
+    "path": "instruments/music_box/C4.ogg",
+    "bytes": 9885,
+    "license": "MIT",
+    "source": "FluidR3_GM (music_box) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "music_box_G4",
+    "instrument": "music_box",
+    "note": "G4",
+    "path": "instruments/music_box/G4.ogg",
+    "bytes": 8645,
+    "license": "MIT",
+    "source": "FluidR3_GM (music_box) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "music_box_C5",
+    "instrument": "music_box",
+    "note": "C5",
+    "path": "instruments/music_box/C5.ogg",
+    "bytes": 8389,
+    "license": "MIT",
+    "source": "FluidR3_GM (music_box) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "music_box_G5",
+    "instrument": "music_box",
+    "note": "G5",
+    "path": "instruments/music_box/G5.ogg",
+    "bytes": 8345,
+    "license": "MIT",
+    "source": "FluidR3_GM (music_box) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_bass_2_C2",
+    "instrument": "synth_bass_2",
+    "note": "C2",
+    "path": "instruments/synth_bass_2/C2.ogg",
+    "bytes": 7753,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_bass_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_bass_2_G2",
+    "instrument": "synth_bass_2",
+    "note": "G2",
+    "path": "instruments/synth_bass_2/G2.ogg",
+    "bytes": 8261,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_bass_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_bass_2_C3",
+    "instrument": "synth_bass_2",
+    "note": "C3",
+    "path": "instruments/synth_bass_2/C3.ogg",
+    "bytes": 8799,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_bass_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_bass_2_G3",
+    "instrument": "synth_bass_2",
+    "note": "G3",
+    "path": "instruments/synth_bass_2/G3.ogg",
+    "bytes": 9532,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_bass_2) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "slap_bass_C2",
+    "instrument": "slap_bass",
+    "note": "C2",
+    "path": "instruments/slap_bass/C2.ogg",
+    "bytes": 9869,
+    "license": "MIT",
+    "source": "FluidR3_GM (slap_bass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "slap_bass_G2",
+    "instrument": "slap_bass",
+    "note": "G2",
+    "path": "instruments/slap_bass/G2.ogg",
+    "bytes": 10911,
+    "license": "MIT",
+    "source": "FluidR3_GM (slap_bass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "slap_bass_C3",
+    "instrument": "slap_bass",
+    "note": "C3",
+    "path": "instruments/slap_bass/C3.ogg",
+    "bytes": 9759,
+    "license": "MIT",
+    "source": "FluidR3_GM (slap_bass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "slap_bass_G3",
+    "instrument": "slap_bass",
+    "note": "G3",
+    "path": "instruments/slap_bass/G3.ogg",
+    "bytes": 10099,
+    "license": "MIT",
+    "source": "FluidR3_GM (slap_bass_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "finger_bass_C2",
+    "instrument": "finger_bass",
+    "note": "C2",
+    "path": "instruments/finger_bass/C2.ogg",
+    "bytes": 8920,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_bass_finger) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "finger_bass_G2",
+    "instrument": "finger_bass",
+    "note": "G2",
+    "path": "instruments/finger_bass/G2.ogg",
+    "bytes": 9182,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_bass_finger) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "finger_bass_C3",
+    "instrument": "finger_bass",
+    "note": "C3",
+    "path": "instruments/finger_bass/C3.ogg",
+    "bytes": 8821,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_bass_finger) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "finger_bass_G3",
+    "instrument": "finger_bass",
+    "note": "G3",
+    "path": "instruments/finger_bass/G3.ogg",
+    "bytes": 9077,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_bass_finger) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_clean_C3",
+    "instrument": "guitar_clean",
+    "note": "C3",
+    "path": "instruments/guitar_clean/C3.ogg",
+    "bytes": 9715,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_clean) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_clean_G3",
+    "instrument": "guitar_clean",
+    "note": "G3",
+    "path": "instruments/guitar_clean/G3.ogg",
+    "bytes": 10082,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_clean) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_clean_C4",
+    "instrument": "guitar_clean",
+    "note": "C4",
+    "path": "instruments/guitar_clean/C4.ogg",
+    "bytes": 10143,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_clean) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_clean_G4",
+    "instrument": "guitar_clean",
+    "note": "G4",
+    "path": "instruments/guitar_clean/G4.ogg",
+    "bytes": 10787,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_clean) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_clean_C5",
+    "instrument": "guitar_clean",
+    "note": "C5",
+    "path": "instruments/guitar_clean/C5.ogg",
+    "bytes": 10548,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_clean) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_muted_C3",
+    "instrument": "guitar_muted",
+    "note": "C3",
+    "path": "instruments/guitar_muted/C3.ogg",
+    "bytes": 7468,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_muted) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_muted_G3",
+    "instrument": "guitar_muted",
+    "note": "G3",
+    "path": "instruments/guitar_muted/G3.ogg",
+    "bytes": 5612,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_muted) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_muted_C4",
+    "instrument": "guitar_muted",
+    "note": "C4",
+    "path": "instruments/guitar_muted/C4.ogg",
+    "bytes": 5955,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_muted) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_muted_G4",
+    "instrument": "guitar_muted",
+    "note": "G4",
+    "path": "instruments/guitar_muted/G4.ogg",
+    "bytes": 5840,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_muted) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_muted_C5",
+    "instrument": "guitar_muted",
+    "note": "C5",
+    "path": "instruments/guitar_muted/C5.ogg",
+    "bytes": 5365,
+    "license": "MIT",
+    "source": "FluidR3_GM (electric_guitar_muted) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_overdrive_C3",
+    "instrument": "guitar_overdrive",
+    "note": "C3",
+    "path": "instruments/guitar_overdrive/C3.ogg",
+    "bytes": 12943,
+    "license": "MIT",
+    "source": "FluidR3_GM (overdriven_guitar) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_overdrive_G3",
+    "instrument": "guitar_overdrive",
+    "note": "G3",
+    "path": "instruments/guitar_overdrive/G3.ogg",
+    "bytes": 13975,
+    "license": "MIT",
+    "source": "FluidR3_GM (overdriven_guitar) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_overdrive_C4",
+    "instrument": "guitar_overdrive",
+    "note": "C4",
+    "path": "instruments/guitar_overdrive/C4.ogg",
+    "bytes": 14290,
+    "license": "MIT",
+    "source": "FluidR3_GM (overdriven_guitar) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_overdrive_G4",
+    "instrument": "guitar_overdrive",
+    "note": "G4",
+    "path": "instruments/guitar_overdrive/G4.ogg",
+    "bytes": 14750,
+    "license": "MIT",
+    "source": "FluidR3_GM (overdriven_guitar) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_overdrive_C5",
+    "instrument": "guitar_overdrive",
+    "note": "C5",
+    "path": "instruments/guitar_overdrive/C5.ogg",
+    "bytes": 14928,
+    "license": "MIT",
+    "source": "FluidR3_GM (overdriven_guitar) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_nylon_C3",
+    "instrument": "guitar_nylon",
+    "note": "C3",
+    "path": "instruments/guitar_nylon/C3.ogg",
+    "bytes": 8983,
+    "license": "MIT",
+    "source": "FluidR3_GM (acoustic_guitar_nylon) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_nylon_G3",
+    "instrument": "guitar_nylon",
+    "note": "G3",
+    "path": "instruments/guitar_nylon/G3.ogg",
+    "bytes": 8769,
+    "license": "MIT",
+    "source": "FluidR3_GM (acoustic_guitar_nylon) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_nylon_C4",
+    "instrument": "guitar_nylon",
+    "note": "C4",
+    "path": "instruments/guitar_nylon/C4.ogg",
+    "bytes": 9419,
+    "license": "MIT",
+    "source": "FluidR3_GM (acoustic_guitar_nylon) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_nylon_G4",
+    "instrument": "guitar_nylon",
+    "note": "G4",
+    "path": "instruments/guitar_nylon/G4.ogg",
+    "bytes": 10418,
+    "license": "MIT",
+    "source": "FluidR3_GM (acoustic_guitar_nylon) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "guitar_nylon_C5",
+    "instrument": "guitar_nylon",
+    "note": "C5",
+    "path": "instruments/guitar_nylon/C5.ogg",
+    "bytes": 10177,
+    "license": "MIT",
+    "source": "FluidR3_GM (acoustic_guitar_nylon) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "kalimba_C3",
+    "instrument": "kalimba",
+    "note": "C3",
+    "path": "instruments/kalimba/C3.ogg",
+    "bytes": 6926,
+    "license": "MIT",
+    "source": "FluidR3_GM (kalimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "kalimba_G3",
+    "instrument": "kalimba",
+    "note": "G3",
+    "path": "instruments/kalimba/G3.ogg",
+    "bytes": 7029,
+    "license": "MIT",
+    "source": "FluidR3_GM (kalimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "kalimba_C4",
+    "instrument": "kalimba",
+    "note": "C4",
+    "path": "instruments/kalimba/C4.ogg",
+    "bytes": 7098,
+    "license": "MIT",
+    "source": "FluidR3_GM (kalimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "kalimba_G4",
+    "instrument": "kalimba",
+    "note": "G4",
+    "path": "instruments/kalimba/G4.ogg",
+    "bytes": 7208,
+    "license": "MIT",
+    "source": "FluidR3_GM (kalimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "kalimba_C5",
+    "instrument": "kalimba",
+    "note": "C5",
+    "path": "instruments/kalimba/C5.ogg",
+    "bytes": 7376,
+    "license": "MIT",
+    "source": "FluidR3_GM (kalimba) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "alto_sax_C3",
+    "instrument": "alto_sax",
+    "note": "C3",
+    "path": "instruments/alto_sax/C3.ogg",
+    "bytes": 10990,
+    "license": "MIT",
+    "source": "FluidR3_GM (alto_sax) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "alto_sax_G3",
+    "instrument": "alto_sax",
+    "note": "G3",
+    "path": "instruments/alto_sax/G3.ogg",
+    "bytes": 11421,
+    "license": "MIT",
+    "source": "FluidR3_GM (alto_sax) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "alto_sax_C4",
+    "instrument": "alto_sax",
+    "note": "C4",
+    "path": "instruments/alto_sax/C4.ogg",
+    "bytes": 11345,
+    "license": "MIT",
+    "source": "FluidR3_GM (alto_sax) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "alto_sax_G4",
+    "instrument": "alto_sax",
+    "note": "G4",
+    "path": "instruments/alto_sax/G4.ogg",
+    "bytes": 11492,
+    "license": "MIT",
+    "source": "FluidR3_GM (alto_sax) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "alto_sax_C5",
+    "instrument": "alto_sax",
+    "note": "C5",
+    "path": "instruments/alto_sax/C5.ogg",
+    "bytes": 11766,
+    "license": "MIT",
+    "source": "FluidR3_GM (alto_sax) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "strings_C3",
+    "instrument": "strings",
+    "note": "C3",
+    "path": "instruments/strings/C3.ogg",
+    "bytes": 10420,
+    "license": "MIT",
+    "source": "FluidR3_GM (string_ensemble_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "strings_G3",
+    "instrument": "strings",
+    "note": "G3",
+    "path": "instruments/strings/G3.ogg",
+    "bytes": 10626,
+    "license": "MIT",
+    "source": "FluidR3_GM (string_ensemble_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "strings_C4",
+    "instrument": "strings",
+    "note": "C4",
+    "path": "instruments/strings/C4.ogg",
+    "bytes": 11038,
+    "license": "MIT",
+    "source": "FluidR3_GM (string_ensemble_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "strings_G4",
+    "instrument": "strings",
+    "note": "G4",
+    "path": "instruments/strings/G4.ogg",
+    "bytes": 11961,
+    "license": "MIT",
+    "source": "FluidR3_GM (string_ensemble_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "strings_C5",
+    "instrument": "strings",
+    "note": "C5",
+    "path": "instruments/strings/C5.ogg",
+    "bytes": 13011,
+    "license": "MIT",
+    "source": "FluidR3_GM (string_ensemble_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "cello_C2",
+    "instrument": "cello",
+    "note": "C2",
+    "path": "instruments/cello/C2.ogg",
+    "bytes": 11460,
+    "license": "MIT",
+    "source": "FluidR3_GM (cello) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "cello_G2",
+    "instrument": "cello",
+    "note": "G2",
+    "path": "instruments/cello/G2.ogg",
+    "bytes": 10471,
+    "license": "MIT",
+    "source": "FluidR3_GM (cello) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "cello_C3",
+    "instrument": "cello",
+    "note": "C3",
+    "path": "instruments/cello/C3.ogg",
+    "bytes": 10421,
+    "license": "MIT",
+    "source": "FluidR3_GM (cello) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "cello_G3",
+    "instrument": "cello",
+    "note": "G3",
+    "path": "instruments/cello/G3.ogg",
+    "bytes": 11827,
+    "license": "MIT",
+    "source": "FluidR3_GM (cello) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "cello_C4",
+    "instrument": "cello",
+    "note": "C4",
+    "path": "instruments/cello/C4.ogg",
+    "bytes": 12103,
+    "license": "MIT",
+    "source": "FluidR3_GM (cello) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "trumpet_C3",
+    "instrument": "trumpet",
+    "note": "C3",
+    "path": "instruments/trumpet/C3.ogg",
+    "bytes": 10728,
+    "license": "MIT",
+    "source": "FluidR3_GM (trumpet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "trumpet_G3",
+    "instrument": "trumpet",
+    "note": "G3",
+    "path": "instruments/trumpet/G3.ogg",
+    "bytes": 11355,
+    "license": "MIT",
+    "source": "FluidR3_GM (trumpet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "trumpet_C4",
+    "instrument": "trumpet",
+    "note": "C4",
+    "path": "instruments/trumpet/C4.ogg",
+    "bytes": 12034,
+    "license": "MIT",
+    "source": "FluidR3_GM (trumpet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "trumpet_G4",
+    "instrument": "trumpet",
+    "note": "G4",
+    "path": "instruments/trumpet/G4.ogg",
+    "bytes": 13217,
+    "license": "MIT",
+    "source": "FluidR3_GM (trumpet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "trumpet_C5",
+    "instrument": "trumpet",
+    "note": "C5",
+    "path": "instruments/trumpet/C5.ogg",
+    "bytes": 13735,
+    "license": "MIT",
+    "source": "FluidR3_GM (trumpet) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "flute_C4",
+    "instrument": "flute",
+    "note": "C4",
+    "path": "instruments/flute/C4.ogg",
+    "bytes": 10811,
+    "license": "MIT",
+    "source": "FluidR3_GM (flute) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "flute_G4",
+    "instrument": "flute",
+    "note": "G4",
+    "path": "instruments/flute/G4.ogg",
+    "bytes": 11113,
+    "license": "MIT",
+    "source": "FluidR3_GM (flute) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "flute_C5",
+    "instrument": "flute",
+    "note": "C5",
+    "path": "instruments/flute/C5.ogg",
+    "bytes": 12373,
+    "license": "MIT",
+    "source": "FluidR3_GM (flute) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "flute_G5",
+    "instrument": "flute",
+    "note": "G5",
+    "path": "instruments/flute/G5.ogg",
+    "bytes": 13020,
+    "license": "MIT",
+    "source": "FluidR3_GM (flute) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "choir_C3",
+    "instrument": "choir",
+    "note": "C3",
+    "path": "instruments/choir/C3.ogg",
+    "bytes": 10746,
+    "license": "MIT",
+    "source": "FluidR3_GM (choir_aahs) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "choir_G3",
+    "instrument": "choir",
+    "note": "G3",
+    "path": "instruments/choir/G3.ogg",
+    "bytes": 11470,
+    "license": "MIT",
+    "source": "FluidR3_GM (choir_aahs) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "choir_C4",
+    "instrument": "choir",
+    "note": "C4",
+    "path": "instruments/choir/C4.ogg",
+    "bytes": 11843,
+    "license": "MIT",
+    "source": "FluidR3_GM (choir_aahs) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "choir_G4",
+    "instrument": "choir",
+    "note": "G4",
+    "path": "instruments/choir/G4.ogg",
+    "bytes": 11601,
+    "license": "MIT",
+    "source": "FluidR3_GM (choir_aahs) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "choir_C5",
+    "instrument": "choir",
+    "note": "C5",
+    "path": "instruments/choir/C5.ogg",
+    "bytes": 12090,
+    "license": "MIT",
+    "source": "FluidR3_GM (choir_aahs) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
   }
 ]

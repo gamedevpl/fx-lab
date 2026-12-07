@@ -5,10 +5,12 @@
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=10";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=11";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
+const DRUM_KIT_IDS = DRUM_KITS.map((k) => k.id);
+const ALL_SOUND_IDS = [...INSTRUMENT_IDS, ...DRUM_KIT_IDS];
 const PRESET_IDS = MUSIC_PRESETS.map((p) => p.id);
 const MOOD_IDS = Object.keys(CHORD_MOODS);
 const ARP_IDS = Object.keys(ARP_STYLES);
@@ -90,7 +92,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_track",
-      description: "Mix any track — the 5 base stems (drums, bass, pads, arp, lead) or any custom track added with music_add_track (e.g. track_1): volume (0..1.2), mute, solo, pan (-1..1), cutoffHz (180..18000), reverb/delay sends (0..1), or swap MIT sampled instrument (synth_strings, pad_warm, epiano, synth_bass, lead_saw, piano, harp).",
+      description: `Mix any track (drums, bass, pads, arp, lead, or custom track_1..4): volume (0..1.2), mute, solo, pan (-1..1), cutoffHz (180..18000), reverb/delay sends (0..1), or swap sound: 34 MIT instruments (${INSTRUMENT_IDS.join(", ")}) on melodic tracks, or 6 drum kits (${DRUM_KIT_IDS.join(", ")}) on 'drums'.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -102,7 +104,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           cutoffHz: { type: "number", minimum: 180, maximum: 18000 },
           reverb: { type: "number", minimum: 0, maximum: 1 },
           delay: { type: "number", minimum: 0, maximum: 1 },
-          instrument: { type: "string", enum: INSTRUMENT_IDS },
+          instrument: { type: "string", enum: ALL_SOUND_IDS },
         },
         required: ["track"],
         additionalProperties: false,
@@ -217,10 +219,11 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           instruments: {
             type: "object",
             properties: {
-              bass: { type: "string", enum: INSTRUMENT_IDS },
-              pads: { type: "string", enum: INSTRUMENT_IDS },
-              arp:  { type: "string", enum: INSTRUMENT_IDS },
-              lead: { type: "string", enum: INSTRUMENT_IDS },
+              drums: { type: "string", enum: DRUM_KIT_IDS },
+              bass:  { type: "string", enum: INSTRUMENT_IDS },
+              pads:  { type: "string", enum: INSTRUMENT_IDS },
+              arp:   { type: "string", enum: INSTRUMENT_IDS },
+              lead:  { type: "string", enum: INSTRUMENT_IDS },
             },
             additionalProperties: false,
           },

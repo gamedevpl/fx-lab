@@ -48,14 +48,55 @@ export function parseChordSymbol(sym, rootOct = 3) {
   return { symbol: s, bass, pad, arp };
 }
 
+export const DRUM_KITS = [
+  { id: "linndrum", label: "LinnDrum LM-2 (80s)",     kind: "sampled" },
+  { id: "tr808",    label: "Roland TR-808 (Analog)",  kind: "analog" },
+  { id: "tr909",    label: "Roland TR-909 (House)",   kind: "analog" },
+  { id: "tr505",    label: "Roland TR-505 (80s PCM)", kind: "sampled" },
+  { id: "cr78",     label: "Roland CR-78 (1978)",     kind: "sampled" },
+  { id: "acoustic", label: "Acoustic Studio Kit",     kind: "sampled" },
+];
+
 export const INSTRUMENTS = [
-  { id: "synth_strings", label: "80s Synth Strings",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
-  { id: "pad_warm",      label: "Warm Analog Pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
-  { id: "epiano",        label: "80s Electric Piano", anchors: ["C3", "G3", "C4", "G4", "C5"] },
-  { id: "synth_bass",    label: "Analog Synth Bass",  anchors: ["C2", "G2", "C3", "G3"] },
-  { id: "lead_saw",      label: "80s Sawtooth Lead",  anchors: ["C4", "G4", "C5", "G5"] },
-  { id: "piano",         label: "Grand Piano",        anchors: ["C3", "G3", "C4", "G4", "C5"] },
-  { id: "harp",          label: "Orchestral Harp",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  // 80s Synths & Pads
+  { id: "synth_strings",    label: "80s Synth Strings",      group: "80s Synths & Pads", cat: "pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "pad_warm",         label: "Warm Analog Pad",        group: "80s Synths & Pads", cat: "pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "lead_saw",         label: "80s Sawtooth Lead",      group: "80s Synths & Pads", cat: "lead",   anchors: ["C4", "G4", "C5", "G5"] },
+  { id: "lead_square",      label: "80s Square Lead",        group: "80s Synths & Pads", cat: "lead",   anchors: ["C4", "G4", "C5", "G5"] },
+  { id: "synth_brass",      label: "80s Synth Brass",        group: "80s Synths & Pads", cat: "brass",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "pad_poly",         label: "Polysynth Pad",          group: "80s Synths & Pads", cat: "pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "pad_choir",        label: "Space Choir Pad",        group: "80s Synths & Pads", cat: "pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "fx_crystal",       label: "80s Crystal Bells",      group: "80s Synths & Pads", cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "fx_atmo",          label: "Atmosphere Pad",         group: "80s Synths & Pads", cat: "pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  // Keys & Mallets
+  { id: "piano",            label: "Grand Piano",            group: "Keys & Mallets",    cat: "keys",   anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "epiano",           label: "80s Electric Piano",     group: "Keys & Mallets",    cat: "keys",   anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "dx7_ep",           label: "DX7 FM Electric Piano",  group: "Keys & Mallets",    cat: "keys",   anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "clavinet",         label: "Funk Clavinet",          group: "Keys & Mallets",    cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "rock_organ",       label: "Rock Organ",             group: "Keys & Mallets",    cat: "organ",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "church_organ",     label: "Cathedral Pipe Organ",   group: "Keys & Mallets",    cat: "organ",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "vibraphone",       label: "Vibraphone",             group: "Keys & Mallets",    cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "marimba",          label: "Marimba",                group: "Keys & Mallets",    cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "music_box",        label: "Music Box",              group: "Keys & Mallets",    cat: "pluck",  anchors: ["C4", "G4", "C5", "G5"] },
+  // Bass
+  { id: "synth_bass",       label: "Analog Synth Bass",      group: "Bass",              cat: "bass",   anchors: ["C2", "G2", "C3", "G3"] },
+  { id: "synth_bass_2",     label: "Acid / FM Synth Bass",   group: "Bass",              cat: "bass",   anchors: ["C2", "G2", "C3", "G3"] },
+  { id: "slap_bass",        label: "80s Slap Bass",          group: "Bass",              cat: "bass",   anchors: ["C2", "G2", "C3", "G3"] },
+  { id: "finger_bass",      label: "Electric Finger Bass",   group: "Bass",              cat: "bass",   anchors: ["C2", "G2", "C3", "G3"] },
+  // Guitars & Plucked
+  { id: "harp",             label: "Orchestral Harp",        group: "Guitars & Plucked", cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "guitar_clean",     label: "Clean Electric Guitar",  group: "Guitars & Plucked", cat: "guitar", anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "guitar_muted",     label: "Muted Funk Guitar",      group: "Guitars & Plucked", cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "guitar_overdrive", label: "Overdriven Rock Guitar", group: "Guitars & Plucked", cat: "guitar", anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "guitar_nylon",     label: "Acoustic Nylon Guitar",  group: "Guitars & Plucked", cat: "guitar", anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "kalimba",          label: "Kalimba",                group: "Guitars & Plucked", cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  // Orchestra & Brass
+  { id: "alto_sax",         label: "80s Alto Saxophone",     group: "Orchestra & Brass", cat: "brass",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "strings",          label: "Orchestral Strings",     group: "Orchestra & Brass", cat: "pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "cello",            label: "Solo Cello",             group: "Orchestra & Brass", cat: "orch",   anchors: ["C2", "G2", "C3", "G3", "C4"] },
+  { id: "trumpet",          label: "Trumpet",                group: "Orchestra & Brass", cat: "brass",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "flute",            label: "Concert Flute",          group: "Orchestra & Brass", cat: "orch",   anchors: ["C4", "G4", "C5", "G5"] },
+  { id: "choir",            label: "Choir Aahs",             group: "Orchestra & Brass", cat: "pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
 ];
 
 export const TRACK_META = [
@@ -158,7 +199,7 @@ export const MUSIC_PRESETS = [
     ],
     // Stem-calibrated balance: LinnDrum LM-2 + 24dB pulsing bass + continuous 2-bar 80s synth strings + dreamy arp + Part B singing lead
     tracks: {
-      drums: { volume: 1.02, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.14, delay: 0.00, instrument: "drums_80s" },
+      drums: { volume: 1.02, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.14, delay: 0.00, instrument: "linndrum" },
       bass:  { volume: 0.92, mute: false, solo: false, pan:  0.00, cutoffHz:   680, reverb: 0.00, delay: 0.00, instrument: "synth_bass" },
       pads:  { volume: 0.74, mute: false, solo: false, pan:  0.00, cutoffHz:  1150, reverb: 0.54, delay: 0.10, instrument: "synth_strings" },
       arp:   { volume: 0.44, mute: false, solo: false, pan:  0.14, cutoffHz:  1350, reverb: 0.40, delay: 0.50, instrument: "pad_warm" },
@@ -215,7 +256,7 @@ export const MUSIC_PRESETS = [
       { bar: 7, step: 0,  midi: 72, dur: 10, vel: 0.80 },
     ],
     tracks: {
-      drums: { volume: 0.92, mute: false, solo: false, pan:  0.00, cutoffHz: 12500, reverb: 0.24, delay: 0.05, instrument: "drums_80s" },
+      drums: { volume: 0.92, mute: false, solo: false, pan:  0.00, cutoffHz: 12500, reverb: 0.24, delay: 0.05, instrument: "linndrum" },
       bass:  { volume: 0.90, mute: false, solo: false, pan:  0.00, cutoffHz:  1950, reverb: 0.08, delay: 0.00, instrument: "synth_bass" },
       pads:  { volume: 0.74, mute: false, solo: false, pan: -0.10, cutoffHz:  2400, reverb: 0.62, delay: 0.16, instrument: "pad_warm" },
       arp:   { volume: 0.64, mute: false, solo: false, pan:  0.22, cutoffHz:  4800, reverb: 0.36, delay: 0.45, instrument: "lead_saw" },
@@ -274,7 +315,7 @@ export const MUSIC_PRESETS = [
       { bar: 7, step: 0,  midi: 74, dur: 10, vel: 0.70 },
     ],
     tracks: {
-      drums: { volume: 0.52, mute: false, solo: false, pan:  0.00, cutoffHz:  8200, reverb: 0.16, delay: 0.00, instrument: "drums_80s" },
+      drums: { volume: 0.52, mute: false, solo: false, pan:  0.00, cutoffHz:  8200, reverb: 0.16, delay: 0.00, instrument: "acoustic" },
       bass:  { volume: 0.66, mute: false, solo: false, pan:  0.00, cutoffHz:  1100, reverb: 0.10, delay: 0.00, instrument: "synth_bass" },
       pads:  { volume: 0.68, mute: false, solo: false, pan: -0.10, cutoffHz:  2800, reverb: 0.44, delay: 0.10, instrument: "pad_warm" },
       arp:   { volume: 0.76, mute: false, solo: false, pan:  0.22, cutoffHz:  6800, reverb: 0.36, delay: 0.28, instrument: "harp" },
@@ -329,7 +370,7 @@ export const MUSIC_PRESETS = [
       { bar: 7, step: 0,  midi: 73, dur: 10, vel: 0.74 },
     ],
     tracks: {
-      drums: { volume: 0.64, mute: false, solo: false, pan:  0.00, cutoffHz:  7500, reverb: 0.56, delay: 0.14, instrument: "drums_80s" },
+      drums: { volume: 0.64, mute: false, solo: false, pan:  0.00, cutoffHz:  7500, reverb: 0.56, delay: 0.14, instrument: "linndrum" },
       bass:  { volume: 0.74, mute: false, solo: false, pan:  0.00, cutoffHz:  1050, reverb: 0.22, delay: 0.00, instrument: "synth_bass" },
       pads:  { volume: 0.88, mute: false, solo: false, pan:  0.00, cutoffHz:  2300, reverb: 0.76, delay: 0.24, instrument: "pad_warm" },
       arp:   { volume: 0.72, mute: false, solo: false, pan:  0.24, cutoffHz:  5400, reverb: 0.68, delay: 0.52, instrument: "harp" },
@@ -386,7 +427,7 @@ export const MUSIC_PRESETS = [
       { bar: 7, step: 0,  midi: 79, dur: 10, vel: 0.80 },
     ],
     tracks: {
-      drums: { volume: 0.84, mute: false, solo: false, pan:  0.00, cutoffHz: 11800, reverb: 0.34, delay: 0.08, instrument: "drums_80s" },
+      drums: { volume: 0.84, mute: false, solo: false, pan:  0.00, cutoffHz: 11800, reverb: 0.34, delay: 0.08, instrument: "linndrum" },
       bass:  { volume: 0.80, mute: false, solo: false, pan:  0.00, cutoffHz:  1600, reverb: 0.14, delay: 0.00, instrument: "synth_bass" },
       pads:  { volume: 0.82, mute: false, solo: false, pan:  0.00, cutoffHz:  3100, reverb: 0.62, delay: 0.18, instrument: "pad_warm" },
       arp:   { volume: 0.72, mute: false, solo: false, pan:  0.20, cutoffHz:  5600, reverb: 0.44, delay: 0.46, instrument: "piano" },

@@ -4,55 +4,287 @@
     "path": "drums/kick.ogg",
     "bytes": 5665,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (kick.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (kick.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "kick"
   },
   {
     "id": "snare",
     "path": "drums/snare.ogg",
     "bytes": 5215,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (snare-m.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (snare-m.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "snare"
   },
   {
     "id": "clap",
     "path": "drums/clap.ogg",
     "bytes": 5588,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (clap.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (clap.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "clap"
   },
   {
     "id": "hat_closed",
     "path": "drums/hat_closed.ogg",
     "bytes": 5007,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (hihat-closed.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (hihat-closed.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "hat_closed"
   },
   {
     "id": "hat_open",
     "path": "drums/hat_open.ogg",
     "bytes": 10193,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (hihat-open.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (hihat-open.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "hat_open"
   },
   {
     "id": "tom_hi",
     "path": "drums/tom_hi.ogg",
     "bytes": 6199,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (tom-h.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (tom-h.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "tom_hi"
   },
   {
     "id": "tom_mid",
     "path": "drums/tom_mid.ogg",
     "bytes": 7010,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (tom-m.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (tom-m.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "tom_mid"
   },
   {
     "id": "tom_lo",
     "path": "drums/tom_lo.ogg",
     "bytes": 8716,
     "license": "Public Domain",
-    "source": "LinnDrum LM-2 (tom-l.wav) via oramics/sampled"
+    "source": "LinnDrum LM-2 (tom-l.wav) via oramics/sampled",
+    "kit": "linndrum",
+    "slot": "tom_lo"
+  },
+  {
+    "id": "tr505:kick",
+    "kit": "tr505",
+    "slot": "kick",
+    "path": "drums/tr505/kick.ogg",
+    "bytes": 4599,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "tr505:snare",
+    "kit": "tr505",
+    "slot": "snare",
+    "path": "drums/tr505/snare.ogg",
+    "bytes": 4676,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "tr505:clap",
+    "kit": "tr505",
+    "slot": "clap",
+    "path": "drums/tr505/clap.ogg",
+    "bytes": 5311,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "tr505:hat_closed",
+    "kit": "tr505",
+    "slot": "hat_closed",
+    "path": "drums/tr505/hat_closed.ogg",
+    "bytes": 4365,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "tr505:hat_open",
+    "kit": "tr505",
+    "slot": "hat_open",
+    "path": "drums/tr505/hat_open.ogg",
+    "bytes": 6159,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "tr505:tom_hi",
+    "kit": "tr505",
+    "slot": "tom_hi",
+    "path": "drums/tr505/tom_hi.ogg",
+    "bytes": 5864,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "tr505:tom_mid",
+    "kit": "tr505",
+    "slot": "tom_mid",
+    "path": "drums/tr505/tom_mid.ogg",
+    "bytes": 5845,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "tr505:tom_lo",
+    "kit": "tr505",
+    "slot": "tom_lo",
+    "path": "drums/tr505/tom_lo.ogg",
+    "bytes": 5816,
+    "license": "Public Domain",
+    "source": "Roland TR-505 via oramics/sampled"
+  },
+  {
+    "id": "cr78:kick",
+    "kit": "cr78",
+    "slot": "kick",
+    "path": "drums/cr78/kick.ogg",
+    "bytes": 5826,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "cr78:snare",
+    "kit": "cr78",
+    "slot": "snare",
+    "path": "drums/cr78/snare.ogg",
+    "bytes": 5279,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "cr78:clap",
+    "kit": "cr78",
+    "slot": "clap",
+    "path": "drums/cr78/clap.ogg",
+    "bytes": 3769,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "cr78:hat_closed",
+    "kit": "cr78",
+    "slot": "hat_closed",
+    "path": "drums/cr78/hat_closed.ogg",
+    "bytes": 3664,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "cr78:hat_open",
+    "kit": "cr78",
+    "slot": "hat_open",
+    "path": "drums/cr78/hat_open.ogg",
+    "bytes": 4379,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "cr78:tom_hi",
+    "kit": "cr78",
+    "slot": "tom_hi",
+    "path": "drums/cr78/tom_hi.ogg",
+    "bytes": 4210,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "cr78:tom_mid",
+    "kit": "cr78",
+    "slot": "tom_mid",
+    "path": "drums/cr78/tom_mid.ogg",
+    "bytes": 4286,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "cr78:tom_lo",
+    "kit": "cr78",
+    "slot": "tom_lo",
+    "path": "drums/cr78/tom_lo.ogg",
+    "bytes": 5890,
+    "license": "Public Domain",
+    "source": "Roland CompuRhythm CR-78 via oramics/sampled"
+  },
+  {
+    "id": "acoustic:kick",
+    "kit": "acoustic",
+    "slot": "kick",
+    "path": "drums/acoustic/kick.ogg",
+    "bytes": 6335,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
+  },
+  {
+    "id": "acoustic:snare",
+    "kit": "acoustic",
+    "slot": "snare",
+    "path": "drums/acoustic/snare.ogg",
+    "bytes": 6906,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
+  },
+  {
+    "id": "acoustic:clap",
+    "kit": "acoustic",
+    "slot": "clap",
+    "path": "drums/acoustic/clap.ogg",
+    "bytes": 6236,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
+  },
+  {
+    "id": "acoustic:hat_closed",
+    "kit": "acoustic",
+    "slot": "hat_closed",
+    "path": "drums/acoustic/hat_closed.ogg",
+    "bytes": 6169,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
+  },
+  {
+    "id": "acoustic:hat_open",
+    "kit": "acoustic",
+    "slot": "hat_open",
+    "path": "drums/acoustic/hat_open.ogg",
+    "bytes": 8227,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
+  },
+  {
+    "id": "acoustic:tom_hi",
+    "kit": "acoustic",
+    "slot": "tom_hi",
+    "path": "drums/acoustic/tom_hi.ogg",
+    "bytes": 10956,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
+  },
+  {
+    "id": "acoustic:tom_mid",
+    "kit": "acoustic",
+    "slot": "tom_mid",
+    "path": "drums/acoustic/tom_mid.ogg",
+    "bytes": 10929,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
+  },
+  {
+    "id": "acoustic:tom_lo",
+    "kit": "acoustic",
+    "slot": "tom_lo",
+    "path": "drums/acoustic/tom_lo.ogg",
+    "bytes": 10616,
+    "license": "CC-BY 3.0",
+    "source": "Pearl Master Studio Pack 1 by enoe via oramics/sampled"
   }
 ]

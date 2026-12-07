@@ -83,11 +83,11 @@ Music Lab exposes **14 live composing & mixing tools** from a single canonical J
 - [`engine.js`](./engine.js) — Lookahead 128-step Web Audio scheduler, `FluidR3_GM` multi-sample sampler, kick-triggered sidechain pump, 80s analog DSP rack, and 8-bit chip mode
 - [`tools.js`](./tools.js) — 14 JSON-Schema AI composing & mixing tools registered with WebMCP (`exposeWebMcp`), FX Lab Mascot, and `window.FXLAB.music`
 - [`presets.js`](./presets.js) — Chord parser, scales, *Midnight Recall* transcription + 4 presets, chord moods, and arpeggio patterns
-- [`../../audio-pack/instruments/`](../../audio-pack/instruments/) — 33 normalized MIT OGG sample anchors across 7 `FluidR3_GM` instruments (including `synth_strings_1`)
-- [`../../audio-pack/drums/`](../../audio-pack/drums/) — 8 Public Domain **LinnDrum LM-2** 1980s drum machine one-shots (`kick`, `snare`, `clap`, `hat_closed`, `hat_open`, `tom_hi/mid/lo`)
+- [`../../audio-pack/instruments/`](../../audio-pack/instruments/) — 162 normalized MIT OGG sample anchors across **34 `FluidR3_GM` instruments** (lazy-loaded on demand across 5 categories: 80s Synths & Pads, Keys & Mallets, Bass, Guitars & Plucked, Orchestra & Brass)
+- [`../../audio-pack/drums/`](../../audio-pack/drums/) — **6 switchable Drum Kits**: **LinnDrum LM-2** (PD), **Roland TR-808** (Analog), **Roland TR-909** (House), **Roland TR-505** (PD), **Roland CR-78** (PD), and **Pearl Master Studio Acoustic** (CC-BY 3.0)
 
 ## Licensing & Scope Note
 
 - All code in `docs/effects/music/` is **MIT licensed** (see root [`LICENSE`](../../../LICENSE)).
-- All 33 multi-sample anchors in `docs/audio-pack/instruments/` are sourced from **FluidR3_GM** by Frank Wen (MIT License) via `gleitz/midi-js-soundfonts`, and the 8 **LinnDrum LM-2** drum one-shots in `docs/audio-pack/drums/` are **Public Domain** via `oramics/sampled` — see [`docs/audio-pack/LICENSE-SAMPLES.md`](../../audio-pack/LICENSE-SAMPLES.md).
+- All 162 multi-sample anchors in `docs/audio-pack/instruments/` are sourced from **FluidR3_GM** by Frank Wen (MIT License) via `gleitz/midi-js-soundfonts`, and the sampled drum kits in `docs/audio-pack/drums/` are **Public Domain** (**LinnDrum LM-2**, **Roland TR-505**, **Roland CR-78**) and **CC-BY 3.0** (**Pearl Master Studio** by enoe) via `oramics/sampled` — see [`docs/audio-pack/LICENSE-SAMPLES.md`](../../audio-pack/LICENSE-SAMPLES.md).
 - Like SFX Lab, Music Lab is an interactive web studio with shareable settings URLs — **no WAV/audio download export is provided**.

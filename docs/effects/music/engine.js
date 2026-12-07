@@ -7,12 +7,20 @@ import {
   MUSIC_PRESETS,
   TRACK_META,
   INSTRUMENTS,
+  DRUM_KITS,
   CHORD_MOODS,
   ARP_STYLES,
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=10";
+} from "./presets.js?v=11";
+
+const INST_BY_ID = new Map(INSTRUMENTS.map((i) => [i.id, i]));
+const DRUM_KIT_IDS = new Set(DRUM_KITS.map((k) => k.id));
+function normalizeDrumKit(id) {
+  if (!id || id === "drums_80s") return "linndrum";
+  return DRUM_KIT_IDS.has(id) ? id : "linndrum";
+}
 
 const PACK_BASE = new URL("../../audio-pack/", import.meta.url).href;
 const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
@@ -129,11 +137,17 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let ctx = null;
   let noiseBuf = null;
   let sampleBuffers = new Map();
-  let drumBuffers = new Map(); // Public Domain LinnDrum LM-2 one-shots!
+  let drumBuffers = new Map(); // Sampled drum kits (LinnDrum LM-2, TR-505, CR-78, Pearl Master Studio Acoustic!)
   let irBuffers = new Map();
-  let samplesLoading = false;
+  let instManifestMap = null;  // instrumentId -> entries[]
+  let drumManifestMap = null;  // kitId -> entries[]
+  let manifestsPromise = null;
+  const loadedInstIds = new Set();
+  const loadingInstPromises = new Map();
+  const loadedKitIds = new Set();
+  const loadingKitPromises = new Map();
   let samplesLoadedCount = 0;
-  let samplesTotalCount = 41; // 33 FluidR3_GM MIT anchors + 8 LinnDrum LM-2 Public Domain one-shots
+  let samplesTotalCount = 194; // 162 FluidR3_GM MIT anchors (34 instruments) + 32 sampled drum one-shots (4 kits)
 
   // Audio graph nodes
   let masterIn = null;
@@ -376,7 +390,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
 
     applyAllAudioParams(true);
-    loadSamples();
+    loadActiveSamples();
     loadIr(state.irId);
     return ctx;
   }
@@ -416,44 +430,98 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (trackPeaks[id] === undefined) trackPeaks[id] = 0;
   }
 
-  async function loadSamples() {
-    if (samplesLoading || !ctx) return;
-    samplesLoading = true;
-    const localCtx = ctx;
-    try {
-      const [instResp, drumResp] = await Promise.all([
-        fetch(`${PACK_BASE}instruments/manifest.json`),
-        fetch(`${PACK_BASE}drums/manifest.json`),
-      ]);
-      const instEntries = instResp.ok ? await instResp.json() : [];
-      const drumEntries = drumResp.ok ? await drumResp.json() : [];
-      samplesTotalCount = instEntries.length + drumEntries.length;
+  function ensureManifests() {
+    if (manifestsPromise) return manifestsPromise;
+    manifestsPromise = (async () => {
+      try {
+        const [instResp, drumResp] = await Promise.all([
+          fetch(`${PACK_BASE}instruments/manifest.json`),
+          fetch(`${PACK_BASE}drums/manifest.json`),
+        ]);
+        const instEntries = instResp.ok ? await instResp.json() : [];
+        const drumEntries = drumResp.ok ? await drumResp.json() : [];
+        instManifestMap = new Map();
+        for (const e of instEntries) {
+          if (!instManifestMap.has(e.instrument)) instManifestMap.set(e.instrument, []);
+          instManifestMap.get(e.instrument).push(e);
+        }
+        drumManifestMap = new Map();
+        for (const d of drumEntries) {
+          const kit = d.kit || "linndrum";
+          if (!drumManifestMap.has(kit)) drumManifestMap.set(kit, []);
+          drumManifestMap.get(kit).push({ ...d, kit, slot: d.slot || d.id });
+        }
+        samplesTotalCount = instEntries.length + drumEntries.length;
+      } catch {}
+    })();
+    return manifestsPromise;
+  }
 
-      await Promise.all([
-        ...instEntries.map(async (item) => {
-          try {
-            const r = await fetch(`${PACK_BASE}${item.path}`);
-            if (!r.ok) return;
-            const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
-            const midi = noteToMidi(item.note);
-            if (!sampleBuffers.has(item.instrument)) sampleBuffers.set(item.instrument, []);
-            sampleBuffers.get(item.instrument).push({ midi, buffer: audioBuf });
-            samplesLoadedCount++;
-          } catch {}
-        }),
-        ...drumEntries.map(async (item) => {
-          try {
-            const r = await fetch(`${PACK_BASE}${item.path}`);
-            if (!r.ok) return;
-            const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
-            drumBuffers.set(item.id, audioBuf);
-            samplesLoadedCount++;
-          } catch {}
-        }),
-      ]);
-      for (const arr of sampleBuffers.values()) arr.sort((a, b) => a.midi - b.midi);
+  function ensureInstrumentLoaded(instId) {
+    if (!ctx || !instId || loadedInstIds.has(instId)) return Promise.resolve();
+    if (loadingInstPromises.has(instId)) return loadingInstPromises.get(instId);
+    const localCtx = ctx;
+    const p = (async () => {
+      await ensureManifests();
+      const entries = instManifestMap?.get(instId) || [];
+      if (!entries.length) {
+        loadedInstIds.add(instId);
+        return;
+      }
+      await Promise.all(entries.map(async (item) => {
+        try {
+          const r = await fetch(`${PACK_BASE}${item.path}`);
+          if (!r.ok) return;
+          const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
+          const midi = noteToMidi(item.note);
+          if (!sampleBuffers.has(instId)) sampleBuffers.set(instId, []);
+          sampleBuffers.get(instId).push({ midi, buffer: audioBuf });
+          samplesLoadedCount++;
+        } catch {}
+      }));
+      const arr = sampleBuffers.get(instId);
+      if (arr) arr.sort((a, b) => a.midi - b.midi);
+      loadedInstIds.add(instId);
+      loadingInstPromises.delete(instId);
       notify();
-    } catch {}
+    })();
+    loadingInstPromises.set(instId, p);
+    return p;
+  }
+
+  function ensureDrumKitLoaded(kitIdRaw) {
+    const kitId = normalizeDrumKit(kitIdRaw);
+    if (!ctx || kitId === "tr808" || kitId === "tr909" || loadedKitIds.has(kitId)) return Promise.resolve();
+    if (loadingKitPromises.has(kitId)) return loadingKitPromises.get(kitId);
+    const localCtx = ctx;
+    const p = (async () => {
+      await ensureManifests();
+      const entries = drumManifestMap?.get(kitId) || [];
+      await Promise.all(entries.map(async (item) => {
+        try {
+          const r = await fetch(`${PACK_BASE}${item.path}`);
+          if (!r.ok) return;
+          const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
+          drumBuffers.set(`${kitId}:${item.slot}`, audioBuf);
+          if (kitId === "linndrum") drumBuffers.set(item.slot, audioBuf);
+          samplesLoadedCount++;
+        } catch {}
+      }));
+      loadedKitIds.add(kitId);
+      loadingKitPromises.delete(kitId);
+      notify();
+    })();
+    loadingKitPromises.set(kitId, p);
+    return p;
+  }
+
+  // Lazy-load ONLY the currently active preset's instruments + active drum kit (super fast startup!)
+  function loadActiveSamples() {
+    if (!ctx) return;
+    ensureDrumKitLoaded(state.tracks.drums?.instrument || "linndrum");
+    for (const [id, tr] of Object.entries(state.tracks)) {
+      if (id !== "drums" && tr?.instrument) ensureInstrumentLoaded(tr.instrument);
+    }
   }
 
   function loadIr(irId) {
@@ -775,37 +843,73 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
 
     // 7. Warm Analog Pad — velvety Juno pad (on arp: warm rounded pluck matching Midnight Recall!)
-    if (isArp) {
-      playAnalogVoice(strip, midi, time, dur, vel * 0.26, {
-        type: "triangle",
+    if (inst === "pad_warm") {
+      if (isArp) {
+        playAnalogVoice(strip, midi, time, dur, vel * 0.26, {
+          type: "triangle",
+          detune: [-5, 5],
+          attack: 0.008,
+          release: 0.26,
+          cutoffStart: 1350,
+          cutoffEnd: 620,
+          q: 0.8,
+        });
+        playSampleVoice(strip, "pad_warm", midi, time, dur, vel * 0.32, {
+          attack: 0.010,
+          release: 0.34,
+          sustain: 0.65,
+        });
+      } else {
+        const ok = playSampleVoice(strip, "pad_warm", midi, time, dur, clamp(vel * (isPad ? 0.30 : 0.58), 0.04, 0.70), {
+          attack: isPad ? 0.36 : 0.16,
+          release: isPad ? 0.95 : 0.60,
+          sustain: 0.86,
+        });
+        playAnalogVoice(strip, midi, time, dur, vel * (ok ? (isPad ? 0.18 : 0.14) : 0.36), {
+          type: "triangle",
+          detune: [-8, 8],
+          subSine: true,
+          attack: isPad ? 0.38 : 0.16,
+          release: isPad ? 1.05 : 0.58,
+          sustain: 0.86,
+          cutoffStart: 1050,
+          cutoffEnd: 620,
+          q: 0.55,
+        });
+      }
+      return;
+    }
+
+    // 8. All other 27 MIT FluidR3_GM sampled instruments — pure clean sample playback with category-tailored envelopes!
+    ensureInstrumentLoaded(inst);
+    const meta = INST_BY_ID.get(inst);
+    const cat = meta?.cat || "keys";
+    const envByCat = {
+      keys:   { atk: 0.005, rel: isPad ? 0.75 : 0.46, sus: 0.78, gain: isPad ? 0.36 : 0.72 },
+      pluck:  { atk: 0.003, rel: 0.58,                sus: 0.72, gain: isPad ? 0.38 : 0.74 },
+      guitar: { atk: 0.004, rel: 0.50,                sus: 0.76, gain: isPad ? 0.36 : 0.72 },
+      bass:   { atk: 0.005, rel: 0.24,                sus: 0.82, gain: isBass ? 0.74 : 0.66 },
+      organ:  { atk: 0.012, rel: 0.28,                sus: 0.90, gain: isPad ? 0.32 : 0.66 },
+      lead:   { atk: 0.012, rel: 0.36,                sus: 0.84, gain: isPad ? 0.30 : 0.68 },
+      brass:  { atk: 0.022, rel: 0.36,                sus: 0.86, gain: isPad ? 0.32 : 0.70 },
+      orch:   { atk: 0.035, rel: 0.45,                sus: 0.86, gain: isPad ? 0.34 : 0.70 },
+      pad:    { atk: isPad ? 0.30 : 0.08, rel: isPad ? 0.88 : 0.55, sus: 0.86, gain: isPad ? 0.36 : 0.68 },
+    };
+    const e = envByCat[cat] || envByCat.keys;
+    const ok = playSampleVoice(strip, inst, midi, time, dur, clamp(vel * e.gain, 0.04, 0.75), {
+      attack: e.atk,
+      release: e.rel,
+      sustain: e.sus,
+    });
+    if (!ok) {
+      // Smooth musical fallback only during the first ~40 ms while lazy-loaded OGG anchors decode
+      playAnalogVoice(strip, midi, time, dur, vel * (isPad ? 0.20 : 0.38), {
+        type: (cat === "brass" || cat === "lead" || cat === "guitar") ? "sawtooth" : "triangle",
         detune: [-5, 5],
-        attack: 0.008,
-        release: 0.26,
-        cutoffStart: 1350,
-        cutoffEnd: 620,
-        q: 0.8,
-      });
-      playSampleVoice(strip, "pad_warm", midi, time, dur, vel * 0.32, {
-        attack: 0.010,
-        release: 0.34,
-        sustain: 0.65,
-      });
-    } else {
-      const ok = playSampleVoice(strip, "pad_warm", midi, time, dur, clamp(vel * (isPad ? 0.30 : 0.58), 0.04, 0.70), {
-        attack: isPad ? 0.36 : 0.16,
-        release: isPad ? 0.95 : 0.60,
-        sustain: 0.86,
-      });
-      playAnalogVoice(strip, midi, time, dur, vel * (ok ? (isPad ? 0.18 : 0.14) : 0.36), {
-        type: "triangle",
-        detune: [-8, 8],
-        subSine: true,
-        attack: isPad ? 0.38 : 0.16,
-        release: isPad ? 1.05 : 0.58,
-        sustain: 0.86,
-        cutoffStart: 1050,
-        cutoffEnd: 620,
-        q: 0.55,
+        attack: e.atk,
+        release: Math.min(0.45, e.rel),
+        cutoffStart: cat === "pad" ? 1600 : 3200,
+        cutoffEnd: 1100,
       });
     }
   }
@@ -834,9 +938,28 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     osc.stop(time + Math.max(0.05, dur + 0.02));
   }
 
-  // --- Real LinnDrum LM-2 Sampled 80s Drums (+ crisp analog sub punch & RMS-normalized Gated Reverb!) ---
-  function playDrumSample(id, time, gainVal = 0.7, rate = 1.0, feedGate = 0) {
-    const buf = drumBuffers.get(id);
+  // --- 6 Switchable Drum Kits: LinnDrum LM-2, TR-505, CR-78, Pearl Acoustic (sampled) + TR-808 & TR-909 (pure analog!) ---
+  function activeDrumKit() {
+    return normalizeDrumKit(state.tracks.drums?.instrument);
+  }
+
+  function feedDrumGate(sourceGainNode, feedGate) {
+    if (feedGate > 0.01 && mode !== "retro" && state.fx.gatedReverb > 0.01) {
+      const anySolo = Object.values(state.tracks).some((t) => t.solo);
+      const drumsOn = !state.tracks.drums.mute && (!anySolo || state.tracks.drums.solo);
+      if (drumsOn) {
+        const gs = ctx.createGain();
+        gs.gain.value = state.tracks.drums.volume * feedGate;
+        sourceGainNode.connect(gs);
+        gs.connect(gatedBus);
+      }
+    }
+  }
+
+  function playDrumSample(slot, time, gainVal = 0.7, rate = 1.0, feedGate = 0) {
+    const kit = activeDrumKit();
+    if (kit === "tr808" || kit === "tr909") return false;
+    const buf = drumBuffers.get(`${kit}:${slot}`) || drumBuffers.get(`linndrum:${slot}`) || drumBuffers.get(slot);
     if (!buf || !strips.drums) return false;
     const src = ctx.createBufferSource();
     src.buffer = buf;
@@ -845,17 +968,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     g.gain.setValueAtTime(clamp(gainVal, 0.01, 1.15), time);
     src.connect(g);
     g.connect(strips.drums.input);
-
-    if (feedGate > 0.01 && mode !== "retro" && state.fx.gatedReverb > 0.01) {
-      const anySolo = Object.values(state.tracks).some((t) => t.solo);
-      const drumsOn = !state.tracks.drums.mute && (!anySolo || state.tracks.drums.solo);
-      if (drumsOn) {
-        const gs = ctx.createGain();
-        gs.gain.value = state.tracks.drums.volume * feedGate;
-        g.connect(gs);
-        gs.connect(gatedBus);
-      }
-    }
+    feedDrumGate(g, feedGate);
     src.start(time);
     return true;
   }
@@ -864,21 +977,63 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
+    const kit = activeDrumKit();
 
-    if (!isRetro && playDrumSample("kick", time, vel * 0.86, 0.94, 0)) {
-      // Subtle warm 50Hz analog sub weight under the real LinnDrum LM-2 kick!
-      const sub = ctx.createOscillator();
-      sub.type = "sine";
-      sub.frequency.setValueAtTime(98, time);
-      sub.frequency.exponentialRampToValueAtTime(45, time + 0.11);
-      const sg = ctx.createGain();
-      sg.gain.setValueAtTime(0.0001, time);
-      sg.gain.linearRampToValueAtTime(vel * 0.42, time + 0.005);
-      sg.gain.exponentialRampToValueAtTime(0.0001, time + 0.25);
-      sub.connect(sg);
-      sg.connect(strip.input);
-      sub.start(time);
-      sub.stop(time + 0.28);
+    if (!isRetro && kit === "tr808") {
+      // Legendary Roland TR-808 booming long sine sub-kick!
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(165, time);
+      osc.frequency.exponentialRampToValueAtTime(48, time + 0.065);
+      osc.frequency.exponentialRampToValueAtTime(38, time + 0.42);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(vel * 0.92, time + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.52);
+      osc.connect(g);
+      g.connect(strip.input);
+      osc.start(time);
+      osc.stop(time + 0.55);
+    } else if (!isRetro && kit === "tr909") {
+      // Punchy Roland TR-909 club kick (fast pitch sweep + crisp beater click!)
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(240, time);
+      osc.frequency.exponentialRampToValueAtTime(52, time + 0.055);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(vel * 0.92, time + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.28);
+      osc.connect(g);
+      g.connect(strip.input);
+      osc.start(time);
+      osc.stop(time + 0.30);
+
+      const click = ctx.createBufferSource();
+      click.buffer = noiseBuf;
+      const cf = ctx.createBiquadFilter();
+      cf.type = "bandpass"; cf.frequency.value = 3200; cf.Q.value = 1.2;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(vel * 0.45, time);
+      cg.gain.exponentialRampToValueAtTime(0.0001, time + 0.012);
+      click.connect(cf); cf.connect(cg); cg.connect(strip.input);
+      click.start(time); click.stop(time + 0.018);
+    } else if (!isRetro && playDrumSample("kick", time, vel * 0.88, kit === "linndrum" ? 0.94 : 1.0, 0)) {
+      if (kit === "linndrum" || kit === "tr505") {
+        // Warm 50Hz analog sub weight under 80s drum machine kick
+        const sub = ctx.createOscillator();
+        sub.type = "sine";
+        sub.frequency.setValueAtTime(98, time);
+        sub.frequency.exponentialRampToValueAtTime(45, time + 0.11);
+        const sg = ctx.createGain();
+        sg.gain.setValueAtTime(0.0001, time);
+        sg.gain.linearRampToValueAtTime(vel * 0.38, time + 0.005);
+        sg.gain.exponentialRampToValueAtTime(0.0001, time + 0.24);
+        sub.connect(sg);
+        sg.connect(strip.input);
+        sub.start(time);
+        sub.stop(time + 0.27);
+      }
     } else {
       const osc = ctx.createOscillator();
       osc.type = isRetro ? "triangle" : "sine";
@@ -913,10 +1068,44 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
+    const kit = activeDrumKit();
 
-    if (!isRetro && playDrumSample("snare", time, vel * 0.78, 0.96, 0.92)) {
-      // Classic 80s synthwave trick: subtle LinnDrum clap layered 6ms behind snare into Gated Reverb!
-      playDrumSample("clap", time + 0.006, vel * 0.24, 1.0, 0.55);
+    if (!isRetro && (kit === "tr808" || kit === "tr909")) {
+      const is808 = kit === "tr808";
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = is808 ? 1900 : 1200;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, time);
+      ng.gain.linearRampToValueAtTime(vel * (is808 ? 0.56 : 0.64), time + 0.002);
+      ng.gain.exponentialRampToValueAtTime(0.0001, time + (is808 ? 0.18 : 0.22));
+      noise.connect(hp); hp.connect(ng); ng.connect(strip.input);
+      feedDrumGate(ng, is808 ? 0.45 : 0.65);
+
+      const freqs = is808 ? [185, 330] : [210, 175];
+      freqs.forEach((f, idx) => {
+        const o = ctx.createOscillator();
+        o.type = "triangle";
+        o.frequency.setValueAtTime(f, time);
+        if (!is808 && idx === 0) o.frequency.exponentialRampToValueAtTime(125, time + 0.06);
+        const bg = ctx.createGain();
+        bg.gain.setValueAtTime(0.0001, time);
+        bg.gain.linearRampToValueAtTime(vel * (idx === 0 ? 0.42 : 0.24), time + 0.002);
+        bg.gain.exponentialRampToValueAtTime(0.0001, time + (is808 ? 0.12 : 0.10));
+        o.connect(bg); bg.connect(strip.input);
+        o.start(time); o.stop(time + 0.15);
+      });
+      noise.start(time); noise.stop(time + 0.25);
+      return;
+    }
+
+    if (!isRetro && playDrumSample("snare", time, vel * 0.80, kit === "linndrum" ? 0.96 : 1.0, kit === "acoustic" ? 0.45 : 0.88)) {
+      if (kit === "linndrum") {
+        // Classic 80s synthwave trick: subtle LinnDrum clap layered 6ms behind snare into Gated Reverb!
+        playDrumSample("clap", time + 0.006, vel * 0.24, 1.0, 0.55);
+      }
       return;
     }
 
@@ -955,6 +1144,26 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
+    const kit = activeDrumKit();
+    if (!isRetro && (kit === "tr808" || kit === "tr909")) {
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = kit === "tr808" ? 7200 : 6200;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = kit === "tr808" ? 9600 : 8800;
+      bp.Q.value = kit === "tr808" ? 1.8 : 0.9;
+      const g = ctx.createGain();
+      const dur = open ? (kit === "tr909" ? 0.24 : 0.18) : (kit === "tr808" ? 0.036 : 0.048);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(vel * (open ? 0.36 : 0.42), time + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+      noise.connect(hp); hp.connect(bp); bp.connect(g); g.connect(strip.input);
+      noise.start(time); noise.stop(time + dur + 0.03);
+      return;
+    }
     if (!isRetro && playDrumSample(open ? "hat_open" : "hat_closed", time, vel * (open ? 0.34 : 0.44), 1.0, 0)) {
       return;
     }
@@ -980,22 +1189,24 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
-    if (!isRetro) {
+    const kit = activeDrumKit();
+    if (!isRetro && kit !== "tr808" && kit !== "tr909") {
       const tomId = pitchHz >= 200 ? "tom_hi" : (pitchHz >= 150 ? "tom_mid" : "tom_lo");
-      if (playDrumSample(tomId, time, vel * 0.76, 1.0, 0.58)) return;
+      if (playDrumSample(tomId, time, vel * 0.76, 1.0, kit === "acoustic" ? 0.35 : 0.58)) return;
     }
     const osc = ctx.createOscillator();
     osc.type = isRetro ? "triangle" : "sine";
-    osc.frequency.setValueAtTime(pitchHz * 1.35, time);
-    osc.frequency.exponentialRampToValueAtTime(pitchHz * 0.72, time + 0.16);
+    osc.frequency.setValueAtTime(pitchHz * (kit === "tr909" ? 1.55 : 1.35), time);
+    osc.frequency.exponentialRampToValueAtTime(pitchHz * (kit === "tr808" ? 0.65 : 0.72), time + (kit === "tr808" ? 0.24 : 0.16));
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(vel * 0.45, time + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.22);
+    g.gain.linearRampToValueAtTime(vel * (kit === "tr808" || kit === "tr909" ? 0.62 : 0.45), time + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + (kit === "tr808" ? 0.32 : 0.22));
     osc.connect(g);
     g.connect(strip.input);
+    if (!isRetro) feedDrumGate(g, 0.40);
     osc.start(time);
-    osc.stop(time + 0.26);
+    osc.stop(time + 0.35);
   }
 
   function isTrackAudible(id, bar = null) {
@@ -1259,6 +1470,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
     if (ctx) {
       applyAllAudioParams(false);
+      loadActiveSamples();
       loadIr(state.irId);
     }
     notify();
@@ -1278,16 +1490,29 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (typeof patch.cutoffHz === "number" && Number.isFinite(patch.cutoffHz)) tr.cutoffHz = clamp(patch.cutoffHz, 180, 18000);
     if (typeof patch.reverb === "number" && Number.isFinite(patch.reverb)) tr.reverb = clamp(patch.reverb, 0, 1);
     if (typeof patch.delay === "number" && Number.isFinite(patch.delay)) tr.delay = clamp(patch.delay, 0, 1);
-    if (typeof patch.instrument === "string" && trackId !== "drums") {
-      const ok = INSTRUMENTS.some((i) => i.id === patch.instrument);
-      if (ok) {
-        tr.instrument = patch.instrument;
-        // Ensure acoustic/bright instruments aren't muffled behind a low pad/bass filter unless cutoffHz was explicitly passed
-        if (typeof patch.cutoffHz !== "number") {
-          const brightInst = patch.instrument === "piano" || patch.instrument === "harp" || patch.instrument === "epiano";
-          if (brightInst && tr.cutoffHz < 5200) tr.cutoffHz = trackId === "bass" ? 3200 : 6200;
-          else if (patch.instrument === "lead_saw" && tr.cutoffHz < 4200) tr.cutoffHz = 4600;
-          else if (patch.instrument === "synth_strings" && tr.cutoffHz < 2600) tr.cutoffHz = 3200;
+    if (typeof patch.instrument === "string") {
+      if (trackId === "drums") {
+        const kit = normalizeDrumKit(patch.instrument);
+        tr.instrument = kit;
+        if (ctx) ensureDrumKitLoaded(kit);
+      } else {
+        const meta = INST_BY_ID.get(patch.instrument);
+        if (meta) {
+          tr.instrument = meta.id;
+          if (ctx) ensureInstrumentLoaded(meta.id);
+          // Ensure bright instruments aren't muffled behind a dark pad/bass filter unless cutoffHz was explicitly passed
+          if (typeof patch.cutoffHz !== "number") {
+            const cat = meta.cat || "keys";
+            if (["keys", "pluck", "guitar", "brass", "orch", "organ"].includes(cat) && tr.cutoffHz < 5800) {
+              tr.cutoffHz = trackId === "bass" ? 3600 : 6800;
+            } else if (cat === "lead" && tr.cutoffHz < 4200) {
+              tr.cutoffHz = 4800;
+            } else if (cat === "pad" && tr.cutoffHz < 2800) {
+              tr.cutoffHz = 3400;
+            } else if (cat === "bass" && trackId !== "bass" && tr.cutoffHz < 2600) {
+              tr.cutoffHz = 3200;
+            }
+          }
         }
       }
     }
@@ -1447,6 +1672,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     trackPeaks[id] = 0;
     if (ctx) {
       createStripNode(id, 220);
+      ensureInstrumentLoaded(inst);
       applyAllAudioParams(false);
     }
     notify();
@@ -1648,11 +1874,15 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
     if (spec.instruments && typeof spec.instruments === "object") {
       for (const [trId, instId] of Object.entries(spec.instruments)) {
-        if (state.tracks[trId] && trId !== "drums" && INSTRUMENTS.some((i) => i.id === instId)) {
+        if (!state.tracks[trId]) continue;
+        if (trId === "drums") {
+          state.tracks.drums.instrument = normalizeDrumKit(instId);
+        } else if (INST_BY_ID.has(instId)) {
           state.tracks[trId].instrument = instId;
         }
       }
     }
+    if (ctx) loadActiveSamples();
     if (spec.fx && typeof spec.fx === "object") {
       for (const k of ["gatedReverb", "chorus", "tapeWarmth", "delayMix", "reverbMix", "masterCutoffHz"]) {
         if (typeof spec.fx[k] === "number" && Number.isFinite(spec.fx[k])) {
@@ -1740,6 +1970,23 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const midi = (state.scaleRoot || 50) + 12 + ints[idx];
     const vel = clamp(0.42 + (1 - clamp(normY, 0, 1)) * 0.42, 0.35, 0.85);
     return playPreviewNote(midi, "lead", vel);
+  }
+
+  async function auditionTrack(trackId) {
+    ensureContext();
+    const tr = state.tracks[trackId];
+    if (!tr) return;
+    if (trackId === "drums") {
+      await Promise.race([ensureDrumKitLoaded(tr.instrument), new Promise((r) => setTimeout(r, 350))]);
+      const now = ctx.currentTime + 0.01;
+      triggerKick(now, 0.90);
+      triggerSnare(now + 0.18, 0.84);
+      trackPeaks.drums = 0.92;
+      return;
+    }
+    await Promise.race([ensureInstrumentLoaded(tr.instrument), new Promise((r) => setTimeout(r, 350))]);
+    const midi = trackId === "bass" ? 45 : (state.scaleRoot || 50) + 12;
+    playPreviewNote(midi, trackId, 0.78);
   }
 
   function playPreviewNote(midi, trackId = "lead", vel = 0.72) {
@@ -1906,6 +2153,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       fx: { ...state.fx },
       samplesLoaded: samplesLoadedCount,
       samplesTotal: samplesTotalCount,
+      instrumentsTotal: INSTRUMENTS.length,
+      drumKitsTotal: DRUM_KITS.length,
       audioState: ctx ? ctx.state : "idle",
     };
   }
@@ -1962,6 +2211,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     triggerFill,
     playJamNote,
     playPreviewNote,
+    auditionTrack,
+    ensureInstrumentLoaded,
+    ensureDrumKitLoaded,
     toggleClip,
     toggleDrumStep,
     setBassStep,
