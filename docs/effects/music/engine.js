@@ -38,6 +38,8 @@ function drumStepVel(ch) {
   return 0;
 }
 
+const VALID_DRIVE_TYPES = ["auto", "clean", "crunch", "overdrive", "fuzz", "metal", "bitcrush"];
+
 function normalizeTrackProps(id, tr = {}) {
   return {
     volume: 0.78,
@@ -48,6 +50,9 @@ function normalizeTrackProps(id, tr = {}) {
     filterType: "lowpass",
     filterQ: id === "bass" ? 1.25 : 0.65,
     drive: 0,
+    driveType: "auto",
+    cabSim: null,
+    chorus: null,
     eqLowDb: 0,
     eqHighDb: 0,
     sidechain: id === "bass" ? 0.64 : id === "pads" ? 0.32 : 0,
@@ -597,17 +602,38 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   }
 
   let tubeAmpCurve = null;
+  let ampCurves = null;
   function makeTubeAmpCurve(k = 7.5, n = 4096) {
     const c = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const x = (i * 2) / (n - 1) - 1;
-      // Asymmetric tube triode clipping: positive half clips harder than negative -> rich 2nd + 3rd harmonics
-      const y = x >= 0
-        ? Math.tanh(x * k * 1.15)
-        : Math.tanh(x * k * 0.85) * 0.94;
-      c[i] = y;
+      c[i] = x >= 0 ? Math.tanh(x * k * 1.15) : Math.tanh(x * k * 0.85) * 0.94;
     }
     return c;
+  }
+  function getAmpCurves() {
+    if (ampCurves) return ampCurves;
+    const n = 4096;
+    const mk = (fn) => {
+      const c = new Float32Array(n);
+      for (let i = 0; i < n; i++) c[i] = clamp(fn((i * 2) / (n - 1) - 1), -1, 1);
+      return c;
+    };
+    ampCurves = {
+      crunch:    mk((x) => x >= 0 ? Math.tanh(x * 4.4) : Math.tanh(x * 3.5) * 0.96),
+      overdrive: mk((x) => x >= 0 ? Math.tanh(x * 7.8) : Math.tanh(x * 6.0) * 0.94),
+      fuzz:      mk((x) => {
+        const s = Math.tanh(x * 22);
+        return s >= 0 ? Math.pow(s, 0.72) : -Math.pow(-s, 0.88) * 0.92;
+      }),
+      metal:     mk((x) => {
+        const s1 = x >= 0 ? Math.tanh(x * 9.5) : Math.tanh(x * 7.5) * 0.95;
+        return Math.tanh(s1 * 2.8);
+      }),
+      bitcrush:  mk((x) => Math.round(x * 7) / 7),
+    };
+    tubeAmpCurve = ampCurves.overdrive;
+    return ampCurves;
   }
 
   function createStripNode(id, hpfHz = 82) {
@@ -852,39 +878,57 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       st.eqLow.gain.setTargetAtTime(clamp(tr.eqLowDb || 0, -12, 12), now, tau);
       st.eqHigh.gain.setTargetAtTime(clamp(tr.eqHighDb || 0, -12, 12), now, tau);
 
-      // Summed guitar amp + 4x12 cab modeling: guitar_dist & guitar_overdrive engage real polyphonic tube clipping automatically!
+      // Summed track-bus Pedalboard & 4x12 Cab DSP (crunch / overdrive / fuzz / metal / bitcrush + cabSim)
+      const curves = getAmpCurves();
       const rawDrv = isRetro ? 0 : clamp(tr.drive || 0, 0, 1);
-      const isDistGtr = !isRetro && tr.instrument === "guitar_dist";
-      const isOdGtr = !isRetro && tr.instrument === "guitar_overdrive";
-      const effDrv = isDistGtr ? Math.max(rawDrv, 0.78) : isOdGtr ? Math.max(rawDrv, 0.46) : rawDrv;
-      const isAmpActive = isDistGtr || isOdGtr || effDrv > 0.02;
-      if (!isAmpActive) {
+      const reqType = VALID_DRIVE_TYPES.includes(tr.driveType) ? tr.driveType : "auto";
+      let resolvedType = reqType;
+      if (reqType === "auto") {
+        if (tr.instrument === "guitar_dist") resolvedType = "metal";
+        else if (tr.instrument === "guitar_overdrive") resolvedType = "overdrive";
+        else if (rawDrv > 0.02) resolvedType = "overdrive";
+        else resolvedType = "clean";
+      }
+      if (isRetro || resolvedType === "clean") {
         st.driveDry.gain.setTargetAtTime(1.0, now, tau);
         st.driveWet.gain.setTargetAtTime(0.0, now, tau);
         st.drivePre.gain.setTargetAtTime(1.0, now, tau);
         st.driveMid.gain.setTargetAtTime(0.0, now, tau);
         st.driveCabBody.gain.setTargetAtTime(0.0, now, tau);
-        st.driveCabLp.frequency.setTargetAtTime(14000, now, tau);
+        st.driveCabLp.frequency.setTargetAtTime(15000, now, tau);
       } else {
-        const wetMix = (isDistGtr || isOdGtr) ? 1.0 : Math.min(1.0, effDrv * 1.15);
-        const dryMix = isDistGtr ? 0.0 : isOdGtr ? 0.12 : Math.max(0.0, 1.0 - effDrv * 0.92);
-        const preGain = isDistGtr ? (4.8 + effDrv * 9.2) : isOdGtr ? (2.4 + effDrv * 4.2) : (1.5 + effDrv * 8.5);
-        const wetComp = isDistGtr ? 0.56 : isOdGtr ? 0.68 : (0.76 - effDrv * 0.18);
-        const cabCut = isDistGtr ? (4400 - effDrv * 650) : isOdGtr ? 5000 : (11000 - effDrv * 6600);
-        st.driveDry.gain.setTargetAtTime(dryMix, now, tau);
-        st.driveWet.gain.setTargetAtTime(wetMix * wetComp, now, tau);
-        st.drivePre.gain.setTargetAtTime(preGain, now, tau);
-        st.driveMid.gain.setTargetAtTime(isDistGtr ? 4.8 : isOdGtr ? 3.0 : effDrv * 3.5, now, tau);
-        st.driveCabBody.gain.setTargetAtTime(isDistGtr ? 3.5 : isOdGtr ? 2.2 : effDrv * 2.0, now, tau);
-        st.driveCabLp.frequency.setTargetAtTime(clamp(cabCut, 3200, 14000), now, tau);
+        const targetCurve = curves[resolvedType] || curves.overdrive;
+        if (st.driveShaper.curve !== targetCurve) st.driveShaper.curve = targetCurve;
+        const floorByType = { crunch: 0.42, overdrive: 0.50, fuzz: 0.68, metal: 0.78, bitcrush: 0.52 };
+        const effDrv = Math.max(rawDrv, reqType === "auto" ? (tr.instrument === "guitar_dist" ? 0.78 : tr.instrument === "guitar_overdrive" ? 0.48 : rawDrv) : (floorByType[resolvedType] || 0.5));
+        const cabOn = typeof tr.cabSim === "boolean" ? tr.cabSim : (resolvedType !== "bitcrush");
+
+        const MODE_CFG = {
+          crunch:    { hp: 95,  midHz: 780, midDb: 2.6,  bodyHz: 145, bodyDb: 2.0, pre: 2.2 + effDrv * 4.5, dry: 0.14, wet: 0.68, cabHz: 5300 - effDrv * 450 },
+          overdrive: { hp: 130, midHz: 880, midDb: 4.8,  bodyHz: 140, bodyDb: 2.4, pre: 3.0 + effDrv * 6.6, dry: 0.06, wet: 0.62, cabHz: 4800 - effDrv * 500 },
+          fuzz:      { hp: 65,  midHz: 620, midDb: -3.0, bodyHz: 115, bodyDb: 4.0, pre: 4.6 + effDrv * 13.0, dry: 0.0, wet: 0.52, cabHz: 3700 - effDrv * 450 },
+          metal:     { hp: 145, midHz: 520, midDb: -2.2, bodyHz: 125, bodyDb: 4.2, pre: 5.4 + effDrv * 13.5, dry: 0.0, wet: 0.54, cabHz: 4150 - effDrv * 550 },
+          bitcrush:  { hp: 75,  midHz: 1200, midDb: 1.5, bodyHz: 140, bodyDb: 0.0, pre: 1.1 + effDrv * 2.6, dry: Math.max(0, 0.35 - effDrv * 0.35), wet: 0.72, cabHz: 4600 },
+        };
+        const cfg = MODE_CFG[resolvedType] || MODE_CFG.overdrive;
+        st.driveTightHp.frequency.setTargetAtTime(cfg.hp, now, tau);
+        st.driveMid.frequency.setTargetAtTime(cfg.midHz, now, tau);
+        st.driveMid.gain.setTargetAtTime(cfg.midDb, now, tau);
+        st.drivePre.gain.setTargetAtTime(cfg.pre, now, tau);
+        st.driveDry.gain.setTargetAtTime(cfg.dry, now, tau);
+        st.driveWet.gain.setTargetAtTime(cfg.wet, now, tau);
+        st.driveCabLp.frequency.setTargetAtTime(cabOn ? clamp(cfg.cabHz, 3000, 6200) : 16000, now, tau);
+        st.driveCabBody.frequency.setTargetAtTime(cfg.bodyHz, now, tau);
+        st.driveCabBody.gain.setTargetAtTime(cabOn ? cfg.bodyDb : 0.0, now, tau);
       }
       st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.08 : (tr.reverb || 0) * 0.55, now, tau);
       st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.08 : (tr.delay || 0) * 0.45, now, tau);
-      // Only send actual 80s synth/pad/epiano instruments to the Juno chorus (keep guitars, piano, sax, orchestra crisp & pure!)
+      // Per-track chorus: explicit 0..1 overrides automatic 80s synth-only chorus!
       const isSynthChorusInst = /^(synth_|pad_|epiano|lead_)/.test(tr.instrument || "");
-      const chAmt = isSynthChorusInst && (id === "pads" || id === "lead" || id.startsWith("track_")) && !isRetro
+      const autoChAmt = isSynthChorusInst && (id === "pads" || id === "lead" || id.startsWith("track_"))
         ? (id === "pads" ? 0.85 : 0.34)
         : 0.0;
+      const chAmt = isRetro ? 0.0 : (typeof tr.chorus === "number" ? clamp(tr.chorus, 0, 1) : autoChAmt);
       st.chSend.gain.setTargetAtTime(chAmt, now, tau);
     }
 
@@ -2174,6 +2218,11 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (typeof patch.filterType === "string" && ["lowpass", "highpass", "bandpass", "notch"].includes(patch.filterType)) tr.filterType = patch.filterType;
     if (typeof patch.filterQ === "number" && Number.isFinite(patch.filterQ)) tr.filterQ = clamp(patch.filterQ, 0.5, 12);
     if (typeof patch.drive === "number" && Number.isFinite(patch.drive)) tr.drive = clamp(patch.drive, 0, 1);
+    if (typeof patch.driveType === "string" && VALID_DRIVE_TYPES.includes(patch.driveType)) tr.driveType = patch.driveType;
+    if (patch.cabSim === null || typeof patch.cabSim === "boolean") tr.cabSim = patch.cabSim;
+    if (patch.chorus === null || (typeof patch.chorus === "number" && Number.isFinite(patch.chorus))) {
+      tr.chorus = patch.chorus === null ? null : clamp(patch.chorus, 0, 1);
+    }
     if (typeof patch.eqLowDb === "number" && Number.isFinite(patch.eqLowDb)) tr.eqLowDb = clamp(patch.eqLowDb, -12, 12);
     if (typeof patch.eqHighDb === "number" && Number.isFinite(patch.eqHighDb)) tr.eqHighDb = clamp(patch.eqHighDb, -12, 12);
     if (typeof patch.sidechain === "number" && Number.isFinite(patch.sidechain)) tr.sidechain = clamp(patch.sidechain, 0, 1);
@@ -2321,8 +2370,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const bar = clamp(Math.round((raw.bar ?? 0) + barOffset), 0, maxBars - 1);
       const step = clamp(Math.round(raw.step ?? 0), 0, 15);
       const midi = typeof raw.note === "string"
-        ? clamp(noteToMidi(raw.note), 48, 96)
-        : clamp(Math.round(raw.midi ?? 69), 48, 96);
+        ? clamp(noteToMidi(raw.note), 28, 96)
+        : clamp(Math.round(raw.midi ?? 69), 28, 96);
       const dur = clamp(Math.round(raw.dur ?? 4), 1, 16);
       const vel = clamp(Number(raw.vel ?? 0.78), 0.15, 1.0);
       out.push({ bar, step, midi, dur, vel });

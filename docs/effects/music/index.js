@@ -7,8 +7,8 @@
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
-import { createMusicEngine, midiToName } from "./engine.js?v=17";
-import { createMusicTools } from "./tools.js?v=15";
+import { createMusicEngine, midiToName } from "./engine.js?v=18";
+import { createMusicTools } from "./tools.js?v=18";
 import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=16";
 import { clamp } from "../../src/gl-utils.js";
 
@@ -2115,35 +2115,49 @@ export async function createMusicEffect(gl, opts = {}) {
         </div>
 
         <div class="daw-fx-mod" style="border-color:${meta.color}66">
-          <h4 style="color:${meta.color};display:flex;justify-content:space-between;align-items:center">
-            <span>${pl ? "Kanał" : "Channel"}: ${pl ? meta.pl : meta.en}</span>
-            ${advOpen ? `<select id="ch-ftype" style="padding:1px 4px;font-size:10px" aria-label="Filter type">${[["lowpass","LPF"],["highpass","HPF"],["bandpass","BPF"],["notch","Notch"]].map(([v, l]) => `<option value="${v}" ${(tr.filterType || "lowpass") === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
+          <h4 style="color:${meta.color};display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <span>${pl ? "Kanał i Przester" : "Channel & Pedalboard"}: ${pl ? meta.pl : meta.en}</span>
+            <span style="display:inline-flex;align-items:center;gap:4px">
+              <button type="button" class="daw-chip" id="ch-cab" data-music-cab-sim="true" aria-pressed="${tr.cabSim === false ? "false" : (tr.cabSim === true || ["crunch", "overdrive", "fuzz", "metal"].includes(tr.driveType) || (tr.driveType === "auto" && (tr.instrument === "guitar_dist" || tr.instrument === "guitar_overdrive"))) ? "true" : "false"}" style="padding:2px 6px;font-size:9.5px" title="4x12 Guitar Speaker Cabinet Simulation">Cab 4×12</button>
+              ${advOpen ? `<select id="ch-ftype" style="padding:1px 4px;font-size:10px" aria-label="Filter type">${[["lowpass","LPF"],["highpass","HPF"],["bandpass","BPF"],["notch","Notch"]].map(([v, l]) => `<option value="${v}" ${(tr.filterType || "lowpass") === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
+            </span>
           </h4>
-          <div class="daw-sl">
-            <label for="ch-cut">Filter Hz</label>
-            <input id="ch-cut" type="range" min="160" max="16000" step="40" value="${tr.cutoffHz}">
-            <span>${tr.cutoffHz >= 1000 ? `${(tr.cutoffHz / 1000).toFixed(1)}k` : Math.round(tr.cutoffHz)}</span>
-          </div>
-          <div class="daw-sl">
-            <label for="ch-pan">Stereo Pan</label>
-            <input id="ch-pan" type="range" min="-1" max="1" step="0.02" value="${tr.pan}">
-            <span>${tr.pan === 0 ? "C" : (tr.pan < 0 ? `L${Math.round(-tr.pan * 100)}` : `R${Math.round(tr.pan * 100)}`)}</span>
+          <div style="display:flex;gap:3px;flex-wrap:wrap;margin-bottom:2px" role="group" aria-label="Distortion Pedal Type">
+            ${[
+              ["auto", "Auto"],
+              ["clean", "Clean"],
+              ["crunch", "Crunch"],
+              ["overdrive", "OD"],
+              ["fuzz", "Fuzz"],
+              ["metal", "Metal"],
+              ["bitcrush", "Crush"],
+            ].map(([id, lbl]) => `<button type="button" class="daw-chip" data-music-drive-type="${id}" aria-pressed="${(tr.driveType || "auto") === id}" style="padding:2px 6px;font-size:10px">${lbl}</button>`).join("")}
           </div>
           <div class="daw-sl">
             <label for="ch-drive">Drive</label>
             <input id="ch-drive" type="range" min="0" max="1" step="0.02" value="${tr.drive ?? 0}">
             <span>${Math.round((tr.drive ?? 0) * 100)}%</span>
           </div>
+          <div class="daw-sl">
+            <label for="ch-cut">Filter Hz</label>
+            <input id="ch-cut" type="range" min="160" max="16000" step="40" value="${tr.cutoffHz}">
+            <span>${tr.cutoffHz >= 1000 ? `${(tr.cutoffHz / 1000).toFixed(1)}k` : Math.round(tr.cutoffHz)}</span>
+          </div>
           ${advOpen ? `
           <div class="daw-sl">
             <label for="ch-q">Resonance</label>
             <input id="ch-q" type="range" min="0.5" max="10" step="0.1" value="${tr.filterQ ?? 0.65}">
             <span>${(tr.filterQ ?? 0.65).toFixed(1)}</span>
+          </div>
+          <div class="daw-sl">
+            <label for="ch-chorus">Ch Chorus</label>
+            <input id="ch-chorus" type="range" min="0" max="1" step="0.02" value="${typeof tr.chorus === "number" ? tr.chorus : 0}">
+            <span>${typeof tr.chorus === "number" ? `${Math.round(tr.chorus * 100)}%` : "Auto"}</span>
           </div>` : `
           <div class="daw-sl">
-            <label for="ch-rev">Reverb Send</label>
-            <input id="ch-rev" type="range" min="0" max="1" step="0.02" value="${tr.reverb}">
-            <span>${Math.round(tr.reverb * 100)}%</span>
+            <label for="ch-pan">Stereo Pan</label>
+            <input id="ch-pan" type="range" min="-1" max="1" step="0.02" value="${tr.pan}">
+            <span>${tr.pan === 0 ? "C" : (tr.pan < 0 ? `L${Math.round(-tr.pan * 100)}` : `R${Math.round(tr.pan * 100)}`)}</span>
           </div>`}
         </div>
 
@@ -2189,10 +2203,26 @@ export async function createMusicEffect(gl, opts = {}) {
     $panelFx.querySelector("#fx-delaydiv")?.addEventListener("change", (ev) => engine.setFx({ delayDiv: ev.target.value }));
     $panelFx.querySelector("#fx-ir")?.addEventListener("change", (ev) => engine.setWorldIr(ev.target.value));
     $panelFx.querySelector("#ch-ftype")?.addEventListener("change", (ev) => engine.setTrack(selectedTrack, { filterType: ev.target.value }));
+    $panelFx.querySelectorAll("[data-music-drive-type]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dt = btn.dataset.musicDriveType;
+        const curTr = engine.state.tracks[selectedTrack];
+        const patch = { driveType: dt };
+        if (dt !== "auto" && dt !== "clean" && (curTr?.drive || 0) < 0.25) patch.drive = dt === "metal" ? 0.85 : dt === "fuzz" ? 0.75 : 0.55;
+        engine.setTrack(selectedTrack, patch);
+        syncAppUrl();
+      });
+    });
+    $panelFx.querySelector("#ch-cab")?.addEventListener("click", (ev) => {
+      const pressed = ev.currentTarget.getAttribute("aria-pressed") === "true";
+      engine.setTrack(selectedTrack, { cabSim: !pressed });
+      syncAppUrl();
+    });
     $panelFx.querySelector("#ch-pan")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { pan: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-cut")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { cutoffHz: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-q")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { filterQ: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-drive")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { drive: parseFloat(ev.target.value) }));
+    $panelFx.querySelector("#ch-chorus")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { chorus: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-rev")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { reverb: parseFloat(ev.target.value) }));
     $panelFx.querySelectorAll("[data-add-tr]").forEach((btn) => {
       btn.addEventListener("click", () => engine.setTransition({ mode: "add", bar: selectedBar, type: btn.dataset.addTr }));

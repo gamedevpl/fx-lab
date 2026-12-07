@@ -17,6 +17,7 @@ const ARP_IDS = Object.keys(ARP_STYLES);
 const IR_IDS = ["synth_city", "synth_hall", "synth_small_room", "synth_cave", "synth_canyon", "synth_open_field"];
 const TRANSITION_TYPES = ["riser", "impact", "downlifter", "snare_roll", "reverse_crash", "tape_stop"];
 const FILTER_TYPES = ["lowpass", "highpass", "bandpass", "notch"];
+const DRIVE_TYPES = ["auto", "clean", "crunch", "overdrive", "fuzz", "metal", "bitcrush"];
 const DELAY_DIVS = ["1/8", "3/16", "1/4", "1/2"];
 
 const LEAD_NOTE_SCHEMA = {
@@ -24,8 +25,8 @@ const LEAD_NOTE_SCHEMA = {
   properties: {
     bar:  { type: "integer", minimum: 0, maximum: 63, description: "0-indexed bar number (0..63)." },
     step: { type: "integer", minimum: 0, maximum: 15, description: "0-indexed 16th-note step inside the bar (0..15)." },
-    note: { type: "string", description: "Readable pitch name like 'A4', 'D5', 'Bb4', 'F#4' (preferred over midi)." },
-    midi: { type: "integer", minimum: 48, maximum: 96, description: "Optional MIDI note number (48..96) if 'note' is omitted." },
+    note: { type: "string", description: "Readable pitch name like 'E2', 'A2', 'D3', 'A4', 'D5', 'Bb4' (supports low power chords E2..C7)." },
+    midi: { type: "integer", minimum: 28, maximum: 96, description: "Optional MIDI note number (28..96, E1..C7) if 'note' is omitted." },
     dur:  { type: "integer", minimum: 1, maximum: 16, description: "Duration in 16th-note steps (default 4 = quarter note)." },
     vel:  { type: "number", minimum: 0.15, maximum: 1.0, description: "Note velocity 0.15..1.0 (default 0.78)." },
   },
@@ -129,7 +130,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_track",
-      description: `Sculpt and mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (64 MIT instruments across Guitars, Acoustic/Jazz/Funk Bass, Sax/Brass/Winds, Keys/Folk, 80s Synths, Orchestra & World — or 6 drum kits on 'drums'), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12 resonance), drive (0..1 overdrive), eqLowDb / eqHighDb (-12..12), sidechain (0..1 kick ducking depth), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
+      description: `Sculpt, amp & mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (64 studio & MIT instruments + 6 drum kits), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12), per-track Pedalboard / Amp: driveType ('auto'|'clean'|'crunch'|'overdrive'|'fuzz'|'metal'|'bitcrush'), drive (0..1 gain), cabSim (boolean 4x12 guitar cabinet simulation), chorus (0..1 per-track stereo chorus), eqLowDb / eqHighDb (-12..12), sidechain (0..1), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
       inputSchema: {
         type: "object",
         properties: {
@@ -141,7 +142,10 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           filterType: { type: "string", enum: FILTER_TYPES },
           cutoffHz: { type: "number", minimum: 120, maximum: 18000 },
           filterQ: { type: "number", minimum: 0.5, maximum: 12 },
-          drive: { type: "number", minimum: 0, maximum: 1 },
+          driveType: { type: "string", enum: DRIVE_TYPES, description: "Per-track distortion pedal / amp type: auto, clean, crunch (Marshall), overdrive (Tube Screamer), fuzz (Big Muff), metal (high-gain 5150), or bitcrush." },
+          drive: { type: "number", minimum: 0, maximum: 1, description: "Preamp gain / distortion intensity (0..1)." },
+          cabSim: { type: "boolean", description: "Toggle 4x12 guitar speaker cabinet simulation (smooths high-gain fizz, adds cabinet thump)." },
+          chorus: { type: "number", minimum: 0, maximum: 1, description: "Per-track stereo chorus send (0..1)." },
           eqLowDb: { type: "number", minimum: -12, maximum: 12 },
           eqHighDb: { type: "number", minimum: -12, maximum: 12 },
           sidechain: { type: "number", minimum: 0, maximum: 1 },
@@ -162,9 +166,11 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           ? `${args.track} ${args.mute ? "muted" : "unmuted"}`
           : args.solo !== undefined
             ? `${args.track} ${args.solo ? "solo" : "unsolo"}`
-            : args.instrument
-              ? `${args.track} → ${args.instrument}`
-              : `${args.track} sculpted`;
+            : args.driveType
+              ? `${args.track} amp → ${args.driveType}`
+              : args.instrument
+                ? `${args.track} → ${args.instrument}`
+                : `${args.track} sculpted`;
         emitActivity("music_set_track", args, detail, [args.track]);
         return res;
       },
