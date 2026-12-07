@@ -7,8 +7,8 @@
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
-import { createMusicEngine, midiToName } from "./engine.js?v=14";
-import { createMusicTools } from "./tools.js?v=14";
+import { createMusicEngine, midiToName } from "./engine.js?v=15";
+import { createMusicTools } from "./tools.js?v=15";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -175,8 +175,35 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-bpm button:hover{background:#38bdf8; color:#040814}
 
 .daw-scope{
-  width:68px; height:26px; border-radius:7px;
+  width:56px; height:26px; border-radius:7px;
   background:#080b13; border:1px solid #222b40; display:block; flex:none;
+}
+
+.daw-title-wrap{
+  display:inline-flex; align-items:center; gap:5px;
+  background:#0b101d; border:1px solid #26324d; border-radius:8px;
+  padding:3px 8px; height:27px; transition:border-color .16s, box-shadow .16s, width .16s;
+  cursor:text;
+}
+.daw-title-wrap:hover{border-color:#3b4d74}
+.daw-title-wrap:focus-within{border-color:#38bdf8; box-shadow:0 0 0 2px rgba(56,189,248,.18)}
+.daw-title-ico{font:700 11px/1 inherit; color:#38bdf8; opacity:.85; flex:none}
+.daw-title-in{
+  width:130px; min-width:92px; max-width:190px;
+  border:0; outline:0; background:transparent; color:#f8fafc;
+  font:700 11.5px/1.1 inherit; padding:0; text-overflow:ellipsis;
+  transition:width .16s;
+}
+.daw-title-in:focus{width:176px}
+.daw-title-in::placeholder{color:#64748b; font-weight:600}
+
+.daw-btn-new{
+  background:linear-gradient(135deg, rgba(16,185,129,.18), rgba(56,189,248,.16));
+  border-color:rgba(52,211,153,.45); color:#6ee7b7; font-weight:700;
+}
+.daw-btn-new:hover{
+  background:linear-gradient(135deg, rgba(16,185,129,.3), rgba(56,189,248,.26));
+  border-color:#34d399; color:#fff;
 }
 
 .daw-seg{
@@ -337,10 +364,96 @@ body.is-music-lab #c { pointer-events:none!important; }
   display:flex; align-items:center; gap:6px; min-width:0;
 }
 .daw-tname{font:700 12px/1 inherit; color:#f1f5f9; min-width:44px}
-.daw-tsel{
-  flex:1; min-width:0;
-  background:#0a0e19; color:#cbd5e1; border:1px solid #242e47;
-  border-radius:5px; padding:2px 4px; font:600 10.5px/1.1 inherit;
+.daw-tsel-btn{
+  flex:1; min-width:0; height:22px;
+  display:inline-flex; align-items:center; gap:5px;
+  background:#0a0f1c; color:#dbeafe; border:1px solid #25314d;
+  border-radius:6px; padding:0 6px; font:600 10.5px/1 inherit;
+  cursor:pointer; text-align:left; transition:border-color .14s, background .14s, color .14s;
+}
+.daw-tsel-btn:hover{background:#131c33; border-color:#38bdf888; color:#fff}
+.daw-tsel-dot{width:6px; height:6px; border-radius:50%; background:var(--inst-col, #38bdf8); flex:none}
+.daw-tsel-lbl{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.daw-tsel-chev{font-size:9px; color:#64748b; flex:none}
+
+/* Stylish DAW Sound / Instrument Browser Modal */
+.daw-inst-modal{
+  width:min(700px, 95vw); max-height:80vh; overflow:hidden;
+  background:linear-gradient(180deg, #121829, #0c111e);
+  border:1px solid #2f3e60; border-radius:15px; padding:14px 16px;
+  color:#e2e8f0; display:flex; flex-direction:column; gap:10px;
+  box-shadow:0 26px 68px rgba(0,0,0,.72), inset 0 1px 0 rgba(255,255,255,.05);
+}
+.daw-inst-head{display:flex; align-items:center; justify-content:space-between; gap:10px}
+.daw-inst-title{display:flex; align-items:center; gap:8px; font:800 14px/1.2 inherit; color:#f8fafc}
+.daw-inst-trpill{
+  padding:2px 8px; border-radius:999px; font:700 10.5px/1.2 inherit;
+  background:rgba(56,189,248,.14); border:1px solid var(--tr-col, #38bdf8); color:#f8fafc;
+}
+.daw-inst-search-row{
+  display:flex; align-items:center; gap:7px;
+  background:#070b14; border:1px solid #283553; border-radius:9px; padding:6px 10px;
+}
+.daw-inst-search-row:focus-within{border-color:#38bdf8; box-shadow:0 0 0 2px rgba(56,189,248,.16)}
+.daw-inst-search-row input{
+  flex:1; border:0; outline:0; background:transparent; color:#f8fafc;
+  font:600 12.5px/1.2 inherit;
+}
+.daw-inst-search-row input::placeholder{color:#64748b}
+.daw-inst-cats{
+  display:flex; align-items:center; gap:5px; flex-wrap:wrap;
+}
+.daw-inst-cat{
+  display:inline-flex; align-items:center; gap:5px;
+  border:1px solid #26324d; background:#12192b; color:#94a3b8;
+  border-radius:999px; padding:4px 9px; font:700 10.5px/1 inherit; cursor:pointer;
+  transition:all .12s;
+}
+.daw-inst-cat:hover{border-color:#475569; color:#f1f5f9; background:#19223a}
+.daw-inst-cat[aria-pressed="true"]{
+  background:rgba(56,189,248,.16); border-color:var(--cat-col, #38bdf8); color:#fff;
+  box-shadow:0 0 12px rgba(56,189,248,.18);
+}
+.daw-inst-cat .cdot{width:6px; height:6px; border-radius:50%; background:var(--cat-col, #38bdf8)}
+.daw-inst-grid{
+  display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px;
+  overflow-y:auto; max-height:356px; padding-right:3px;
+}
+@media (max-width: 600px){ .daw-inst-grid{grid-template-columns:1fr} }
+.daw-inst-card{
+  display:flex; align-items:center; gap:8px; width:100%;
+  padding:8px 9px; border-radius:9px; text-align:left;
+  background:#111828; border:1px solid #202b44; color:#cbd5e1;
+  cursor:pointer; transition:border-color .12s, background .12s, transform .1s;
+}
+.daw-inst-card:hover{background:#182238; border-color:#38bdf888; color:#fff}
+.daw-inst-card.is-active{
+  background:linear-gradient(135deg, rgba(56,189,248,.18), rgba(99,102,241,.16));
+  border-color:#38bdf8; color:#fff;
+  box-shadow:0 0 0 1px rgba(56,189,248,.25);
+}
+.daw-inst-card .ic-dot{
+  width:7px; height:24px; border-radius:4px; background:var(--ic-col, #38bdf8); opacity:.78; flex:none;
+}
+.daw-inst-card .ic-info{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px}
+.daw-inst-card .ic-name{font:700 12px/1.15 inherit; color:#f1f5f9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.daw-inst-card .ic-grp{font:600 9.5px/1 inherit; color:#64748b}
+.daw-inst-aud{
+  width:26px; height:26px; border-radius:7px; flex:none;
+  border:1px solid #2c3a59; background:#0b101d; color:#7dd3fc;
+  display:inline-flex; align-items:center; justify-content:center;
+  font:700 12px/1 inherit; cursor:pointer;
+}
+.daw-inst-aud:hover{background:#38bdf8; border-color:#38bdf8; color:#040814}
+.daw-inst-aud.is-ring{background:#34d399; border-color:#34d399; color:#040814}
+.daw-inst-chk{font:800 11px/1 inherit; color:#34d399; flex:none}
+.daw-new-modal{width:min(430px, 94vw)}
+.daw-new-row{display:flex; flex-direction:column; gap:5px}
+.daw-new-row label{font:700 11px/1 inherit; color:#94a3b8; text-transform:uppercase; letter-spacing:.04em}
+.daw-new-inline{display:flex; align-items:center; gap:8px}
+.daw-new-bpm{
+  width:82px; background:#080b13; color:#f8fafc; border:1px solid #2c3650;
+  border-radius:7px; padding:6px 8px; font:700 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
 }
 .daw-tstatic{
   flex:1; font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#64748b;
@@ -661,7 +774,12 @@ export async function createMusicEffect(gl, opts = {}) {
         <button type="button" data-music-mode="retro" aria-pressed="false">8-Bit</button>
       </div>
       <div class="daw-spacer"></div>
-      <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, New Song, Save/Load & More">Tools ▾</button>
+      <label class="daw-title-wrap" id="dawTitleWrap" title="Click to rename song">
+        <span class="daw-title-ico" aria-hidden="true">♪</span>
+        <input type="text" class="daw-title-in" id="dawTitleInput" value="Midnight Recall" maxlength="48" placeholder="Untitled Song" aria-label="Song title">
+      </label>
+      <button type="button" class="daw-btn-sec daw-btn-new" id="dawNewTop" data-music-new="true" title="Start a new blank song">+ New</button>
+      <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, Reset, Save/Load & More">Tools ▾</button>
       <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
         <span id="dawMcpTxt">✦ AI Agent · 18 tools</span>
@@ -719,6 +837,62 @@ export async function createMusicEffect(gl, opts = {}) {
       <div class="daw-panel" id="dawPanelKbd" hidden></div>
     </div>
 
+    <div class="daw-modal-backdrop" id="dawInstModal" hidden>
+      <div class="daw-inst-modal" role="dialog" aria-modal="true" aria-label="Sound & Instrument Browser">
+        <div class="daw-inst-head">
+          <div class="daw-inst-title">
+            <span id="dawInstModalTitle">Choose Instrument</span>
+            <span class="daw-inst-trpill" id="dawInstTrackPill">Lead</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span id="dawInstCount" style="font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#64748b">64 MIT Samples</span>
+            <button type="button" class="daw-btn-sec" id="dawInstClose">✕</button>
+          </div>
+        </div>
+        <div class="daw-inst-search-row" id="dawInstSearchRow">
+          <span style="color:#64748b;font-size:12px" aria-hidden="true">⌕</span>
+          <input type="text" id="dawInstSearch" placeholder="Search 64 instruments (guitar, sax, bass, synth, violin…)" autocomplete="off">
+          <button type="button" class="daw-chip" id="dawInstSearchClear" hidden>✕</button>
+        </div>
+        <div class="daw-inst-cats" id="dawInstCats"></div>
+        <div class="daw-inst-grid" id="dawInstGrid"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#64748b;border-top:1px solid #1e283e;padding-top:7px">
+          <span id="dawInstHint">Click any sound to load it · Click ♪ to preview before switching</span>
+          <span>ESC to close</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="daw-modal-backdrop" id="dawNewModal" hidden>
+      <div class="daw-modal daw-new-modal" role="dialog" aria-modal="true" aria-label="Create New Blank Song">
+        <h3>
+          <span id="dawNewModalTitle">✦ New Blank Song</span>
+          <button type="button" class="daw-btn-sec" id="dawNewClose">✕</button>
+        </h3>
+        <div class="daw-new-row">
+          <label for="dawNewTitle" id="dawNewTitleLbl">Song Title</label>
+          <input type="text" id="dawNewTitle" maxlength="48" placeholder="e.g. Sunset Acoustic, Neon Highway…">
+        </div>
+        <div class="daw-new-row">
+          <label id="dawNewLenLbl">Length &amp; Tempo</label>
+          <div class="daw-new-inline">
+            <div class="daw-seg" id="dawNewBarsSeg" role="group" aria-label="Initial bars">
+              <button type="button" data-new-bars="8" aria-pressed="true">8B</button>
+              <button type="button" data-new-bars="16" aria-pressed="false">16B</button>
+              <button type="button" data-new-bars="24" aria-pressed="false">24B</button>
+              <button type="button" data-new-bars="32" aria-pressed="false">32B</button>
+            </div>
+            <input type="number" class="daw-new-bpm" id="dawNewBpm" min="65" max="160" step="1" value="100" aria-label="BPM">
+            <span style="font-size:11px;color:#94a3b8">BPM</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:7px;border-top:1px solid #222b40;padding-top:10px;margin-top:2px">
+          <button type="button" class="daw-btn-sec" id="dawNewCancel">Cancel</button>
+          <button type="button" class="daw-btn-play" id="dawNewCreate">Create Blank Song</button>
+        </div>
+      </div>
+    </div>
+
     <div class="daw-modal-backdrop" id="dawAiModal" hidden>
       <div class="daw-modal" role="dialog" aria-modal="true" aria-label="AI Agent Co-Producer Guide">
         <h3>
@@ -763,6 +937,23 @@ export async function createMusicEffect(gl, opts = {}) {
 
   const $play = root.querySelector("#dawPlay");
   const $stop = root.querySelector("#dawStop");
+  const $titleInput = root.querySelector("#dawTitleInput");
+  const $newTopBtn = root.querySelector("#dawNewTop");
+  const $newModal = root.querySelector("#dawNewModal");
+  const $newTitle = root.querySelector("#dawNewTitle");
+  const $newBpm = root.querySelector("#dawNewBpm");
+  const $newBarsSeg = root.querySelector("#dawNewBarsSeg");
+  const $newCreate = root.querySelector("#dawNewCreate");
+  const $instModal = root.querySelector("#dawInstModal");
+  const $instModalTitle = root.querySelector("#dawInstModalTitle");
+  const $instTrackPill = root.querySelector("#dawInstTrackPill");
+  const $instCount = root.querySelector("#dawInstCount");
+  const $instSearchRow = root.querySelector("#dawInstSearchRow");
+  const $instSearch = root.querySelector("#dawInstSearch");
+  const $instSearchClear = root.querySelector("#dawInstSearchClear");
+  const $instCats = root.querySelector("#dawInstCats");
+  const $instGrid = root.querySelector("#dawInstGrid");
+  const $instHint = root.querySelector("#dawInstHint");
   const $menuBtn = root.querySelector("#dawMenuBtn");
   const $menuPop = root.querySelector("#dawMenuPop");
   const $aiBanner = root.querySelector("#dawAiBanner");
@@ -827,19 +1018,184 @@ export async function createMusicEffect(gl, opts = {}) {
     ];
   }
 
-  // Build categorized <optgroup> HTML once for all melodic track pickers (34 MIT instruments!)
-  const INST_OPTIONS_HTML = (() => {
-    const groups = new Map();
+  // Instrument lookup + group accent palette for the stylish Sound Browser
+  const INST_BY_ID = new Map(INSTRUMENTS.map((i) => [i.id, i]));
+  const DRUM_BY_ID = new Map(DRUM_KITS.map((k) => [k.id, k]));
+  const GROUP_COLORS = {
+    "Guitars & Plucked":  "#f59e0b",
+    "Bass":               "#fb923c",
+    "Sax, Brass & Winds": "#eab308",
+    "Keys & Mallets":     "#60a5fa",
+    "80s Synths & Pads":  "#c084fc",
+    "Orchestra & Choir":  "#f472b6",
+    "World & Folk":       "#34d399",
+    "Drums":              "#f43f5e",
+  };
+  const INST_GROUPS = (() => {
+    const out = [];
+    const seen = new Map();
     for (const inst of INSTRUMENTS) {
       const g = inst.group || "Instruments";
-      if (!groups.has(g)) groups.set(g, []);
-      groups.get(g).push(inst);
+      if (!seen.has(g)) {
+        const entry = { name: g, color: GROUP_COLORS[g] || "#38bdf8", count: 0 };
+        seen.set(g, entry);
+        out.push(entry);
+      }
+      seen.get(g).count++;
     }
-    return [...groups.entries()].map(([gName, list]) =>
-      `<optgroup label="${gName}">${list.map((i) => `<option value="${i.id}">${i.label}</option>`).join("")}</optgroup>`
-    ).join("");
+    return out;
   })();
-  const DRUM_OPTIONS_HTML = DRUM_KITS.map((k) => `<option value="${k.id}">${k.label}</option>`).join("");
+
+  let instPickerTrack = null;
+  let instPickerCat = "all";
+  let instPickerQuery = "";
+  let newSongBars = 8;
+
+  function formatInstDisplay(trackId, instId) {
+    if (trackId === "drums") {
+      const k = DRUM_BY_ID.get(instId) || DRUM_KITS[0];
+      return { label: k?.label || instId, color: GROUP_COLORS.Drums };
+    }
+    const inst = INST_BY_ID.get(instId);
+    return {
+      label: inst?.label || instId,
+      color: GROUP_COLORS[inst?.group] || "#38bdf8",
+    };
+  }
+
+  function renderInstBrowser() {
+    if (!instPickerTrack) return;
+    const pl = getLang() === "pl";
+    const snap = engine.getSnapshot();
+    const isDrums = instPickerTrack === "drums";
+    const curInst = snap.tracks[instPickerTrack]?.instrument || (isDrums ? "linndrum" : "epiano");
+    const meta = getAllTrackMetas(snap).find((m) => m.id === instPickerTrack);
+    $instModalTitle.textContent = isDrums
+      ? (pl ? "Wybierz zestaw perkusyjny" : "Choose Drum Kit")
+      : (pl ? "Wybierz instrument" : "Choose Instrument");
+    $instTrackPill.textContent = meta ? (pl ? meta.pl : meta.en) : instPickerTrack;
+    $instTrackPill.style.setProperty("--tr-col", meta?.color || "#38bdf8");
+    $instHint.textContent = pl
+      ? "Kliknij brzmienie, aby je załadować · Kliknij ♪, aby odsłuchać bez zamykania"
+      : "Click any sound to load it · Click ♪ to preview before switching";
+
+    if (isDrums) {
+      $instSearchRow.hidden = true;
+      $instCats.hidden = true;
+      $instCount.textContent = pl ? `${DRUM_KITS.length} zestawów` : `${DRUM_KITS.length} Drum Kits`;
+      $instGrid.innerHTML = DRUM_KITS.map((k) => {
+        const active = k.id === curInst;
+        const kind = k.kind === "sampled" ? "Sampled" : "Analog / Synth";
+        return `
+          <div class="daw-inst-card${active ? " is-active" : ""}" role="button" tabindex="0" data-pick-inst="${k.id}" style="--ic-col:#f43f5e">
+            <span class="ic-dot"></span>
+            <span class="ic-info">
+              <span class="ic-name">${k.label}</span>
+              <span class="ic-grp">${kind}</span>
+            </span>
+            ${active ? `<span class="daw-inst-chk">✓</span>` : ""}
+            <button type="button" class="daw-inst-aud" data-aud-inst="${k.id}" title="Preview sound" aria-label="Preview ${k.label}">♪</button>
+          </div>
+        `;
+      }).join("");
+    } else {
+      $instSearchRow.hidden = false;
+      $instCats.hidden = false;
+      $instSearchClear.hidden = !instPickerQuery;
+      const q = instPickerQuery.trim().toLowerCase();
+      const filtered = INSTRUMENTS.filter((i) => {
+        if (instPickerCat !== "all" && (i.group || "Instruments") !== instPickerCat) return false;
+        if (q) {
+          const hay = `${i.label} ${i.id} ${i.group || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      $instCount.textContent = q || instPickerCat !== "all"
+        ? `${filtered.length} / ${INSTRUMENTS.length}`
+        : `${INSTRUMENTS.length} MIT Samples`;
+
+      $instCats.innerHTML = [
+        `<button type="button" class="daw-inst-cat" data-inst-cat="all" aria-pressed="${instPickerCat === "all"}" style="--cat-col:#38bdf8"><span class="cdot"></span>${pl ? "Wszystkie" : "All"} (${INSTRUMENTS.length})</button>`,
+        ...INST_GROUPS.map((g) => `
+          <button type="button" class="daw-inst-cat" data-inst-cat="${g.name}" aria-pressed="${instPickerCat === g.name}" style="--cat-col:${g.color}">
+            <span class="cdot"></span>${g.name} (${g.count})
+          </button>
+        `),
+      ].join("");
+      $instCats.querySelectorAll("[data-inst-cat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          instPickerCat = btn.dataset.instCat;
+          renderInstBrowser();
+        });
+      });
+
+      $instGrid.innerHTML = filtered.length
+        ? filtered.map((i) => {
+            const active = i.id === curInst;
+            const col = GROUP_COLORS[i.group] || "#38bdf8";
+            return `
+              <div class="daw-inst-card${active ? " is-active" : ""}" role="button" tabindex="0" data-pick-inst="${i.id}" style="--ic-col:${col}">
+                <span class="ic-dot"></span>
+                <span class="ic-info">
+                  <span class="ic-name">${i.label}</span>
+                  <span class="ic-grp">${i.group || "Instrument"}</span>
+                </span>
+                ${active ? `<span class="daw-inst-chk">✓</span>` : ""}
+                <button type="button" class="daw-inst-aud" data-aud-inst="${i.id}" title="Preview sound" aria-label="Preview ${i.label}">♪</button>
+              </div>
+            `;
+          }).join("")
+        : `<div style="grid-column:1/-1;padding:24px;text-align:center;color:#64748b;font-size:12px">${pl ? "Brak pasujących instrumentów." : "No matching instruments."}</div>`;
+    }
+
+    $instGrid.querySelectorAll("[data-aud-inst]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const id = btn.dataset.audInst;
+        btn.classList.add("is-ring");
+        setTimeout(() => btn.classList.remove("is-ring"), 320);
+        engine.auditionInstrument(id, instPickerTrack);
+      });
+    });
+    $instGrid.querySelectorAll("[data-pick-inst]").forEach((card) => {
+      const pick = () => {
+        const id = card.dataset.pickInst;
+        const trId = instPickerTrack;
+        engine.setTrack(trId, { instrument: id });
+        if (!engine.isPlaying) engine.auditionTrack(trId);
+        syncAppUrl();
+        closeInstBrowser();
+      };
+      card.addEventListener("click", pick);
+      card.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); }
+      });
+    });
+  }
+
+  function openInstBrowser(trackId) {
+    instPickerTrack = trackId;
+    instPickerQuery = "";
+    $instSearch.value = "";
+    if (trackId === "drums") {
+      instPickerCat = "all";
+    } else {
+      const curId = engine.state.tracks[trackId]?.instrument;
+      const curInst = INST_BY_ID.get(curId);
+      instPickerCat = curInst?.group && INST_GROUPS.some((g) => g.name === curInst.group) ? "all" : "all";
+    }
+    $instModal.hidden = false;
+    renderInstBrowser();
+    const activeEl = $instGrid.querySelector(".is-active");
+    if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+    if (trackId !== "drums") setTimeout(() => $instSearch.focus(), 10);
+  }
+
+  function closeInstBrowser() {
+    $instModal.hidden = true;
+    instPickerTrack = null;
+  }
 
   function buildTrackRow(meta) {
     const row = document.createElement("div");
@@ -847,9 +1203,7 @@ export async function createMusicEffect(gl, opts = {}) {
     row.style.setProperty("--tr-col", meta.color);
     row.dataset.musicTrack = meta.id;
 
-    const instHtml = meta.id === "drums"
-      ? `<select class="daw-tsel" data-music-instrument="drums" aria-label="Drum Kit">${DRUM_OPTIONS_HTML}</select>`
-      : `<select class="daw-tsel" data-music-instrument="${meta.id}" aria-label="${meta.en} instrument">${INST_OPTIONS_HTML}</select>`;
+    const instHtml = `<button type="button" class="daw-tsel-btn" data-music-instrument="${meta.id}" aria-haspopup="dialog" aria-label="${meta.id === "drums" ? "Drum Kit" : `${meta.en} instrument`}"><span class="daw-tsel-dot"></span><span class="daw-tsel-lbl">…</span><span class="daw-tsel-chev">▾</span></button>`;
     const delHtml = meta.isCustom
       ? `<button type="button" class="daw-ms is-del" data-music-remove="${meta.id}" aria-label="Remove ${meta.en}" title="Remove track">×</button>`
       : "";
@@ -881,7 +1235,9 @@ export async function createMusicEffect(gl, opts = {}) {
       row,
       hdr: row.querySelector(".daw-thdr"),
       name: row.querySelector(".daw-tname"),
-      sel: row.querySelector("select"),
+      instBtn: row.querySelector(".daw-tsel-btn"),
+      instDot: row.querySelector(".daw-tsel-dot"),
+      instLbl: row.querySelector(".daw-tsel-lbl"),
       muteBtn: row.querySelector(".is-m"),
       soloBtn: row.querySelector(".is-s"),
       delBtn: row.querySelector(".is-del"),
@@ -904,6 +1260,10 @@ export async function createMusicEffect(gl, opts = {}) {
         syncAllUi();
       }
     });
+    rec.instBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openInstBrowser(meta.id);
+    });
     rec.muteBtn.addEventListener("click", () => {
       engine.setTrack(meta.id, { mute: !engine.state.tracks[meta.id]?.mute });
       syncAppUrl();
@@ -923,13 +1283,6 @@ export async function createMusicEffect(gl, opts = {}) {
       engine.setTrack(meta.id, { volume: parseFloat(rec.vol.value) });
     });
     rec.vol.addEventListener("change", () => syncAppUrl());
-    rec.sel?.addEventListener("change", () => {
-      engine.setTrack(meta.id, { instrument: rec.sel.value });
-      if (!engine.isPlaying) {
-        engine.auditionTrack(meta.id);
-      }
-      syncAppUrl();
-    });
 
     rowEls[meta.id] = rec;
     return rec;
@@ -1860,6 +2213,12 @@ export async function createMusicEffect(gl, opts = {}) {
     for (const b of $modeBtns) {
       b.setAttribute("aria-pressed", String(b.dataset.musicMode === snap.mode));
     }
+    if (document.activeElement !== $titleInput) {
+      $titleInput.value = snap.songTitle || "Untitled Song";
+    }
+    $titleInput.placeholder = pl ? "Bez tytułu" : "Untitled Song";
+    $newTopBtn.textContent = pl ? "+ Nowa" : "+ New";
+    $newTopBtn.title = pl ? "Utwórz nową pustą piosenkę i nadaj tytuł" : "Start a new blank song with a custom title";
 
     const trByBar = new Map();
     for (const tr of snap.transitions || []) {
@@ -1882,7 +2241,13 @@ export async function createMusicEffect(gl, opts = {}) {
       r.row.classList.toggle("is-muted", !!tr.mute);
       r.muteBtn.setAttribute("aria-pressed", String(!!tr.mute));
       r.soloBtn.setAttribute("aria-pressed", String(!!tr.solo));
-      if (r.sel && tr.instrument) r.sel.value = tr.instrument;
+      if (r.instBtn && tr.instrument) {
+        const disp = formatInstDisplay(meta.id, tr.instrument);
+        r.instLbl.textContent = disp.label;
+        r.instBtn.style.setProperty("--inst-col", disp.color);
+        r.instBtn.dataset.currentInst = tr.instrument;
+        r.instBtn.title = `${disp.label} — ${pl ? "kliknij, aby zmienić instrument" : "click to browse sounds"}`;
+      }
       if (document.activeElement !== r.vol) r.vol.value = String(tr.volume);
       const trackClips = snap.clips?.[meta.id] || [];
       for (let b = 0; b < bars; b++) {
@@ -2064,7 +2429,86 @@ export async function createMusicEffect(gl, opts = {}) {
       });
     });
   }
+  // Inline Song Title editing + New Song modal + Stylish Instrument Browser events
+  const commitInlineTitle = () => {
+    const clean = engine.setSongTitle($titleInput.value);
+    $titleInput.value = clean;
+  };
+  $titleInput.addEventListener("change", commitInlineTitle);
+  $titleInput.addEventListener("blur", commitInlineTitle);
+  $titleInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); commitInlineTitle(); $titleInput.blur(); }
+    else if (ev.key === "Escape") { $titleInput.value = engine.state.songTitle || "Untitled Song"; $titleInput.blur(); }
+  });
+
+  function openNewSongModal() {
+    const pl = getLang() === "pl";
+    root.querySelector("#dawNewModalTitle").textContent = pl ? "✦ Nowa piosenka" : "✦ New Blank Song";
+    root.querySelector("#dawNewTitleLbl").textContent = pl ? "Tytuł piosenki" : "Song Title";
+    root.querySelector("#dawNewLenLbl").textContent = pl ? "Długość i tempo" : "Length & Tempo";
+    root.querySelector("#dawNewCancel").textContent = pl ? "Anuluj" : "Cancel";
+    $newCreate.textContent = pl ? "Utwórz pustą piosenkę" : "Create Blank Song";
+    $newTitle.placeholder = pl ? "np. Zachód Słońca, Neonowy Funk…" : "e.g. Sunset Acoustic, Neon Highway…";
+    $newTitle.value = "";
+    $newBpm.value = String(engine.state.bpm || 100);
+    newSongBars = 8;
+    $newBarsSeg.querySelectorAll("[data-new-bars]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(parseInt(b.dataset.newBars, 10) === newSongBars));
+    });
+    $newModal.hidden = false;
+    setTimeout(() => $newTitle.focus(), 10);
+  }
+  function createNewSongFromModal() {
+    const title = $newTitle.value.trim() || (getLang() === "pl" ? "Nowa piosenka" : "Untitled Song");
+    const bpm = clamp(parseInt($newBpm.value, 10) || 100, 65, 160);
+    selectedTrack = "drums";
+    selectedBar = 0;
+    engine.newSong({ title, bars: newSongBars, bpm });
+    $newModal.hidden = true;
+    syncAllUi();
+    syncAppUrl();
+  }
+  $newTopBtn.addEventListener("click", openNewSongModal);
+  $newSongBtn.addEventListener("click", openNewSongModal);
+  $newBarsSeg.querySelectorAll("[data-new-bars]").forEach((b) => {
+    b.addEventListener("click", () => {
+      newSongBars = parseInt(b.dataset.newBars, 10) || 8;
+      $newBarsSeg.querySelectorAll("[data-new-bars]").forEach((x) => {
+        x.setAttribute("aria-pressed", String(x === b));
+      });
+    });
+  });
+  $newCreate.addEventListener("click", createNewSongFromModal);
+  $newTitle.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); createNewSongFromModal(); }
+    else if (ev.key === "Escape") { $newModal.hidden = true; }
+  });
+  root.querySelector("#dawNewClose").addEventListener("click", () => { $newModal.hidden = true; });
+  root.querySelector("#dawNewCancel").addEventListener("click", () => { $newModal.hidden = true; });
+  $newModal.addEventListener("click", (ev) => { if (ev.target === $newModal) $newModal.hidden = true; });
+
+  root.querySelector("#dawInstClose").addEventListener("click", closeInstBrowser);
+  $instModal.addEventListener("click", (ev) => { if (ev.target === $instModal) closeInstBrowser(); });
+  $instSearch.addEventListener("input", () => {
+    instPickerQuery = $instSearch.value;
+    renderInstBrowser();
+  });
+  $instSearch.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { ev.preventDefault(); closeInstBrowser(); }
+    else if (ev.key === "Enter") {
+      const first = $instGrid.querySelector("[data-pick-inst]");
+      if (first) { ev.preventDefault(); first.click(); }
+    }
+  });
+  $instSearchClear.addEventListener("click", () => {
+    instPickerQuery = "";
+    $instSearch.value = "";
+    renderInstBrowser();
+    $instSearch.focus();
+  });
+
   $saveBtn.addEventListener("click", () => {
+    $slotName.value = engine.state.songTitle || "";
     renderSaveModal();
     $saveModal.hidden = false;
   });
@@ -2109,12 +2553,6 @@ export async function createMusicEffect(gl, opts = {}) {
   root.querySelector("#dawFill").addEventListener("click", () => engine.triggerFill(4));
   root.querySelector("#dawReset").addEventListener("click", () => {
     engine.loadPreset(presetIdx, { keepTransport: true });
-    syncAppUrl();
-  });
-  $newSongBtn.addEventListener("click", () => {
-    selectedTrack = "drums";
-    selectedBar = 0;
-    engine.newSong({ bars: 8, bpm: 100 });
     syncAppUrl();
   });
   $addTrackBtn.addEventListener("click", () => {
@@ -2256,6 +2694,16 @@ export async function createMusicEffect(gl, opts = {}) {
 
     onKeyDown(ev) {
       if (!visible) return false;
+      if (ev.key === "Escape") {
+        if (!$instModal.hidden) { closeInstBrowser(); return true; }
+        if (!$newModal.hidden) { $newModal.hidden = true; return true; }
+        if (!$saveModal.hidden) { $saveModal.hidden = true; return true; }
+        if (!$aiModal.hidden) { $aiModal.hidden = true; return true; }
+        if (!$menuPop.hidden) { closeToolsMenu(); return true; }
+      }
+      if (ev.target?.closest?.("input, textarea, select") || !$instModal.hidden || !$newModal.hidden || !$saveModal.hidden || !$aiModal.hidden) {
+        return false;
+      }
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") {
         if (ev.shiftKey) engine.redo();
         else engine.undo();

@@ -138,6 +138,7 @@ function deepClonePreset(preset) {
   const arpSpec = ARP_STYLES[preset.arpStyle] || ARP_STYLES.midnight8;
   return {
     id: preset.id,
+    songTitle: preset.tabEn || preset.id || "Untitled Song",
     stepId: preset.stepId,
     worldId: preset.worldId,
     irId: preset.irId,
@@ -341,6 +342,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
     state = cloneStateObj(nextState);
+    if (!state.songTitle) state.songTitle = "Untitled Song";
     state.drums = normalizeDrums(state.drums);
     state.fx = normalizeFx(state.fx);
     if (!Array.isArray(state.automations)) state.automations = [];
@@ -2283,7 +2285,16 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     notify();
   }
 
-  function newSong({ bars = 8, bpm = 100 } = {}) {
+  function setSongTitle(title) {
+    const clean = String(title || "").trim().slice(0, 48) || "Untitled Song";
+    if (state.songTitle === clean) return clean;
+    state.songTitle = clean;
+    scheduleAutosave();
+    notify();
+    return clean;
+  }
+
+  function newSong({ bars = 8, bpm = 100, title } = {}) {
     pushUndo();
     const b = clamp(Math.round(bars), 4, MAX_BARS);
     stop(true);
@@ -2306,6 +2317,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       lead:  new Array(b).fill(true),
     };
     return composeSong({
+      title: typeof title === "string" && title.trim() ? title.trim().slice(0, 48) : "Untitled Song",
       bpm,
       bars: b,
       sectionSplitBar: 0,
@@ -2387,6 +2399,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       : (newBars > 8 ? 8 : 0);
     state.sections = buildDefaultSections(newBars, state.sectionSplitBar);
 
+    if (typeof spec.title === "string" && spec.title.trim()) state.songTitle = spec.title.trim().slice(0, 48);
     if (typeof spec.bpm === "number" && Number.isFinite(spec.bpm)) state.bpm = Math.round(clamp(spec.bpm, 65, 160));
     if (typeof spec.swing === "number" && Number.isFinite(spec.swing)) state.swing = clamp(spec.swing, 0, 0.3);
     if (typeof spec.mode === "string" && (spec.mode === "analog" || spec.mode === "retro")) mode = spec.mode;
@@ -2703,6 +2716,30 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const midi = (state.scaleRoot || 50) + 12 + ints[idx];
     const vel = clamp(0.42 + (1 - clamp(normY, 0, 1)) * 0.42, 0.35, 0.85);
     return playPreviewNote(midi, "lead", vel);
+  }
+
+  async function auditionInstrument(instId, trackId = "lead") {
+    ensureContext();
+    if (trackId === "drums") {
+      await Promise.race([ensureDrumKitLoaded(instId), new Promise((r) => setTimeout(r, 400))]);
+      const prevKit = state.tracks.drums.instrument;
+      state.tracks.drums.instrument = instId;
+      const now = ctx.currentTime + 0.01;
+      triggerKick(now, 0.88);
+      triggerSnare(now + 0.17, 0.82);
+      state.tracks.drums.instrument = prevKit;
+      return;
+    }
+    await Promise.race([ensureInstrumentLoaded(instId), new Promise((r) => setTimeout(r, 450))]);
+    const strip = strips[trackId] || strips.lead;
+    const now = ctx.currentTime + 0.01;
+    const role = trackId === "bass" ? "bass" : trackId === "pads" ? "pads" : "lead";
+    const midi = role === "bass" ? 45 : (state.scaleRoot || 50) + 12;
+    if (mode === "retro") {
+      playChipVoice(strip, midi, now, 0.42, 0.72, role === "bass" ? "triangle" : "square");
+    } else {
+      playInstrumentVoice(strip, instId, midi, now, role === "pads" ? 0.85 : 0.52, 0.80, role);
+    }
   }
 
   async function auditionTrack(trackId) {
@@ -3244,6 +3281,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const loopSeconds = Number(((state.bars * 4 * 60) / state.bpm).toFixed(2));
     return {
       presetId: state.id,
+      songTitle: state.songTitle || "Untitled Song",
       stepId: state.stepId,
       worldId: state.worldId,
       irId: state.irId,
@@ -3378,6 +3416,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     playJamNote,
     playPreviewNote,
     auditionTrack,
+    auditionInstrument,
+    setSongTitle,
     ensureInstrumentLoaded,
     ensureDrumKitLoaded,
     toggleClip,

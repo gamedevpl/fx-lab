@@ -236,10 +236,11 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_compose_song",
-      description: "Compose a brand-new 4..64-bar full song from scratch (or overhaul the current track) in a single atomic call: bpm, bars (4..64), chords, drums (16-step kick/snare/hat/tom), bassSteps (16 semitone offsets, -1=rest), arpStyle/arpPattern, leadPhrase (melody notes with readable names like 'D5', 'Bb4'), clip arrangement (intro/breakdown/drop), instruments (34 MIT instruments + 6 drum kits), and 80s FX.",
+      description: "Compose a brand-new 4..64-bar full song from scratch (or overhaul the current track) in a single atomic call: title, bpm, bars (4..64), chords, drums (16-step kick/snare/clap/hat/crash/tom), bassSteps (16 semitone offsets, -1=rest), arpStyle/arpPattern, leadPhrase (melody notes with readable names like 'D5', 'Bb4'), clip arrangement (intro/breakdown/drop), instruments (64 MIT instruments + 6 drum kits), and FX.",
       inputSchema: {
         type: "object",
         properties: {
+          title: { type: "string", maxLength: 48 },
           bpm: { type: "number", minimum: 65, maximum: 160 },
           swing: { type: "number", minimum: 0, maximum: 0.3 },
           bars: { type: "integer", minimum: 4, maximum: 64 },
@@ -562,21 +563,22 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_new_song",
-      description: "Start a clean, blank song from scratch (clears custom tracks, drums, bass, arp, pads & lead, sets 4..64 bars and BPM ready for building a brand-new track).",
+      description: "Start a clean, blank song from scratch (clears custom tracks, drums, bass, arp, pads & lead, sets title, 4..64 bars and BPM ready for building a brand-new track).",
       inputSchema: {
         type: "object",
         properties: {
+          title: { type: "string", maxLength: 48 },
           bars: { type: "integer", minimum: 4, maximum: 64 },
           bpm: { type: "number", minimum: 65, maximum: 160 },
         },
         additionalProperties: false,
       },
       write: true,
-      summary: (a) => `start new ${a.bars || 8}-bar song`,
+      summary: (a) => `start new ${a.bars || 8}-bar song${a.title ? ` "${a.title}"` : ""}`,
       run: (args = {}) => {
         const snap = engine.newSong(args);
-        emitActivity("music_new_song", args, `new ${snap.bars}-bar song · ${snap.bpm} BPM`, TRACK_IDS);
-        return { bars: snap.bars, bpm: snap.bpm, chords: snap.chords, playing: snap.playing };
+        emitActivity("music_new_song", args, `new "${snap.songTitle}" · ${snap.bars}B · ${snap.bpm} BPM`, TRACK_IDS);
+        return { songTitle: snap.songTitle, bars: snap.bars, bpm: snap.bpm, chords: snap.chords, playing: snap.playing };
       },
     },
     {
