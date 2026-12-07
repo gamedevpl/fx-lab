@@ -12,7 +12,7 @@ import {
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=9";
+} from "./presets.js?v=10";
 
 const PACK_BASE = new URL("../../audio-pack/", import.meta.url).href;
 const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
@@ -613,6 +613,203 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     });
   }
 
+  // Unified per-instrument voice dispatcher: switching ANY track's dropdown immediately changes its true sound!
+  function playInstrumentVoice(strip, inst, midi, time, dur, vel, role = "lead") {
+    const isPad = role === "pads";
+    const isBass = role === "bass";
+    const isArp = role === "arp";
+    const freq = midiToFreq(midi);
+
+    // 1. Acoustic Grand Piano — pure MIT FluidR3_GM piano sample (zero synth masking!)
+    if (inst === "piano") {
+      const ok = playSampleVoice(strip, "piano", midi, time, dur, clamp(vel * (isPad ? 0.34 : 0.72), 0.04, 0.75), {
+        attack: 0.004,
+        release: isPad ? 0.75 : 0.46,
+        sustain: 0.76,
+      });
+      if (!ok) {
+        playAnalogVoice(strip, midi, time, dur, vel * (isPad ? 0.22 : 0.42), {
+          type: "triangle", detune: [-3, 3], attack: 0.004, release: 0.40,
+          cutoffStart: Math.min(4800, freq * 8), cutoffEnd: Math.min(1100, freq * 2.2), q: 0.7,
+        });
+      }
+      return;
+    }
+
+    // 2. Orchestral Harp — pure MIT FluidR3_GM harp sample (crisp shimmering pluck!)
+    if (inst === "harp") {
+      const ok = playSampleVoice(strip, "harp", midi, time, dur, clamp(vel * (isPad ? 0.36 : 0.75), 0.04, 0.75), {
+        attack: 0.003,
+        release: 0.65,
+        sustain: 0.70,
+      });
+      if (!ok) {
+        playAnalogVoice(strip, midi, time, Math.min(dur, 0.45), vel * (isPad ? 0.22 : 0.45), {
+          type: "triangle", detune: [-2, 2], attack: 0.003, release: 0.55,
+          cutoffStart: Math.min(6200, freq * 10), cutoffEnd: Math.min(900, freq * 1.8), q: 1.2,
+        });
+      }
+      return;
+    }
+
+    // 3. 80s Electric Piano (Rhodes/DX7) — pure MIT FluidR3_GM electric_piano_1 sample!
+    if (inst === "epiano") {
+      const ok = playSampleVoice(strip, "epiano", midi, time, dur, clamp(vel * (isPad ? 0.34 : 0.70), 0.04, 0.75), {
+        attack: 0.006,
+        release: isPad ? 0.72 : 0.45,
+        sustain: 0.76,
+      });
+      if (!ok) {
+        playAnalogVoice(strip, midi, time, dur, vel * (isPad ? 0.22 : 0.42), {
+          type: "sine", detune: [-4, 4], subTriangle: true, attack: 0.006, release: 0.42,
+          cutoffStart: Math.min(3600, freq * 6), cutoffEnd: Math.min(1200, freq * 2), q: 0.6,
+        });
+      }
+      return;
+    }
+
+    // 4. Analog Synth Bass — chewy 24 dB/oct dual-filter Moog/Prophet pluck!
+    if (inst === "synth_bass") {
+      const f1 = ctx.createBiquadFilter();
+      f1.type = "lowpass";
+      f1.frequency.setValueAtTime(isBass ? 980 * vel + 220 : 1650 * vel + 320, time);
+      f1.frequency.exponentialRampToValueAtTime(isBass ? 210 : 340, time + 0.095);
+      f1.Q.value = 1.6;
+      const f2 = ctx.createBiquadFilter();
+      f2.type = "lowpass";
+      f2.frequency.setValueAtTime(isBass ? 1100 * vel + 260 : 1850 * vel + 360, time);
+      f2.frequency.exponentialRampToValueAtTime(isBass ? 250 : 380, time + 0.11);
+      f2.Q.value = 2.1;
+
+      const bg = ctx.createGain();
+      const pk = clamp(vel * (isPad ? 0.24 : isBass ? 0.54 : 0.44), 0.03, 0.60);
+      bg.gain.setValueAtTime(0.0001, time);
+      bg.gain.linearRampToValueAtTime(pk, time + 0.005);
+      bg.gain.setValueAtTime(pk * 0.78, time + Math.max(0.02, dur * 0.72));
+      bg.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.05);
+
+      f1.connect(f2);
+      f2.connect(bg);
+      bg.connect(strip.input);
+
+      const oscSaw1 = ctx.createOscillator();
+      const oscSaw2 = ctx.createOscillator();
+      const oscSub = ctx.createOscillator();
+      oscSaw1.type = "sawtooth"; oscSaw1.frequency.setValueAtTime(freq, time); oscSaw1.detune.setValueAtTime(-5, time);
+      oscSaw2.type = "sawtooth"; oscSaw2.frequency.setValueAtTime(freq, time); oscSaw2.detune.setValueAtTime(5, time);
+      oscSub.type = "sine";      oscSub.frequency.setValueAtTime(freq, time);
+      oscSaw1.connect(f1); oscSaw2.connect(f1); oscSub.connect(f1);
+      oscSaw1.start(time); oscSaw2.start(time); oscSub.start(time);
+      const stopAt = time + dur + 0.07;
+      oscSaw1.stop(stopAt); oscSaw2.stop(stopAt); oscSub.stop(stopAt);
+      return;
+    }
+
+    // 5. 80s Sawtooth Lead — singing dual saw+triangle analog lead with delayed 5.2 Hz vibrato + sample sheen!
+    if (inst === "lead_saw") {
+      const lf = ctx.createBiquadFilter();
+      lf.type = "lowpass";
+      lf.frequency.setValueAtTime(isPad ? 1650 : 2150, time);
+      lf.frequency.exponentialRampToValueAtTime(1150, time + Math.max(0.15, dur));
+      lf.Q.value = 1.1;
+
+      const lg = ctx.createGain();
+      const pk = clamp(vel * (isPad ? 0.18 : 0.34), 0.03, 0.45);
+      lg.gain.setValueAtTime(0.0001, time);
+      lg.gain.linearRampToValueAtTime(pk, time + (isPad ? 0.14 : 0.045));
+      lg.gain.setValueAtTime(pk * 0.85, time + Math.max(0.06, dur));
+      lg.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.48);
+
+      lf.connect(lg);
+      lg.connect(strip.input);
+
+      const vib = ctx.createOscillator();
+      vib.frequency.value = 5.2;
+      const vibG = ctx.createGain();
+      vibG.gain.setValueAtTime(0.0, time);
+      vibG.gain.linearRampToValueAtTime(7.5, time + Math.min(0.45, dur * 0.6));
+      vib.connect(vibG);
+
+      [-6, 6].forEach((dtC, idx) => {
+        const o = ctx.createOscillator();
+        o.type = idx === 0 ? "sawtooth" : "triangle";
+        o.frequency.setValueAtTime(freq, time);
+        o.detune.setValueAtTime(dtC, time);
+        vibG.connect(o.detune);
+        o.connect(lf);
+        o.start(time);
+        o.stop(time + dur + 0.52);
+      });
+      vib.start(time);
+      vib.stop(time + dur + 0.52);
+
+      playSampleVoice(strip, "lead_saw", midi, time, dur, clamp(vel * (isPad ? 0.14 : 0.24), 0.03, 0.45), {
+        attack: 0.035,
+        release: 0.48,
+        sustain: 0.72,
+      });
+      return;
+    }
+
+    // 6. 80s Synth Strings — lush FluidR3_GM synth_strings_1 + silky slow-attack string shimmer!
+    if (inst === "synth_strings") {
+      const ok = playSampleVoice(strip, "synth_strings", midi, time, dur, clamp(vel * (isPad ? 0.28 : 0.62), 0.04, 0.72), {
+        attack: isPad ? 0.36 : 0.09,
+        release: isPad ? 0.90 : 0.55,
+        sustain: 0.85,
+      });
+      if (isPad || !ok) {
+        playAnalogVoice(strip, midi, time, dur, vel * (isPad ? 0.22 : 0.36), {
+          type: "sawtooth",
+          detune: [-10, -3, 4, 10],
+          subTriangle: true,
+          attack: isPad ? 0.42 : 0.12,
+          release: isPad ? 1.15 : 0.55,
+          sustain: 0.88,
+          cutoffStart: isPad ? 920 : 1850,
+          cutoffEnd: isPad ? 640 : 1150,
+          q: 0.55,
+        });
+      }
+      return;
+    }
+
+    // 7. Warm Analog Pad — velvety Juno pad (on arp: warm rounded pluck matching Midnight Recall!)
+    if (isArp) {
+      playAnalogVoice(strip, midi, time, dur, vel * 0.26, {
+        type: "triangle",
+        detune: [-5, 5],
+        attack: 0.008,
+        release: 0.26,
+        cutoffStart: 1350,
+        cutoffEnd: 620,
+        q: 0.8,
+      });
+      playSampleVoice(strip, "pad_warm", midi, time, dur, vel * 0.32, {
+        attack: 0.010,
+        release: 0.34,
+        sustain: 0.65,
+      });
+    } else {
+      const ok = playSampleVoice(strip, "pad_warm", midi, time, dur, clamp(vel * (isPad ? 0.30 : 0.58), 0.04, 0.70), {
+        attack: isPad ? 0.36 : 0.16,
+        release: isPad ? 0.95 : 0.60,
+        sustain: 0.86,
+      });
+      playAnalogVoice(strip, midi, time, dur, vel * (ok ? (isPad ? 0.18 : 0.14) : 0.36), {
+        type: "triangle",
+        detune: [-8, 8],
+        subSine: true,
+        attack: isPad ? 0.38 : 0.16,
+        release: isPad ? 1.05 : 0.58,
+        sustain: 0.86,
+        cutoffStart: 1050,
+        cutoffEnd: 620,
+        q: 0.55,
+      });
+    }
+  }
+
   function playChipVoice(strip, midi, time, dur, vel, wave = "square") {
     if (activeVoices >= MAX_VOICES) return;
     const osc = ctx.createOscillator();
@@ -862,7 +1059,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
 
-    // 2. BASS — 24 dB/oct dual-filter Moog/Juno analog bass with dynamic 16th groove accents!
+    // 2. BASS — plays selected instrument (default: chewy 24 dB/oct Moog/Juno analog bass!)
     const bassOff = state.bassSteps?.[step];
     if (typeof bassOff === "number" && bassOff >= 0 && isTrackAudible("bass", bar)) {
       const midi = chord.bass + bassOff;
@@ -872,49 +1069,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         playChipVoice(strips.bass, midi, time, dur, 0.72 * grooveAcc, "triangle");
       } else {
         const inst = state.tracks.bass.instrument || "synth_bass";
-        // Cascaded 24dB/oct Moog/Prophet filter pluck for rich, chewy 80s bass character!
-        const freq = midiToFreq(midi);
-        const f1 = ctx.createBiquadFilter();
-        f1.type = "lowpass";
-        f1.frequency.setValueAtTime(980 * grooveAcc + 220, time);
-        f1.frequency.exponentialRampToValueAtTime(210, time + 0.095);
-        f1.Q.value = 1.6;
-        const f2 = ctx.createBiquadFilter();
-        f2.type = "lowpass";
-        f2.frequency.setValueAtTime(1100 * grooveAcc + 260, time);
-        f2.frequency.exponentialRampToValueAtTime(250, time + 0.11);
-        f2.Q.value = 2.1;
-
-        const bg = ctx.createGain();
-        const pk = 0.54 * grooveAcc;
-        bg.gain.setValueAtTime(0.0001, time);
-        bg.gain.linearRampToValueAtTime(pk, time + 0.005);
-        bg.gain.setValueAtTime(pk * 0.78, time + dur * 0.72);
-        bg.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.045);
-
-        f1.connect(f2);
-        f2.connect(bg);
-        bg.connect(strips.bass.input);
-
-        const oscSaw1 = ctx.createOscillator();
-        const oscSaw2 = ctx.createOscillator();
-        const oscSub = ctx.createOscillator();
-        oscSaw1.type = "sawtooth"; oscSaw1.frequency.setValueAtTime(freq, time); oscSaw1.detune.setValueAtTime(-5, time);
-        oscSaw2.type = "sawtooth"; oscSaw2.frequency.setValueAtTime(freq, time); oscSaw2.detune.setValueAtTime(5, time);
-        oscSub.type = "sine";      oscSub.frequency.setValueAtTime(freq, time);
-        oscSaw1.connect(f1); oscSaw2.connect(f1); oscSub.connect(f1);
-        oscSaw1.start(time); oscSaw2.start(time); oscSub.start(time);
-        const stopAt = time + dur + 0.06;
-        oscSaw1.stop(stopAt); oscSaw2.stop(stopAt); oscSub.stop(stopAt);
-
-        if (inst !== "synth_bass") {
-          playSampleVoice(strips.bass, inst, midi, time, dur, 0.30 * grooveAcc, { attack: 0.008, release: 0.07 });
-        }
+        playInstrumentVoice(strips.bass, inst, midi, time, dur, grooveAcc, "bass");
       }
       trackPeaks.bass = Math.max(trackPeaks.bass, 0.84 * grooveAcc);
     }
 
-    // 3. CONTINUOUS MULTI-BAR WARM ANALOG PADS (never re-triggers mid-chord when 2+ bars share the same chord!)
+    // 3. CONTINUOUS MULTI-BAR PADS (never re-triggers mid-chord when 2+ bars share the same chord!)
     if (step === 0 && isTrackAudible("pads", bar)) {
       const prevSame = bar > 0 && state.chords[bar - 1] === state.chords[bar] && isTrackAudible("pads", bar - 1);
       if (!prevSame) {
@@ -929,34 +1089,26 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           const m = padNotes[i];
           if (isRetro) {
             playChipVoice(strips.pads, m, time, totalDur * 0.94, 0.26, "square");
-          } else {
-            // Lush continuous Juno-106 analog string-pad across full 2-bar chord span (4.8s!)
-            playAnalogVoice(strips.pads, m, time, totalDur * 0.96, 0.22, {
-              type: "sawtooth",
-              detune: [-10, -3, 4, 10],
-              subTriangle: true,
-              attack: 0.42,
-              release: 1.15,
-              sustain: 0.88,
-              cutoffStart: 920,
-              cutoffEnd: 640,
-              q: 0.55,
-            });
-            // Layer MIT FluidR3_GM synth_strings_1 (or chosen pad sample) cleanly on each bar inside the span
-            for (let sb = 0; sb < spanBars; sb++) {
+          } else if (inst === "synth_strings" || inst === "pad_warm") {
+            // Continuous lush multi-bar pad across the full chord span!
+            playInstrumentVoice(strips.pads, inst, m, time, totalDur * 0.96, 0.92, "pads");
+            for (let sb = 1; sb < spanBars; sb++) {
               playSampleVoice(strips.pads, inst, m, time + sb * barDur, barDur * 0.95, 0.19, {
-                attack: sb === 0 ? 0.38 : 0.48,
+                attack: 0.48,
                 release: 0.85,
                 sustain: 0.82,
               });
             }
+          } else {
+            // Percussive/plucked chord instruments (Piano, Electric Piano, Harp, Bass, Saw) play clean chord hits!
+            playInstrumentVoice(strips.pads, inst, m, time, Math.min(totalDur * 0.92, barDur * 1.4), 0.85, "pads");
           }
         }
       }
       trackPeaks.pads = Math.max(trackPeaks.pads, 0.76);
     }
 
-    // 4. ARPEGGIO (editable step pattern!)
+    // 4. ARPEGGIO (editable step pattern, obeys selected instrument!)
     const arpDiv = state.arpDiv || 2;
     const arpPat = state.arpPattern || [0, 1, 2, 1, 0, 2, 3, 1];
     if (arpPat.length && step % arpDiv === 0 && isTrackAudible("arp", bar)) {
@@ -969,27 +1121,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           playChipVoice(strips.arp, arpMidi, time, dur, 0.42, "square");
         } else {
           const inst = state.tracks.arp.instrument || "epiano";
-          // Warm rounded analog pluck blended with MIT sample (matches solo_arp: Cent=394Hz, R85=581Hz!)
-          playAnalogVoice(strips.arp, arpMidi, time, dur, 0.22, {
-            type: "triangle",
-            detune: [-5, 5],
-            attack: 0.008,
-            release: 0.26,
-            cutoffStart: 1350,
-            cutoffEnd: 620,
-            q: 0.8,
-          });
-          playSampleVoice(strips.arp, inst, arpMidi, time, dur, 0.26, {
-            attack: 0.010,
-            release: 0.34,
-            sustain: 0.65,
-          });
+          playInstrumentVoice(strips.arp, inst, arpMidi, time, dur, 0.80, "arp");
         }
         trackPeaks.arp = Math.max(trackPeaks.arp, 0.68);
       }
     }
 
-    // 5. LEAD MELODY (warm, singing 80s analog lead with lush vibrato + sample blend)
+    // 5. LEAD MELODY (obeys selected instrument — Sawtooth Lead, Grand Piano, Harp, Electric Piano, Strings, Pad, Bass!)
     if (isTrackAudible("lead", bar) && Array.isArray(state.leadPhrase)) {
       for (const note of state.leadPhrase) {
         if (note.bar === bar && note.step === step) {
@@ -999,50 +1137,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
             playChipVoice(strips.lead, note.midi, time, dur, vel * 0.62, "square");
           } else {
             const inst = state.tracks.lead.instrument || "lead_saw";
-            // Singing warm 80s analog saw+triangle lead with gentle delayed vibrato (5.2 Hz, ±7 cents)
-            const freq = midiToFreq(note.midi);
-            const lf = ctx.createBiquadFilter();
-            lf.type = "lowpass";
-            lf.frequency.setValueAtTime(2150, time);
-            lf.frequency.exponentialRampToValueAtTime(1150, time + Math.max(0.15, dur));
-            lf.Q.value = 1.1;
-
-            const lg = ctx.createGain();
-            const pk = vel * 0.34;
-            lg.gain.setValueAtTime(0.0001, time);
-            lg.gain.linearRampToValueAtTime(pk, time + 0.045);
-            lg.gain.setValueAtTime(pk * 0.85, time + Math.max(0.06, dur));
-            lg.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.48);
-
-            lf.connect(lg);
-            lg.connect(strips.lead.input);
-
-            const vib = ctx.createOscillator();
-            vib.frequency.value = 5.2;
-            const vibG = ctx.createGain();
-            vibG.gain.setValueAtTime(0.0, time);
-            vibG.gain.linearRampToValueAtTime(7.5, time + Math.min(0.45, dur * 0.6));
-            vib.connect(vibG);
-
-            [-6, 6].forEach((dtC, idx) => {
-              const o = ctx.createOscillator();
-              o.type = idx === 0 ? "sawtooth" : "triangle";
-              o.frequency.setValueAtTime(freq, time);
-              o.detune.setValueAtTime(dtC, time);
-              vibG.connect(o.detune);
-              o.connect(lf);
-              o.start(time);
-              o.stop(time + dur + 0.52);
-            });
-            vib.start(time);
-            vib.stop(time + dur + 0.52);
-
-            // Subtle MIT multi-sample layer on top
-            playSampleVoice(strips.lead, inst, note.midi, time, dur, vel * 0.24, {
-              attack: 0.035,
-              release: 0.48,
-              sustain: 0.72,
-            });
+            playInstrumentVoice(strips.lead, inst, note.midi, time, dur, vel, "lead");
           }
           leadHit = true;
           trackPeaks.lead = Math.max(trackPeaks.lead, 0.84);
@@ -1050,7 +1145,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
 
-    // 6. CUSTOM USER / AI ADDED MELODIC TRACKS (Piano Roll tracks!)
+    // 6. CUSTOM USER / AI ADDED MELODIC TRACKS (Piano Roll tracks — obey selected instrument!)
     for (const ct of state.customTracks || []) {
       if (!isTrackAudible(ct.id, bar) || !Array.isArray(ct.notes) || !ct.notes.length) continue;
       const st = strips[ct.id];
@@ -1063,21 +1158,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           if (isRetro) {
             playChipVoice(st, note.midi, time, dur, vel * 0.58, "square");
           } else {
-            const ok = playSampleVoice(st, inst, note.midi, time, dur, vel * 0.52, {
-              attack: 0.014,
-              release: 0.46,
-              sustain: 0.76,
-            });
-            if (!ok) {
-              playAnalogVoice(st, note.midi, time, dur * 0.88, vel * 0.34, {
-                type: "triangle",
-                detune: [-5, 5],
-                attack: 0.018,
-                release: 0.40,
-                cutoffStart: 2600,
-                cutoffEnd: 1200,
-              });
-            }
+            playInstrumentVoice(st, inst, note.midi, time, dur, vel, "lead");
           }
           trackPeaks[ct.id] = Math.max(trackPeaks[ct.id] || 0, 0.82);
         }
@@ -1199,7 +1280,16 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (typeof patch.delay === "number" && Number.isFinite(patch.delay)) tr.delay = clamp(patch.delay, 0, 1);
     if (typeof patch.instrument === "string" && trackId !== "drums") {
       const ok = INSTRUMENTS.some((i) => i.id === patch.instrument);
-      if (ok) tr.instrument = patch.instrument;
+      if (ok) {
+        tr.instrument = patch.instrument;
+        // Ensure acoustic/bright instruments aren't muffled behind a low pad/bass filter unless cutoffHz was explicitly passed
+        if (typeof patch.cutoffHz !== "number") {
+          const brightInst = patch.instrument === "piano" || patch.instrument === "harp" || patch.instrument === "epiano";
+          if (brightInst && tr.cutoffHz < 5200) tr.cutoffHz = trackId === "bass" ? 3200 : 6200;
+          else if (patch.instrument === "lead_saw" && tr.cutoffHz < 4200) tr.cutoffHz = 4600;
+          else if (patch.instrument === "synth_strings" && tr.cutoffHz < 2600) tr.cutoffHz = 3200;
+        }
+      }
     }
     applyAllAudioParams(false);
     notify();
@@ -1668,21 +1758,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (mode === "retro") {
       playChipVoice(strip, midi, now, 0.40, vel * 0.72, trackId === "bass" ? "triangle" : "square");
     } else {
-      const ok = playSampleVoice(strip, inst, midi, now, trackId === "pads" ? 0.95 : 0.50, vel * 0.56, {
-        attack: trackId === "pads" ? 0.16 : 0.010,
-        release: trackId === "pads" ? 0.65 : 0.42,
-      });
-      if (!ok || trackId === "pads" || trackId === "bass") {
-        playAnalogVoice(strip, midi, now, trackId === "pads" ? 0.90 : 0.36, ok ? vel * 0.16 : vel * 0.42, {
-          type: "sawtooth",
-          detune: [-6, 6],
-          subSine: trackId === "bass",
-          attack: trackId === "pads" ? 0.18 : 0.014,
-          release: 0.40,
-          cutoffStart: trackId === "bass" ? 1100 : 2400,
-          cutoffEnd: 950,
-        });
-      }
+      const role = trackId === "bass" ? "bass" : trackId === "pads" ? "pads" : "lead";
+      playInstrumentVoice(strip, inst, midi, now, trackId === "pads" ? 0.90 : 0.48, vel, role);
     }
     if (trackPeaks[trackId] !== undefined) trackPeaks[trackId] = Math.max(trackPeaks[trackId], vel);
     return { midi, note: midiToName(midi), freq: Math.round(midiToFreq(midi)) };

@@ -6,9 +6,9 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=9";
-import { createMusicEngine, midiToName } from "./engine.js?v=9";
-import { createMusicTools } from "./tools.js?v=9";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=10";
+import { createMusicEngine, midiToName } from "./engine.js?v=10";
+import { createMusicTools } from "./tools.js?v=10";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -711,6 +711,10 @@ export async function createMusicEffect(gl) {
     rec.vol.addEventListener("change", () => syncAppUrl());
     rec.sel?.addEventListener("change", () => {
       engine.setTrack(meta.id, { instrument: rec.sel.value });
+      if (!engine.isPlaying) {
+        const previewMidi = meta.id === "bass" ? 45 : (engine.state.scaleRoot || 50) + 12;
+        engine.playPreviewNote(previewMidi, meta.id, 0.76);
+      }
       syncAppUrl();
     });
 
