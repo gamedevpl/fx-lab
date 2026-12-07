@@ -66,6 +66,7 @@ export const TRACK_META = [
 ];
 
 export const CHORD_MOODS = {
+  midnight:  ["Dm7", "Dm7", "C", "C", "Gm7", "Gm7", "Am7", "Am7"],
   nostalgic: ["Am9", "Fmaj7", "Cmaj7", "G6", "Fmaj7", "Dm9", "Am9", "E7sus4"],
   dreamier:  ["Fmaj9", "G6", "Am9", "Em7", "Fmaj9", "Dm9", "Cmaj7", "G6"],
   darker:    ["Fm9", "Dbmaj7", "Bbm9", "C7sus4", "Fm9", "Dbmaj7", "Eb6", "C7sus4"],
@@ -74,6 +75,7 @@ export const CHORD_MOODS = {
 };
 
 export const ARP_STYLES = {
+  midnight8: { div: 2, pattern: [0, 1, 2, 1, 0, 2, 3, 1], gate: 0.78 }, // Midnight Recall slow 8th dreamy arp
   slow8:     { div: 2, pattern: [0, 1, 2, 4, 2, 1, 3, 2], gate: 0.72 }, // nostalgic slow 8th-note wave
   dreamy:    { div: 2, pattern: [0, 2, 4, 3, 1, 2, 4, -1], gate: 0.85 },
   driving16: { div: 1, pattern: [0, 1, 2, 3, 4, 3, 2, 1, 0, 2, 3, 4, 3, 2, 1, 2], gate: 0.42 },
@@ -81,71 +83,75 @@ export const ARP_STYLES = {
   off:       { div: 4, pattern: [-1, -1, -1, -1], gate: 0.5 },
 };
 
-// 5 Full 8-Bar Musical Presets (Step 1 = Grzegorz's exact 80s Synthwave, 100 BPM, ~19.2s loop!)
+// 5 Full 8-Bar Musical Presets (Step 1 = Spectral Transcription of Midnight Recall: 100 BPM D minor, 19.2 s!)
 export const MUSIC_PRESETS = [
   {
     id: "synthwave80s",
     stepId: "M1",
-    era: "100 BPM · 80s",
-    tabEn: "80s Synthwave",
-    tabPl: "80s Synthwave",
-    en: "1. 80s Synthwave — Nostalgic & Dreamy",
-    pl: "1. 80s Synthwave — Nostalgiczny i senny",
-    noteEn: "Warm detuned analog pads, gated-reverb 80s drums, slow stereo-delayed arpeggio, and sampled electric piano at 100 BPM (8-bar ~19.2 s loop). Click the neon alley to jam in key, or ask the Mascot / WebMCP agent to remix it live.",
-    notePl: "Ciepłe analogowe pady, bębny z bramkowanym pogłosem lat 80., wolne arpeggio w stereo-delayu i samplowane EP w 100 BPM (8 taktów ≈ 19,2 s). Klikaj po neonowej alei, by dogrywać melodię w skali, albo poproś Maskotkę / WebMCP o miks na żywo.",
+    era: "100 BPM · Dm",
+    tabEn: "Midnight Recall",
+    tabPl: "Midnight Recall",
+    en: "1. Midnight Recall — 80s Synthwave (100 BPM · Dm)",
+    pl: "1. Midnight Recall — 80s Synthwave (100 BPM · Dm)",
+    noteEn: "Transcribed from spectral analysis at 100 BPM (8-bar 19.2 s loop in D minor: Dm7 → C → Gm7 → Am7). Four-on-the-floor kick with sidechained synth bass, gated-reverb snare on beats 2 & 4, offbeat hats, warm Juno-chorused analog pads, and slow dreamy 8th-note arpeggio.",
+    notePl: "Rozpracowane widmowo w 100 BPM (8 taktów = 19,2 s w D-moll: Dm7 → C → Gm7 → Am7). Stopa four-on-the-floor z pompującym basem sidechain, werbel z bramkowanym pogłosem na 2 i 4, offbeatowy hi-hat, szerokie pady Juno i wolne senne arpeggio.",
     worldId: "synth_city",
     irId: "synth_city",
     accent: "#38bdf8",
     bpm: 100,
-    swing: 0.04,
+    swing: 0.03,
     bars: 8,
-    scaleRoot: 57, // A3
-    scaleIntervals: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], // A natural minor
-    chords: ["Am9", "Fmaj7", "Cmaj7", "G6", "Fmaj7", "Dm9", "Am9", "E7sus4"],
-    arpStyle: "slow8",
+    scaleRoot: 50, // D3
+    scaleIntervals: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], // D natural minor (D E F G A Bb C)
+    chords: ["Dm7", "Dm7", "C", "C", "Gm7", "Gm7", "Am7", "Am7"],
+    arpStyle: "midnight8",
     drums: {
-      kick:  "x.......x..x....",
+      kick:  "x...x...x...x...",
       snare: "....x.......x...",
-      hat:   "x.x.x.x.x.x.x.x.",
+      hat:   "..x...x...x...x.",
       tom:   "................",
     },
-    bassSteps: [0, -1, 0, -1, 0, -1, 0, 7, 0, -1, 0, -1, 0, -1, 5, -1], // warm 8th pulse (offsets in semitones)
-    // Nostalgic dreamy 8-bar melody (32 eighth-note slots across 4-bar phrase, repeated with gentle variation)
+    // Sidechained pulsing analog bass (leaves beat 1/2/3/4 punchy for kick, drives on 16ths + octave lift on step 15)
+    bassSteps: [-1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 12],
+    // Spectral-transcribed nostalgic upper melody shimmer across 8 bars (Dm7 -> C -> Gm7 -> Am7)
     leadPhrase: [
-      { bar: 0, step: 0,  midi: 76, dur: 4, vel: 0.78 },
-      { bar: 0, step: 6,  midi: 74, dur: 2, vel: 0.65 },
-      { bar: 0, step: 8,  midi: 72, dur: 6, vel: 0.72 },
-      { bar: 1, step: 0,  midi: 76, dur: 4, vel: 0.75 },
-      { bar: 1, step: 6,  midi: 79, dur: 4, vel: 0.80 },
-      { bar: 1, step: 12, midi: 76, dur: 4, vel: 0.68 },
-      { bar: 2, step: 0,  midi: 74, dur: 6, vel: 0.76 },
-      { bar: 2, step: 8,  midi: 72, dur: 4, vel: 0.70 },
-      { bar: 2, step: 12, midi: 71, dur: 4, vel: 0.66 },
-      { bar: 3, step: 0,  midi: 74, dur: 8, vel: 0.74 },
-      { bar: 4, step: 0,  midi: 76, dur: 4, vel: 0.82 },
-      { bar: 4, step: 6,  midi: 79, dur: 2, vel: 0.72 },
-      { bar: 4, step: 8,  midi: 81, dur: 6, vel: 0.84 },
-      { bar: 5, step: 0,  midi: 79, dur: 4, vel: 0.76 },
-      { bar: 5, step: 6,  midi: 76, dur: 4, vel: 0.72 },
-      { bar: 5, step: 12, midi: 74, dur: 4, vel: 0.68 },
-      { bar: 6, step: 0,  midi: 72, dur: 6, vel: 0.76 },
-      { bar: 6, step: 8,  midi: 76, dur: 6, vel: 0.72 },
-      { bar: 7, step: 0,  midi: 74, dur: 6, vel: 0.74 },
-      { bar: 7, step: 8,  midi: 71, dur: 6, vel: 0.68 },
+      { bar: 0, step: 0,  midi: 69, dur: 4, vel: 0.76 }, // A4
+      { bar: 0, step: 6,  midi: 65, dur: 2, vel: 0.66 }, // F4
+      { bar: 0, step: 8,  midi: 74, dur: 6, vel: 0.78 }, // D5
+      { bar: 1, step: 0,  midi: 69, dur: 4, vel: 0.74 }, // A4
+      { bar: 1, step: 6,  midi: 77, dur: 4, vel: 0.80 }, // F5
+      { bar: 1, step: 12, midi: 74, dur: 4, vel: 0.70 }, // D5
+      { bar: 2, step: 0,  midi: 74, dur: 4, vel: 0.76 }, // D5
+      { bar: 2, step: 4,  midi: 69, dur: 4, vel: 0.70 }, // A4
+      { bar: 2, step: 8,  midi: 67, dur: 6, vel: 0.74 }, // G4
+      { bar: 3, step: 6,  midi: 76, dur: 6, vel: 0.80 }, // E5
+      { bar: 3, step: 12, midi: 72, dur: 4, vel: 0.70 }, // C5
+      { bar: 4, step: 0,  midi: 67, dur: 4, vel: 0.74 }, // G4
+      { bar: 4, step: 8,  midi: 74, dur: 4, vel: 0.78 }, // D5
+      { bar: 4, step: 14, midi: 79, dur: 2, vel: 0.72 }, // G5
+      { bar: 5, step: 0,  midi: 79, dur: 4, vel: 0.82 }, // G5
+      { bar: 5, step: 8,  midi: 74, dur: 4, vel: 0.74 }, // D5
+      { bar: 5, step: 12, midi: 67, dur: 4, vel: 0.68 }, // G4
+      { bar: 6, step: 0,  midi: 74, dur: 4, vel: 0.76 }, // D5
+      { bar: 6, step: 6,  midi: 76, dur: 4, vel: 0.78 }, // E5
+      { bar: 6, step: 10, midi: 67, dur: 6, vel: 0.70 }, // G4
+      { bar: 7, step: 0,  midi: 76, dur: 6, vel: 0.78 }, // E5
+      { bar: 7, step: 8,  midi: 67, dur: 4, vel: 0.72 }, // G4
+      { bar: 7, step: 12, midi: 64, dur: 4, vel: 0.66 }, // E4
     ],
     tracks: {
-      drums: { volume: 0.86, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.20, delay: 0.04, instrument: "drums_80s" },
-      bass:  { volume: 0.82, mute: false, solo: false, pan:  0.00, cutoffHz:  1450, reverb: 0.10, delay: 0.00, instrument: "synth_bass" },
-      pads:  { volume: 0.78, mute: false, solo: false, pan: -0.08, cutoffHz:  2600, reverb: 0.58, delay: 0.14, instrument: "pad_warm" },
-      arp:   { volume: 0.66, mute: false, solo: false, pan:  0.18, cutoffHz:  4400, reverb: 0.42, delay: 0.48, instrument: "epiano" },
-      lead:  { volume: 0.70, mute: false, solo: false, pan: -0.14, cutoffHz:  5200, reverb: 0.48, delay: 0.42, instrument: "epiano" },
+      drums: { volume: 0.90, mute: false, solo: false, pan:  0.00, cutoffHz: 12500, reverb: 0.22, delay: 0.04, instrument: "drums_80s" },
+      bass:  { volume: 0.86, mute: false, solo: false, pan:  0.00, cutoffHz:  1250, reverb: 0.08, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.84, mute: false, solo: false, pan: -0.06, cutoffHz:  2150, reverb: 0.64, delay: 0.16, instrument: "pad_warm" },
+      arp:   { volume: 0.68, mute: false, solo: false, pan:  0.22, cutoffHz:  4100, reverb: 0.46, delay: 0.52, instrument: "epiano" },
+      lead:  { volume: 0.66, mute: false, solo: false, pan: -0.18, cutoffHz:  4800, reverb: 0.52, delay: 0.48, instrument: "epiano" },
     },
     fx: {
-      gatedReverb: 0.76,
-      chorus: 0.68,
-      tapeWarmth: 0.34,
-      delayMix: 0.44,
-      reverbMix: 0.46,
+      gatedReverb: 0.84,
+      chorus: 0.80,
+      tapeWarmth: 0.36,
+      delayMix: 0.48,
+      reverbMix: 0.50,
       masterCutoffHz: 14500,
     },
   },

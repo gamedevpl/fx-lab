@@ -122,7 +122,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_remix_pattern",
-      description: "Remix the live 8-bar arrangement without stopping playback: pick a chord mood ('nostalgic', 'dreamier', 'darker', 'uplifting', 'dorian'), pass custom chord symbols (e.g. ['Am9','Fmaj7','Cmaj7','G6']), change arpStyle ('slow8', 'dreamy', 'driving16', 'sparse', 'off'), change drumIntensity ('minimal', 'standard', 'driving'), or transposeSemitones (-12..12).",
+      description: "Remix the live 8-bar arrangement without stopping playback: pick a chord mood ('midnight', 'nostalgic', 'dreamier', 'darker', 'uplifting', 'dorian'), pass custom chord symbols (e.g. ['Dm7','Dm7','C','C','Gm7','Gm7','Am7','Am7']), change arpStyle ('midnight8', 'slow8', 'dreamy', 'driving16', 'sparse', 'off'), change drumIntensity ('minimal', 'standard', 'driving'), or transposeSemitones (-12..12).",
       inputSchema: {
         type: "object",
         properties: {

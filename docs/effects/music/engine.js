@@ -125,6 +125,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let masterGain = null;
   let analyser = null;
   let waveData = new Float32Array(256);
+  let freqData = new Uint8Array(128);
 
   // FX send buses
   let reverbBus = null;
@@ -227,6 +228,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.78;
     waveData = new Float32Array(analyser.fftSize);
+    freqData = new Uint8Array(analyser.frequencyBinCount);
 
     masterIn.connect(dcBlock);
     dcBlock.connect(masterFilter);
@@ -357,6 +359,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       filter.type = "lowpass";
       filter.Q.value = id === "bass" ? 1.4 : 0.75;
       const panner = ctx.createStereoPanner();
+      const sidechain = ctx.createGain();
+      sidechain.gain.value = 1.0;
       const fader = ctx.createGain();
       const revSend = ctx.createGain();
       const delSend = ctx.createGain();
@@ -364,7 +368,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
       input.connect(filter);
       filter.connect(panner);
-      panner.connect(fader);
+      panner.connect(sidechain);
+      sidechain.connect(fader);
       fader.connect(masterIn);
       fader.connect(revSend);
       revSend.connect(reverbBus);
@@ -373,7 +378,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       fader.connect(chSend);
       chSend.connect(chorusBus);
 
-      strips[id] = { input, filter, panner, fader, revSend, delSend, chSend };
+      strips[id] = { input, filter, panner, sidechain, fader, revSend, delSend, chSend };
     }
 
     applyAllAudioParams(true);
@@ -408,6 +413,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       for (const arr of sampleBuffers.values()) {
         arr.sort((a, b) => a.midi - b.midi);
       }
+      notify();
     } catch {}
   }
 
@@ -622,6 +628,24 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     osc.start(time);
     osc.stop(time + 0.38);
 
+    // Classic 80s synthwave sidechain pump on Bass & Pads when kick hits (keeps kick punchy & pads breathing!)
+    if (!isRetro) {
+      if (strips.bass?.sidechain) {
+        const sc = strips.bass.sidechain.gain;
+        sc.cancelScheduledValues(time);
+        sc.setValueAtTime(1.0, time);
+        sc.linearRampToValueAtTime(0.32, time + 0.012);
+        sc.exponentialRampToValueAtTime(1.0, time + 0.16);
+      }
+      if (strips.pads?.sidechain) {
+        const sc = strips.pads.sidechain.gain;
+        sc.cancelScheduledValues(time);
+        sc.setValueAtTime(1.0, time);
+        sc.linearRampToValueAtTime(0.62, time + 0.016);
+        sc.exponentialRampToValueAtTime(1.0, time + 0.24);
+      }
+    }
+
     if (!isRetro) {
       // Crisp 80s LinnDrum beater click
       const click = ctx.createBufferSource();
@@ -781,8 +805,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.92);
         }
         if (state.drums.hat?.[step] === "x") {
-          triggerHat(time, step % 4 === 0 ? 0.36 : 0.22, step === 14);
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.42);
+          const isOffbeat8 = (step % 4) === 2;
+          triggerHat(time, isOffbeat8 ? 0.42 : 0.24, isOffbeat8);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.48);
         }
         if (state.drums.tom?.[step] === "x") {
           triggerTom(time, 175, 0.78);
@@ -1107,34 +1132,110 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return { queuedSteps: fillCountdown };
   }
 
-  // Scale-locked live jamming when clicking/dragging on the open 3D stage!
   function playJamNote(normX = 0.5, normY = 0.5) {
-    ensureContext();
     const ints = state.scaleIntervals || [0, 2, 3, 5, 7, 8, 10, 12];
     const idx = clamp(Math.floor(clamp(normX, 0, 0.999) * ints.length), 0, ints.length - 1);
     const midi = (state.scaleRoot || 57) + 12 + ints[idx];
     const vel = clamp(0.42 + (1 - clamp(normY, 0, 1)) * 0.48, 0.35, 0.92);
-    const now = ctx.currentTime + 0.005;
+    return playPreviewNote(midi, "lead", vel);
+  }
 
+  function playPreviewNote(midi, trackId = "lead", vel = 0.78) {
+    ensureContext();
+    const now = ctx.currentTime + 0.004;
+    if (trackId === "drums") {
+      if (midi <= 40) triggerKick(now, 0.95);
+      else if (midi <= 45) triggerSnare(now, 0.92);
+      else if (midi <= 50) triggerHat(now, 0.4, false);
+      else triggerTom(now, 185, 0.85);
+      trackPeaks.drums = 1.0;
+      return { midi, note: midiToName(midi), freq: Math.round(midiToFreq(midi)) };
+    }
+    const strip = strips[trackId] || strips.lead;
+    const inst = state.tracks[trackId]?.instrument || "epiano";
     if (mode === "retro") {
-      playChipVoice(strips.lead, midi, now, 0.42, vel * 0.82, "square");
+      playChipVoice(strip, midi, now, 0.42, vel * 0.82, trackId === "bass" ? "triangle" : "square");
     } else {
-      const inst = state.tracks.lead.instrument || "epiano";
-      const ok = playSampleVoice(strips.lead, inst, midi, now, 0.58, vel * 0.78, {
-        attack: 0.008,
-        release: 0.55,
+      const ok = playSampleVoice(strip, inst, midi, now, trackId === "pads" ? 1.05 : 0.55, vel * 0.8, {
+        attack: trackId === "pads" ? 0.14 : 0.008,
+        release: trackId === "pads" ? 0.7 : 0.48,
       });
-      playAnalogVoice(strips.lead, midi, now, 0.45, ok ? vel * 0.20 : vel * 0.55, {
+      playAnalogVoice(strip, midi, now, trackId === "pads" ? 0.95 : 0.42, ok ? vel * 0.22 : vel * 0.55, {
         type: "sawtooth",
         detune: [-6, 6],
-        attack: 0.015,
-        release: 0.48,
-        cutoffStart: 2200 + (1 - normY) * 4200,
-        cutoffEnd: 1200,
+        attack: trackId === "pads" ? 0.18 : 0.014,
+        release: 0.45,
+        cutoffStart: trackId === "bass" ? 1400 : 3800,
+        cutoffEnd: 1100,
       });
     }
-    trackPeaks.lead = Math.max(trackPeaks.lead, vel);
+    if (trackPeaks[trackId] !== undefined) trackPeaks[trackId] = Math.max(trackPeaks[trackId], vel);
     return { midi, note: midiToName(midi), freq: Math.round(midiToFreq(midi)) };
+  }
+
+  function toggleDrumStep(row, stepIdx) {
+    if (!["kick", "snare", "hat", "tom"].includes(row)) return;
+    const i = clamp(Math.round(stepIdx), 0, 15);
+    const cur = (state.drums[row] || "................").padEnd(16, ".");
+    const ch = cur[i] === "x" ? "." : "x";
+    state.drums[row] = cur.slice(0, i) + ch + cur.slice(i + 1);
+    if (ch === "x" && !playing) {
+      ensureContext();
+      const now = ctx.currentTime + 0.005;
+      if (row === "kick") triggerKick(now, 0.9);
+      else if (row === "snare") triggerSnare(now, 0.88);
+      else if (row === "hat") triggerHat(now, 0.35, false);
+      else triggerTom(now, 175, 0.8);
+    }
+    notify();
+    return state.drums[row];
+  }
+
+  function setBassStep(stepIdx, semitoneOffset) {
+    const i = clamp(Math.round(stepIdx), 0, 15);
+    if (!Array.isArray(state.bassSteps) || state.bassSteps.length < 16) {
+      state.bassSteps = new Array(16).fill(-1);
+    }
+    if (semitoneOffset === undefined) {
+      const cycle = [-1, 0, 7, 12];
+      const cur = state.bassSteps[i];
+      const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+      state.bassSteps[i] = next;
+    } else {
+      state.bassSteps[i] = semitoneOffset < 0 ? -1 : clamp(Math.round(semitoneOffset), 0, 24);
+    }
+    if (state.bassSteps[i] >= 0 && !playing) {
+      const ch = parsedChords[0] || parseChordSymbol("Am9");
+      playPreviewNote(ch.bass + state.bassSteps[i], "bass", 0.72);
+    }
+    notify();
+    return [...state.bassSteps];
+  }
+
+  function toggleLeadNote(barIdx, stepIdx, midi, dur = 4) {
+    const b = clamp(Math.round(barIdx), 0, state.bars - 1);
+    const s = clamp(Math.round(stepIdx), 0, 15);
+    const m = clamp(Math.round(midi), 48, 96);
+    const existIdx = state.leadPhrase.findIndex((n) => n.bar === b && n.step === s && n.midi === m);
+    if (existIdx >= 0) {
+      state.leadPhrase.splice(existIdx, 1);
+    } else {
+      // Replace any other pitch on the exact same bar+step to keep mono/clean melodic lines
+      state.leadPhrase = state.leadPhrase.filter((n) => !(n.bar === b && n.step === s));
+      state.leadPhrase.push({ bar: b, step: s, midi: m, dur, vel: 0.78 });
+      state.leadPhrase.sort((a, c) => (a.bar - c.bar) || (a.step - c.step));
+      playPreviewNote(m, "lead", 0.72);
+    }
+    notify();
+    return state.leadPhrase;
+  }
+
+  function setBarChord(barIdx, chordSymbol) {
+    const b = clamp(Math.round(barIdx), 0, state.bars - 1);
+    state.chords[b] = String(chordSymbol || "Am9").trim();
+    parsedChords = state.chords.map((c) => parseChordSymbol(c));
+    notify();
+    return [...state.chords];
   }
 
   function getSnapshot() {
@@ -1143,6 +1244,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       presetId: state.id,
       stepId: state.stepId,
       worldId: state.worldId,
+      irId: state.irId,
       playing,
       mode,
       bpm: state.bpm,
@@ -1155,6 +1257,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       chords: [...state.chords],
       arpStyle: state.arpStyle,
       drums: { ...state.drums },
+      bassSteps: [...state.bassSteps],
+      leadPhrase: state.leadPhrase.map((n) => ({ ...n })),
+      scaleRoot: state.scaleRoot,
+      scaleIntervals: [...state.scaleIntervals],
       tracks: Object.fromEntries(
         Object.entries(state.tracks).map(([k, v]) => [k, { ...v }])
       ),
@@ -1173,9 +1279,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     let rms = 0;
     if (analyser && playing) {
       analyser.getFloatTimeDomainData(waveData);
+      analyser.getByteFrequencyData(freqData);
       let s = 0;
       for (let i = 0; i < waveData.length; i++) s += waveData[i] * waveData[i];
       rms = Math.sqrt(s / waveData.length);
+    } else {
+      freqData.fill(0);
     }
     return {
       playing,
@@ -1186,6 +1295,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       chord: state.chords[Math.floor(displayStep128 / 16) % state.chords.length],
       peaks: { ...trackPeaks },
       waveData,
+      freqData,
       rms,
     };
   }
@@ -1193,6 +1303,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function setWorldIr(irId) {
     state.irId = irId;
     if (ctx) loadIr(irId);
+    notify();
   }
 
   return {
@@ -1208,6 +1319,11 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     remixPattern,
     triggerFill,
     playJamNote,
+    playPreviewNote,
+    toggleDrumStep,
+    setBassStep,
+    toggleLeadNote,
+    setBarChord,
     getSnapshot,
     getTelemetry,
     get isPlaying() { return playing; },

@@ -1,75 +1,85 @@
 <div align="center">
 
-# Music Lab — 80s Synthwave & Live AI Mixer (WebMCP)
+# Music Lab — Web Audio DAW & Live AI Mixer (WebMCP)
 
-**Interactive 5-track Web Audio + WebGL2 music studio starting on nostalgic 100 BPM 80s synthwave (~19.2 s 8-bar seamless loop), powered by MIT `FluidR3_GM` multi-samples, true gated reverb drums, Juno stereo chorus, dotted-8th ping-pong tape delay, 8-bit `A|B Split`, scale-locked 3D jamming, and live AI remixing via WebMCP, the built-in Mascot, or Claude in Chrome.**
+**Full-viewport Web Audio DAW in plain ES modules — zero dependencies, zero 3D bloat — starting on *Midnight Recall* (100 BPM D-minor 80s synthwave, 8-bar 19.2 s seamless loop), with 5 editable tracks, live drum & bass step sequencers, scale-locked piano roll, chord editor, MIT `FluidR3_GM` multi-samples, 80s analog FX rack, playable 2-octave keyboard, and live AI remixing via WebMCP, the built-in Mascot, or Claude in Chrome.**
 
-[**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/music/) · [8-Bit vs 80s Analog Split ↗](https://gamedevpl.github.io/fx-lab/music/?step=M1&mode=analog&split=1&pos=0.5) · [Cozy Meadow (Piano & Harp) ↗](https://gamedevpl.github.io/fx-lab/music/?step=M3) · [All 39 FX Lab effects](../../../README.md)
+[**Launch Live DAW ↗**](https://gamedevpl.github.io/fx-lab/music/) · [8-Bit Chip Mode ↗](https://gamedevpl.github.io/fx-lab/music/?step=M1&mode=retro) · [Cozy Meadow (Piano & Harp) ↗](https://gamedevpl.github.io/fx-lab/music/?step=M3) · [All 39 FX Lab effects](../../../README.md)
 
 <br>
 
 <a href="https://gamedevpl.github.io/fx-lab/music/">
-  <img src="../../og-music.png" alt="Music Lab — 80s Synthwave 5-Track Mixer over Live Real-Time 3D Neon Alley with WebMCP AI Tools" width="760">
+  <img src="../../og-music.png" alt="Music Lab — Full-Viewport Web Audio DAW with 5-Track 8-Bar Arrangement Timeline, Drum Sequencer, 80s FX Rack, and WebMCP AI Tools" width="760">
 </a>
 
-*`Space` to Play/Pause · `F` for an 80s Simmons tom & gated-snare fill · Click or drag the 3D scene to jam in key · `S` for live 8-Bit vs 80s Analog split-screen.*
+*`Space` to Play/Pause · `F` for an 80s Simmons tom & gated-snare fill · Click any track or bar to edit drums, bass, chords, arpeggio, or melody live · Play the 2-octave Synth Keyboard with `A W S E D F T G Y H U J K`.*
 
 </div>
 
 ---
 
-## Default Track: 80s Synthwave (100 BPM · 8 Bars · 19.2 s Loop)
+## Default Track: *Midnight Recall* (100 BPM · D Minor · 19.2 s Loop)
 
-Opens directly into a nostalgic, dreamy instrumental synthwave arrangement (`Am9 → Fmaj7 → Cmaj7 → G6 → Fmaj7 → Dm9 → Am9 → E7sus4`) running at **100 BPM** (`19.2 s` per 8-bar cycle) inside FX Lab's real-time Vice City Neon Alley:
+Built from spectral analysis (`100.00 BPM`, 8 bars = `19.20 s` in D natural minor: **`Dm7 → Dm7 → C → C → Gm7 → Gm7 → Am7 → Am7`**):
 
-- **5 Live Stems (`Drums`, `Bass`, `Pads`, `Arp`, `Lead`):** Independent Mute (`M`), Solo (`S`), Volume fader, live GPU VU bar, per-track lowpass filter, stereo pan, reverb/delay sends, and hot-swappable MIT multi-sampled instruments.
-- **80s Analog DSP Rack (`engine.js`):**
-  - **True 80s Gated Reverb Bus:** Custom 255 ms stereo impulse with flat dense hall body (`185 ms`) and sharp 35 ms exponential gate cutoff fed by snare & Simmons toms.
+- **5 Full DAW Tracks (`Drums`, `Bass`, `Pads`, `Arp`, `Lead`):** Per-track Mute (`M`), Solo (`S`), Volume slider, live GPU VU meter, stereo pan, filter cutoff, reverb/delay sends, and inline MIT `FluidR3_GM` instrument sample pickers (`Warm Analog Pad`, `80s Electric Piano`, `Analog Synth Bass`, `80s Sawtooth Lead`, `Grand Piano`, `Orchestral Harp`).
+- **80s Analog Studio FX Rack (`engine.js`):**
+  - **Sidechain Pump:** Four-on-the-floor kick smoothly ducks the `Bass` and `Pads` buses (`12–16 ms` attack, `160–240 ms` release) for authentic synthwave pulse.
+  - **True 80s Gated Reverb Bus:** Custom 255 ms stereo impulse (`185 ms` dense hall body + sharp 35 ms exponential gate slam) fed by snare and Simmons toms.
   - **Juno-106 Stereo Chorus:** Dual quadrature LFO-modulated delay lines (`12 ms` L / `17 ms` R at `0.42–0.49 Hz`) on pads & lead.
-  - **Tempo-Synced Dotted-8th Ping-Pong Tape Delay:** Auto-locks to `(60 / BPM) × 0.75` with warm `2.6 kHz` lowpass feedback.
-  - **4× Oversampled `tanh` Tape Warmth + Stereo Hall IR Convolver + Glue Compressor (`-14 dB`) + Brickwall Safety Limiter (`-2.0 dB`).**
-- **Two Voices Under One Clock (`A|B Split`):** Flip live between **80s Analog + Multi-Samples** and an authentic **8-Bit Chip Synth** (square/triangle/noise) on the exact same 128-step lookahead scheduler without dropping a beat.
+  - **Tempo-Synced Dotted-8th Ping-Pong Tape Delay:** Auto-locks to `(60 / BPM) × 0.75` (`450 ms` at `100 BPM`) with warm `2.6 kHz` lowpass feedback.
+  - **Stereo Hall IR Convolver** (6 selectable acoustic spaces), **4× Oversampled `tanh` Tape Warmth**, **Glue Compressor (`-14 dB`)**, and **Brickwall Safety Limiter (`-2.0 dB`)**.
+- **80s Analog vs 8-Bit Chip Switch:** Flip live between **80s Analog + Multi-Samples** and an authentic **8-Bit Chip Synth** (square/triangle/noise) under the exact same 128-step lookahead scheduler without dropping a beat.
 
-## 5 Built-In 8-Bar Presets & Hosted 3D FX Lab Worlds
+## Interactive DAW Editors (Lower Workspace)
 
-Zero static raster backdrops — `music/index.js` reuses `createFoleyRenderer3D` (`../sfxgen/renderer3d.js`) to host FX Lab's live real-time WebGL2 worlds with beat-synced 3D scene-space acoustic waves:
+1. **Context-Aware Track Editor (adapts to the selected track):**
+   - **Drums:** 4×16 tactile step sequencer (`Kick`, `Snare (Gated)`, `Hi-Hat`, `Simmons Tom`) + `Minimal` / `Classic 80s` / `Driving Outrun` groove presets.
+   - **Bass:** 16-step bass pattern sequencer (click to cycle `Rest → Root → +5th → +Octave`).
+   - **Pads:** 8-bar chord progression editor + 6 quick harmonic moods (`Midnight Recall`, `Nostalgic 80s`, `Dreamier`, `Darker Outrun`, `Uplifting`, `Dorian`).
+   - **Arp:** Arpeggio pattern designer (`Midnight 8th`, `Slow 8th`, `Dreamy Wave`, `16th Outrun`, `Sparse`, `Off`).
+   - **Lead:** Interactive scale-locked Piano Roll across all 8 bars (click cells to add/remove notes in key).
+2. **80s FX Rack & Channel Strip:** Hardware-style modules for `Gated Reverb`, `Juno Chorus`, `Swing`, `Ping-Pong Delay`, `Hall Reverb` + `IR Space`, `Tape Warmth`, `Master Filter`, `Tempo`, and selected-track `Pan / Filter / Reverb Send`.
+3. **Playable 2-Octave Synth Keyboard (`C4–C6`):** Audition any track's MIT sampled instrument live via mouse or computer keyboard (`A W S E D F T G Y H U J K`).
 
-| Step | Preset | Tempo & Key | Instruments (`FluidR3_GM` MIT + Analog) | Hosted Real-Time 3D World |
-| --- | --- | --- | --- | --- |
-| `M1` | **80s Synthwave** | `100 BPM` · A Minor | Warm Pad, 80s EP, Synth Bass, Gated 80s Kit | [Neon Alley](../neon/) (`synth_city`) |
-| `M2` | **Midnight Outrun** | `108 BPM` · F Minor | Saw Lead, 16th Arp, Driving Bass, Heavy Gated Snare | [Reflections Chamber](../reflections/) (`synth_cave`) |
-| `M3` | **Cozy RPG Meadow** | `92 BPM` · G Pentatonic | Grand Piano, Orchestral Harp, Warm Pad, Soft Kit | [15K-Blade Meadow](../grass/) (`synth_open_field`) |
-| `M4` | **Cathedral Dream** | `84 BPM` · D Dorian | Lush Warm Pad, Echoing Harp, Cathedral Hall IR | [Volumetric Fog Cathedral](../fog/) (`synth_hall`) |
-| `M5` | **Alpine Horizon** | `104 BPM` · E Minor | Grand Piano, Saw Lead, Warm Pad, Canyon Echo | [Volumetric Clouds Valley](../clouds/) (`synth_canyon`) |
+## 5 Built-In 8-Bar Presets
+
+| Step | Preset | Tempo & Key | Highlights |
+| --- | --- | --- | --- |
+| `M1` | **Midnight Recall** | `100 BPM` · D Minor | `Dm7 → C → Gm7 → Am7`, four-on-the-floor kick, sidechained bass, gated snare, Juno pads, slow 8th arp |
+| `M2` | **Midnight Drive** | `108 BPM` · F Minor | Driving 16th outrun arpeggio, heavy gated snare, soaring sawtooth lead |
+| `M3` | **Cozy Meadow** | `92 BPM` · G Pentatonic | Sampled Grand Piano, Orchestral Harp arpeggio, warm string pad, gentle groove |
+| `M4` | **Cathedral Dream** | `84 BPM` · D Dorian | Lush wide Dorian pads, cathedral IR reverb, sparse echoing harp |
+| `M5` | **Alpine Horizon** | `104 BPM` · E Minor | Grand Piano chords, warm synth bass, canyon echo, uplifting lead |
 
 ## 3-Way Live AI Mixing (WebMCP · Mascot · Claude in Chrome)
 
 Music Lab exposes **7 live mixing tools** from a single canonical JSON Schema definition (`tools.js`):
 
-1. **WebMCP (`document.modelContext` / `navigator.modelContext`):** Automatically registered via `exposeWebMcp` (`docs/vendor/genaicode-browser.js`) whenever Music Lab is active and cleanly unregistered on leave. Any WebMCP-enabled browser agent can inspect and remix the live track directly.
-2. **In-Browser FX Lab Mascot (`docs/src/assistant.js`):** When Music Lab is open, the Mascot dynamically gains all 7 `music_*` tools plus music-focused prompt chips (*"Make it darker & 90 BPM"*, *"Mute drums & boost chorus"*, *"Fire an 80s drum fill"*).
-3. **Claude in Chrome / DOM / `window.FXLAB.music`:** Every fader, mute/solo toggle, transport button, and FX slider carries clean `data-music-*` and `aria-label` attributes, and `window.FXLAB.music.callTool(name, args)` invokes the exact same validated tools. Touched faders flash cyan live so you can watch the AI mix in real time.
+1. **WebMCP (`document.modelContext` / `navigator.modelContext`):** Registered via `exposeWebMcp` (`docs/vendor/genaicode-browser.js`) when Music Lab is active and cleanly unregistered on leave.
+2. **In-Browser FX Lab Mascot (`docs/src/assistant.js`):** Dynamically loads all 7 `music_*` tools plus music prompt chips (*"Make it darker & 90 BPM"*, *"Mute drums & boost chorus"*, *"Fire an 80s drum fill"*).
+3. **Claude in Chrome / DOM / `window.FXLAB.music`:** Clean `data-music-*` and `aria-label` controls plus `window.FXLAB.music.callTool(name, args)`. Touched tracks and the top-right `WebMCP` badge flash electric cyan when an agent remixes live.
 
 | Tool | What it does | Example arguments |
 | --- | --- | --- |
-| `music_get_mix` | Read full live state (BPM, bar, chord, 5 stems, 80s FX rack) | `{}` |
+| `music_get_mix` | Read full live DAW state (BPM, bar, chord, 5 tracks, patterns, 80s FX rack) | `{}` |
 | `music_transport` | Play, pause, stop, toggle, or switch `analog` / `retro` mode | `{ "action": "play", "mode": "analog" }` |
 | `music_set_track` | Mix `drums`, `bass`, `pads`, `arp`, `lead` (volume, mute, solo, pan, cutoffHz, reverb, delay, instrument) | `{ "track": "drums", "mute": true }` |
-| `music_set_fx` | Dial tempo (`65–160 BPM`), `gatedReverb`, `chorus`, `tapeWarmth`, `delayMix`, `reverbMix`, `masterCutoffHz` | `{ "bpm": 90, "gatedReverb": 0.9, "chorus": 0.85 }` |
-| `music_remix_pattern` | Change chord `mood` (`nostalgic`, `dreamier`, `darker`, `uplifting`, `dorian`), custom `chords`, `arpStyle`, `drumIntensity`, or `transposeSemitones` | `{ "mood": "darker", "arpStyle": "driving16" }` |
+| `music_set_fx` | Dial tempo (`65–160 BPM`), `swing`, `gatedReverb`, `chorus`, `tapeWarmth`, `delayMix`, `reverbMix`, `masterCutoffHz` | `{ "bpm": 92, "gatedReverb": 0.9, "chorus": 0.85 }` |
+| `music_remix_pattern` | Change chord `mood`, custom `chords`, `arpStyle`, `drumIntensity`, or `transposeSemitones` | `{ "mood": "darker", "arpStyle": "driving16" }` |
 | `music_load_preset` | Switch to any of the 5 presets (`synthwave80s`, `midnight_drive`, `cozy_meadow`, `cathedral_dream`, `alpine_horizon`) | `{ "preset": "cozy_meadow", "autoplay": true }` |
 | `music_trigger_fill` | Queue an immediate 80s Simmons tom & gated-snare drum fill | `{ "steps": 4 }` |
 
 ## Files
 
-- [`index.js`](./index.js) — 3D world host (`createFoleyRenderer3D`), live waveform & scale-locked jam sparks overlay, compact 5-track mixer deck, `Tune 80s FX` drawer, and URL settings sync (no audio export)
-- [`engine.js`](./engine.js) — Lookahead 128-step Web Audio scheduler, `FluidR3_GM` multi-sample pitch-shifting sampler, 80s analog DSP rack (gated reverb, Juno chorus, dotted-8th ping-pong delay, tape warmth, hall IR), and 8-bit chip mode
+- [`index.js`](./index.js) — Full-viewport DAW UI: transport LCD, live oscilloscope/spectrum, 5-track 8-bar arrangement canvas, drum/bass/chord/arp/piano-roll editors, 80s FX rack, 2-octave keyboard, and URL settings sync
+- [`engine.js`](./engine.js) — Lookahead 128-step Web Audio scheduler, `FluidR3_GM` multi-sample sampler, kick-triggered sidechain pump, 80s analog DSP rack, and 8-bit chip mode
 - [`tools.js`](./tools.js) — 7 JSON-Schema AI mixing tools registered with WebMCP (`exposeWebMcp`), FX Lab Mascot, and `window.FXLAB.music`
-- [`presets.js`](./presets.js) — Chord symbol parser, scales, 5 eight-bar presets, chord moods, and arpeggio patterns
-- [`../../audio-pack/instruments/`](../../audio-pack/instruments/) — 28 normalized MIT OGG sample anchors (`404 KB` total) across 6 instruments (`pad_warm`, `epiano`, `synth_bass`, `lead_saw`, `piano`, `harp`)
+- [`presets.js`](./presets.js) — Chord parser, scales, *Midnight Recall* transcription + 4 presets, chord moods, and arpeggio patterns
+- [`../../audio-pack/instruments/`](../../audio-pack/instruments/) — 28 normalized MIT OGG sample anchors (`404 KB` total) across 6 `FluidR3_GM` instruments
 
 ## Licensing & Scope Note
 
 - All code in `docs/effects/music/` is **MIT licensed** (see root [`LICENSE`](../../../LICENSE)).
-- All 28 multi-sample audio anchors in `docs/audio-pack/instruments/` are sourced from **FluidR3_GM** by Frank Wen (MIT License) via `gleitz/midi-js-soundfonts`; full per-file attribution lives in [`docs/audio-pack/LICENSE-SAMPLES.md`](../../audio-pack/LICENSE-SAMPLES.md).
-- Like SFX Lab, Music Lab is an interactive real-time sandbox with shareable settings URLs — **no WAV/audio download export is provided**.
+- All 28 multi-sample anchors in `docs/audio-pack/instruments/` are sourced from **FluidR3_GM** by Frank Wen (MIT License) via `gleitz/midi-js-soundfonts` — see [`docs/audio-pack/LICENSE-SAMPLES.md`](../../audio-pack/LICENSE-SAMPLES.md).
+- Like SFX Lab, Music Lab is an interactive web studio with shareable settings URLs — **no WAV/audio download export is provided**.

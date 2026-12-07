@@ -1,587 +1,648 @@
-// FX Lab #39: Music Lab — Live 80s Synthwave & Multi-Sample Interactive Mixer.
-// - Reuses FX Lab's 6 real-time 3D WebGL2 engines via createFoleyRenderer3D (ZERO raster backdrops!).
-// - 5 live stems (Drums, Bass, Pads, Arp, Lead) playing MIT FluidR3_GM multi-samples + 80s Analog DSP
-//   (True Gated Reverb, Juno Stereo Chorus, Tempo-Synced Dotted-8th Ping-Pong Delay, 4x Tape Warmth, Hall IR).
-// - Live 8-Bit Chip vs 80s Analog + Samples A|B Split comparison under one beat-locked scheduler.
-// - Scale-locked live jamming when clicking/dragging on the open 3D stage.
-// - 3-Way AI Live Mixing: WebMCP (navigator/document.modelContext), FX Lab Mascot, and Claude in Chrome / DOM.
+// FX Lab #39: Music Lab — Full-Viewport Web Audio DAW Studio (ZERO 3D scenes).
+// - Authentic dark studio DAW: Transport LCD + Live Oscilloscope/Spectrum + 5-Track 8-Bar Arrangement Timeline
+//   + Interactive Step Sequencer / Bass Grid / Chord Editor / Scale-Locked Piano Roll + 80s Analog FX Rack
+//   + Playable 2-Octave MIT Sample Keyboard.
+// - Default track: 80s Synthwave, 100 BPM, 8 bars (~19.2 s loop), warm analog pads, gated reverb drums, slow arp.
+// - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { createFoleyRenderer3D } from "../sfxgen/renderer3d.js?v=19";
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js";
-import { createMusicEngine } from "./engine.js";
+import { createMusicEngine, midiToName } from "./engine.js";
 import { createMusicTools } from "./tools.js";
 import { clamp } from "../../src/gl-utils.js";
 
-function hexToRgb(hex) {
-  const n = parseInt(String(hex || "#38bdf8").replace("#", ""), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
+const IR_OPTIONS = [
+  { id: "synth_city",       label: "Neon Alley" },
+  { id: "synth_hall",       label: "Cathedral Hall" },
+  { id: "synth_small_room", label: "Tight Studio" },
+  { id: "synth_cave",       label: "Deep Cave" },
+  { id: "synth_canyon",     label: "Alpine Canyon" },
+  { id: "synth_open_field", label: "Open Air" },
+];
 
-const INST_SHORT = {
-  drums_80s: "80s Kit",
-  pad_warm: "Warm Pad",
-  epiano: "80s EP",
-  synth_bass: "Syn Bass",
-  lead_saw: "Saw Lead",
-  piano: "Piano",
-  harp: "Harp",
-};
+const CHORD_PALETTE = [
+  "Dm7", "C", "Gm7", "Am7",
+  "Am9", "Fmaj7", "Cmaj7", "G6", "Dm9", "Em7", "E7sus4",
+  "Fm9", "Dbmaj7", "Abmaj7", "Eb6", "Bbm9", "C7sus4",
+  "Cmaj9", "Fmaj9", "D6", "Bm7", "Dsus4", "Bbmaj7", "A7sus4",
+];
 
 const MOOD_LABELS = {
-  nostalgic: ["Nostalgic", "Nostalgia"],
-  dreamier:  ["Dreamier",  "Senny"],
-  darker:    ["Darker",    "Mroczny"],
-  uplifting: ["Uplifting", "Jasny"],
-  dorian:    ["Dorian",    "Dorycki"],
+  midnight:  ["Midnight Recall", "Midnight Recall"],
+  nostalgic: ["Nostalgic 80s",   "Nostalgia 80s"],
+  dreamier:  ["Dreamier",        "Senny"],
+  darker:    ["Darker Outrun",   "Mroczny"],
+  uplifting: ["Uplifting",       "Jasny"],
+  dorian:    ["Dorian",          "Dorycki"],
 };
 
 const ARP_LABELS = {
-  slow8:     ["Slow 8th", "Wolne 8"],
-  dreamy:    ["Dreamy",   "Senny"],
-  driving16: ["16th Run", "16-tki"],
-  sparse:    ["Sparse",   "Rzadki"],
-  off:       ["Off",      "Brak"],
+  midnight8: ["Midnight 8th", "Midnight 8-mki"],
+  slow8:     ["Slow 8th",     "Wolne 8-mki"],
+  dreamy:    ["Dreamy Wave",  "Senna fala"],
+  driving16: ["16th Outrun",  "16-tki Outrun"],
+  sparse:    ["Sparse",       "Rzadkie"],
+  off:       ["Off",          "Wył."],
 };
 
-const FX_SLIDERS = [
-  { key: "bpm",            en: "Tempo (BPM)",      pl: "Tempo (BPM)",       min: 65,  max: 160,  step: 1,    fmt: (v) => `${Math.round(v)}` },
-  { key: "gatedReverb",    en: "80s Gated Reverb", pl: "Gated Reverb 80s",  min: 0,   max: 1,    step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
-  { key: "chorus",         en: "Juno Chorus",      pl: "Juno Chorus",       min: 0,   max: 1,    step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
-  { key: "tapeWarmth",     en: "Tape Warmth",      pl: "Ciepło taśmy",      min: 0,   max: 1,    step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
-  { key: "delayMix",       en: "Ping-Pong Delay",  pl: "Delay Ping-Pong",   min: 0,   max: 1,    step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
-  { key: "reverbMix",      en: "Hall Reverb",      pl: "Pogłos sali",       min: 0,   max: 1,    step: 0.01, fmt: (v) => `${Math.round(v * 100)}%` },
-  { key: "masterCutoffHz", en: "Master Filter",    pl: "Filtr master",      min: 800, max: 18000,step: 50,   fmt: (v) => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}` },
+const DRUM_ROWS = [
+  { key: "kick",  label: "Kick",          color: "#fb7185" },
+  { key: "snare", label: "Snare (Gated)", color: "#f43f5e" },
+  { key: "hat",   label: "Hi-Hat",        color: "#fda4af" },
+  { key: "tom",   label: "Simmons Tom",   color: "#fb923c" },
 ];
 
-const CSS_ID = "fx-music-style";
-const MUSIC_CSS = `
-.ml-overlay{
-  position:fixed; inset:0; pointer-events:none; z-index:4;
+const KEYMAP_NOTES = {
+  a: 60, w: 61, s: 62, e: 63, d: 64, f: 65, t: 66, g: 67, y: 68, h: 69, u: 70, j: 71, k: 72,
+  o: 73, l: 74, p: 75, ";": 76,
+};
+
+const CSS_ID = "fx-music-daw-style";
+const DAW_CSS = `
+body.is-music-lab #card,
+body.is-music-lab #splitUi { display:none!important; }
+body.is-music-lab #c { pointer-events:none!important; }
+@media (min-width: 900px){
+  body.is-music-lab .ask{ bottom:8px!important; right:16px!important; }
+  body.is-music-lab .ask-open{ padding:7px 14px 7px 10px!important; font-size:13.5px!important; }
+}
+
+.daw-root{
+  position:fixed;
+  top:56px; left:12px; right:12px; bottom:56px;
+  z-index:8;
+  display:flex; flex-direction:column; gap:8px;
   font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color:#e2e8f0;
+  pointer-events:auto;
+  user-select:none;
 }
-.ml-overlay[hidden]{display:none!important}
-.ml-canvas2d{
-  position:fixed; inset:0; width:100%; height:100%;
-  pointer-events:none; z-index:1;
-}
-.ml-canvas2d[hidden]{display:none!important}
-body.is-music-lab #card{
-  max-height:calc(100vh - 134px); overflow-y:auto;
-}
-
-/* Top compact mode + WebMCP status bar (right-aligned so center Split tags stay 100% unobstructed) */
-.ml-topbar{
-  position:fixed; top:58px; right:18px; left:auto; transform:none;
-  display:flex; align-items:center; gap:8px; pointer-events:auto; z-index:6;
-}
-.ml-seg{
-  display:inline-flex; padding:3px; border-radius:999px;
-  background:rgba(10,14,26,.78); border:1px solid rgba(148,163,184,.26);
-  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
-  box-shadow:0 8px 24px rgba(0,0,0,.38);
-}
-.ml-seg button{
-  appearance:none; border:0; background:transparent; color:#cbd5e1;
-  font:600 11.5px/1 inherit; padding:6px 12px; border-radius:999px;
-  cursor:pointer; transition:background .16s,color .16s;
-  white-space:nowrap;
-}
-.ml-seg button:hover{color:#fff}
-.ml-seg button[aria-pressed="true"]{
-  background:linear-gradient(135deg,#38bdf8,#818cf8); color:#040814;
-  box-shadow:0 2px 10px rgba(56,189,248,.35);
-}
-.ml-mcp-pill{
-  display:inline-flex; align-items:center; gap:6px;
-  padding:6px 11px; border-radius:999px;
-  background:rgba(10,14,26,.78); border:1px solid rgba(148,163,184,.26);
-  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
-  color:#cbd5e1; font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
-  box-shadow:0 8px 24px rgba(0,0,0,.38);
-  transition:border-color .2s,box-shadow .2s,color .2s;
-  white-space:nowrap;
-}
-.ml-mcp-pill .ml-dot{
-  width:7px; height:7px; border-radius:50%; background:#38bdf8;
-  box-shadow:0 0 8px rgba(56,189,248,.85);
-}
-.ml-mcp-pill.is-live .ml-dot{background:#34d399; box-shadow:0 0 9px rgba(52,211,153,.9)}
-.ml-mcp-pill.is-flash{
-  border-color:#38bdf8; color:#fff;
-  box-shadow:0 0 18px rgba(56,189,248,.48);
+.daw-root[hidden]{display:none!important}
+.daw-root button{
+  box-shadow:none!important;
+  min-height:0!important;
+  transform:none!important;
+  font-family:inherit;
 }
 
-/* Bottom 5-track mixer deck (floats cleanly right of #card & above Mascot button) */
-.ml-dock{
-  position:fixed; right:18px; bottom:126px;
-  width:min(660px, calc(100vw - 558px));
-  min-width:440px;
-  background:rgba(9,13,24,.84);
-  border:1px solid rgba(148,163,184,.24);
-  border-radius:16px; padding:10px 12px 11px;
-  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
-  box-shadow:0 14px 40px rgba(0,0,0,.52);
-  pointer-events:auto; z-index:6; color:#e2e8f0;
+/* 1. Top Studio Transport Bar */
+.daw-top{
+  flex:none;
+  display:flex; align-items:center; gap:6px; flex-wrap:nowrap;
+  background:#111624;
+  border:1px solid #242d42;
+  border-radius:12px;
+  padding:6px 9px;
+  box-shadow:0 8px 24px rgba(0,0,0,.35);
+  overflow-x:auto; scrollbar-width:none;
 }
-.ml-transport{
-  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-  margin-bottom:8px;
+.daw-top::-webkit-scrollbar{display:none}
+.daw-top > *{flex:none; white-space:nowrap}
+.daw-top > .daw-spacer{flex:1 1 auto}
+.daw-btn-play{
+  appearance:none; border:0; border-radius:8px; padding:7px 12px;
+  background:linear-gradient(135deg,#38bdf8,#6366f1); color:#040814;
+  font:800 12px/1 inherit; cursor:pointer; display:inline-flex; align-items:center; gap:5px;
 }
-.ml-play{
-  appearance:none; border:0; border-radius:10px; padding:7px 14px;
-  background:linear-gradient(135deg,#38bdf8,#a855f7); color:#050816;
-  font:800 12px/1 inherit; cursor:pointer; display:inline-flex; align-items:center; gap:6px;
-  box-shadow:0 4px 14px rgba(56,189,248,.35);
-  transition:transform .12s,filter .12s;
+.daw-btn-play:hover{filter:brightness(1.08)}
+.daw-btn-play.is-playing{background:linear-gradient(135deg,#34d399,#22d3ee)}
+.daw-btn-sec{
+  appearance:none; border:1px solid #2c3650; background:#181f33; color:#cbd5e1;
+  border-radius:8px; padding:6px 10px; font:600 11.5px/1 inherit; cursor:pointer;
 }
-.ml-play:hover{filter:brightness(1.08)}
-.ml-play:active{transform:scale(.97)}
-.ml-play.is-playing{
-  background:linear-gradient(135deg,#34d399,#38bdf8);
-  box-shadow:0 4px 16px rgba(52,211,153,.38);
+.daw-btn-sec:hover{background:#222c46; border-color:#475569; color:#fff}
+.daw-btn-sec[aria-pressed="true"]{background:#1e3a5f; border-color:#38bdf8; color:#fff}
+
+.daw-lcd{
+  display:flex; align-items:center; gap:6px;
+  background:#080b13; border:1px solid #222b40; border-radius:8px;
+  padding:5px 9px;
+  font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  color:#7dd3fc; white-space:nowrap;
 }
-.ml-bpm-box{
+.daw-lcd b{color:#f8fafc}
+.daw-lcd .daw-chord-lcd{color:#c084fc}
+
+.daw-bpm{
   display:inline-flex; align-items:center; gap:4px;
-  background:rgba(255,255,255,.06); border:1px solid rgba(148,163,184,.2);
-  border-radius:9px; padding:3px 6px; font:700 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  background:#0b101d; border:1px solid #242e47; border-radius:8px;
+  padding:3px 6px; font:700 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
 }
-.ml-bpm-box button{
-  appearance:none; border:0; background:rgba(255,255,255,.09); color:#e2e8f0;
-  width:19px; height:19px; border-radius:6px; cursor:pointer; font:700 12px/1 inherit;
+.daw-bpm button{
+  width:20px; height:20px; padding:0; border:0; border-radius:5px;
+  background:#1b2338; color:#e2e8f0; cursor:pointer; font:700 12px/1 inherit;
 }
-.ml-bpm-box button:hover{background:rgba(56,189,248,.3); color:#fff}
-.ml-meta-pill{
-  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
-  color:#94a3b8; padding:5px 8px; border-radius:8px;
-  background:rgba(255,255,255,.04); border:1px solid rgba(148,163,184,.14);
-}
-.ml-meta-pill b{color:#f8fafc}
-.ml-btn{
-  appearance:none; border:1px solid rgba(148,163,184,.24); background:rgba(255,255,255,.06);
-  color:#e2e8f0; border-radius:8px; padding:6px 10px;
-  font:600 11px/1 inherit; cursor:pointer; transition:background .15s,border-color .15s;
-}
-.ml-btn:hover{background:rgba(56,189,248,.2); border-color:rgba(56,189,248,.5); color:#fff}
-.ml-spacer{flex:1}
+.daw-bpm button:hover{background:#38bdf8; color:#040814}
 
-/* 8-bar chord timeline + GPU playhead */
-.ml-bars{
-  position:relative; display:grid; grid-template-columns:repeat(8,1fr); gap:4px;
-  margin-bottom:9px; height:22px;
-}
-.ml-bar-cell{
-  display:flex; align-items:center; justify-content:center;
-  border-radius:6px; background:rgba(255,255,255,.05);
-  border:1px solid rgba(148,163,184,.14);
-  font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#94a3b8;
-  transition:background .12s,color .12s,border-color .12s;
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px;
-}
-.ml-bar-cell.is-now{
-  background:rgba(56,189,248,.22); border-color:rgba(56,189,248,.65); color:#fff;
-}
-.ml-playhead{
-  position:absolute; top:0; bottom:0; left:0; width:2px;
-  background:#38bdf8; box-shadow:0 0 8px #38bdf8;
-  pointer-events:none; will-change:transform; opacity:.85;
+.daw-scope{
+  width:118px; height:28px; border-radius:7px;
+  background:#080b13; border:1px solid #222b40; display:block; flex:none;
 }
 
-/* 5 stem strips */
-.ml-tracks{
-  display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:7px;
+.daw-seg{
+  display:inline-flex; padding:2px; border-radius:8px;
+  background:#0a0e19; border:1px solid #242e47;
 }
-.ml-strip{
-  background:rgba(255,255,255,.04); border:1px solid rgba(148,163,184,.16);
-  border-radius:10px; padding:7px 8px 6px;
-  transition:border-color .18s,box-shadow .18s,opacity .18s;
+.daw-seg button{
+  border:0; background:transparent; color:#94a3b8;
+  padding:5px 9px; border-radius:6px; font:700 11px/1 inherit; cursor:pointer;
 }
-.ml-strip.is-muted{opacity:.44}
-.ml-strip.is-ai{
-  border-color:#38bdf8; box-shadow:0 0 14px rgba(56,189,248,.45);
+.daw-seg button[aria-pressed="true"]{background:#38bdf8; color:#050814}
+
+.daw-spacer{flex:1}
+
+.daw-mcp{
+  display:inline-flex; align-items:center; gap:6px;
+  padding:5px 10px; border-radius:999px;
+  background:#0c1220; border:1px solid #27324b;
+  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#94a3b8;
+  transition:border-color .2s,color .2s,box-shadow .2s;
 }
-.ml-strip-top{
-  display:flex; align-items:center; justify-content:space-between; gap:4px; margin-bottom:4px;
+.daw-mcp .dot{width:7px; height:7px; border-radius:50%; background:#38bdf8}
+.daw-mcp.is-live .dot{background:#34d399; box-shadow:0 0 8px #34d399}
+.daw-mcp.is-flash{border-color:#38bdf8; color:#fff; box-shadow:0 0 14px rgba(56,189,248,.45)}
+
+/* 2. Multi-Track Arrangement Timeline */
+.daw-arrange{
+  flex:1 1 0; min-height:170px;
+  display:flex; flex-direction:column;
+  background:#0f1421;
+  border:1px solid #232c42;
+  border-radius:12px;
+  overflow:hidden;
 }
-.ml-strip-name{
-  display:flex; align-items:center; gap:5px; font:700 11.5px/1 inherit; color:#f1f5f9;
-  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+.daw-ruler-row{
+  flex:none;
+  display:grid; grid-template-columns:256px minmax(0,1fr);
+  background:#131929;
+  border-bottom:1px solid #232c42;
+  height:30px;
 }
-.ml-strip-dot{width:7px; height:7px; border-radius:50%; flex:none}
-.ml-strip-ms{display:inline-flex; gap:3px}
-.ml-ms{
-  appearance:none; width:18px; height:17px; border-radius:5px; padding:0;
-  border:1px solid rgba(148,163,184,.24); background:rgba(255,255,255,.06);
-  color:#94a3b8; font:800 9.5px/1 inherit; cursor:pointer;
+.daw-ruler-left{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 10px; border-right:1px solid #232c42;
+  font:700 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  color:#64748b; text-transform:uppercase; letter-spacing:.05em;
 }
-.ml-ms:hover{color:#fff; border-color:rgba(255,255,255,.45)}
-.ml-ms.is-mute[aria-pressed="true"]{background:#f43f5e; border-color:#fb7185; color:#fff}
-.ml-ms.is-solo[aria-pressed="true"]{background:#f59e0b; border-color:#fbbf24; color:#090d18}
-.ml-strip-inst{
-  font:600 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#64748b;
-  margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+.daw-ruler-bars{
+  position:relative; display:grid; grid-template-columns:repeat(8, minmax(0,1fr));
 }
-.ml-vol{
-  width:100%; height:14px; margin:0; accent-color:var(--tr-col, #38bdf8); cursor:pointer;
+.daw-bar-hdr{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 7px; border-right:1px solid #1e2639;
+  font:700 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  color:#94a3b8; cursor:pointer; background:transparent; border-top:0; border-bottom:0; border-left:0;
 }
-.ml-vu-wrap{
-  height:3px; border-radius:99px; background:rgba(255,255,255,.09);
-  overflow:hidden; margin-top:3px;
+.daw-bar-hdr:hover{background:#1b2338; color:#fff}
+.daw-bar-hdr.is-sel{background:#192844; color:#7dd3fc}
+.daw-bar-hdr.is-now{background:#1c3657; color:#fff; box-shadow:inset 0 -2px 0 #38bdf8!important}
+.daw-bar-num{color:#475569; font-size:9.5px}
+
+.daw-lanes-wrap{
+  position:relative; flex:1 1 0; min-height:0;
+  display:grid; grid-template-rows:repeat(5, minmax(0,1fr));
 }
-.ml-vu{
-  height:100%; width:100%; transform-origin:0 50%; transform:scaleX(0);
+.daw-track-row{
+  display:grid; grid-template-columns:256px minmax(0,1fr);
+  border-bottom:1px solid #1b2234;
+  min-height:0;
+}
+.daw-track-row:last-child{border-bottom:0}
+.daw-track-row.is-selected .daw-thdr{background:#172036}
+.daw-track-row.is-muted{opacity:.48}
+.daw-track-row.is-ai .daw-thdr{box-shadow:inset 0 0 0 1px #38bdf8; background:#142842}
+
+.daw-thdr{
+  display:flex; flex-direction:column; justify-content:center; gap:3px;
+  padding:4px 10px 4px 11px;
+  border-right:1px solid #232c42;
+  border-left:3px solid var(--tr-col, #38bdf8);
+  background:#121726;
+  cursor:pointer;
+}
+.daw-thdr-top{
+  display:flex; align-items:center; gap:6px; min-width:0;
+}
+.daw-tname{font:700 12px/1 inherit; color:#f1f5f9; min-width:44px}
+.daw-tsel{
+  flex:1; min-width:0;
+  background:#0a0e19; color:#cbd5e1; border:1px solid #242e47;
+  border-radius:5px; padding:2px 4px; font:600 10.5px/1.1 inherit;
+}
+.daw-tstatic{
+  flex:1; font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#64748b;
+}
+.daw-ms{
+  width:19px; height:18px; padding:0; border-radius:4px;
+  border:1px solid #2e3854; background:#192136; color:#94a3b8;
+  font:800 9.5px/1 inherit; cursor:pointer;
+}
+.daw-ms:hover{color:#fff; border-color:#64748b}
+.daw-ms.is-m[aria-pressed="true"]{background:#e11d48; border-color:#fb7185; color:#fff}
+.daw-ms.is-s[aria-pressed="true"]{background:#f59e0b; border-color:#fbbf24; color:#090d18}
+
+.daw-thdr-bot{
+  display:flex; align-items:center; gap:6px;
+}
+.daw-vol{
+  flex:1; height:12px; margin:0; accent-color:var(--tr-col, #38bdf8); cursor:pointer;
+}
+.daw-vu-bg{
+  width:52px; height:5px; border-radius:99px; background:#090d18; overflow:hidden; flex:none;
+}
+.daw-vu-fill{
+  width:100%; height:100%; transform-origin:0 50%; transform:scaleX(0);
   background:var(--tr-col, #38bdf8); will-change:transform;
 }
 
-/* Tune FX collapsible drawer inside #card */
-.ml-drawer-host{margin-top:8px; border-top:1px solid rgba(148,163,184,.18); padding-top:8px}
-.ml-drawer-btn{
-  appearance:none; width:100%; display:flex; align-items:center; justify-content:space-between;
-  background:rgba(255,255,255,.05); border:1px solid rgba(148,163,184,.22);
-  color:#e2e8f0; border-radius:9px; padding:6px 10px;
-  font:700 11.5px/1.2 inherit; cursor:pointer;
+.daw-lane{
+  position:relative; cursor:pointer; overflow:hidden;
+  background:repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(12.5% - 1px),
+    rgba(35,44,66,.65) calc(12.5% - 1px),
+    rgba(35,44,66,.65) 12.5%
+  );
 }
-.ml-drawer-btn:hover{background:rgba(56,189,248,.16); border-color:rgba(56,189,248,.45)}
-.ml-drawer-body{
-  margin-top:8px; display:flex; flex-direction:column; gap:7px;
-  max-height:175px; overflow-y:auto; padding-right:2px;
-}
-.ml-drawer-body[hidden]{display:none}
-.ml-sl-row{display:grid; grid-template-columns:108px 1fr 40px; align-items:center; gap:6px; font-size:11px}
-.ml-sl-row label{color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.ml-sl-row input{width:100%; accent-color:#38bdf8}
-.ml-sl-row span{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#94a3b8; text-align:right}
-.ml-chip-group{display:flex; flex-wrap:wrap; gap:4px; align-items:center}
-.ml-chip-label{font:700 10px/1 inherit; color:#94a3b8; text-transform:uppercase; letter-spacing:.05em; width:100%; margin-top:2px}
-.ml-chip{
-  appearance:none; border:1px solid rgba(148,163,184,.24); background:rgba(255,255,255,.05);
-  color:#cbd5e1; border-radius:7px; padding:4px 7px; font:600 10.5px/1 inherit; cursor:pointer;
-}
-.ml-chip:hover{border-color:#38bdf8; color:#fff}
-.ml-chip[aria-pressed="true"]{background:rgba(56,189,248,.24); border-color:#38bdf8; color:#fff}
-.ml-inst-grid{display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:2px}
-.ml-inst-sel{
-  display:flex; flex-direction:column; gap:2px; font-size:10px; color:#94a3b8;
-}
-.ml-inst-sel select{
-  background:rgba(15,23,42,.88); color:#e2e8f0; border:1px solid rgba(148,163,184,.26);
-  border-radius:6px; padding:3px 5px; font:600 10.5px/1.2 inherit;
+.daw-track-row.is-selected .daw-lane{background-color:rgba(56,189,248,.05)}
+.daw-lane-canvas{width:100%; height:100%; display:block}
+
+/* Continuous vertical playhead over the right timeline area */
+.daw-playhead{
+  position:absolute; top:0; bottom:0; left:256px; width:2px;
+  background:#38bdf8; box-shadow:0 0 10px rgba(56,189,248,.9);
+  pointer-events:none; z-index:4; will-change:transform; opacity:.28;
 }
 
-@media (max-width: 1020px){
-  .ml-dock{
-    left:12px; right:12px; width:auto; min-width:0; bottom:56px; padding:8px 9px;
-  }
+/* 3. Bottom Interactive Editor + 80s FX Rack + Keyboard */
+.daw-bottom{
+  flex:none; height:228px;
+  display:flex; flex-direction:column;
+  background:#111624;
+  border:1px solid #242d42;
+  border-radius:12px;
+  overflow:hidden;
 }
-@media (max-width: 780px){
-  .ml-topbar{top:52px; left:50%; right:auto; transform:translateX(-50%); gap:5px}
-  .ml-seg button{padding:5px 8px; font-size:10.5px}
-  .ml-mcp-pill{display:none}
-  .ml-dock{bottom:48px; padding:7px 8px}
-  .ml-bars{height:18px; margin-bottom:6px}
-  .ml-bar-cell{font-size:8.5px}
-  .ml-tracks{gap:4px}
-  .ml-strip{padding:5px 5px}
-  .ml-strip-top{flex-direction:column; align-items:flex-start; gap:3px; margin-bottom:3px}
-  .ml-strip-name{font-size:10px}
-  .ml-strip-inst{display:none}
-  .ml-ms{width:17px; height:16px; font-size:8.5px}
-  .ml-meta-pill{display:none}
+.daw-tabs{
+  flex:none; display:flex; align-items:center; gap:6px;
+  padding:6px 10px; background:#141b2c; border-bottom:1px solid #232c42;
+}
+.daw-tab{
+  border:1px solid transparent; background:transparent; color:#94a3b8;
+  border-radius:7px; padding:5px 10px; font:700 11.5px/1 inherit; cursor:pointer;
+}
+.daw-tab:hover{color:#fff; background:#1c253c}
+.daw-tab[aria-selected="true"]{background:#1e2942; border-color:#38bdf8; color:#fff}
+.daw-tab-ctx{
+  margin-left:8px; font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#64748b;
+}
+
+.daw-panel{
+  flex:1 1 0; min-height:0; padding:8px 12px;
+  overflow:auto;
+}
+.daw-panel[hidden]{display:none}
+
+/* Drum Step Sequencer */
+.daw-drum-bar{
+  display:flex; align-items:center; gap:6px; margin-bottom:6px; font-size:11px; color:#94a3b8;
+}
+.daw-chip{
+  border:1px solid #2b3550; background:#171f33; color:#cbd5e1;
+  border-radius:6px; padding:4px 8px; font:600 10.5px/1 inherit; cursor:pointer;
+}
+.daw-chip:hover{border-color:#38bdf8; color:#fff}
+.daw-chip[aria-pressed="true"]{background:#1e3a5f; border-color:#38bdf8; color:#fff}
+
+.daw-drum-grid{display:flex; flex-direction:column; gap:5px}
+.daw-drum-row{
+  display:grid; grid-template-columns:108px repeat(16, minmax(0,1fr)); gap:4px; align-items:center;
+}
+.daw-drum-lbl{font:700 11px/1 inherit; color:#cbd5e1; white-space:nowrap}
+.daw-step-pad{
+  height:28px; border-radius:5px; border:1px solid #252f49;
+  background:#151c2e; cursor:pointer; padding:0;
+  transition:background .08s,border-color .08s;
+}
+.daw-step-pad.is-beat{background:#1a2338}
+.daw-step-pad.is-on{
+  background:var(--pad-col, #fb7185); border-color:#fff3;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35)!important;
+}
+.daw-step-pad.is-cur{outline:2px solid #38bdf8; outline-offset:-1px}
+
+/* Bass Step Sequencer */
+.daw-bass-grid{
+  display:grid; grid-template-columns:repeat(16, minmax(0,1fr)); gap:5px; margin-top:6px;
+}
+.daw-bass-cell{
+  height:68px; border-radius:7px; border:1px solid #26314c; background:#141b2d;
+  color:#64748b; font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+}
+.daw-bass-cell.is-on{background:#3b1f10; border-color:#f97316; color:#fdba74}
+.daw-bass-cell.is-cur{outline:2px solid #38bdf8}
+
+/* Piano Roll (Lead) */
+.daw-pr-top{display:flex; align-items:center; gap:5px; margin-bottom:6px; flex-wrap:wrap}
+.daw-pr-grid{display:flex; flex-direction:column; gap:2px}
+.daw-pr-row{
+  display:grid; grid-template-columns:46px repeat(16, minmax(0,1fr)); gap:2px; align-items:center;
+}
+.daw-pr-note{
+  font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#94a3b8;
+  text-align:right; padding-right:5px;
+}
+.daw-pr-cell{
+  height:16px; border-radius:3px; border:1px solid #1e263b; background:#131929;
+  cursor:pointer; padding:0;
+}
+.daw-pr-cell.is-beat{background:#172034}
+.daw-pr-cell.is-on{background:#34d399; border-color:#a7f3d0}
+.daw-pr-cell.is-cur{box-shadow:inset 0 0 0 1px #38bdf8!important}
+
+/* Chord / Pads Editor */
+.daw-chord-grid{
+  display:grid; grid-template-columns:repeat(8, minmax(0,1fr)); gap:6px; margin-top:8px;
+}
+.daw-chord-card{
+  background:#151c2e; border:1px solid #27324e; border-radius:8px; padding:7px 6px;
+  display:flex; flex-direction:column; gap:5px;
+}
+.daw-chord-card span{font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#64748b}
+.daw-chord-card select{
+  background:#0a0e19; color:#e9d5ff; border:1px solid #3b2f5c;
+  border-radius:6px; padding:4px; font:700 11.5px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+
+/* FX Rack */
+.daw-fx-grid{
+  display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px;
+}
+.daw-fx-mod{
+  background:#0c111e; border:1px solid #242e47; border-radius:9px; padding:8px 10px;
+  display:flex; flex-direction:column; gap:6px;
+}
+.daw-fx-mod h4{
+  margin:0; font:700 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+  color:#7dd3fc; text-transform:uppercase; letter-spacing:.06em;
+}
+.daw-sl{
+  display:grid; grid-template-columns:86px 1fr 38px; align-items:center; gap:5px; font-size:11px;
+}
+.daw-sl label{color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.daw-sl input{width:100%; accent-color:#38bdf8; margin:0}
+.daw-sl span{font:600 10.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#94a3b8; text-align:right}
+.daw-fx-mod select{
+  background:#141c2f; color:#e2e8f0; border:1px solid #2e3a57;
+  border-radius:6px; padding:4px 6px; font:600 11px/1.2 inherit;
+}
+
+/* Playable 2-Octave Keyboard */
+.daw-kbd-wrap{
+  display:flex; flex-direction:column; gap:6px; height:100%;
+}
+.daw-kbd-info{font:600 11px/1.2 inherit; color:#94a3b8; display:flex; align-items:center; gap:10px}
+.daw-kbd{
+  position:relative; flex:1; min-height:118px; display:flex; gap:2px;
+  background:#090d17; padding:4px; border-radius:9px; border:1px solid #232d45;
+}
+.daw-key-w{
+  flex:1; position:relative; border-radius:0 0 6px 6px;
+  background:linear-gradient(#f8fafc,#e2e8f0); color:#475569;
+  border:1px solid #94a3b8; cursor:pointer;
+  display:flex; flex-direction:column; align-items:center; justify-content:flex-end; padding-bottom:6px;
+  font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.daw-key-w:hover{background:#e0f2fe}
+.daw-key-w.is-hit{background:linear-gradient(#38bdf8,#0ea5e9); color:#fff}
+.daw-key-b{
+  position:absolute; top:4px; height:58%; width:3.6%; z-index:2;
+  border-radius:0 0 5px 5px; background:linear-gradient(#1e293b,#090d16);
+  border:1px solid #020617; color:#94a3b8; cursor:pointer;
+  display:flex; align-items:flex-end; justify-content:center; padding-bottom:4px;
+  font:700 8.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+.daw-key-b:hover{background:#334155}
+.daw-key-b.is-hit{background:#a855f7; color:#fff}
+
+/* Keep DAW cleanly above footer & Mascot pill on desktop */
+@media (min-width: 900px){
+  .daw-root{bottom:64px}
+}
+@media (max-width: 960px){
+  .daw-ruler-row,.daw-track-row{grid-template-columns:196px minmax(0,1fr)}
+  .daw-playhead{left:196px}
+  .daw-fx-grid{grid-template-columns:repeat(2, minmax(0,1fr))}
+  .daw-scope{display:none}
+}
+@media (max-width: 720px){
+  .daw-root{top:52px; left:6px; right:6px; bottom:50px; gap:5px}
+  .daw-top{padding:5px 7px; gap:5px}
+  .daw-lcd,.daw-mcp,.daw-link-grp{display:none}
+  .daw-ruler-row,.daw-track-row{grid-template-columns:148px minmax(0,1fr)}
+  .daw-playhead{left:148px}
+  .daw-thdr{padding:3px 6px}
+  .daw-vu-bg{display:none}
+  .daw-bottom{height:208px}
+  .daw-drum-row{grid-template-columns:68px repeat(16, minmax(0,1fr)); gap:2px}
+  .daw-drum-lbl{font-size:9.5px}
+  .daw-step-pad{height:24px}
+  .daw-chord-grid{grid-template-columns:repeat(4, minmax(0,1fr))}
+  .daw-fx-grid{grid-template-columns:1fr}
 }
 `;
 
-export async function createMusicEffect(gl, { canvas } = {}) {
+export async function createMusicEffect(gl) {
   if (!document.getElementById(CSS_ID)) {
     const st = document.createElement("style");
     st.id = CSS_ID;
-    st.textContent = MUSIC_CSS;
+    st.textContent = DAW_CSS;
     document.head.appendChild(st);
   }
 
-  const renderer3d = await createFoleyRenderer3D(gl);
-
   let visible = false;
   let presetIdx = 0;
-  let simTime = 0;
-  let beatPulse = 0;
-  let waveAge = -1;
-  let waveEnergy = 0.6;
-  let splitOn = false;
-  let splitPos = 0.5;
-  let camYaw = 0;
-  let camPitch = 0;
-  let drawerOpen = false;
+  let selectedTrack = "drums";
+  let selectedBar = 0;
+  let activeTab = "editor"; // "editor" | "fx" | "keyboard"
   let aiFlashTimer = null;
   let mcpFlashText = "";
-  let cachedBarsWidth = 0;
-  let cachedDockRect = null;
-
-  // Stage floating jam sparks
-  const sparks = [];
+  let cachedTimelineW = 600;
+  let lastRenderedBar = -1;
+  let lastRenderedStep16 = -1;
 
   const getLang = () => (document.documentElement.lang === "pl" ? "pl" : "en");
 
-  // 2D crisp overlay canvas for live waveform ribbon + scale-locked jam sparks
-  const overlay2d = document.createElement("canvas");
-  overlay2d.className = "ml-canvas2d";
-  overlay2d.hidden = true;
-  document.body.appendChild(overlay2d);
-  const ctx2d = overlay2d.getContext("2d");
-
-  // Main HUD container
-  const hud = document.createElement("div");
-  hud.className = "ml-overlay";
-  hud.hidden = true;
-  hud.innerHTML = `
-    <div class="ml-topbar">
-      <div class="ml-seg" role="group" aria-label="Sound engine mode">
-        <button type="button" data-music-mode="retro" aria-pressed="false">8-Bit Chip</button>
-        <button type="button" data-music-mode="analog" aria-pressed="true">80s Analog</button>
-        <button type="button" data-music-mode="split" aria-pressed="false">A|B Split</button>
+  // Build Full-Viewport DAW Shell
+  const root = document.createElement("div");
+  root.className = "daw-root";
+  root.hidden = true;
+  root.innerHTML = `
+    <div class="daw-top" role="toolbar" aria-label="Music Lab Studio Transport">
+      <button type="button" class="daw-btn-play" id="dawPlay" data-music-play="true">▶ Play</button>
+      <button type="button" class="daw-btn-sec" id="dawStop" data-music-stop="true" title="Stop & Rewind">■</button>
+      <div class="daw-bpm" aria-label="Tempo BPM">
+        <button type="button" id="dawBpmDn" aria-label="Decrease BPM">−</button>
+        <span id="dawBpmVal">100 BPM</span>
+        <button type="button" id="dawBpmUp" aria-label="Increase BPM">+</button>
       </div>
-      <div class="ml-mcp-pill" id="mlMcpPill" title="WebMCP & AI Mixer tools ready">
-        <span class="ml-dot"></span>
-        <span id="mlMcpText">WebMCP · 7 tools</span>
+      <div class="daw-lcd" id="dawLcd">BAR <b>01.1</b> · <span class="daw-chord-lcd">Am9</span> · 19.2s</div>
+      <canvas class="daw-scope" id="dawScope" width="308" height="60" aria-label="Live master oscilloscope and spectrum"></canvas>
+      <div class="daw-seg" role="group" aria-label="Sound engine">
+        <button type="button" data-music-mode="analog" aria-pressed="true">80s Analog</button>
+        <button type="button" data-music-mode="retro" aria-pressed="false">8-Bit Chip</button>
+      </div>
+      <button type="button" class="daw-btn-sec" id="dawFill" data-music-fill="true">Drum Fill</button>
+      <button type="button" class="daw-btn-sec" id="dawReset" data-music-reset="true">Reset</button>
+      <div class="daw-spacer"></div>
+      <div class="daw-mcp" id="dawMcp" title="WebMCP & AI Mixer tools">
+        <span class="dot"></span>
+        <span id="dawMcpTxt">WebMCP · 7 tools</span>
+      </div>
+      <span class="daw-link-grp" style="display:inline-flex;gap:5px">
+        <button type="button" class="daw-btn-sec" id="dawCopyLink" title="Copy share URL">Link</button>
+        <a class="daw-btn-sec" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/music" target="_blank" rel="noopener" style="text-decoration:none">Code ↗</a>
+      </span>
+    </div>
+
+    <div class="daw-arrange" role="region" aria-label="5-Track 8-Bar Arrangement Timeline">
+      <div class="daw-ruler-row">
+        <div class="daw-ruler-left">
+          <span id="dawTrackCount">5 TRACKS · 8 BARS</span>
+          <span id="dawSampleBadge">28/28 MIT</span>
+        </div>
+        <div class="daw-ruler-bars" id="dawRuler">
+          ${Array.from({ length: 8 }, (_, i) =>
+            `<button type="button" class="daw-bar-hdr" data-bar="${i}"><span class="daw-bar-num">${i + 1}</span><span class="daw-bar-ch">—</span></button>`
+          ).join("")}
+        </div>
+      </div>
+      <div class="daw-lanes-wrap" id="dawLanes">
+        <div class="daw-playhead" id="dawPlayhead"></div>
       </div>
     </div>
 
-    <div class="ml-dock" id="mlDock" role="region" aria-label="Music Lab 5-Track Mixer">
-      <div class="ml-transport">
-        <button type="button" class="ml-play" id="mlPlayBtn" data-music-play="true">▶ Play</button>
-        <div class="ml-bpm-box" aria-label="Tempo BPM">
-          <button type="button" id="mlBpmDown" aria-label="Decrease BPM">−</button>
-          <span id="mlBpmVal">100 BPM</span>
-          <button type="button" id="mlBpmUp" aria-label="Increase BPM">+</button>
-        </div>
-        <div class="ml-meta-pill" id="mlMetaPill">Bar <b>1/8</b> · <b>Am9</b> · 19.2s</div>
-        <div class="ml-spacer"></div>
-        <button type="button" class="ml-btn" id="mlFillBtn" data-music-fill="true">Drum Fill</button>
-        <button type="button" class="ml-btn" id="mlResetBtn" data-music-reset="true">Reset</button>
+    <div class="daw-bottom" role="region" aria-label="Track Editor and 80s Analog FX Rack">
+      <div class="daw-tabs" role="tablist">
+        <button type="button" class="daw-tab" data-daw-tab="editor" aria-selected="true" id="dawTabEditor">Step Sequencer</button>
+        <button type="button" class="daw-tab" data-daw-tab="fx" aria-selected="false" id="dawTabFx">80s FX Rack &amp; Channel</button>
+        <button type="button" class="daw-tab" data-daw-tab="keyboard" aria-selected="false" id="dawTabKbd">Synth Keyboard</button>
+        <span class="daw-tab-ctx" id="dawTabCtx">Editing: Drums</span>
       </div>
-      <div class="ml-bars" id="mlBars">
-        ${Array.from({ length: 8 }, (_, i) => `<div class="ml-bar-cell" data-bar="${i}">—</div>`).join("")}
-        <div class="ml-playhead" id="mlPlayhead"></div>
-      </div>
-      <div class="ml-tracks" id="mlTracks"></div>
+      <div class="daw-panel" id="dawPanelEditor"></div>
+      <div class="daw-panel" id="dawPanelFx" hidden></div>
+      <div class="daw-panel" id="dawPanelKbd" hidden></div>
     </div>
   `;
-  document.body.appendChild(hud);
+  document.body.appendChild(root);
 
-  const $mcpPill = hud.querySelector("#mlMcpPill");
-  const $mcpText = hud.querySelector("#mlMcpText");
-  const $dockEl = hud.querySelector("#mlDock");
-  const $playBtn = hud.querySelector("#mlPlayBtn");
-  const $bpmVal = hud.querySelector("#mlBpmVal");
-  const $metaPill = hud.querySelector("#mlMetaPill");
-  const $barsEl = hud.querySelector("#mlBars");
-  const $playhead = hud.querySelector("#mlPlayhead");
-  const $barCells = [...$barsEl.querySelectorAll(".ml-bar-cell")];
-  const $tracksEl = hud.querySelector("#mlTracks");
-  const $modeBtns = [...hud.querySelectorAll("[data-music-mode]")];
+  const $play = root.querySelector("#dawPlay");
+  const $stop = root.querySelector("#dawStop");
+  const $bpmVal = root.querySelector("#dawBpmVal");
+  const $lcd = root.querySelector("#dawLcd");
+  const $scope = root.querySelector("#dawScope");
+  const scopeCtx = $scope.getContext("2d");
+  const $mcp = root.querySelector("#dawMcp");
+  const $mcpTxt = root.querySelector("#dawMcpTxt");
+  const $sampleBadge = root.querySelector("#dawSampleBadge");
+  const $ruler = root.querySelector("#dawRuler");
+  const $barHdrs = [...$ruler.querySelectorAll(".daw-bar-hdr")];
+  const $lanesWrap = root.querySelector("#dawLanes");
+  const $playhead = root.querySelector("#dawPlayhead");
+  const $modeBtns = [...root.querySelectorAll("[data-music-mode]")];
+  const $tabBtns = [...root.querySelectorAll("[data-daw-tab]")];
+  const $tabEditorLbl = root.querySelector("#dawTabEditor");
+  const $tabCtx = root.querySelector("#dawTabCtx");
+  const $panelEditor = root.querySelector("#dawPanelEditor");
+  const $panelFx = root.querySelector("#dawPanelFx");
+  const $panelKbd = root.querySelector("#dawPanelKbd");
 
-  // Build 5 track strips
-  const stripEls = {};
+  // Build 5 Track Rows inside $lanesWrap
+  const rowEls = {};
   for (const meta of TRACK_META) {
-    const el = document.createElement("div");
-    el.className = "ml-strip";
-    el.style.setProperty("--tr-col", meta.color);
-    el.dataset.musicTrack = meta.id;
-    el.innerHTML = `
-      <div class="ml-strip-top">
-        <span class="ml-strip-name"><span class="ml-strip-dot" style="background:${meta.color}"></span><span class="ml-tlabel">${meta.en}</span></span>
-        <span class="ml-strip-ms">
-          <button type="button" class="ml-ms is-mute" data-music-mute="${meta.id}" aria-pressed="false" aria-label="Mute ${meta.en}" title="Mute ${meta.en}">M</button>
-          <button type="button" class="ml-ms is-solo" data-music-solo="${meta.id}" aria-pressed="false" aria-label="Solo ${meta.en}" title="Solo ${meta.en}">S</button>
-        </span>
+    const row = document.createElement("div");
+    row.className = "daw-track-row";
+    row.style.setProperty("--tr-col", meta.color);
+    row.dataset.musicTrack = meta.id;
+
+    const instHtml = meta.id === "drums"
+      ? `<span class="daw-tstatic">80s Linn / Simmons</span>`
+      : `<select class="daw-tsel" data-music-instrument="${meta.id}" aria-label="${meta.en} sample">${
+          INSTRUMENTS.map((i) => `<option value="${i.id}">${i.label}</option>`).join("")
+        }</select>`;
+
+    row.innerHTML = `
+      <div class="daw-thdr">
+        <div class="daw-thdr-top">
+          <span class="daw-tname">${meta.en}</span>
+          ${instHtml}
+          <button type="button" class="daw-ms is-m" data-music-mute="${meta.id}" aria-pressed="false" aria-label="Mute ${meta.en}" title="Mute">M</button>
+          <button type="button" class="daw-ms is-s" data-music-solo="${meta.id}" aria-pressed="false" aria-label="Solo ${meta.en}" title="Solo">S</button>
+        </div>
+        <div class="daw-thdr-bot">
+          <input type="range" class="daw-vol" min="0" max="1.2" step="0.02" value="0.8" data-music-vol="${meta.id}" aria-label="${meta.en} volume">
+          <div class="daw-vu-bg"><div class="daw-vu-fill"></div></div>
+        </div>
       </div>
-      <div class="ml-strip-inst"></div>
-      <input type="range" class="ml-vol" min="0" max="1.2" step="0.02" value="0.8" data-music-vol="${meta.id}" aria-label="${meta.en} volume">
-      <div class="ml-vu-wrap"><div class="ml-vu"></div></div>
+      <div class="daw-lane"><canvas class="daw-lane-canvas"></canvas></div>
     `;
-    $tracksEl.appendChild(el);
-    stripEls[meta.id] = {
-      root: el,
-      label: el.querySelector(".ml-tlabel"),
-      muteBtn: el.querySelector(".is-mute"),
-      soloBtn: el.querySelector(".is-solo"),
-      inst: el.querySelector(".ml-strip-inst"),
-      vol: el.querySelector(".ml-vol"),
-      vu: el.querySelector(".ml-vu"),
+    $lanesWrap.appendChild(row);
+    rowEls[meta.id] = {
+      row,
+      hdr: row.querySelector(".daw-thdr"),
+      name: row.querySelector(".daw-tname"),
+      sel: row.querySelector("select"),
+      muteBtn: row.querySelector(".is-m"),
+      soloBtn: row.querySelector(".is-s"),
+      vol: row.querySelector(".daw-vol"),
+      vu: row.querySelector(".daw-vu-fill"),
+      lane: row.querySelector(".daw-lane"),
+      canvas: row.querySelector(".daw-lane-canvas"),
       aiTimer: null,
     };
   }
 
-  // Build collapsible Tune FX drawer inside #card
-  const drawerHost = document.createElement("div");
-  drawerHost.className = "ml-drawer-host";
-  drawerHost.hidden = true;
-  drawerHost.innerHTML = `
-    <button type="button" class="ml-drawer-btn" id="mlDrawerBtn" aria-expanded="false">
-      <span id="mlDrawerLbl">Tune 80s FX & Samples</span>
-      <span id="mlDrawerCaret">▾</span>
-    </button>
-    <div class="ml-drawer-body" id="mlDrawerBody" hidden></div>
-  `;
-  const cardEl = document.getElementById("card");
-  if (cardEl) cardEl.appendChild(drawerHost);
-  const $drawerBtn = drawerHost.querySelector("#mlDrawerBtn");
-  const $drawerLbl = drawerHost.querySelector("#mlDrawerLbl");
-  const $drawerCaret = drawerHost.querySelector("#mlDrawerCaret");
-  const $drawerBody = drawerHost.querySelector("#mlDrawerBody");
-
-  const fxInputs = {};
-  const moodBtns = {};
-  const arpBtns = {};
-  const instSelects = {};
-
-  function buildDrawerContents() {
-    $drawerBody.innerHTML = "";
-    const pl = getLang() === "pl";
-    for (const sl of FX_SLIDERS) {
-      const row = document.createElement("div");
-      row.className = "ml-sl-row";
-      row.innerHTML = `
-        <label for="ml-fx-${sl.key}">${pl ? sl.pl : sl.en}</label>
-        <input id="ml-fx-${sl.key}" type="range" min="${sl.min}" max="${sl.max}" step="${sl.step}" data-music-fx="${sl.key}">
-        <span></span>
-      `;
-      const inp = row.querySelector("input");
-      const valEl = row.querySelector("span");
-      inp.addEventListener("input", () => {
-        const v = parseFloat(inp.value);
-        engine.setFx({ [sl.key]: v });
-        valEl.textContent = sl.fmt(v);
-        syncAppUrl();
-      });
-      fxInputs[sl.key] = { inp, valEl, fmt: sl.fmt };
-      $drawerBody.appendChild(row);
-    }
-
-    // Chord mood chips
-    const moodWrap = document.createElement("div");
-    moodWrap.className = "ml-chip-group";
-    moodWrap.innerHTML = `<span class="ml-chip-label">${pl ? "Harmonia (8 taktów)" : "Chord Mood (8 Bars)"}</span>`;
-    for (const id of Object.keys(CHORD_MOODS)) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "ml-chip";
-      b.dataset.musicMood = id;
-      b.textContent = pl ? MOOD_LABELS[id][1] : MOOD_LABELS[id][0];
-      b.addEventListener("click", () => {
-        engine.remixPattern({ mood: id });
-        syncAppUrl();
-      });
-      moodBtns[id] = b;
-      moodWrap.appendChild(b);
-    }
-    $drawerBody.appendChild(moodWrap);
-
-    // Arp style chips
-    const arpWrap = document.createElement("div");
-    arpWrap.className = "ml-chip-group";
-    arpWrap.innerHTML = `<span class="ml-chip-label">${pl ? "Styl Arpeggio" : "Arpeggio Pattern"}</span>`;
-    for (const id of Object.keys(ARP_STYLES)) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "ml-chip";
-      b.dataset.musicArp = id;
-      b.textContent = pl ? ARP_LABELS[id][1] : ARP_LABELS[id][0];
-      b.addEventListener("click", () => {
-        engine.remixPattern({ arpStyle: id });
-        syncAppUrl();
-      });
-      arpBtns[id] = b;
-      arpWrap.appendChild(b);
-    }
-    $drawerBody.appendChild(arpWrap);
-
-    // MIT Instrument selectors for melodic tracks
-    const instTitle = document.createElement("span");
-    instTitle.className = "ml-chip-label";
-    instTitle.textContent = pl ? "Sample (FluidR3_GM · MIT)" : "Multi-Samples (FluidR3_GM · MIT)";
-    $drawerBody.appendChild(instTitle);
-
-    const grid = document.createElement("div");
-    grid.className = "ml-inst-grid";
-    for (const trId of ["pads", "arp", "lead", "bass"]) {
-      const meta = TRACK_META.find((t) => t.id === trId);
-      const wrap = document.createElement("label");
-      wrap.className = "ml-inst-sel";
-      wrap.innerHTML = `<span>${pl ? meta.pl : meta.en}</span>`;
-      const sel = document.createElement("select");
-      sel.dataset.musicInstrument = trId;
-      for (const inst of INSTRUMENTS) {
-        const opt = document.createElement("option");
-        opt.value = inst.id;
-        opt.textContent = inst.label;
-        sel.appendChild(opt);
-      }
-      sel.addEventListener("change", () => {
-        engine.setTrack(trId, { instrument: sel.value });
-        syncAppUrl();
-      });
-      instSelects[trId] = sel;
-      wrap.appendChild(sel);
-      grid.appendChild(wrap);
-    }
-    $drawerBody.appendChild(grid);
-  }
-
-  // Create WebAudio engine
+  // Create WebAudio Engine
   const engine = createMusicEngine({
-    onHit: ({ kick, snare, lead }) => {
-      if (kick) beatPulse = Math.max(beatPulse, 0.85);
-      if (snare) {
-        beatPulse = Math.max(beatPulse, 0.98);
-        waveAge = 0;
-        waveEnergy = 0.72 + (engine.state.fx.gatedReverb || 0.5) * 0.28;
-      } else if (lead && waveAge < 0) {
-        beatPulse = Math.max(beatPulse, 0.45);
-      }
-    },
     onStateChange: () => {
-      syncUiFromEngine();
+      syncAllUi();
     },
   });
 
   function flashTrackAi(trackId) {
-    const s = stripEls[trackId];
-    if (!s) return;
-    s.root.classList.add("is-ai");
-    clearTimeout(s.aiTimer);
-    s.aiTimer = setTimeout(() => s.root.classList.remove("is-ai"), 1100);
+    const r = rowEls[trackId];
+    if (!r) return;
+    r.row.classList.add("is-ai");
+    clearTimeout(r.aiTimer);
+    r.aiTimer = setTimeout(() => r.row.classList.remove("is-ai"), 1200);
   }
 
   function flashMcpBadge(text) {
     mcpFlashText = text;
-    $mcpPill.classList.add("is-flash");
-    $mcpText.textContent = text;
+    $mcp.classList.add("is-flash");
+    $mcpTxt.textContent = text;
     clearTimeout(aiFlashTimer);
     aiFlashTimer = setTimeout(() => {
       mcpFlashText = "";
-      $mcpPill.classList.remove("is-flash");
+      $mcp.classList.remove("is-flash");
       updateMcpPill();
     }, 2400);
   }
 
-  // Create Unified AI Mixer Tools (WebMCP + Mascot + window.FXLAB.music)
   const toolsCtrl = createMusicTools({
     engine,
     onPresetSelect: (idx) => {
       presetIdx = idx;
       engine.loadPreset(idx, { keepTransport: true });
       if (window.FXLAB?.setStep) window.FXLAB.setStep(idx);
-      syncUiFromEngine();
+      syncAllUi();
     },
-    onVisualAction: ({ tool, args, summary }) => {
+    onVisualAction: ({ args, summary }) => {
       flashMcpBadge(`AI · ${summary}`);
       if (args?.track) flashTrackAi(args.track);
-      if (tool === "music_trigger_fill") {
-        waveAge = 0;
-        waveEnergy = 0.95;
-        beatPulse = 1.0;
-      }
-      syncUiFromEngine();
+      syncAllUi();
       syncAppUrl();
     },
   });
@@ -593,237 +654,649 @@ export async function createMusicEffect(gl, { canvas } = {}) {
   function updateMcpPill() {
     if (mcpFlashText) return;
     const st = toolsCtrl.publicApi.getWebMcpStatus();
-    $mcpPill.classList.toggle("is-live", st.registered);
-    $mcpText.textContent = st.registered
+    $mcp.classList.toggle("is-live", st.registered);
+    $mcpTxt.textContent = st.registered
       ? `WebMCP Live · ${st.toolCount} tools`
       : `AI Mixer · ${st.toolCount} tools`;
   }
 
-  function syncUiFromEngine() {
+  // --- Render Arrangement Track Clips (Crisp Vector MIDI / Drum Blocks) ---
+  function drawAllTrackLanes() {
+    const snap = engine.getSnapshot();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    for (const meta of TRACK_META) {
+      const r = rowEls[meta.id];
+      const rect = r.lane.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 6) continue;
+      const cw = Math.round(rect.width * dpr);
+      const ch = Math.round(rect.height * dpr);
+      if (r.canvas.width !== cw || r.canvas.height !== ch) {
+        r.canvas.width = cw;
+        r.canvas.height = ch;
+      }
+      const c = r.canvas.getContext("2d");
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const w = rect.width;
+      const h = rect.height;
+      c.clearRect(0, 0, w, h);
+
+      const barW = w / 8;
+      const stepW = barW / 16;
+
+      // Subtle selected-bar tint
+      c.fillStyle = "rgba(56,189,248,0.06)";
+      c.fillRect(selectedBar * barW, 0, barW, h);
+
+      if (meta.id === "drums") {
+        const rows = [
+          { pat: snap.drums.hat,   y: 0.16, col: "rgba(253,164,175,0.65)", hh: 3 },
+          { pat: snap.drums.snare, y: 0.44, col: "#f43f5e", hh: 5 },
+          { pat: snap.drums.tom,   y: 0.62, col: "#fb923c", hh: 4 },
+          { pat: snap.drums.kick,  y: 0.78, col: "#fb7185", hh: 6 },
+        ];
+        for (let b = 0; b < 8; b++) {
+          for (const dr of rows) {
+            for (let s = 0; s < 16; s++) {
+              if (dr.pat?.[s] === "x") {
+                c.fillStyle = dr.col;
+                c.fillRect(b * barW + s * stepW + 1, h * dr.y - dr.hh * 0.5, Math.max(2, stepW - 1.5), dr.hh);
+              }
+            }
+          }
+          // Show bar-8 automatic tom turnaround accent
+          if (b === 7) {
+            c.fillStyle = "rgba(251,146,60,0.85)";
+            for (let s = 12; s < 16; s++) {
+              c.fillRect(b * barW + s * stepW + 1, h * (0.3 + (s - 12) * 0.14), Math.max(2.5, stepW - 1.5), 4);
+            }
+          }
+        }
+      } else if (meta.id === "bass") {
+        c.fillStyle = "rgba(249,115,22,0.82)";
+        for (let b = 0; b < 8; b++) {
+          for (let s = 0; s < 16; s++) {
+            const off = snap.bassSteps?.[s];
+            if (typeof off === "number" && off >= 0) {
+              const normY = 0.74 - clamp(off / 14, 0, 1) * 0.44;
+              c.fillRect(b * barW + s * stepW + 1, h * normY, Math.max(3, stepW * 1.35), 5);
+            }
+          }
+        }
+      } else if (meta.id === "pads") {
+        for (let b = 0; b < 8; b++) {
+          const x = b * barW + 3;
+          const bw = barW - 6;
+          c.fillStyle = "rgba(168,85,247,0.22)";
+          c.fillRect(x, 4, bw, h - 8);
+          c.strokeStyle = "rgba(192,132,252,0.65)";
+          c.lineWidth = 1;
+          c.strokeRect(x + 0.5, 4.5, bw - 1, h - 9);
+          // 4 voicing lines inside pad clip
+          c.fillStyle = "rgba(216,180,254,0.55)";
+          for (let v = 0; v < 4; v++) {
+            c.fillRect(x + 4, 8 + v * ((h - 18) / 3), bw - 8, 2);
+          }
+          c.fillStyle = "#f3e8ff";
+          c.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          c.fillText(snap.chords[b] || "", x + 6, h - 7);
+        }
+      } else if (meta.id === "arp") {
+        const spec = ARP_STYLES[snap.arpStyle] || ARP_STYLES.slow8;
+        c.fillStyle = "rgba(56,189,248,0.85)";
+        for (let b = 0; b < 8; b++) {
+          for (let s = 0; s < 16; s += spec.div) {
+            const deg = spec.pattern[Math.floor(s / spec.div) % spec.pattern.length];
+            if (deg >= 0) {
+              const ny = 0.78 - (deg / 5) * 0.56;
+              c.fillRect(b * barW + s * stepW + 1, h * ny, Math.max(2.5, stepW * spec.div * 0.65), 4);
+            }
+          }
+        }
+      } else if (meta.id === "lead") {
+        c.fillStyle = "#34d399";
+        for (const n of snap.leadPhrase || []) {
+          const ny = 0.82 - clamp((n.midi - 66) / 20, 0, 1) * 0.64;
+          const nw = Math.max(4, stepW * (n.dur || 4) - 2);
+          c.fillRect(n.bar * barW + n.step * stepW + 1, h * ny, nw, 5);
+        }
+      }
+    }
+  }
+
+  // --- Lower Panel 1: Dynamic Track Editor (Drums / Bass / Pads / Arp / Lead) ---
+  function renderEditorPanel() {
+    const snap = engine.getSnapshot();
+    const pl = getLang() === "pl";
+    const meta = TRACK_META.find((t) => t.id === selectedTrack) || TRACK_META[0];
+    const tName = pl ? meta.pl : meta.en;
+
+    const tabNames = {
+      drums: pl ? "Automat Perkusyjny (16 kroków)" : "Drum Step Sequencer",
+      bass:  pl ? "Sekwencer Basowy (16 kroków)" : "Bass Step Sequencer",
+      pads:  pl ? "Edytor Akordów (8 taktów)" : "8-Bar Chord Editor",
+      arp:   pl ? "Wzór Arpeggio" : "Arpeggio Designer",
+      lead:  pl ? "Piano Roll Melodii" : "Lead Piano Roll",
+    };
+    $tabEditorLbl.textContent = tabNames[selectedTrack] || "Editor";
+    $tabCtx.textContent = `${pl ? "Aktywna ścieżka" : "Active Track"}: ${tName} · ${pl ? "Takt" : "Bar"} ${selectedBar + 1}`;
+
+    if (selectedTrack === "drums") {
+      $panelEditor.innerHTML = `
+        <div class="daw-drum-bar">
+          <span>${pl ? "Klikaj pady, by układać rytm na żywo:" : "Click pads to edit the 80s drum groove live:"}</span>
+          <button type="button" class="daw-chip" data-drum-preset="minimal">${pl ? "Minimal" : "Minimal"}</button>
+          <button type="button" class="daw-chip" data-drum-preset="standard">${pl ? "Klasyczne 80s" : "Classic 80s"}</button>
+          <button type="button" class="daw-chip" data-drum-preset="driving">${pl ? "Mocny Outrun" : "Driving Outrun"}</button>
+        </div>
+        <div class="daw-drum-grid">
+          ${DRUM_ROWS.map((dr) => `
+            <div class="daw-drum-row">
+              <span class="daw-drum-lbl" style="color:${dr.color}">${dr.label}</span>
+              ${Array.from({ length: 16 }, (_, i) => {
+                const on = snap.drums[dr.key]?.[i] === "x";
+                const isBeat = i % 4 === 0;
+                return `<button type="button" class="daw-step-pad ${isBeat ? "is-beat" : ""} ${on ? "is-on" : ""}" style="--pad-col:${dr.color}" data-drum-row="${dr.key}" data-step="${i}" aria-label="${dr.label} step ${i + 1}" aria-pressed="${on}"></button>`;
+              }).join("")}
+            </div>
+          `).join("")}
+        </div>
+      `;
+      $panelEditor.querySelectorAll("[data-drum-preset]").forEach((b) => {
+        b.addEventListener("click", () => {
+          engine.remixPattern({ drumIntensity: b.dataset.drumPreset });
+          syncAppUrl();
+        });
+      });
+      $panelEditor.querySelectorAll("[data-drum-row]").forEach((b) => {
+        b.addEventListener("click", () => {
+          engine.toggleDrumStep(b.dataset.drumRow, parseInt(b.dataset.step, 10));
+        });
+      });
+      return;
+    }
+
+    if (selectedTrack === "bass") {
+      const labelFor = (v) => (v < 0 ? "—" : v === 0 ? "Root" : v === 7 ? "+5th" : v === 12 ? "+Oct" : `+${v}`);
+      $panelEditor.innerHTML = `
+        <div class="daw-drum-bar">
+          <span>${pl ? "Klikaj kroki, by przełączać: Cisza → Pryma → Kwinta → Oktawa" : "Click any 16th step to cycle: Rest → Root → +5th → +Octave"}</span>
+        </div>
+        <div class="daw-bass-grid">
+          ${Array.from({ length: 16 }, (_, i) => {
+            const v = snap.bassSteps?.[i] ?? -1;
+            const on = v >= 0;
+            return `<button type="button" class="daw-bass-cell ${on ? "is-on" : ""}" data-bass-step="${i}" aria-pressed="${on}">
+              <span style="font-size:9px;opacity:.6">${i + 1}</span>
+              <b>${labelFor(v)}</b>
+            </button>`;
+          }).join("")}
+        </div>
+      `;
+      $panelEditor.querySelectorAll("[data-bass-step]").forEach((b) => {
+        b.addEventListener("click", () => {
+          engine.setBassStep(parseInt(b.dataset.bassStep, 10));
+        });
+      });
+      return;
+    }
+
+    if (selectedTrack === "pads") {
+      const curStr = snap.chords.join("|");
+      $panelEditor.innerHTML = `
+        <div class="daw-drum-bar">
+          <span>${pl ? "Szybki nastrój harmonii:" : "Quick Chord Mood:"}</span>
+          ${Object.keys(CHORD_MOODS).map((m) => {
+            const active = CHORD_MOODS[m].join("|") === curStr;
+            return `<button type="button" class="daw-chip" data-mood="${m}" aria-pressed="${active}">${pl ? MOOD_LABELS[m][1] : MOOD_LABELS[m][0]}</button>`;
+          }).join("")}
+        </div>
+        <div class="daw-chord-grid">
+          ${snap.chords.map((ch, idx) => `
+            <div class="daw-chord-card">
+              <span>${pl ? "TAKT" : "BAR"} ${idx + 1}</span>
+              <select data-bar-chord="${idx}" aria-label="Bar ${idx + 1} chord">
+                ${(CHORD_PALETTE.includes(ch) ? CHORD_PALETTE : [ch, ...CHORD_PALETTE])
+                  .map((opt) => `<option value="${opt}" ${opt === ch ? "selected" : ""}>${opt}</option>`)
+                  .join("")}
+              </select>
+            </div>
+          `).join("")}
+        </div>
+      `;
+      $panelEditor.querySelectorAll("[data-mood]").forEach((b) => {
+        b.addEventListener("click", () => {
+          engine.remixPattern({ mood: b.dataset.mood });
+          syncAppUrl();
+        });
+      });
+      $panelEditor.querySelectorAll("[data-bar-chord]").forEach((sel) => {
+        sel.addEventListener("change", () => {
+          engine.setBarChord(parseInt(sel.dataset.barChord, 10), sel.value);
+          syncAppUrl();
+        });
+      });
+      return;
+    }
+
+    if (selectedTrack === "arp") {
+      const spec = ARP_STYLES[snap.arpStyle] || ARP_STYLES.slow8;
+      $panelEditor.innerHTML = `
+        <div class="daw-drum-bar">
+          <span>${pl ? "Wybierz wzór arpeggio:" : "Choose Arpeggio Pattern:"}</span>
+          ${Object.keys(ARP_STYLES).map((id) => `
+            <button type="button" class="daw-chip" data-arp-id="${id}" aria-pressed="${snap.arpStyle === id}">${pl ? ARP_LABELS[id][1] : ARP_LABELS[id][0]}</button>
+          `).join("")}
+        </div>
+        <div class="daw-bass-grid">
+          ${Array.from({ length: 16 }, (_, s) => {
+            const hit = s % spec.div === 0;
+            const deg = hit ? spec.pattern[Math.floor(s / spec.div) % spec.pattern.length] : -1;
+            const on = deg >= 0;
+            const degLbl = on ? ["1st", "3rd", "5th", "7th", "9th"][deg % 5] : "·";
+            return `<div class="daw-bass-cell ${on ? "is-on" : ""}" style="${on ? "background:#0c2b42;border-color:#38bdf8;color:#7dd3fc" : ""}" data-arp-step="${s}">
+              <span style="font-size:9px;opacity:.6">${s + 1}</span>
+              <b>${degLbl}</b>
+            </div>`;
+          }).join("")}
+        </div>
+      `;
+      $panelEditor.querySelectorAll("[data-arp-id]").forEach((b) => {
+        b.addEventListener("click", () => {
+          engine.remixPattern({ arpStyle: b.dataset.arpId });
+          syncAppUrl();
+        });
+      });
+      return;
+    }
+
+    // Lead Piano Roll (8 scale pitches high->low x 16 steps for selectedBar!)
+    const rootMidi = (snap.scaleRoot || 57) + 12;
+    const scaleRows = (snap.scaleIntervals || [0, 2, 3, 5, 7, 8, 10, 12]).slice(0, 8).map((iv) => rootMidi + iv).reverse();
+    const barNotes = new Set(
+      (snap.leadPhrase || []).filter((n) => n.bar === selectedBar).map((n) => `${n.step}:${n.midi}`)
+    );
+
+    $panelEditor.innerHTML = `
+      <div class="daw-pr-top">
+        <span style="font-size:11px;color:#94a3b8">${pl ? "Takt:" : "Bar:"}</span>
+        ${Array.from({ length: 8 }, (_, b) =>
+          `<button type="button" class="daw-chip" data-pr-bar="${b}" aria-pressed="${b === selectedBar}">${b + 1}: ${snap.chords[b]}</button>`
+        ).join("")}
+        <span style="font-size:10.5px;color:#64748b;margin-left:auto">${pl ? "Klikaj kratki, by dodawać/usuwać nuty w skali" : "Click cells to add/remove scale-locked melody notes"}</span>
+      </div>
+      <div class="daw-pr-grid">
+        ${scaleRows.map((m) => `
+          <div class="daw-pr-row">
+            <span class="daw-pr-note">${midiToName(m)}</span>
+            ${Array.from({ length: 16 }, (_, s) => {
+              const on = barNotes.has(`${s}:${m}`);
+              return `<button type="button" class="daw-pr-cell ${s % 4 === 0 ? "is-beat" : ""} ${on ? "is-on" : ""}" data-pr-step="${s}" data-pr-midi="${m}" aria-pressed="${on}" aria-label="${midiToName(m)} step ${s + 1}"></button>`;
+            }).join("")}
+          </div>
+        `).join("")}
+      </div>
+    `;
+    $panelEditor.querySelectorAll("[data-pr-bar]").forEach((b) => {
+      b.addEventListener("click", () => {
+        selectedBar = parseInt(b.dataset.prBar, 10);
+        syncAllUi();
+      });
+    });
+    $panelEditor.querySelectorAll("[data-pr-step]").forEach((b) => {
+      b.addEventListener("click", () => {
+        engine.toggleLeadNote(selectedBar, parseInt(b.dataset.prStep, 10), parseInt(b.dataset.prMidi, 10), 4);
+      });
+    });
+  }
+
+  // --- Lower Panel 2: 80s Analog FX Rack + Selected Channel Strip ---
+  function renderFxPanel() {
+    const snap = engine.getSnapshot();
+    const pl = getLang() === "pl";
+    const tr = snap.tracks[selectedTrack] || snap.tracks.pads;
+    const meta = TRACK_META.find((t) => t.id === selectedTrack) || TRACK_META[0];
+    const dottedMs = Math.round((60 / snap.bpm) * 0.75 * 1000);
+
+    $panelFx.innerHTML = `
+      <div class="daw-fx-grid">
+        <div class="daw-fx-mod">
+          <h4>${pl ? "Gated Reverb & Chorus 80s" : "80s Gated Reverb & Chorus"}</h4>
+          <div class="daw-sl">
+            <label for="fx-gate">Gated Reverb</label>
+            <input id="fx-gate" type="range" min="0" max="1" step="0.01" value="${snap.fx.gatedReverb}" data-music-fx="gatedReverb">
+            <span>${Math.round(snap.fx.gatedReverb * 100)}%</span>
+          </div>
+          <div class="daw-sl">
+            <label for="fx-chorus">Juno Chorus</label>
+            <input id="fx-chorus" type="range" min="0" max="1" step="0.01" value="${snap.fx.chorus}" data-music-fx="chorus">
+            <span>${Math.round(snap.fx.chorus * 100)}%</span>
+          </div>
+          <div class="daw-sl">
+            <label for="fx-swing">Groove Swing</label>
+            <input id="fx-swing" type="range" min="0" max="0.28" step="0.01" value="${snap.swing}" data-music-fx="swing">
+            <span>${Math.round(snap.swing * 100)}%</span>
+          </div>
+        </div>
+
+        <div class="daw-fx-mod">
+          <h4>${pl ? "Delay & Pogłos Sali (IR)" : "Ping-Pong Delay & Hall IR"}</h4>
+          <div class="daw-sl">
+            <label for="fx-delay">Delay (${dottedMs}ms)</label>
+            <input id="fx-delay" type="range" min="0" max="1" step="0.01" value="${snap.fx.delayMix}" data-music-fx="delayMix">
+            <span>${Math.round(snap.fx.delayMix * 100)}%</span>
+          </div>
+          <div class="daw-sl">
+            <label for="fx-rev">Hall Reverb</label>
+            <input id="fx-rev" type="range" min="0" max="1" step="0.01" value="${snap.fx.reverbMix}" data-music-fx="reverbMix">
+            <span>${Math.round(snap.fx.reverbMix * 100)}%</span>
+          </div>
+          <select id="fx-ir" aria-label="Reverb space IR">
+            ${IR_OPTIONS.map((ir) => `<option value="${ir.id}" ${ir.id === snap.irId ? "selected" : ""}>IR: ${ir.label}</option>`).join("")}
+          </select>
+        </div>
+
+        <div class="daw-fx-mod">
+          <h4>${pl ? "Master Taśma & Filtr" : "Master Tape & Filter"}</h4>
+          <div class="daw-sl">
+            <label for="fx-warmth">Tape Warmth</label>
+            <input id="fx-warmth" type="range" min="0" max="1" step="0.01" value="${snap.fx.tapeWarmth}" data-music-fx="tapeWarmth">
+            <span>${Math.round(snap.fx.tapeWarmth * 100)}%</span>
+          </div>
+          <div class="daw-sl">
+            <label for="fx-cut">Master LPF</label>
+            <input id="fx-cut" type="range" min="800" max="18000" step="50" value="${snap.fx.masterCutoffHz}" data-music-fx="masterCutoffHz">
+            <span>${(snap.fx.masterCutoffHz / 1000).toFixed(1)}k</span>
+          </div>
+          <div class="daw-sl">
+            <label for="fx-bpm">Tempo BPM</label>
+            <input id="fx-bpm" type="range" min="65" max="160" step="1" value="${snap.bpm}" data-music-fx="bpm">
+            <span>${snap.bpm}</span>
+          </div>
+        </div>
+
+        <div class="daw-fx-mod" style="border-color:${meta.color}66">
+          <h4 style="color:${meta.color}">${pl ? "Kanał" : "Channel"}: ${pl ? meta.pl : meta.en}</h4>
+          <div class="daw-sl">
+            <label for="ch-pan">Stereo Pan</label>
+            <input id="ch-pan" type="range" min="-1" max="1" step="0.02" value="${tr.pan}">
+            <span>${tr.pan === 0 ? "C" : (tr.pan < 0 ? `L${Math.round(-tr.pan * 100)}` : `R${Math.round(tr.pan * 100)}`)}</span>
+          </div>
+          <div class="daw-sl">
+            <label for="ch-cut">Filter Hz</label>
+            <input id="ch-cut" type="range" min="220" max="16000" step="40" value="${tr.cutoffHz}">
+            <span>${tr.cutoffHz >= 1000 ? `${(tr.cutoffHz / 1000).toFixed(1)}k` : Math.round(tr.cutoffHz)}</span>
+          </div>
+          <div class="daw-sl">
+            <label for="ch-rev">Reverb Send</label>
+            <input id="ch-rev" type="range" min="0" max="1" step="0.02" value="${tr.reverb}">
+            <span>${Math.round(tr.reverb * 100)}%</span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $panelFx.querySelectorAll("[data-music-fx]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const k = inp.dataset.musicFx;
+        const v = parseFloat(inp.value);
+        engine.setFx({ [k]: v });
+        const sp = inp.nextElementSibling;
+        if (sp) sp.textContent = k === "bpm" ? `${Math.round(v)}` : k === "masterCutoffHz" ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v * 100)}%`;
+      });
+      inp.addEventListener("change", () => syncAppUrl());
+    });
+    $panelFx.querySelector("#fx-ir")?.addEventListener("change", (ev) => {
+      engine.setWorldIr(ev.target.value);
+    });
+    $panelFx.querySelector("#ch-pan")?.addEventListener("input", (ev) => {
+      engine.setTrack(selectedTrack, { pan: parseFloat(ev.target.value) });
+    });
+    $panelFx.querySelector("#ch-cut")?.addEventListener("input", (ev) => {
+      engine.setTrack(selectedTrack, { cutoffHz: parseFloat(ev.target.value) });
+    });
+    $panelFx.querySelector("#ch-rev")?.addEventListener("input", (ev) => {
+      engine.setTrack(selectedTrack, { reverb: parseFloat(ev.target.value) });
+    });
+  }
+
+  // --- Lower Panel 3: Playable 2-Octave Synth Keyboard (C4..C6) ---
+  function renderKeyboardPanel() {
+    const pl = getLang() === "pl";
+    const meta = TRACK_META.find((t) => t.id === selectedTrack) || TRACK_META[4];
+    const playTrack = selectedTrack === "drums" ? "lead" : selectedTrack;
+    const whiteMidis = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
+    const blackSpecs = [
+      { midi: 61, leftPct: 4.9 }, { midi: 63, leftPct: 11.6 },
+      { midi: 66, leftPct: 24.9 }, { midi: 68, leftPct: 31.6 }, { midi: 70, leftPct: 38.3 },
+      { midi: 73, leftPct: 51.6 }, { midi: 75, leftPct: 58.3 },
+      { midi: 78, leftPct: 71.6 }, { midi: 80, leftPct: 78.3 }, { midi: 82, leftPct: 85.0 },
+    ];
+    const keyHints = { 60: "A", 61: "W", 62: "S", 63: "E", 64: "D", 65: "F", 66: "T", 67: "G", 68: "Y", 69: "H", 70: "U", 71: "J", 72: "K" };
+
+    $panelKbd.innerHTML = `
+      <div class="daw-kbd-wrap">
+        <div class="daw-kbd-info">
+          <span>${pl ? "Grasz na instrumencie ścieżki" : "Playing instrument on track"}: <b style="color:${meta.color}">${playTrack.toUpperCase()}</b></span>
+          <span style="opacity:.7">${pl ? "Klawiatura komputera: A W S E D F T G Y H U J K" : "Computer keyboard: A W S E D F T G Y H U J K"}</span>
+        </div>
+        <div class="daw-kbd">
+          ${whiteMidis.map((m) => `
+            <button type="button" class="daw-key-w" data-kbd-midi="${m}">
+              ${keyHints[m] ? `<span style="font-size:9px;opacity:.55;margin-bottom:2px">${keyHints[m]}</span>` : ""}
+              <span>${midiToName(m)}</span>
+            </button>
+          `).join("")}
+          ${blackSpecs.map((b) => `
+            <button type="button" class="daw-key-b" style="left:${b.leftPct}%" data-kbd-midi="${b.midi}">${keyHints[b.midi] || ""}</button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+    $panelKbd.querySelectorAll("[data-kbd-midi]").forEach((btn) => {
+      const fire = () => {
+        const m = parseInt(btn.dataset.kbdMidi, 10);
+        engine.playPreviewNote(m, playTrack, 0.82);
+        btn.classList.add("is-hit");
+        setTimeout(() => btn.classList.remove("is-hit"), 180);
+      };
+      btn.addEventListener("pointerdown", fire);
+    });
+  }
+
+  function syncAllUi() {
     const snap = engine.getSnapshot();
     const pl = getLang() === "pl";
 
-    // Play/Pause button
-    $playBtn.textContent = snap.playing
-      ? (pl ? "❚❚ Pauza" : "❚❚ Pause")
-      : (pl ? "▶ Graj" : "▶ Play");
-    $playBtn.classList.toggle("is-playing", snap.playing);
+    $play.textContent = snap.playing ? (pl ? "❚❚ Pauza" : "❚❚ Pause") : (pl ? "▶ Graj" : "▶ Play");
+    $play.classList.toggle("is-playing", snap.playing);
     $bpmVal.textContent = `${snap.bpm} BPM`;
+    $sampleBadge.textContent = `${snap.samplesLoaded}/${snap.samplesTotal} MIT`;
 
-    $metaPill.innerHTML = `${pl ? "Takt" : "Bar"} <b>${snap.currentBar}/${snap.bars}</b> · <b>${snap.currentChord}</b> · ${snap.loopSeconds}s`;
+    const beat = Math.floor((snap.currentStep - 1) / 4) + 1;
+    $lcd.innerHTML = `${pl ? "TAKT" : "BAR"} <b>${String(snap.currentBar).padStart(2, "0")}.${beat}</b> · <span class="daw-chord-lcd">${snap.currentChord}</span> · ${snap.loopSeconds}s`;
 
-    // Mode buttons
     for (const b of $modeBtns) {
-      const m = b.dataset.musicMode;
-      const active = m === "split" ? splitOn : (!splitOn && snap.mode === m);
-      b.setAttribute("aria-pressed", String(active));
+      b.setAttribute("aria-pressed", String(b.dataset.musicMode === snap.mode));
     }
 
-    // 8-bar chord strip
-    for (let i = 0; i < $barCells.length; i++) {
-      $barCells[i].textContent = snap.chords[i] || "—";
-      $barCells[i].classList.toggle("is-now", snap.playing && (snap.currentBar - 1) === i);
+    for (let i = 0; i < $barHdrs.length; i++) {
+      $barHdrs[i].querySelector(".daw-bar-ch").textContent = snap.chords[i] || "—";
+      $barHdrs[i].classList.toggle("is-sel", i === selectedBar);
+      $barHdrs[i].classList.toggle("is-now", snap.playing && (snap.currentBar - 1) === i);
     }
 
-    // 5 track strips
     for (const meta of TRACK_META) {
       const tr = snap.tracks[meta.id];
-      const ui = stripEls[meta.id];
-      if (!tr || !ui) continue;
-      ui.label.textContent = pl ? meta.pl : meta.en;
-      ui.root.classList.toggle("is-muted", !!tr.mute);
-      ui.muteBtn.setAttribute("aria-pressed", String(!!tr.mute));
-      ui.soloBtn.setAttribute("aria-pressed", String(!!tr.solo));
-      ui.inst.textContent = INST_SHORT[tr.instrument] || tr.instrument;
-      if (document.activeElement !== ui.vol) ui.vol.value = String(tr.volume);
+      const r = rowEls[meta.id];
+      if (!tr || !r) continue;
+      r.name.textContent = pl ? meta.pl : meta.en;
+      r.row.classList.toggle("is-selected", selectedTrack === meta.id);
+      r.row.classList.toggle("is-muted", !!tr.mute);
+      r.muteBtn.setAttribute("aria-pressed", String(!!tr.mute));
+      r.soloBtn.setAttribute("aria-pressed", String(!!tr.solo));
+      if (r.sel && tr.instrument) r.sel.value = tr.instrument;
+      if (document.activeElement !== r.vol) r.vol.value = String(tr.volume);
     }
 
-    // FX drawer sliders & chips
-    for (const sl of FX_SLIDERS) {
-      const item = fxInputs[sl.key];
-      if (!item) continue;
-      const val = sl.key === "bpm" ? snap.bpm : snap.fx[sl.key];
-      if (document.activeElement !== item.inp && val !== undefined) {
-        item.inp.value = String(val);
-      }
-      if (val !== undefined) item.valEl.textContent = sl.fmt(val);
-    }
-    for (const [id, b] of Object.entries(arpBtns)) {
-      b.setAttribute("aria-pressed", String(snap.arpStyle === id));
-    }
-    const chordStr = snap.chords.join("|");
-    for (const [id, b] of Object.entries(moodBtns)) {
-      b.setAttribute("aria-pressed", String(CHORD_MOODS[id].join("|") === chordStr));
-    }
-    for (const [trId, sel] of Object.entries(instSelects)) {
-      if (snap.tracks[trId]?.instrument) sel.value = snap.tracks[trId].instrument;
-    }
-
-    $drawerLbl.textContent = pl ? "Ustawienia FX 80s i Sample" : "Tune 80s FX & Samples";
     updateMcpPill();
+    drawAllTrackLanes();
+    if (activeTab === "editor") renderEditorPanel();
+    else if (activeTab === "fx") renderFxPanel();
+    else if (activeTab === "keyboard") renderKeyboardPanel();
   }
 
-  // Wire UI Events
-  $playBtn.addEventListener("click", () => engine.togglePlay());
-  hud.querySelector("#mlBpmDown").addEventListener("click", () => {
+  // --- Wire Transport, Tracks, Tabs & Events ---
+  $play.addEventListener("click", () => engine.togglePlay());
+  $stop.addEventListener("click", () => engine.stop(true));
+  root.querySelector("#dawBpmDn").addEventListener("click", () => {
     engine.setFx({ bpm: engine.state.bpm - 5 });
     syncAppUrl();
   });
-  hud.querySelector("#mlBpmUp").addEventListener("click", () => {
+  root.querySelector("#dawBpmUp").addEventListener("click", () => {
     engine.setFx({ bpm: engine.state.bpm + 5 });
     syncAppUrl();
   });
-  hud.querySelector("#mlFillBtn").addEventListener("click", () => {
-    engine.triggerFill(4);
-    waveAge = 0;
-    waveEnergy = 0.92;
-    beatPulse = 1.0;
-  });
-  hud.querySelector("#mlResetBtn").addEventListener("click", () => {
+  root.querySelector("#dawFill").addEventListener("click", () => engine.triggerFill(4));
+  root.querySelector("#dawReset").addEventListener("click", () => {
     engine.loadPreset(presetIdx, { keepTransport: true });
     syncAppUrl();
+  });
+  root.querySelector("#dawCopyLink").addEventListener("click", () => {
+    const btn = root.querySelector("#dawCopyLink");
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(location.href).catch(() => {});
+    btn.textContent = getLang() === "pl" ? "Skopiowano ✓" : "Copied ✓";
+    setTimeout(() => { btn.textContent = "Link"; }, 1500);
   });
 
   for (const b of $modeBtns) {
     b.addEventListener("click", () => {
-      const m = b.dataset.musicMode;
-      if (m === "split") {
-        splitOn = !splitOn;
-        if (window.FXLAB?.setSplit) window.FXLAB.setSplit(splitOn);
-      } else {
-        splitOn = false;
-        if (window.FXLAB?.setSplit) window.FXLAB.setSplit(false);
-        engine.setMode(m);
-      }
-      syncUiFromEngine();
+      engine.setMode(b.dataset.musicMode);
       syncAppUrl();
+    });
+  }
+
+  for (const b of $barHdrs) {
+    b.addEventListener("click", () => {
+      selectedBar = parseInt(b.dataset.bar, 10);
+      syncAllUi();
     });
   }
 
   for (const meta of TRACK_META) {
-    const ui = stripEls[meta.id];
-    ui.muteBtn.addEventListener("click", () => {
+    const r = rowEls[meta.id];
+    r.hdr.addEventListener("pointerdown", () => {
+      if (selectedTrack !== meta.id) {
+        selectedTrack = meta.id;
+        syncAllUi();
+      }
+    });
+    r.lane.addEventListener("click", (ev) => {
+      selectedTrack = meta.id;
+      const rect = r.lane.getBoundingClientRect();
+      if (rect.width > 0) {
+        selectedBar = clamp(Math.floor(((ev.clientX - rect.left) / rect.width) * 8), 0, 7);
+      }
+      syncAllUi();
+    });
+    r.muteBtn.addEventListener("click", () => {
       engine.setTrack(meta.id, { mute: !engine.state.tracks[meta.id].mute });
       syncAppUrl();
     });
-    ui.soloBtn.addEventListener("click", () => {
+    r.soloBtn.addEventListener("click", () => {
       engine.setTrack(meta.id, { solo: !engine.state.tracks[meta.id].solo });
       syncAppUrl();
     });
-    ui.vol.addEventListener("input", () => {
-      engine.setTrack(meta.id, { volume: parseFloat(ui.vol.value) });
+    r.vol.addEventListener("input", () => {
+      engine.setTrack(meta.id, { volume: parseFloat(r.vol.value) });
     });
-    ui.vol.addEventListener("change", () => syncAppUrl());
+    r.vol.addEventListener("change", () => syncAppUrl());
+    r.sel?.addEventListener("change", () => {
+      engine.setTrack(meta.id, { instrument: r.sel.value });
+      syncAppUrl();
+    });
   }
 
-  $drawerBtn.addEventListener("click", () => {
-    drawerOpen = !drawerOpen;
-    $drawerBody.hidden = !drawerOpen;
-    $drawerBtn.setAttribute("aria-expanded", String(drawerOpen));
-    $drawerCaret.textContent = drawerOpen ? "▴" : "▾";
-  });
-
-  document.addEventListener("fxlab:lang", () => {
-    buildDrawerContents();
-    syncUiFromEngine();
-  });
-
-  buildDrawerContents();
-  syncUiFromEngine();
-
-  function refreshCachedWidths() {
-    cachedBarsWidth = $barsEl.getBoundingClientRect().width || 560;
-    const dr = $dockEl.getBoundingClientRect();
-    cachedDockRect = dr.width > 100 ? { left: dr.left, right: dr.right, top: dr.top } : null;
-  }
-  window.addEventListener("resize", refreshCachedWidths);
-
-  function spawnSpark(cssX, cssY, label, color) {
-    sparks.push({ x: cssX, y: cssY, label, color, age: 0, maxAge: 1.05 });
-    if (sparks.length > 18) sparks.shift();
+  for (const tb of $tabBtns) {
+    tb.addEventListener("click", () => {
+      activeTab = tb.dataset.dawTab;
+      for (const x of $tabBtns) x.setAttribute("aria-selected", String(x === tb));
+      $panelEditor.hidden = activeTab !== "editor";
+      $panelFx.hidden = activeTab !== "fx";
+      $panelKbd.hidden = activeTab !== "keyboard";
+      syncAllUi();
+    });
   }
 
-  function render2dOverlay(cssW, cssH, dpr, tel, accentHex) {
-    const pw = Math.round(cssW * dpr);
-    const ph = Math.round(cssH * dpr);
-    if (overlay2d.width !== pw || overlay2d.height !== ph) {
-      overlay2d.width = pw;
-      overlay2d.height = ph;
+  document.addEventListener("fxlab:lang", () => syncAllUi());
+
+  function refreshMetrics() {
+    const firstLane = rowEls.drums?.lane;
+    if (firstLane) cachedTimelineW = firstLane.getBoundingClientRect().width || 600;
+    drawAllTrackLanes();
+  }
+  window.addEventListener("resize", refreshMetrics);
+
+  function drawMasterScope(tel) {
+    const w = $scope.width;
+    const h = $scope.height;
+    scopeCtx.clearRect(0, 0, w, h);
+    scopeCtx.fillStyle = "#080b13";
+    scopeCtx.fillRect(0, 0, w, h);
+
+    // Subtle center line
+    scopeCtx.strokeStyle = "rgba(56,189,248,0.16)";
+    scopeCtx.lineWidth = 1;
+    scopeCtx.beginPath();
+    scopeCtx.moveTo(0, h * 0.5);
+    scopeCtx.lineTo(w, h * 0.5);
+    scopeCtx.stroke();
+
+    // Mini spectrum bars behind waveform
+    if (tel.freqData && tel.playing) {
+      const bins = 24;
+      const bw = w / bins;
+      scopeCtx.fillStyle = "rgba(168,85,247,0.28)";
+      for (let i = 0; i < bins; i++) {
+        const v = tel.freqData[i * 2] / 255;
+        const bh = v * (h - 6);
+        scopeCtx.fillRect(i * bw + 1, h - bh, bw - 2, bh);
+      }
     }
-    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx2d.clearRect(0, 0, cssW, cssH);
 
-    // Subtle live stereo waveform ribbon framed cleanly right above the mixer deck (never crosses #card!)
-    if (tel.playing && tel.waveData && tel.waveData.length > 8) {
-      const [r, g, b] = hexToRgb(accentHex);
-      const isMob = cssW <= 780;
-      const x0 = cachedDockRect ? cachedDockRect.left + 8 : (isMob ? 18 : Math.max(550, cssW - 670));
-      const x1 = cachedDockRect ? cachedDockRect.right - 8 : (cssW - 22);
-      const midY = cachedDockRect ? cachedDockRect.top - 28 : (cssH * 0.56);
-      const span = Math.max(80, x1 - x0);
+    // Crisp waveform line
+    if (tel.waveData && tel.playing) {
+      scopeCtx.strokeStyle = "#38bdf8";
+      scopeCtx.lineWidth = 2;
+      scopeCtx.beginPath();
       const len = tel.waveData.length;
-
-      ctx2d.save();
-      ctx2d.lineWidth = 3.2;
-      ctx2d.strokeStyle = `rgba(${r},${g},${b},0.22)`;
-      ctx2d.beginPath();
-      for (let i = 0; i < len; i += 2) {
-        const px = x0 + (i / (len - 1)) * span;
-        const py = midY + tel.waveData[i] * 58;
-        if (i === 0) ctx2d.moveTo(px, py);
-        else ctx2d.lineTo(px, py);
+      for (let i = 0; i < len; i += 4) {
+        const x = (i / (len - 1)) * w;
+        const y = h * 0.5 + tel.waveData[i] * (h * 0.72);
+        if (i === 0) scopeCtx.moveTo(x, y);
+        else scopeCtx.lineTo(x, y);
       }
-      ctx2d.stroke();
-
-      ctx2d.lineWidth = 1.4;
-      ctx2d.strokeStyle = `rgba(248,250,252,0.72)`;
-      ctx2d.stroke();
-      ctx2d.restore();
-    }
-
-    // Floating scale-locked jam note sparks
-    for (let i = sparks.length - 1; i >= 0; i--) {
-      const sp = sparks[i];
-      const u = sp.age / sp.maxAge;
-      if (u >= 1) {
-        sparks.splice(i, 1);
-        continue;
-      }
-      const alpha = (1 - u) * (1 - u);
-      const rad = 12 + u * 44;
-      const [r, g, b] = hexToRgb(sp.color);
-      ctx2d.save();
-      ctx2d.strokeStyle = `rgba(${r},${g},${b},${(alpha * 0.85).toFixed(3)})`;
-      ctx2d.lineWidth = 2;
-      ctx2d.beginPath();
-      ctx2d.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
-      ctx2d.stroke();
-
-      ctx2d.fillStyle = `rgba(248,250,252,${alpha.toFixed(3)})`;
-      ctx2d.font = "700 12px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx2d.textAlign = "center";
-      ctx2d.fillText(sp.label, sp.x, sp.y - 10 - u * 26);
-      ctx2d.restore();
+      scopeCtx.stroke();
     }
   }
 
-  let lastDragJamTime = 0;
+  syncAllUi();
 
   return {
     id: "music",
-    defaultCamera: { yaw: 0, pitch: 0.08, dist: 4.5, lookY: 0.8, fovDeg: 48, autoOrbitSpeed: 0 },
+    defaultCamera: { yaw: 0, pitch: 0, dist: 4, lookY: 0, fovDeg: 45, autoOrbitSpeed: 0 },
 
     setVisible(isVis) {
       visible = !!isVis;
       document.body.classList.toggle("is-music-lab", visible);
-      hud.hidden = !visible;
-      overlay2d.hidden = !visible;
-      drawerHost.hidden = !visible;
+      root.hidden = !visible;
       if (visible) {
         if (window.FXLAB) window.FXLAB.music = toolsCtrl.publicApi;
         toolsCtrl.registerWebMcp();
-        requestAnimationFrame(refreshCachedWidths);
-        syncUiFromEngine();
+        requestAnimationFrame(() => {
+          refreshMetrics();
+          syncAllUi();
+        });
       } else {
         engine.stop(false);
         toolsCtrl.unregister();
@@ -833,34 +1306,22 @@ export async function createMusicEffect(gl, { canvas } = {}) {
     enterStep(idx) {
       presetIdx = clamp(idx, 0, MUSIC_PRESETS.length - 1);
       engine.loadPreset(presetIdx, { keepTransport: true });
-      syncUiFromEngine();
+      syncAllUi();
     },
 
     triggerAction(actionId) {
       if (actionId === "play") engine.togglePlay();
-      else if (actionId === "fill") {
-        engine.triggerFill(4);
-        waveAge = 0;
-        waveEnergy = 0.92;
-        beatPulse = 1.0;
-      }
-      syncUiFromEngine();
+      else if (actionId === "fill") engine.triggerFill(4);
+      syncAllUi();
     },
 
     isActionActive(actionId) {
-      if (actionId === "play") return engine.isPlaying;
-      return false;
+      return actionId === "play" ? engine.isPlaying : false;
     },
 
     getTechBadge() {
       const snap = engine.getSnapshot();
-      return `${snap.bpm} BPM · ${snap.mode === "retro" ? "8-BIT CHIP" : "80s ANALOG"} · WebMCP`;
-    },
-
-    getSplitLabels(_step, lang) {
-      return lang === "pl"
-        ? { left: "8-BIT CHIP SYNTH", right: "80s ANALOG + SAMPLE" }
-        : { left: "8-BIT CHIP SYNTH", right: "80s ANALOG + SAMPLES" };
+      return `${snap.bpm} BPM · ${snap.mode === "retro" ? "8-BIT CHIP" : "80s ANALOG"} · DAW`;
     },
 
     onKeyDown(ev) {
@@ -871,46 +1332,25 @@ export async function createMusicEffect(gl, { canvas } = {}) {
       }
       if (ev.key === "f" || ev.key === "F") {
         engine.triggerFill(4);
-        waveAge = 0;
-        waveEnergy = 0.92;
-        beatPulse = 1.0;
+        return true;
+      }
+      const k = ev.key.toLowerCase();
+      if (activeTab === "keyboard" && KEYMAP_NOTES[k] !== undefined && !ev.repeat) {
+        const playTrack = selectedTrack === "drums" ? "lead" : selectedTrack;
+        engine.playPreviewNote(KEYMAP_NOTES[k], playTrack, 0.82);
+        const btn = $panelKbd.querySelector(`[data-kbd-midi="${KEYMAP_NOTES[k]}"]`);
+        if (btn) {
+          btn.classList.add("is-hit");
+          setTimeout(() => btn.classList.remove("is-hit"), 160);
+        }
         return true;
       }
       return false;
     },
 
-    onCanvasClick(ndcX, ndcY) {
-      if (!visible) return;
-      const normX = clamp((ndcX + 1) * 0.5, 0, 1);
-      const normY = clamp((1 - ndcY) * 0.5, 0, 1);
-      const hit = engine.playJamNote(normX, normY);
-      const cssX = normX * window.innerWidth;
-      const cssY = normY * window.innerHeight;
-      spawnSpark(cssX, cssY, hit.note, engine.state.accent || "#38bdf8");
-      waveAge = 0;
-      waveEnergy = 0.65;
-      beatPulse = Math.max(beatPulse, 0.72);
-    },
-
-    onPointerMove(ndcX, ndcY) {
-      if (!visible) return;
-      camYaw = clamp(ndcX, -1, 1) * 0.6;
-      camPitch = clamp(ndcY, -1, 1) * 0.35;
-      const now = performance.now();
-      if (now - lastDragJamTime > 155) {
-        lastDragJamTime = now;
-        const normX = clamp((ndcX + 1) * 0.5, 0, 1);
-        const normY = clamp((1 - ndcY) * 0.5, 0, 1);
-        const hit = engine.playJamNote(normX, normY);
-        spawnSpark(normX * window.innerWidth, normY * window.innerHeight, hit.note, engine.state.accent || "#38bdf8");
-      }
-    },
-
     onReset() {
       engine.loadPreset(presetIdx, { keepTransport: true });
-      camYaw = 0;
-      camPitch = 0;
-      syncUiFromEngine();
+      syncAllUi();
     },
 
     applyUrlParams(params) {
@@ -931,11 +1371,9 @@ export async function createMusicEffect(gl, { canvas } = {}) {
       const rv = parseFloat(params.get("rev"));
       if (Number.isFinite(rv)) fxPatch.reverbMix = rv;
       if (Object.keys(fxPatch).length) engine.setFx(fxPatch);
-
       const mood = params.get("mood");
       const arp = params.get("arp");
       if (mood || arp) engine.remixPattern({ ...(mood ? { mood } : {}), ...(arp ? { arpStyle: arp } : {}) });
-
       const muted = params.get("mute");
       if (muted && muted !== "1") {
         const set = new Set(muted.split(","));
@@ -943,109 +1381,74 @@ export async function createMusicEffect(gl, { canvas } = {}) {
           if (set.has(t.id)) engine.setTrack(t.id, { mute: true });
         }
       }
-      syncUiFromEngine();
+      syncAllUi();
     },
 
     getUrlParams() {
       const snap = engine.getSnapshot();
-      const out = {
-        mode: snap.mode,
-        bpm: String(snap.bpm),
-        arp: snap.arpStyle,
-      };
+      const out = { mode: snap.mode, bpm: String(snap.bpm), arp: snap.arpStyle };
       const muted = TRACK_META.filter((t) => snap.tracks[t.id]?.mute).map((t) => t.id);
       if (muted.length) out.mute = muted.join(",");
       return out;
     },
 
-    update(dt, isPaused, _step, splitState) {
+    update(dt) {
       if (!visible) return;
-      if (!isPaused) simTime += dt;
-      beatPulse *= Math.exp(-dt * 6.5);
-      if (waveAge >= 0) {
-        waveAge += dt;
-        if (waveAge > 1.35) waveAge = -1;
-      }
-      for (const sp of sparks) sp.age += dt;
-
-      if (splitState) {
-        if (splitOn !== !!splitState.enabled) {
-          splitOn = !!splitState.enabled;
-          syncUiFromEngine();
-        }
-        splitPos = splitState.pos ?? 0.5;
-        // In A|B split mode, sweeping the divider right plays 80s Analog, left plays 8-Bit Chip!
-        if (splitOn) {
-          const want = splitPos > 0.52 ? "retro" : "analog";
-          if (engine.mode !== want) engine.setMode(want);
-        }
-      }
-
-      // Live VU bars & GPU playhead (zero DOM layout reads!)
       const tel = engine.getTelemetry(dt);
+
+      // Update per-track GPU VU meters
       for (const meta of TRACK_META) {
-        const ui = stripEls[meta.id];
-        if (ui) {
-          const p = clamp(tel.peaks[meta.id] || 0, 0, 1);
-          ui.vu.style.transform = `scaleX(${p.toFixed(3)})`;
-        }
+        const r = rowEls[meta.id];
+        if (r) r.vu.style.transform = `scaleX(${clamp(tel.peaks[meta.id] || 0, 0, 1).toFixed(3)})`;
       }
+
+      // Update continuous vertical timeline playhead (pure GPU transform!)
       if (tel.playing) {
         const frac = ((tel.bar - 1) * 16 + (tel.step - 1)) / Math.max(1, tel.totalSteps);
-        const w = cachedBarsWidth || 560;
-        $playhead.style.transform = `translate3d(${(frac * w).toFixed(1)}px, 0, 0)`;
-        $playhead.style.opacity = "0.9";
+        $playhead.style.transform = `translate3d(${(frac * cachedTimelineW).toFixed(1)}px, 0, 0)`;
+        $playhead.style.opacity = "0.95";
       } else {
-        $playhead.style.opacity = "0.25";
+        $playhead.style.opacity = "0.28";
       }
 
-      // Update bar highlights & meta pill gently when bar changes
-      const curBarIdx = tel.bar - 1;
-      for (let i = 0; i < $barCells.length; i++) {
-        const on = tel.playing && i === curBarIdx;
-        if ($barCells[i].classList.contains("is-now") !== on) {
-          $barCells[i].classList.toggle("is-now", on);
-          const snap = engine.getSnapshot();
-          const pl = getLang() === "pl";
-          $metaPill.innerHTML = `${pl ? "Takt" : "Bar"} <b>${snap.currentBar}/${snap.bars}</b> · <b>${snap.currentChord}</b> · ${snap.loopSeconds}s`;
+      // Live LCD bar/beat + step sequencer playhead highlight (only when step changes)
+      const step0 = tel.step - 1;
+      const bar0 = tel.bar - 1;
+      if (tel.playing && (bar0 !== lastRenderedBar || step0 !== lastRenderedStep16)) {
+        lastRenderedBar = bar0;
+        lastRenderedStep16 = step0;
+        const snap = engine.getSnapshot();
+        const pl = getLang() === "pl";
+        const beat = Math.floor(step0 / 4) + 1;
+        $lcd.innerHTML = `${pl ? "TAKT" : "BAR"} <b>${String(tel.bar).padStart(2, "0")}.${beat}</b> · <span class="daw-chord-lcd">${snap.currentChord}</span> · ${snap.loopSeconds}s`;
+        for (let i = 0; i < $barHdrs.length; i++) {
+          $barHdrs[i].classList.toggle("is-now", i === bar0);
+        }
+        // Highlight live step column in active step sequencer / piano roll
+        if (activeTab === "editor") {
+          $panelEditor.querySelectorAll(".is-cur").forEach((el) => el.classList.remove("is-cur"));
+          if (selectedTrack === "drums") {
+            $panelEditor.querySelectorAll(`[data-step="${step0}"]`).forEach((el) => el.classList.add("is-cur"));
+          } else if (selectedTrack === "bass") {
+            $panelEditor.querySelector(`[data-bass-step="${step0}"]`)?.classList.add("is-cur");
+          } else if (selectedTrack === "arp") {
+            $panelEditor.querySelector(`[data-arp-step="${step0}"]`)?.classList.add("is-cur");
+          } else if (selectedTrack === "lead" && selectedBar === bar0) {
+            $panelEditor.querySelectorAll(`[data-pr-step="${step0}"]`).forEach((el) => el.classList.add("is-cur"));
+          }
         }
       }
+
+      drawMasterScope(tel);
     },
 
-    render(w, h, _step, splitState) {
-      const cssW = window.innerWidth || 1280;
-      const cssH = window.innerHeight || 720;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const isMob = cssW <= 780;
-      const stageX0 = isMob ? 0 : 352;
-      const st = engine.state;
-
-      renderer3d.render(w, h, {
-        irId: st.worldId || "synth_city",
-        catId: "music",
-        mode: engine.mode,
-        splitOn: !!splitState?.enabled,
-        splitPos: splitState?.pos ?? 0.5,
-        time: simTime,
-        cssW,
-        cssH,
-        stageX0,
-        stageW: Math.max(200, cssW - stageX0),
-        accentHex: st.accent || "#38bdf8",
-        pan: 0,
-        distance: 0.22,
-        camYaw,
-        camPitch,
-        charge: 0,
-        layersPulse: beatPulse,
-        retroPulse: beatPulse,
-        layersWaveAge: waveAge,
-        retroWaveAge: waveAge,
-        waveEnergy,
-      });
-
-      const tel = engine.getTelemetry(0);
-      render2dOverlay(cssW, cssH, dpr, tel, st.accent || "#38bdf8");
+    render(w, h) {
+      // Clean solid dark studio backdrop — zero 3D scenes!
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, w, h);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0.043, 0.055, 0.090, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
     },
   };
 }
