@@ -12,7 +12,7 @@ import {
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=8";
+} from "./presets.js?v=9";
 
 const PACK_BASE = new URL("../../audio-pack/", import.meta.url).href;
 const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
@@ -821,9 +821,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     let snareHit = false;
     let leadHit = false;
 
-    // 1. DRUMS (automatic LinnDrum tom turnaround at the end of Part A Bar 8 and end of loop!)
-    const inPartAFill = state.sectionSplitBar > 0 && bar === state.sectionSplitBar - 1 && step >= 12;
-    const inEndFill = bar === state.bars - 1 && step >= 12;
+    // 1. DRUMS (automatic LinnDrum tom turnaround at the end of Part A Bar 8 and end of loop, only when drums aren't blank!)
+    const hasAnyDrumHits = /x/.test(
+      (state.drums.kick || "") + (state.drums.snare || "") + (state.drums.hat || "") + (state.drums.tom || "")
+    );
+    const inPartAFill = hasAnyDrumHits && state.sectionSplitBar > 0 && bar === state.sectionSplitBar - 1 && step >= 12;
+    const inEndFill = hasAnyDrumHits && bar === state.bars - 1 && step >= 12;
     const inAutoFill = inPartAFill || inEndFill;
     const inManualFill = fillCountdown > 0;
     if (inManualFill) fillCountdown--;
@@ -1230,6 +1233,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const mChords = CHORD_MOODS[patch.mood];
       state.chords = Array.from({ length: state.bars }, (_, i) => mChords[i % mChords.length]);
       parsedChords = state.chords.map((c) => parseChordSymbol(c));
+      if (state.clips.pads) state.clips.pads = new Array(state.bars).fill(true);
     }
     if (Array.isArray(patch.chords) && patch.chords.length >= 2) {
       const next = [];
@@ -1403,18 +1407,34 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
   function newSong({ bars = 8, bpm = 100 } = {}) {
     const b = clamp(Math.round(bars), 4, 16);
-    // Cleanly remove any old custom tracks
+    // Cleanly stop, rewind to Bar 1, and remove any old custom tracks
+    stop(true);
     for (const ct of [...(state.customTracks || [])]) removeTrack(ct.id);
+    const emptyClips = {
+      drums: new Array(b).fill(true),
+      bass:  new Array(b).fill(true),
+      pads:  new Array(b).fill(false), // Pads off by default on a blank canvas; click clip or pick chord to enable!
+      arp:   new Array(b).fill(true),
+      lead:  new Array(b).fill(true),
+    };
     return composeSong({
       bpm,
       bars: b,
       sectionSplitBar: 0,
-      chords: ["Am9", "Fmaj7", "Cmaj7", "G6", "Am9", "Fmaj7", "Dm9", "E7sus4"].slice(0, b),
-      drums: { kick: "x.......x.......", snare: "....x.......x...", hat: "..x...x...x...x.", tom: "................" },
-      bassSteps: [0, -1, -1, -1, 0, -1, -1, -1, 0, -1, -1, -1, 0, -1, 7, -1],
-      arpStyle: "slow8",
+      chords: new Array(b).fill("Dm7"),
+      drums: {
+        kick:  "................",
+        snare: "................",
+        hat:   "................",
+        tom:   "................",
+      },
+      bassSteps: new Array(16).fill(-1),
+      arpStyle: "off",
+      arpDiv: 2,
+      arpPattern: new Array(8).fill(-1),
       leadPhrase: [],
       clearLead: true,
+      clips: emptyClips,
     });
   }
 
@@ -1759,6 +1779,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function setBarChord(barIdx, chordSymbol) {
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     state.chords[b] = String(chordSymbol || "Dm7").trim();
+    if (state.clips.pads) state.clips.pads[b] = true;
     parsedChords = state.chords.map((c) => parseChordSymbol(c));
     notify();
     return [...state.chords];

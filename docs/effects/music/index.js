@@ -6,9 +6,9 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=8";
-import { createMusicEngine, midiToName } from "./engine.js?v=8";
-import { createMusicTools } from "./tools.js?v=8";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=9";
+import { createMusicEngine, midiToName } from "./engine.js?v=9";
+import { createMusicTools } from "./tools.js?v=9";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -911,6 +911,9 @@ export async function createMusicEffect(gl) {
       c.fillRect(selectedBar * barW, 0, barW, h);
 
       if (meta.id === "drums") {
+        const hasAnyDrumHits = /x/.test(
+          (snap.drums.kick || "") + (snap.drums.snare || "") + (snap.drums.hat || "") + (snap.drums.tom || "")
+        );
         const rows = [
           { pat: snap.drums.hat,   y: 0.16, col: "rgba(253,164,175,0.65)", hh: 3 },
           { pat: snap.drums.snare, y: 0.44, col: "#f43f5e", hh: 5 },
@@ -926,7 +929,7 @@ export async function createMusicEffect(gl) {
               }
             }
           }
-          if (b === bars - 1 || (snap.sectionSplitBar > 0 && b === snap.sectionSplitBar - 1)) {
+          if (hasAnyDrumHits && (b === bars - 1 || (snap.sectionSplitBar > 0 && b === snap.sectionSplitBar - 1))) {
             c.fillStyle = "rgba(251,146,60,0.88)";
             for (let s = 12; s < 16; s++) {
               c.fillRect(b * barW + s * stepW + 0.5, h * (0.28 + (s - 12) * 0.14), Math.max(2, stepW - 1), 4);
@@ -946,6 +949,7 @@ export async function createMusicEffect(gl) {
         }
       } else if (meta.id === "pads") {
         for (let b = 0; b < bars; b++) {
+          if (snap.clips?.pads?.[b] === false) continue;
           const x = b * barW + 2;
           const bw = barW - 4;
           c.fillStyle = (snap.sectionSplitBar && b >= snap.sectionSplitBar) ? "rgba(192,132,252,0.28)" : "rgba(168,85,247,0.22)";
