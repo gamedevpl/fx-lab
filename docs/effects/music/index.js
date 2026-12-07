@@ -6,9 +6,9 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=13";
-import { createMusicEngine, midiToName } from "./engine.js?v=13";
-import { createMusicTools } from "./tools.js?v=13";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
+import { createMusicEngine, midiToName } from "./engine.js?v=14";
+import { createMusicTools } from "./tools.js?v=14";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -199,13 +199,60 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-mcp{
   display:inline-flex; align-items:center; gap:6px;
   padding:5px 10px; border-radius:999px;
-  background:#0c1220; border:1px solid #27324b;
-  font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#94a3b8;
-  transition:border-color .2s,color .2s,box-shadow .2s;
+  background:#0e1b30; border:1px solid #38bdf866;
+  font:700 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#bae6fd;
+  cursor:pointer; transition:border-color .2s,color .2s,box-shadow .2s,background .2s;
 }
+.daw-mcp:hover{background:#162947; border-color:#38bdf8; color:#fff}
 .daw-mcp .dot{width:7px; height:7px; border-radius:50%; background:#38bdf8}
 .daw-mcp.is-live .dot{background:#34d399; box-shadow:0 0 8px #34d399}
 .daw-mcp.is-flash{border-color:#38bdf8; color:#fff; box-shadow:0 0 14px rgba(56,189,248,.45)}
+
+/* Sleek dismissible AI Agent Co-Producer Hint Bar */
+.daw-ai-banner{
+  flex:none;
+  display:flex; align-items:center; gap:8px;
+  padding:5px 10px; border-radius:10px;
+  background:linear-gradient(90deg, rgba(14,32,58,.92), rgba(32,20,58,.88));
+  border:1px solid rgba(56,189,248,.32);
+  font-size:11.5px; line-height:1.25; color:#cbd5e1;
+}
+.daw-ai-banner[hidden]{display:none!important}
+.daw-ai-banner strong{color:#7dd3fc; font-weight:700}
+.daw-ai-banner .daw-ai-msg{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.daw-ai-banner .daw-ai-x{
+  border:0; background:transparent; color:#64748b; cursor:pointer; font:700 13px/1 inherit; padding:2px 5px; border-radius:4px;
+}
+.daw-ai-banner .daw-ai-x:hover{color:#fff; background:rgba(255,255,255,.08)}
+
+/* Progressive-disclosure Studio Tools Popover */
+.daw-menu-pop{
+  position:fixed; top:102px; right:16px; z-index:35;
+  width:236px; padding:6px; border-radius:11px;
+  background:#111726; border:1px solid #2e3b59;
+  box-shadow:0 16px 40px rgba(0,0,0,.55);
+  display:flex; flex-direction:column; gap:3px;
+}
+.daw-menu-pop[hidden]{display:none!important}
+.daw-menu-item{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  width:100%; padding:7px 9px; border-radius:7px; border:0;
+  background:transparent; color:#cbd5e1; font:600 11.5px/1.1 inherit;
+  cursor:pointer; text-align:left; text-decoration:none;
+}
+.daw-menu-item:hover:not(:disabled){background:#1c2740; color:#fff}
+.daw-menu-item:disabled{opacity:.38; cursor:default}
+.daw-menu-item[aria-pressed="true"]{background:#1e3a5f; color:#7dd3fc}
+.daw-menu-item.is-rec[aria-pressed="true"]{background:#7f1d1d; color:#fecdd3}
+.daw-menu-sep{height:1px; background:#232d45; margin:3px 4px}
+.daw-menu-kbd{font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace; color:#64748b}
+
+.daw-prompt-card{
+  background:#0b101d; border:1px solid #242f4a; border-radius:9px; padding:8px 10px;
+  display:flex; flex-direction:column; gap:5px;
+}
+.daw-prompt-card .daw-pr-head{display:flex; align-items:center; justify-content:space-between; font-size:11px; font-weight:700; color:#7dd3fc}
+.daw-prompt-card p{margin:0; font-size:11.5px; line-height:1.4; color:#cbd5e1; user-select:text}
 
 /* 2. Multi-Track Arrangement Timeline (horizontal + vertical scroll for up to 64 bars!) */
 .daw-arrange{
@@ -220,13 +267,13 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-arrange-inner{
   display:flex; flex-direction:column;
   min-width:100%;
-  width:max(100%, calc(256px + var(--daw-bars, 8) * 68px));
+  width:max(100%, calc(268px + var(--daw-bars, 8) * 68px));
   min-height:100%;
 }
 .daw-ruler-row{
   flex:none;
   position:sticky; top:0; z-index:6;
-  display:grid; grid-template-columns:256px minmax(0,1fr);
+  display:grid; grid-template-columns:268px minmax(0,1fr);
   background:#131929;
   border-bottom:1px solid #232c42;
   height:30px;
@@ -268,7 +315,7 @@ body.is-music-lab #c { pointer-events:none!important; }
   display:grid; grid-template-rows:repeat(5, minmax(42px,1fr));
 }
 .daw-track-row{
-  display:grid; grid-template-columns:256px minmax(0,1fr);
+  display:grid; grid-template-columns:268px minmax(0,1fr);
   border-bottom:1px solid #1b2234;
   min-height:0;
 }
@@ -366,20 +413,23 @@ body.is-music-lab #c { pointer-events:none!important; }
 
 /* Continuous vertical playhead over the right timeline area */
 .daw-playhead{
-  position:absolute; top:0; bottom:0; left:256px; width:2px;
+  position:absolute; top:0; bottom:0; left:268px; width:2px;
   background:#38bdf8; box-shadow:0 0 10px rgba(56,189,248,.9);
   pointer-events:none; z-index:4; will-change:transform; opacity:.28;
 }
 
-/* 3. Bottom Interactive Editor + 80s FX Rack + Keyboard */
+/* 3. Bottom Interactive Editor + 80s FX Rack + Keyboard (Collapsible!) */
 .daw-bottom{
-  flex:none; height:244px;
+  flex:none; height:228px;
   display:flex; flex-direction:column;
   background:#111624;
   border:1px solid #242d42;
   border-radius:12px;
   overflow:hidden;
+  transition:height .16s ease;
 }
+.daw-bottom.is-collapsed{height:38px}
+.daw-bottom.is-collapsed .daw-panel{display:none!important}
 .daw-tabs{
   flex:none; display:flex; align-items:center; gap:6px;
   padding:6px 10px; background:#141b2c; border-bottom:1px solid #232c42;
@@ -478,10 +528,11 @@ body.is-music-lab #c { pointer-events:none!important; }
   border-radius:6px; padding:4px; font:700 11.5px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;
 }
 
-/* FX Rack */
+/* FX Rack (3 clean core cards by default, 4th Advanced card on demand) */
 .daw-fx-grid{
-  display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px;
+  display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px;
 }
+.daw-fx-grid.is-adv{grid-template-columns:repeat(4, minmax(0,1fr))}
 .daw-fx-mod{
   background:#0c111e; border:1px solid #242e47; border-radius:9px; padding:8px 10px;
   display:flex; flex-direction:column; gap:6px;
@@ -575,6 +626,10 @@ export async function createMusicEffect(gl, opts = {}) {
   let prOctOffset = 0;
   let copiedBar = null; // { trackId, bar }
   let activeTab = "editor"; // "editor" | "fx" | "keyboard"
+  let editorCollapsed = false;
+  let showExtraDrums = false;
+  let showAdvancedFx = false;
+  let aiHintDismissed = (() => { try { return localStorage.getItem("fxlab_music_ai_hint_off") === "1"; } catch { return false; } })();
   let aiFlashTimer = null;
   let mcpFlashText = "";
   let cachedTimelineW = 600;
@@ -592,36 +647,47 @@ export async function createMusicEffect(gl, opts = {}) {
     <div class="daw-top" role="toolbar" aria-label="Music Lab Studio Transport">
       <button type="button" class="daw-btn-play" id="dawPlay" data-music-play="true">▶ Play</button>
       <button type="button" class="daw-btn-sec" id="dawStop" data-music-stop="true" title="Stop & Rewind">■</button>
-      <button type="button" class="daw-btn-sec daw-btn-rec" id="dawRec" aria-pressed="false" title="Live Record from Synth Keyboard into Piano Roll">●</button>
-      <button type="button" class="daw-btn-sec" id="dawMetro" aria-pressed="false" title="Metronome click">♩</button>
       <div class="daw-bpm" aria-label="Tempo BPM">
         <button type="button" id="dawBpmDn" aria-label="Decrease BPM">−</button>
         <span id="dawBpmVal">100 BPM</span>
         <button type="button" id="dawBpmUp" aria-label="Increase BPM">+</button>
       </div>
-      <div class="daw-lcd" id="dawLcd">BAR <b>01.1</b> · <span class="daw-chord-lcd">Am9</span> · 19.2s</div>
+      <div class="daw-lcd" id="dawLcd">BAR <b>01.1</b> · <span class="daw-chord-lcd">Dm7</span> · 38.4s</div>
       <canvas class="daw-scope" id="dawScope" width="308" height="60" aria-label="Live master oscilloscope and spectrum"></canvas>
       <div class="daw-seg" id="dawSecSeg" role="group" aria-label="Song sections (A, B, C, D... up to 64 bars)"></div>
       <button type="button" class="daw-btn-sec daw-btn-loop" id="dawLoopSec" aria-pressed="false" title="Loop only the active section">Loop</button>
       <div class="daw-seg" role="group" aria-label="Sound engine">
-        <button type="button" data-music-mode="analog" aria-pressed="true">80s Analog</button>
+        <button type="button" data-music-mode="analog" aria-pressed="true">Analog</button>
         <button type="button" data-music-mode="retro" aria-pressed="false">8-Bit</button>
       </div>
-      <button type="button" class="daw-btn-sec" id="dawUndo" disabled title="Undo (Cmd/Ctrl+Z)">↶</button>
-      <button type="button" class="daw-btn-sec" id="dawRedo" disabled title="Redo (Cmd/Ctrl+Shift+Z)">↷</button>
-      <button type="button" class="daw-btn-sec" id="dawFill" data-music-fill="true" title="Trigger 80s drum fill (F)">Fill</button>
-      <button type="button" class="daw-btn-sec" id="dawReset" data-music-reset="true">Reset</button>
-      <button type="button" class="daw-btn-sec" id="dawNew" data-music-new="true" title="Start a clean blank 8-bar song">+ New</button>
-      <button type="button" class="daw-btn-sec" id="dawSaveBtn" data-music-save="true" title="Save / Load project slots & JSON">Save</button>
       <div class="daw-spacer"></div>
-      <div class="daw-mcp" id="dawMcp" title="WebMCP & AI Mixer tools">
+      <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, New Song, Save/Load & More">Tools ▾</button>
+      <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
-        <span id="dawMcpTxt">WebMCP · 18 tools</span>
-      </div>
-      <span class="daw-link-grp" style="display:inline-flex;gap:5px">
-        <button type="button" class="daw-btn-sec" id="dawCopyLink" title="Copy share URL">Link</button>
-        <a class="daw-btn-sec" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/music" target="_blank" rel="noopener" style="text-decoration:none">Code ↗</a>
-      </span>
+        <span id="dawMcpTxt">✦ AI Agent · 18 tools</span>
+      </button>
+    </div>
+
+    <div class="daw-ai-banner" id="dawAiBanner">
+      <span class="daw-ai-msg" id="dawAiBannerTxt"></span>
+      <button type="button" class="daw-chip" id="dawAiExamples" style="border-color:#38bdf866;color:#7dd3fc">Prompt ideas</button>
+      <button type="button" class="daw-ai-x" id="dawAiDismiss" aria-label="Dismiss tip" title="Dismiss">×</button>
+    </div>
+
+    <div class="daw-menu-pop" id="dawMenuPop" hidden role="menu" aria-label="Studio Tools">
+      <button type="button" class="daw-menu-item is-rec" id="dawRec" aria-pressed="false"><span>● Live Keyboard Record</span><span class="daw-menu-kbd">REC</span></button>
+      <button type="button" class="daw-menu-item" id="dawMetro" aria-pressed="false"><span>♩ Metronome Click</span><span class="daw-menu-kbd">BPM</span></button>
+      <button type="button" class="daw-menu-item" id="dawFill" data-music-fill="true"><span>Trigger 80s Drum Fill</span><span class="daw-menu-kbd">F</span></button>
+      <div class="daw-menu-sep"></div>
+      <button type="button" class="daw-menu-item" id="dawUndo" disabled><span>↶ Undo</span><span class="daw-menu-kbd">⌘Z</span></button>
+      <button type="button" class="daw-menu-item" id="dawRedo" disabled><span>↷ Redo</span><span class="daw-menu-kbd">⇧⌘Z</span></button>
+      <div class="daw-menu-sep"></div>
+      <button type="button" class="daw-menu-item" id="dawNew" data-music-new="true"><span>+ New Blank Song</span><span class="daw-menu-kbd">8B</span></button>
+      <button type="button" class="daw-menu-item" id="dawReset" data-music-reset="true"><span>↺ Reset Active Preset</span><span class="daw-menu-kbd"></span></button>
+      <button type="button" class="daw-menu-item" id="dawSaveBtn" data-music-save="true"><span>Save / Load Project (JSON)</span><span class="daw-menu-kbd"></span></button>
+      <div class="daw-menu-sep"></div>
+      <button type="button" class="daw-menu-item" id="dawCopyLink"><span>Copy Share Link</span><span class="daw-menu-kbd">URL</span></button>
+      <a class="daw-menu-item" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/music" target="_blank" rel="noopener"><span>Source Code on GitHub</span><span class="daw-menu-kbd">↗</span></a>
     </div>
 
     <div class="daw-arrange" id="dawArrange" role="region" aria-label="Multi-Track Arrangement Timeline">
@@ -629,7 +695,7 @@ export async function createMusicEffect(gl, opts = {}) {
         <div class="daw-ruler-row">
           <div class="daw-ruler-left">
             <span id="dawTrackCount">5 TRK · 16B</span>
-            <span id="dawSampleBadge" title="Loaded MIT/PD audio samples">34 INST</span>
+            <span id="dawSampleBadge" title="64 MIT Instruments + 6 Drum Kits">64 INST</span>
             <button type="button" class="daw-add-track" id="dawAddTrack" data-music-add-track="true" title="Add a new melodic track (up to 9 tracks)">+ Track</button>
           </div>
           <div class="daw-ruler-bars" id="dawRuler"></div>
@@ -640,16 +706,32 @@ export async function createMusicEffect(gl, opts = {}) {
       </div>
     </div>
 
-    <div class="daw-bottom" role="region" aria-label="Track Editor and 80s Analog FX Rack">
+    <div class="daw-bottom" id="dawBottom" role="region" aria-label="Track Editor and 80s Analog FX Rack">
       <div class="daw-tabs" role="tablist">
         <button type="button" class="daw-tab" data-daw-tab="editor" aria-selected="true" id="dawTabEditor">Step Sequencer</button>
-        <button type="button" class="daw-tab" data-daw-tab="fx" aria-selected="false" id="dawTabFx">80s FX Rack &amp; Channel</button>
+        <button type="button" class="daw-tab" data-daw-tab="fx" aria-selected="false" id="dawTabFx">FX Rack &amp; Channel</button>
         <button type="button" class="daw-tab" data-daw-tab="keyboard" aria-selected="false" id="dawTabKbd">Synth Keyboard</button>
         <span class="daw-tab-ctx" id="dawTabCtx">Editing: Drums</span>
+        <button type="button" class="daw-chip" id="dawToggleBottom" style="margin-left:auto" title="Collapse or expand editor panel">▾ Hide</button>
       </div>
       <div class="daw-panel" id="dawPanelEditor"></div>
       <div class="daw-panel" id="dawPanelFx" hidden></div>
       <div class="daw-panel" id="dawPanelKbd" hidden></div>
+    </div>
+
+    <div class="daw-modal-backdrop" id="dawAiModal" hidden>
+      <div class="daw-modal" role="dialog" aria-modal="true" aria-label="AI Agent Co-Producer Guide">
+        <h3>
+          <span id="dawAiModalTitle">✦ Best Used With an AI Agent (18 Live Tools)</span>
+          <button type="button" class="daw-btn-sec" id="dawAiClose">✕</button>
+        </h3>
+        <p id="dawAiModalSub" style="margin:0;font-size:12px;line-height:1.45;color:#94a3b8"></p>
+        <div id="dawAiPromptList" style="display:flex;flex-direction:column;gap:7px"></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#64748b;border-top:1px solid #222b40;padding-top:8px">
+          <span>64 MIT instruments · 6 drum kits · up to 64 bars · WebMCP &amp; window.FXLAB.music</span>
+          <button type="button" class="daw-btn-sec" id="dawAiOpenMascot">Ask Mascot ↗</button>
+        </div>
+      </div>
     </div>
 
     <div class="daw-modal-backdrop" id="dawSaveModal" hidden>
@@ -681,6 +763,17 @@ export async function createMusicEffect(gl, opts = {}) {
 
   const $play = root.querySelector("#dawPlay");
   const $stop = root.querySelector("#dawStop");
+  const $menuBtn = root.querySelector("#dawMenuBtn");
+  const $menuPop = root.querySelector("#dawMenuPop");
+  const $aiBanner = root.querySelector("#dawAiBanner");
+  const $aiBannerTxt = root.querySelector("#dawAiBannerTxt");
+  const $aiExamplesBtn = root.querySelector("#dawAiExamples");
+  const $aiModal = root.querySelector("#dawAiModal");
+  const $aiModalTitle = root.querySelector("#dawAiModalTitle");
+  const $aiModalSub = root.querySelector("#dawAiModalSub");
+  const $aiPromptList = root.querySelector("#dawAiPromptList");
+  const $bottom = root.querySelector("#dawBottom");
+  const $toggleBottom = root.querySelector("#dawToggleBottom");
   const $recBtn = root.querySelector("#dawRec");
   const $metroBtn = root.querySelector("#dawMetro");
   const $loopSecBtn = root.querySelector("#dawLoopSec");
@@ -921,8 +1014,8 @@ export async function createMusicEffect(gl, opts = {}) {
     const st = toolsCtrl.publicApi.getWebMcpStatus();
     $mcp.classList.toggle("is-live", st.registered);
     $mcpTxt.textContent = st.registered
-      ? `WebMCP Live · ${st.toolCount} tools`
-      : `AI Mixer · ${st.toolCount} tools`;
+      ? `✦ WebMCP · ${st.toolCount} tools`
+      : `✦ AI Agent · ${st.toolCount} tools`;
   }
 
   function renderSectionPills(snap) {
@@ -1248,18 +1341,21 @@ export async function createMusicEffect(gl, opts = {}) {
       const sec = barPats.section;
       const multiSec = (snap.sections?.length || 1) > 1;
       const dPat = barPats.drums;
+      const hasExtraHits = /[xXoO]/.test((dPat.clap || "") + (dPat.crash || ""));
+      const expanded = showExtraDrums || hasExtraHits;
+      const visibleRows = expanded ? DRUM_ROWS : DRUM_ROWS.filter((r) => r.key !== "clap" && r.key !== "crash");
       $panelEditor.innerHTML = `
         <div class="daw-drum-bar">
           <span style="color:#c084fc;font-weight:700">${multiSec ? `Part ${sec.name}` : "Global"}</span>
-          <span>${pl ? "Klikaj: Mocno → Cicho (ghost) → Brak (Hat: +Open)" : "Click: Strong → Ghost → Off (Hat: +Open)"}</span>
           <button type="button" class="daw-chip" data-drum-preset="minimal">Minimal</button>
           <button type="button" class="daw-chip" data-drum-preset="standard">80s</button>
           <button type="button" class="daw-chip" data-drum-preset="driving">Driving</button>
           <button type="button" class="daw-chip" data-drum-clear="1">${pl ? "Wyczyść" : "Clear"}</button>
+          <button type="button" class="daw-chip" data-drum-extra="1" aria-pressed="${expanded}">${expanded ? (pl ? "Ukryj Clap/Crash" : "Hide Clap/Crash") : "+ Clap & Crash"}</button>
           ${multiSec && sec.drums ? `<button type="button" class="daw-chip" data-sec-reset="1" style="margin-left:auto">${pl ? "Wspólny wzór" : "Use Global"}</button>` : ""}
         </div>
         <div class="daw-drum-grid">
-          ${DRUM_ROWS.map((dr) => `
+          ${visibleRows.map((dr) => `
             <div class="daw-drum-row">
               <span class="daw-drum-lbl" style="color:${dr.color}">${dr.label}</span>
               ${Array.from({ length: 16 }, (_, i) => {
@@ -1270,12 +1366,16 @@ export async function createMusicEffect(gl, opts = {}) {
                 const on = isStrong || isOpen || isGhost;
                 const cls = isOpen ? "is-open" : isStrong ? "is-on" : isGhost ? "is-ghost" : "";
                 const isBeat = i % 4 === 0;
-                return `<button type="button" class="daw-step-pad ${isBeat ? "is-beat" : ""} ${cls}" style="--pad-col:${dr.color}" data-drum-row="${dr.key}" data-step="${i}" aria-label="${dr.label} step ${i + 1}" aria-pressed="${on}"></button>`;
+                return `<button type="button" class="daw-step-pad ${isBeat ? "is-beat" : ""} ${cls}" style="--pad-col:${dr.color};height:${expanded ? 20 : 27}px" data-drum-row="${dr.key}" data-step="${i}" aria-label="${dr.label} step ${i + 1}" aria-pressed="${on}"></button>`;
               }).join("")}
             </div>
           `).join("")}
         </div>
       `;
+      $panelEditor.querySelector("[data-drum-extra]")?.addEventListener("click", () => {
+        showExtraDrums = !expanded;
+        renderEditorPanel();
+      });
       $panelEditor.querySelectorAll("[data-drum-preset]").forEach((b) => {
         b.addEventListener("click", () => {
           if (multiSec) engine.setSectionPattern(sec.name, { drumIntensity: b.dataset.drumPreset });
@@ -1519,18 +1619,24 @@ export async function createMusicEffect(gl, opts = {}) {
     });
   }
 
-  // --- Lower Panel 2: Pro Studio FX Rack + Channel Strip + Transitions & Automation ---
+  // --- Lower Panel 2: Clean Progressive-Disclosure FX Rack (3 core cards + Advanced Filters & Transitions toggle) ---
   function renderFxPanel() {
     const snap = engine.getSnapshot();
     const pl = getLang() === "pl";
     const allMetas = getAllTrackMetas(snap);
     const tr = snap.tracks[selectedTrack] || snap.tracks.pads;
     const meta = allMetas.find((t) => t.id === selectedTrack) || allMetas[0];
+    const hasTrOrAuto = (snap.transitions?.length || 0) + (snap.automations?.length || 0) > 0;
+    const advOpen = showAdvancedFx || hasTrOrAuto;
 
     $panelFx.innerHTML = `
-      <div class="daw-fx-grid">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:11px;color:#94a3b8">
+        <span>${pl ? "Mikser efektów i kanału:" : "Master FX & active channel:"} <b style="color:${meta.color}">${pl ? meta.pl : meta.en}</b></span>
+        <button type="button" class="daw-chip" id="dawToggleAdvFx" aria-pressed="${advOpen}">${advOpen ? (pl ? "Ukryj zaawansowane" : "Hide Advanced") : (pl ? "Filtry, Przejścia i Automatyzacja ▸" : "Advanced Filters & Transitions ▸")}</button>
+      </div>
+      <div class="daw-fx-grid ${advOpen ? "is-adv" : ""}">
         <div class="daw-fx-mod">
-          <h4>${pl ? "Gated Reverb, Chorus & Lo-Fi" : "80s Reverb, Chorus & Lo-Fi"}</h4>
+          <h4>${pl ? "Przestrzeń i Pogłos" : "Space & Reverb"}</h4>
           <div class="daw-sl">
             <label for="fx-gate">Gated Rev</label>
             <input id="fx-gate" type="range" min="0" max="1" step="0.01" value="${snap.fx.gatedReverb}" data-music-fx="gatedReverb">
@@ -1542,55 +1648,85 @@ export async function createMusicEffect(gl, opts = {}) {
             <span>${Math.round(snap.fx.chorus * 100)}%</span>
           </div>
           <div class="daw-sl">
-            <label for="fx-lofi">Lo-Fi Tape</label>
-            <input id="fx-lofi" type="range" min="0" max="1" step="0.01" value="${snap.fx.lofi ?? 0}" data-music-fx="lofi">
-            <span>${Math.round((snap.fx.lofi ?? 0) * 100)}%</span>
+            <label for="fx-rev">Hall Reverb</label>
+            <input id="fx-rev" type="range" min="0" max="1" step="0.01" value="${snap.fx.reverbMix}" data-music-fx="reverbMix">
+            <span>${Math.round(snap.fx.reverbMix * 100)}%</span>
           </div>
-          <div class="daw-sl">
-            <label for="fx-swing">Swing</label>
-            <input id="fx-swing" type="range" min="0" max="0.28" step="0.01" value="${snap.swing}" data-music-fx="swing">
-            <span>${Math.round(snap.swing * 100)}%</span>
-          </div>
+          <select id="fx-ir" aria-label="Reverb space IR">
+            ${IR_OPTIONS.map((ir) => `<option value="${ir.id}" ${ir.id === snap.irId ? "selected" : ""}>IR: ${ir.label}</option>`).join("")}
+          </select>
         </div>
 
         <div class="daw-fx-mod">
-          <h4>${pl ? "Delay & Pogłos Sali (IR)" : "Synced Delay & Hall IR"}</h4>
+          <h4>${pl ? "Delay, Taśma i Lo-Fi" : "Delay, Tape & Lo-Fi"}</h4>
           <div class="daw-sl">
             <label for="fx-delay">Delay Mix</label>
             <input id="fx-delay" type="range" min="0" max="1" step="0.01" value="${snap.fx.delayMix}" data-music-fx="delayMix">
             <span>${Math.round(snap.fx.delayMix * 100)}%</span>
           </div>
           <div class="daw-sl">
-            <label for="fx-delayfb">Delay FB</label>
-            <input id="fx-delayfb" type="range" min="0.08" max="0.78" step="0.02" value="${snap.fx.delayFeedback ?? 0.32}" data-music-fx="delayFeedback">
-            <span>${Math.round((snap.fx.delayFeedback ?? 0.32) * 100)}%</span>
+            <label for="fx-lofi">Lo-Fi Tape</label>
+            <input id="fx-lofi" type="range" min="0" max="1" step="0.01" value="${snap.fx.lofi ?? 0}" data-music-fx="lofi">
+            <span>${Math.round((snap.fx.lofi ?? 0) * 100)}%</span>
           </div>
-          <div class="daw-sl">
-            <label for="fx-rev">Hall Reverb</label>
-            <input id="fx-rev" type="range" min="0" max="1" step="0.01" value="${snap.fx.reverbMix}" data-music-fx="reverbMix">
-            <span>${Math.round(snap.fx.reverbMix * 100)}%</span>
-          </div>
-          <div style="display:flex;gap:5px">
-            <select id="fx-delaydiv" style="width:74px" aria-label="Delay division">
-              ${["1/8", "3/16", "1/4", "1/2"].map((d) => `<option value="${d}" ${(snap.fx.delayDiv || "3/16") === d ? "selected" : ""}>${d}</option>`).join("")}
-            </select>
-            <select id="fx-ir" style="flex:1" aria-label="Reverb space IR">
-              ${IR_OPTIONS.map((ir) => `<option value="${ir.id}" ${ir.id === snap.irId ? "selected" : ""}>${ir.label}</option>`).join("")}
-            </select>
-          </div>
-        </div>
-
-        <div class="daw-fx-mod">
-          <h4>${pl ? "Master & Przejścia (Takt " : "Master & FX (Bar "}${selectedBar + 1})</h4>
           <div class="daw-sl">
             <label for="fx-cut">Master LPF</label>
             <input id="fx-cut" type="range" min="240" max="18000" step="50" value="${snap.fx.masterCutoffHz}" data-music-fx="masterCutoffHz">
             <span>${(snap.fx.masterCutoffHz / 1000).toFixed(1)}k</span>
           </div>
+          <div style="display:flex;gap:5px;align-items:center">
+            <span style="font-size:10.5px;color:#94a3b8">Sync:</span>
+            <select id="fx-delaydiv" style="flex:1" aria-label="Delay division">
+              ${["1/8", "3/16", "1/4", "1/2"].map((d) => `<option value="${d}" ${(snap.fx.delayDiv || "3/16") === d ? "selected" : ""}>${d}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="daw-fx-mod" style="border-color:${meta.color}66">
+          <h4 style="color:${meta.color};display:flex;justify-content:space-between;align-items:center">
+            <span>${pl ? "Kanał" : "Channel"}: ${pl ? meta.pl : meta.en}</span>
+            ${advOpen ? `<select id="ch-ftype" style="padding:1px 4px;font-size:10px" aria-label="Filter type">${[["lowpass","LPF"],["highpass","HPF"],["bandpass","BPF"],["notch","Notch"]].map(([v, l]) => `<option value="${v}" ${(tr.filterType || "lowpass") === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
+          </h4>
           <div class="daw-sl">
-            <label for="fx-warmth">Tape Drive</label>
-            <input id="fx-warmth" type="range" min="0" max="1" step="0.01" value="${snap.fx.tapeWarmth}" data-music-fx="tapeWarmth">
-            <span>${Math.round(snap.fx.tapeWarmth * 100)}%</span>
+            <label for="ch-cut">Filter Hz</label>
+            <input id="ch-cut" type="range" min="160" max="16000" step="40" value="${tr.cutoffHz}">
+            <span>${tr.cutoffHz >= 1000 ? `${(tr.cutoffHz / 1000).toFixed(1)}k` : Math.round(tr.cutoffHz)}</span>
+          </div>
+          <div class="daw-sl">
+            <label for="ch-pan">Stereo Pan</label>
+            <input id="ch-pan" type="range" min="-1" max="1" step="0.02" value="${tr.pan}">
+            <span>${tr.pan === 0 ? "C" : (tr.pan < 0 ? `L${Math.round(-tr.pan * 100)}` : `R${Math.round(tr.pan * 100)}`)}</span>
+          </div>
+          <div class="daw-sl">
+            <label for="ch-drive">Drive</label>
+            <input id="ch-drive" type="range" min="0" max="1" step="0.02" value="${tr.drive ?? 0}">
+            <span>${Math.round((tr.drive ?? 0) * 100)}%</span>
+          </div>
+          ${advOpen ? `
+          <div class="daw-sl">
+            <label for="ch-q">Resonance</label>
+            <input id="ch-q" type="range" min="0.5" max="10" step="0.1" value="${tr.filterQ ?? 0.65}">
+            <span>${(tr.filterQ ?? 0.65).toFixed(1)}</span>
+          </div>` : `
+          <div class="daw-sl">
+            <label for="ch-rev">Reverb Send</label>
+            <input id="ch-rev" type="range" min="0" max="1" step="0.02" value="${tr.reverb}">
+            <span>${Math.round(tr.reverb * 100)}%</span>
+          </div>`}
+        </div>
+
+        ${advOpen ? `
+        <div class="daw-fx-mod">
+          <h4>${pl ? "Przejścia (Takt " : "Transitions (Bar "}${selectedBar + 1})</h4>
+          <div class="daw-sl">
+            <label for="fx-delayfb">Delay FB</label>
+            <input id="fx-delayfb" type="range" min="0.08" max="0.78" step="0.02" value="${snap.fx.delayFeedback ?? 0.32}" data-music-fx="delayFeedback">
+            <span>${Math.round((snap.fx.delayFeedback ?? 0.32) * 100)}%</span>
+          </div>
+          <div class="daw-sl">
+            <label for="fx-swing">Swing</label>
+            <input id="fx-swing" type="range" min="0" max="0.28" step="0.01" value="${snap.swing}" data-music-fx="swing">
+            <span>${Math.round(snap.swing * 100)}%</span>
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">
             <button type="button" class="daw-chip" data-add-tr="riser">+ Riser</button>
@@ -1598,41 +1734,16 @@ export async function createMusicEffect(gl, opts = {}) {
             <button type="button" class="daw-chip" data-add-tr="snare_roll">+ Roll</button>
             <button type="button" class="daw-chip" data-add-tr="tape_stop">+ Stop</button>
             <button type="button" class="daw-chip" data-add-sweep="1">+ Sweep</button>
-            ${(snap.transitions?.length || snap.automations?.length) ? `<button type="button" class="daw-chip" data-clear-tr="1" style="color:#fda4af">Clear FX</button>` : ""}
+            ${hasTrOrAuto ? `<button type="button" class="daw-chip" data-clear-tr="1" style="color:#fda4af">Clear</button>` : ""}
           </div>
-        </div>
-
-        <div class="daw-fx-mod" style="border-color:${meta.color}66">
-          <h4 style="color:${meta.color};display:flex;justify-content:space-between;align-items:center">
-            <span>${pl ? "Kanał" : "Ch"}: ${pl ? meta.pl : meta.en}</span>
-            <select id="ch-ftype" style="padding:1px 4px;font-size:10px" aria-label="Filter type">
-              ${[["lowpass","LPF"],["highpass","HPF"],["bandpass","BPF"],["notch","Notch"]].map(([v, l]) => `<option value="${v}" ${(tr.filterType || "lowpass") === v ? "selected" : ""}>${l}</option>`).join("")}
-            </select>
-          </h4>
-          <div class="daw-sl">
-            <label for="ch-cut">Filter / Q</label>
-            <input id="ch-cut" type="range" min="160" max="16000" step="40" value="${tr.cutoffHz}">
-            <span>${tr.cutoffHz >= 1000 ? `${(tr.cutoffHz / 1000).toFixed(1)}k` : Math.round(tr.cutoffHz)}</span>
-          </div>
-          <div class="daw-sl">
-            <label for="ch-q">Resonance</label>
-            <input id="ch-q" type="range" min="0.5" max="10" step="0.1" value="${tr.filterQ ?? 0.65}">
-            <span>${(tr.filterQ ?? 0.65).toFixed(1)}</span>
-          </div>
-          <div class="daw-sl">
-            <label for="ch-drive">Drive / SC</label>
-            <input id="ch-drive" type="range" min="0" max="1" step="0.02" value="${tr.drive ?? 0}">
-            <span>${Math.round((tr.drive ?? 0) * 100)}%</span>
-          </div>
-          <div class="daw-sl">
-            <label for="ch-pan">Pan / EQ</label>
-            <input id="ch-pan" type="range" min="-1" max="1" step="0.02" value="${tr.pan}">
-            <span>${tr.pan === 0 ? "C" : (tr.pan < 0 ? `L${Math.round(-tr.pan * 100)}` : `R${Math.round(tr.pan * 100)}`)}</span>
-          </div>
-        </div>
+        </div>` : ""}
       </div>
     `;
 
+    $panelFx.querySelector("#dawToggleAdvFx")?.addEventListener("click", () => {
+      showAdvancedFx = !advOpen;
+      renderFxPanel();
+    });
     $panelFx.querySelectorAll("[data-music-fx]").forEach((inp) => {
       inp.addEventListener("input", () => {
         const k = inp.dataset.musicFx;
@@ -1650,6 +1761,7 @@ export async function createMusicEffect(gl, opts = {}) {
     $panelFx.querySelector("#ch-cut")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { cutoffHz: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-q")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { filterQ: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-drive")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { drive: parseFloat(ev.target.value) }));
+    $panelFx.querySelector("#ch-rev")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { reverb: parseFloat(ev.target.value) }));
     $panelFx.querySelectorAll("[data-add-tr]").forEach((btn) => {
       btn.addEventListener("click", () => engine.setTransition({ mode: "add", bar: selectedBar, type: btn.dataset.addTr }));
     });
@@ -1727,11 +1839,18 @@ export async function createMusicEffect(gl, opts = {}) {
     $redoBtn.disabled = !snap.canRedo;
     $bpmVal.textContent = `${snap.bpm} BPM`;
     $trackCount.textContent = `${allMetas.length} TRK · ${bars}B`;
-    $sampleBadge.textContent = `${snap.instrumentsTotal || 34} INST`;
-    $sampleBadge.title = `${snap.instrumentsTotal || 34} MIT Instruments + ${snap.drumKitsTotal || 6} Drum Kits (${snap.samplesLoaded}/${snap.samplesTotal} decoded on demand)`;
+    $sampleBadge.textContent = `${snap.instrumentsTotal || 64} INST`;
+    $sampleBadge.title = `${snap.instrumentsTotal || 64} MIT Instruments + ${snap.drumKitsTotal || 6} Drum Kits (${snap.samplesLoaded}/${snap.samplesTotal} decoded on demand)`;
     $addTrackBtn.disabled = (snap.customTracks?.length || 0) >= 4;
     $addTrackBtn.textContent = pl ? "+ Ścieżka" : "+ Track";
-    $newSongBtn.textContent = pl ? "+ Nowy" : "+ New";
+    $menuBtn.textContent = (snap.recording ? "● " : "") + (pl ? "Narzędzia ▾" : "Tools ▾");
+    $aiBanner.hidden = aiHintDismissed;
+    $aiBannerTxt.innerHTML = pl
+      ? `<strong>✦ Ta strona najlepiej działa z agentem AI</strong> — poproś Claude in Chrome, agenta WebMCP albo Maskotkę w rogu, by skomponował utwór (64 instrumenty: gitary, saksofon, bas, orkiestra, synthy) i zmiksował go na żywo.`
+      : `<strong>✦ Best experienced with an AI agent</strong> — ask Claude in Chrome, a WebMCP agent, or the Mascot below to compose across 64 instruments (guitars, sax, bass, orchestra, synths), add transitions &amp; mix live.`;
+    $aiExamplesBtn.textContent = pl ? "Przykłady promptów" : "Prompt ideas";
+    $bottom.classList.toggle("is-collapsed", editorCollapsed);
+    $toggleBottom.textContent = editorCollapsed ? (pl ? "▴ Edytor" : "▴ Edit") : (pl ? "▾ Ukryj" : "▾ Hide");
 
     renderSectionPills(snap);
 
@@ -1790,6 +1909,101 @@ export async function createMusicEffect(gl, opts = {}) {
     if (!engine.isPlaying) hostAudio?.setLessonMode?.(true);
     engine.togglePlay();
   });
+  // Progressive-disclosure Tools menu + AI Agent Co-Producer Guide modal + Collapsible Editor
+  function closeToolsMenu() {
+    $menuPop.hidden = true;
+    $menuBtn.setAttribute("aria-expanded", "false");
+  }
+  $menuBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const opening = $menuPop.hidden;
+    $menuPop.hidden = !opening;
+    $menuBtn.setAttribute("aria-expanded", String(opening));
+  });
+  document.addEventListener("click", (ev) => {
+    if (!$menuPop.hidden && !ev.target.closest("#dawMenuPop") && !ev.target.closest("#dawMenuBtn")) {
+      closeToolsMenu();
+    }
+  });
+  $menuPop.addEventListener("click", (ev) => {
+    if (ev.target.closest("button, a")) closeToolsMenu();
+  });
+
+  function openAiGuide() {
+    const pl = getLang() === "pl";
+    $aiModalTitle.textContent = pl
+      ? "✦ Najlepiej działa z agentem AI (18 narzędzi na żywo)"
+      : "✦ Best Experienced With an AI Agent (18 Live Tools)";
+    $aiModalSub.textContent = pl
+      ? "Music Lab wystawia 18 narzędzi WebMCP / DOM. Otwórz Claude in Chrome, dowolnego agenta WebMCP lub kliknij Maskotkę w prawym dolnym rogu i wklej jedno z poniższych poleceń:"
+      : "Music Lab exposes 18 live WebMCP & DOM producer tools. Open Claude in Chrome, any WebMCP agent, or the Mascot in the bottom-right corner and try one of these prompts:";
+    const prompts = [
+      {
+        tag: pl ? "80s Synthwave + Saksofon (32 takty)" : "80s Synthwave + Sax Solo (32 bars)",
+        text: pl
+          ? "Rozbuduj ten kawałek do 32 taktów: dodaj riser i impact przed refrenem, mocniejszy beat w Części B oraz nową część C z solówką na Alto Saxophone i fade-outem na końcu."
+          : "Extend this song to 32 bars: add a 2-bar riser + impact into Part B, give Part B driving 6-row drums, add a Part C with an Alto Saxophone solo, and fade out the last 4 bars.",
+      },
+      {
+        tag: pl ? "Akustyczny Band / Folk" : "Acoustic Guitar & Band",
+        text: pl
+          ? "Skomponuj nowy 16-taktowy kawałek akustyczny (96 BPM): Acoustic Studio Kit, Upright Acoustic Bass, akordy na Acoustic Steel Guitar, arpeggio na Nylon Guitar i melodię na Concert Flute."
+          : "Compose a brand-new 16-bar 96 BPM acoustic track using Acoustic Studio Kit, Upright Acoustic Bass, Acoustic Steel Guitar chords, Nylon Guitar arpeggio, and a Concert Flute melody.",
+      },
+      {
+        tag: pl ? "Late-Night Jazz / Funk" : "Late-Night Funk / Jazz",
+        text: pl
+          ? "Zrób nowy funkowy groove 108 BPM: Roland TR-909, 80s Slap Bass, Muted Funk Guitar, Electric Piano i ekspresyjny lead na Tenor Saxophone z delikatnym Lo-Fi Tape."
+          : "Create a 108 BPM funk groove with Roland TR-909 drums, 80s Slap Bass, Muted Funk Guitar, Rhodes Electric Piano, and a Tenor Saxophone lead with subtle Lo-Fi Tape warmth.",
+      },
+      {
+        tag: pl ? "Rock / Filmowa Orkiestra" : "Rock / Cinematic Orchestra",
+        text: pl
+          ? "Stwórz 24-taktowy mroczny numer rockowo-filmowy: Distortion Rock Guitar, Picked Rock Bass, Acoustic drums, Orchestral Strings, przejście tape_stop przed refrenem i dodatkowy track z Solo Violin."
+          : "Compose a 24-bar dark cinematic rock track with Distortion Rock Guitar, Picked Rock Bass, Acoustic Studio Kit, Orchestral Strings, a tape_stop drop into the chorus, and an extra Solo Violin track.",
+      },
+    ];
+    $aiPromptList.innerHTML = prompts.map((p, i) => `
+      <div class="daw-prompt-card">
+        <div class="daw-pr-head">
+          <span>${p.tag}</span>
+          <button type="button" class="daw-chip" data-copy-prompt="${i}">${pl ? "Kopiuj prompt" : "Copy prompt"}</button>
+        </div>
+        <p>${p.text}</p>
+      </div>
+    `).join("");
+    $aiPromptList.querySelectorAll("[data-copy-prompt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = parseInt(btn.dataset.copyPrompt, 10);
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(prompts[idx].text).catch(() => {});
+        btn.textContent = pl ? "Skopiowano ✓" : "Copied ✓";
+        setTimeout(() => { btn.textContent = pl ? "Kopiuj prompt" : "Copy prompt"; }, 1400);
+      });
+    });
+    $aiModal.hidden = false;
+  }
+
+  $mcp.addEventListener("click", openAiGuide);
+  $aiExamplesBtn.addEventListener("click", openAiGuide);
+  root.querySelector("#dawAiDismiss").addEventListener("click", () => {
+    aiHintDismissed = true;
+    try { localStorage.setItem("fxlab_music_ai_hint_off", "1"); } catch {}
+    $aiBanner.hidden = true;
+    requestAnimationFrame(() => refreshMetrics());
+  });
+  root.querySelector("#dawAiClose").addEventListener("click", () => { $aiModal.hidden = true; });
+  $aiModal.addEventListener("click", (ev) => { if (ev.target === $aiModal) $aiModal.hidden = true; });
+  root.querySelector("#dawAiOpenMascot").addEventListener("click", () => {
+    $aiModal.hidden = true;
+    document.querySelector(".ask-open")?.click();
+  });
+
+  $toggleBottom.addEventListener("click", () => {
+    editorCollapsed = !editorCollapsed;
+    syncAllUi();
+    requestAnimationFrame(() => refreshMetrics());
+  });
+
   $stop.addEventListener("click", () => engine.stop(true));
   $recBtn.addEventListener("click", () => {
     const next = !engine.getSnapshot().recording;
@@ -1934,6 +2148,7 @@ export async function createMusicEffect(gl, opts = {}) {
   for (const tb of $tabBtns) {
     tb.addEventListener("click", () => {
       activeTab = tb.dataset.dawTab;
+      if (editorCollapsed) editorCollapsed = false;
       for (const x of $tabBtns) x.setAttribute("aria-selected", String(x === tb));
       $panelEditor.hidden = activeTab !== "editor";
       $panelFx.hidden = activeTab !== "fx";
@@ -2149,9 +2364,9 @@ export async function createMusicEffect(gl, opts = {}) {
         if (step0 === 0 && $arrange.scrollWidth > $arrange.clientWidth + 20 && Date.now() > userScrollLockUntil) {
           const curHdr = $barHdrs[bar0];
           if (curHdr) {
-            const left = curHdr.offsetLeft - 256;
+            const left = curHdr.offsetLeft - 268;
             const visL = $arrange.scrollLeft;
-            const visR = visL + ($arrange.clientWidth - 256) - 90;
+            const visR = visL + ($arrange.clientWidth - 268) - 90;
             if (left < visL || left > visR) {
               $arrange.scrollTo({ left: Math.max(0, left - 24), behavior: "smooth" });
             }

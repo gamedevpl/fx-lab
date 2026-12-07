@@ -13,7 +13,7 @@ import {
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=13";
+} from "./presets.js?v=14";
 
 const MAX_BARS = 64;
 const SECTION_LETTERS = "ABCDEFGH";
@@ -239,7 +239,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   const loadedKitIds = new Set();
   const loadingKitPromises = new Map();
   let samplesLoadedCount = 0;
-  let samplesTotalCount = 194; // 162 FluidR3_GM MIT anchors (34 instruments) + 32 sampled drum one-shots (4 kits)
+  let samplesTotalCount = 331; // 299 FluidR3_GM MIT anchors (64 instruments) + 32 sampled drum one-shots (4 kits)
 
   // Audio graph nodes
   let masterIn = null;

@@ -5,7 +5,7 @@
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=13";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
@@ -129,7 +129,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_track",
-      description: `Sculpt and mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (34 MIT instruments or 6 drum kits on 'drums'), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12 resonance), drive (0..1 overdrive), eqLowDb / eqHighDb (-12..12), sidechain (0..1 kick ducking depth), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
+      description: `Sculpt and mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (64 MIT instruments across Guitars, Acoustic/Jazz/Funk Bass, Sax/Brass/Winds, Keys/Folk, 80s Synths, Orchestra & World — or 6 drum kits on 'drums'), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12 resonance), drive (0..1 overdrive), eqLowDb / eqHighDb (-12..12), sidechain (0..1 kick ducking depth), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
       inputSchema: {
         type: "object",
         properties: {
