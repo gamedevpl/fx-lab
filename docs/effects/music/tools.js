@@ -1,4 +1,4 @@
-// FX Lab #39 (Music Lab) — Unified AI Live-Mixing Tool Suite.
+// FX Lab #39 (Music Lab) — Unified 11-Tool AI Composer & Live-Mixing Suite.
 // Powers THREE control paths with one canonical JSON Schema definition:
 //   1. WebMCP (document.modelContext / navigator.modelContext via genaicode-browser.js exposeWebMcp)
 //   2. In-Browser FX Lab Mascot (docs/src/assistant.js)
@@ -12,56 +12,85 @@ const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
 const PRESET_IDS = MUSIC_PRESETS.map((p) => p.id);
 const MOOD_IDS = Object.keys(CHORD_MOODS);
 const ARP_IDS = Object.keys(ARP_STYLES);
+const IR_IDS = ["synth_city", "synth_hall", "synth_small_room", "synth_cave", "synth_canyon", "synth_open_field"];
+
+const LEAD_NOTE_SCHEMA = {
+  type: "object",
+  properties: {
+    bar:  { type: "integer", minimum: 0, maximum: 15, description: "0-indexed bar number (0..15)." },
+    step: { type: "integer", minimum: 0, maximum: 15, description: "0-indexed 16th-note step inside the bar (0..15)." },
+    note: { type: "string", description: "Readable pitch name like 'A4', 'D5', 'Bb4', 'F#4' (preferred over midi)." },
+    midi: { type: "integer", minimum: 48, maximum: 96, description: "Optional MIDI note number (48..96) if 'note' is omitted." },
+    dur:  { type: "integer", minimum: 1, maximum: 16, description: "Duration in 16th-note steps (default 4 = quarter note)." },
+    vel:  { type: "number", minimum: 0.15, maximum: 1.0, description: "Note velocity 0.15..1.0 (default 0.78)." },
+  },
+  required: ["bar", "step"],
+  additionalProperties: false,
+};
+
+const DRUMS_SCHEMA = {
+  type: "object",
+  description: "16-character step strings where 'x' = hit and '.' = rest (e.g. 'x...x...x...x...').",
+  properties: {
+    kick:  { type: "string", minLength: 16, maxLength: 16 },
+    snare: { type: "string", minLength: 16, maxLength: 16 },
+    hat:   { type: "string", minLength: 16, maxLength: 16 },
+    tom:   { type: "string", minLength: 16, maxLength: 16 },
+  },
+  additionalProperties: false,
+};
 
 export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
   let unregisterWebMcp = null;
   let webMcpRegistered = false;
   let lastCall = null;
 
-  function emitActivity(tool, args, summary) {
+  function emitActivity(tool, args, summary, flashTracks = null) {
     lastCall = { tool, args, summary, ts: Date.now() };
-    onVisualAction?.(lastCall);
+    onVisualAction?.({ ...lastCall, flashTracks });
   }
 
   const tools = [
     {
       name: "music_get_mix",
-      description: "Read the complete live state of Music Lab: active preset, play/pause status, BPM, current bar & chord, 8-bar progression, all 5 track strips (drums, bass, pads, arp, lead) with volume/mute/solo/pan/cutoffHz/instrument, and 80s analog FX rack levels (gatedReverb, chorus, tapeWarmth, delayMix, reverbMix, masterCutoffHz).",
+      description: "Read the complete live DAW state: active preset, play/pause, BPM, bars (8 or 16), sectionSplitBar, current bar & chord, full chord list, drum 16-step patterns, bassSteps, arpPattern, readable leadPhrase melody notes, clip arrangement, all 5 track strips, and 80s FX rack.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       write: false,
       run: () => {
         const snap = engine.getSnapshot();
-        emitActivity("music_get_mix", {}, `${snap.presetId} · ${snap.bpm} BPM`);
+        emitActivity("music_get_mix", {}, `${snap.bars} bars · ${snap.bpm} BPM`);
         return snap;
       },
     },
     {
       name: "music_transport",
-      description: "Control Music Lab playback transport: play, pause, stop (rewind to bar 1), toggle, or switch between 'analog' (80s analog + MIT multi-samples) and 'retro' (8-bit chip synth).",
+      description: "Control playback transport: play, pause, stop (rewind to bar 1), toggle, seekBar (jump immediately to 0-indexed bar 0..15, e.g. 8 for Part B), or switch sound mode ('analog' | 'retro').",
       inputSchema: {
         type: "object",
         properties: {
           action: { type: "string", enum: ["play", "pause", "stop", "toggle"] },
           mode: { type: "string", enum: ["analog", "retro"] },
+          seekBar: { type: "integer", minimum: 0, maximum: 15 },
         },
         additionalProperties: false,
       },
       write: true,
-      summary: (a) => `transport ${a.action || ""} ${a.mode || ""}`.trim(),
-      run: ({ action, mode }) => {
+      summary: (a) => `transport ${a.action || ""} ${a.seekBar !== undefined ? `bar ${a.seekBar + 1}` : ""}`.trim(),
+      run: ({ action, mode, seekBar }) => {
         if (mode) engine.setMode(mode);
+        if (typeof seekBar === "number") engine.seekBar(seekBar);
         if (action === "play") engine.start();
         else if (action === "pause") engine.stop(false);
         else if (action === "stop") engine.stop(true);
         else if (action === "toggle") engine.togglePlay();
         const snap = engine.getSnapshot();
-        emitActivity("music_transport", { action, mode }, `${snap.playing ? "Playing" : "Paused"} · ${snap.mode}`);
-        return { playing: snap.playing, mode: snap.mode, bpm: snap.bpm, currentBar: snap.currentBar };
+        emitActivity("music_transport", { action, mode, seekBar }, `${snap.playing ? "Playing" : "Paused"} · Bar ${snap.currentBar}`);
+        return { playing: snap.playing, mode: snap.mode, bpm: snap.bpm, currentBar: snap.currentBar, currentChord: snap.currentChord };
       },
     },
     {
       name: "music_set_track",
-      description: "Mix one of the 5 live stems (drums, bass, pads, arp, lead): change volume (0..1.2), mute, solo, stereo pan (-1..1), filter cutoffHz (180..18000), reverb/delay sends (0..1), or swap the sampled MIT instrument (synth_strings, pad_warm, epiano, synth_bass, lead_saw, piano, harp).",
+      description: "Mix one of the 5 stems (drums, bass, pads, arp, lead): volume (0..1.2), mute, solo, pan (-1..1), cutoffHz (180..18000), reverb/delay sends (0..1), or swap MIT sampled instrument (synth_strings, pad_warm, epiano, synth_bass, lead_saw, piano, harp).",
       inputSchema: {
         type: "object",
         properties: {
@@ -88,14 +117,14 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
             ? `${args.track} ${args.solo ? "solo" : "unsolo"}`
             : args.instrument
               ? `${args.track} → ${args.instrument}`
-              : `${args.track} updated`;
-        emitActivity("music_set_track", args, detail);
+              : `${args.track} mixed`;
+        emitActivity("music_set_track", args, detail, [args.track]);
         return res;
       },
     },
     {
       name: "music_set_fx",
-      description: "Dial the 80s Analog Master FX Rack and tempo live: bpm (65..160), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), delayMix (0..1), reverbMix (0..1), masterCutoffHz (500..18000), or mode ('analog' | 'retro').",
+      description: "Tune the 80s Analog Master FX Rack, tempo, and room IR live: bpm (65..160), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), delayMix (0..1), reverbMix (0..1), masterCutoffHz (500..18000), irId, or mode ('analog' | 'retro').",
       inputSchema: {
         type: "object",
         properties: {
@@ -107,6 +136,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           delayMix: { type: "number", minimum: 0, maximum: 1 },
           reverbMix: { type: "number", minimum: 0, maximum: 1 },
           masterCutoffHz: { type: "number", minimum: 500, maximum: 18000 },
+          irId: { type: "string", enum: IR_IDS },
           mode: { type: "string", enum: ["analog", "retro"] },
         },
         additionalProperties: false,
@@ -114,21 +144,26 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
       write: true,
       summary: (a) => `tune FX (${Object.keys(a).join(", ")})`,
       run: (args) => {
+        if (args.irId) engine.setWorldIr(args.irId);
         const res = engine.setFx(args);
         const key0 = Object.keys(args)[0] || "fx";
         emitActivity("music_set_fx", args, `${key0} = ${args[key0]}`);
-        return res;
+        return { ...res, irId: engine.state.irId };
       },
     },
     {
       name: "music_remix_pattern",
-      description: "Remix the live 8-bar arrangement without stopping playback: pick a chord mood ('midnight', 'nostalgic', 'dreamier', 'darker', 'uplifting', 'dorian'), pass custom chord symbols (e.g. ['Dm7','Dm7','C','C','Gm7','Gm7','Am7','Am7']), change arpStyle ('midnight8', 'slow8', 'dreamy', 'driving16', 'sparse', 'off'), change drumIntensity ('minimal', 'standard', 'driving'), or transposeSemitones (-12..12).",
+      description: "Remix patterns live without stopping playback: change chord mood ('midnight', 'nostalgic', 'dreamier', 'darker', 'uplifting', 'dorian'), pass custom chords (up to 16 bars), custom 16-char drum patterns, 16-step bassSteps (semitone offsets from chord root, -1=rest), arpStyle/arpPattern, drumIntensity, or transposeSemitones (-12..12).",
       inputSchema: {
         type: "object",
         properties: {
           mood: { type: "string", enum: MOOD_IDS },
-          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
+          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 16 },
+          drums: DRUMS_SCHEMA,
+          bassSteps: { type: "array", items: { type: "integer", minimum: -1, maximum: 24 }, minItems: 4, maxItems: 16 },
           arpStyle: { type: "string", enum: ARP_IDS },
+          arpPattern: { type: "array", items: { type: "integer", minimum: -1, maximum: 4 }, minItems: 4, maxItems: 16 },
+          arpDiv: { type: "integer", minimum: 1, maximum: 4 },
           drumIntensity: { type: "string", enum: ["minimal", "standard", "driving"] },
           transposeSemitones: { type: "integer", minimum: -12, maximum: 12 },
         },
@@ -138,14 +173,183 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
       summary: (a) => `remix pattern (${Object.keys(a).join(", ")})`,
       run: (args) => {
         const res = engine.remixPattern(args);
-        const tag = args.mood || args.arpStyle || args.drumIntensity || (args.transposeSemitones ? `${args.transposeSemitones > 0 ? "+" : ""}${args.transposeSemitones} st` : "chords");
-        emitActivity("music_remix_pattern", args, `remix: ${tag}`);
+        const tag = args.mood || args.arpStyle || args.drumIntensity || (args.drums ? "drums" : args.bassSteps ? "bass" : "chords");
+        const flash = [];
+        if (args.drums || args.drumIntensity) flash.push("drums");
+        if (args.bassSteps) flash.push("bass");
+        if (args.chords || args.mood) flash.push("pads");
+        if (args.arpStyle || args.arpPattern) flash.push("arp");
+        emitActivity("music_remix_pattern", args, `remix: ${tag}`, flash.length ? flash : TRACK_IDS);
+        return res;
+      },
+    },
+    {
+      name: "music_compose_song",
+      description: "Compose a brand-new 4..16-bar song from scratch (or completely overhaul the current track) in a single atomic call: bpm, bars (4..16), chords, drums (16-step kick/snare/hat/tom), bassSteps (16 semitone offsets, -1=rest), arpStyle/arpPattern, leadPhrase (melody notes with readable names like 'D5', 'Bb4'), clip arrangement (intro/breakdown/drop), instruments, and 80s FX.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          bpm: { type: "number", minimum: 65, maximum: 160 },
+          swing: { type: "number", minimum: 0, maximum: 0.3 },
+          bars: { type: "integer", minimum: 4, maximum: 16 },
+          sectionSplitBar: { type: "integer", minimum: 0, maximum: 15 },
+          mode: { type: "string", enum: ["analog", "retro"] },
+          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 16 },
+          mood: { type: "string", enum: MOOD_IDS },
+          drums: DRUMS_SCHEMA,
+          bassSteps: { type: "array", items: { type: "integer", minimum: -1, maximum: 24 }, minItems: 4, maxItems: 16 },
+          arpStyle: { type: "string", enum: ARP_IDS },
+          arpPattern: { type: "array", items: { type: "integer", minimum: -1, maximum: 4 }, minItems: 4, maxItems: 16 },
+          arpDiv: { type: "integer", minimum: 1, maximum: 4 },
+          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 96 },
+          clearLead: { type: "boolean" },
+          clips: {
+            type: "object",
+            properties: {
+              drums: { type: "array", items: { type: "boolean" } },
+              bass:  { type: "array", items: { type: "boolean" } },
+              pads:  { type: "array", items: { type: "boolean" } },
+              arp:   { type: "array", items: { type: "boolean" } },
+              lead:  { type: "array", items: { type: "boolean" } },
+            },
+            additionalProperties: false,
+          },
+          instruments: {
+            type: "object",
+            properties: {
+              bass: { type: "string", enum: INSTRUMENT_IDS },
+              pads: { type: "string", enum: INSTRUMENT_IDS },
+              arp:  { type: "string", enum: INSTRUMENT_IDS },
+              lead: { type: "string", enum: INSTRUMENT_IDS },
+            },
+            additionalProperties: false,
+          },
+          fx: {
+            type: "object",
+            properties: {
+              gatedReverb: { type: "number", minimum: 0, maximum: 1 },
+              chorus: { type: "number", minimum: 0, maximum: 1 },
+              tapeWarmth: { type: "number", minimum: 0, maximum: 1 },
+              delayMix: { type: "number", minimum: 0, maximum: 1 },
+              reverbMix: { type: "number", minimum: 0, maximum: 1 },
+              masterCutoffHz: { type: "number", minimum: 500, maximum: 18000 },
+            },
+            additionalProperties: false,
+          },
+          irId: { type: "string", enum: IR_IDS },
+          autoplay: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `compose new ${a.bars || a.chords?.length || 8}-bar song`,
+      run: (args) => {
+        const snap = engine.composeSong(args);
+        emitActivity("music_compose_song", args, `composed ${snap.bars} bars · ${snap.bpm} BPM`, TRACK_IDS);
+        return {
+          bars: snap.bars,
+          bpm: snap.bpm,
+          loopSeconds: snap.loopSeconds,
+          chords: snap.chords,
+          leadNoteCount: snap.leadPhrase.length,
+          playing: snap.playing,
+        };
+      },
+    },
+    {
+      name: "music_extend_section",
+      description: "Extend the current song by adding or replacing Part B (a new verse, chorus, or bridge of 2..8 bars, up to 16 bars total) while keeping Part A intact! Accepts new chords, a new leadPhrase melody (bar indices 0..N-1 relative to Part B, using readable note names like 'D5', 'Bb4'), optional per-track clip flags for Part B, and jumps right to the new section.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
+          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 64 },
+          clips: {
+            type: "object",
+            properties: {
+              drums: { type: "array", items: { type: "boolean" } },
+              bass:  { type: "array", items: { type: "boolean" } },
+              pads:  { type: "array", items: { type: "boolean" } },
+              arp:   { type: "array", items: { type: "boolean" } },
+              lead:  { type: "array", items: { type: "boolean" } },
+            },
+            additionalProperties: false,
+          },
+          jumpToNewSection: { type: "boolean" },
+          autoplay: { type: "boolean" },
+        },
+        required: ["chords"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `extend song with ${a.chords?.length || 8}-bar Part B`,
+      run: (args) => {
+        const snap = engine.extendSection(args);
+        emitActivity("music_extend_section", args, `Part B (${args.chords.length} bars)`, ["pads", "lead"]);
+        return {
+          bars: snap.bars,
+          sectionSplitBar: snap.sectionSplitBar,
+          chords: snap.chords,
+          leadNoteCount: snap.leadPhrase.length,
+          currentBar: snap.currentBar,
+        };
+      },
+    },
+    {
+      name: "music_set_melody",
+      description: "Write, append, replace (for the whole song or a single bar), or clear the Lead track melody using readable note names like 'A4', 'D5', 'F5', 'Bb4' (or MIDI 48..96).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["replace", "append", "clear"] },
+          bar: { type: "integer", minimum: 0, maximum: 15, description: "Optional 0-indexed bar to replace or clear exclusively." },
+          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 96 },
+        },
+        required: ["mode"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `${a.mode} lead melody (${a.notes?.length || 0} notes)`,
+      run: (args) => {
+        const res = engine.setMelody(args);
+        emitActivity("music_set_melody", args, `lead ${args.mode} (${res.count} notes)`, ["lead"]);
+        return res;
+      },
+    },
+    {
+      name: "music_set_arrangement",
+      description: "Arrange timeline clips (enable or mute specific bars on any track for intros, breakdowns, and drops). Either pass { track, bars: [0,1], enabled: false } or a full clips map.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          track: { type: "string", enum: TRACK_IDS },
+          bars: { type: "array", items: { type: "integer", minimum: 0, maximum: 15 } },
+          enabled: { type: "boolean" },
+          clips: {
+            type: "object",
+            properties: {
+              drums: { type: "array", items: { type: "boolean" } },
+              bass:  { type: "array", items: { type: "boolean" } },
+              pads:  { type: "array", items: { type: "boolean" } },
+              arp:   { type: "array", items: { type: "boolean" } },
+              lead:  { type: "array", items: { type: "boolean" } },
+            },
+            additionalProperties: false,
+          },
+        },
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => a.track ? `arrange ${a.track} clips` : "update clip arrangement",
+      run: (args) => {
+        const res = engine.setArrangement(args);
+        emitActivity("music_set_arrangement", args, args.track ? `${args.track} clips ${args.enabled ? "ON" : "OFF"}` : "arrangement updated", args.track ? [args.track] : TRACK_IDS);
         return res;
       },
     },
     {
       name: "music_load_preset",
-      description: `Switch to one of the 5 built-in 8-bar Music Lab presets & matching 3D worlds: ${PRESET_IDS.join(", ")}.`,
+      description: `Switch to one of the 5 built-in Music Lab presets: ${PRESET_IDS.join(", ")}.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -164,13 +368,13 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         else engine.loadPreset(idx, { keepTransport: true });
         if (autoplay === true && !engine.isPlaying) engine.start();
         const snap = engine.getSnapshot();
-        emitActivity("music_load_preset", { preset }, `preset → ${preset}`);
-        return { presetId: snap.presetId, bpm: snap.bpm, worldId: snap.worldId, playing: snap.playing };
+        emitActivity("music_load_preset", { preset }, `preset → ${preset}`, TRACK_IDS);
+        return { presetId: snap.presetId, bpm: snap.bpm, bars: snap.bars, playing: snap.playing };
       },
     },
     {
       name: "music_trigger_fill",
-      description: "Queue an immediate 80s Simmons tom & gated-snare drum fill on the next beat.",
+      description: "Queue an immediate 80s LinnDrum tom & gated-snare drum fill on the next beat.",
       inputSchema: {
         type: "object",
         properties: {
@@ -182,7 +386,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
       summary: () => "trigger 80s drum fill",
       run: ({ steps = 4 } = {}) => {
         const res = engine.triggerFill(steps);
-        emitActivity("music_trigger_fill", { steps }, "80s drum fill!");
+        emitActivity("music_trigger_fill", { steps }, "80s drum fill!", ["drums"]);
         return res;
       },
     },
@@ -195,7 +399,6 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
       return false;
     }
     unregisterWebMcp = exposeWebMcp(tools, {
-      // Non-destructive live music mixing — auto-approve so WebMCP agents can remix smoothly!
       confirm: () => true,
       onCall: ({ tool, args, error }) => {
         if (error) emitActivity(tool, args, `error: ${error}`);
@@ -241,6 +444,10 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     setTrack: (track, patch) => callTool("music_set_track", { track, ...patch }),
     setFx: (patch) => callTool("music_set_fx", patch),
     remixPattern: (patch) => callTool("music_remix_pattern", patch),
+    composeSong: (spec) => callTool("music_compose_song", spec),
+    extendSection: (spec) => callTool("music_extend_section", spec),
+    setMelody: (spec) => callTool("music_set_melody", spec),
+    setArrangement: (spec) => callTool("music_set_arrangement", spec),
     loadPreset: (preset, autoplay) => callTool("music_load_preset", { preset, ...(autoplay !== undefined ? { autoplay } : {}) }),
     triggerFill: (steps = 4) => callTool("music_trigger_fill", { steps }),
     toggleClip: (track, bar) => engine.toggleClip(track, bar),

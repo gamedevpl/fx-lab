@@ -681,9 +681,19 @@ export async function createMusicEffect(gl) {
       if (window.FXLAB?.setStep) window.FXLAB.setStep(idx);
       syncAllUi();
     },
-    onVisualAction: ({ args, summary }) => {
+    onVisualAction: ({ tool, args, summary, flashTracks }) => {
       flashMcpBadge(`AI · ${summary}`);
-      if (args?.track) flashTrackAi(args.track);
+      if (Array.isArray(flashTracks)) {
+        for (const trId of flashTracks) flashTrackAi(trId);
+      } else if (args?.track) {
+        flashTrackAi(args.track);
+      }
+      if (tool === "music_extend_section" || tool === "music_set_melody") {
+        selectedTrack = "lead";
+        if (tool === "music_extend_section" && engine.state.sectionSplitBar > 0) {
+          selectedBar = engine.state.sectionSplitBar;
+        }
+      }
       syncAllUi();
       syncAppUrl();
     },

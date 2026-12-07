@@ -52,23 +52,27 @@ Built from spectral analysis (`100.00 BPM`, 8 bars = `19.20 s` in D natural mino
 | `M4` | **Cathedral Dream** | `84 BPM` · D Dorian | Lush wide Dorian pads, cathedral IR reverb, sparse echoing harp |
 | `M5` | **Alpine Horizon** | `104 BPM` · E Minor | Grand Piano chords, warm synth bass, canyon echo, uplifting lead |
 
-## 3-Way Live AI Mixing (WebMCP · Mascot · Claude in Chrome)
+## 3-Way Live AI Composing & Mixing (WebMCP · Mascot · Claude in Chrome)
 
-Music Lab exposes **7 live mixing tools** from a single canonical JSON Schema definition (`tools.js`):
+Music Lab exposes **11 live composing & mixing tools** from a single canonical JSON Schema definition (`tools.js`):
 
 1. **WebMCP (`document.modelContext` / `navigator.modelContext`):** Registered via `exposeWebMcp` (`docs/vendor/genaicode-browser.js`) when Music Lab is active and cleanly unregistered on leave.
-2. **In-Browser FX Lab Mascot (`docs/src/assistant.js`):** Dynamically loads all 7 `music_*` tools plus music prompt chips (*"Make it darker & 90 BPM"*, *"Mute drums & boost chorus"*, *"Fire an 80s drum fill"*).
-3. **Claude in Chrome / DOM / `window.FXLAB.music`:** Clean `data-music-*` and `aria-label` controls plus `window.FXLAB.music.callTool(name, args)`. Touched tracks and the top-right `WebMCP` badge flash electric cyan when an agent remixes live.
+2. **In-Browser FX Lab Mascot (`docs/src/assistant.js`):** Dynamically loads all 11 `music_*` tools plus composition prompt chips (*"Jump to Part B chorus"*, *"Write a new verse & melody"*, *"Compose a darker 112 BPM track"*, *"Make a 2-bar pad intro"*).
+3. **Claude in Chrome / DOM / `window.FXLAB.music`:** Clean `data-music-*` and `aria-label` controls plus `window.FXLAB.music.callTool(name, args)`. Touched tracks and the top-right `WebMCP` badge flash electric cyan live when an agent composes or remixes.
 
 | Tool | What it does | Example arguments |
 | --- | --- | --- |
-| `music_get_mix` | Read full live DAW state (BPM, bar, chord, 5 tracks, patterns, 80s FX rack) | `{}` |
-| `music_transport` | Play, pause, stop, toggle, or switch `analog` / `retro` mode | `{ "action": "play", "mode": "analog" }` |
-| `music_set_track` | Mix `drums`, `bass`, `pads`, `arp`, `lead` (volume, mute, solo, pan, cutoffHz, reverb, delay, instrument) | `{ "track": "drums", "mute": true }` |
-| `music_set_fx` | Dial tempo (`65–160 BPM`), `swing`, `gatedReverb`, `chorus`, `tapeWarmth`, `delayMix`, `reverbMix`, `masterCutoffHz` | `{ "bpm": 92, "gatedReverb": 0.9, "chorus": 0.85 }` |
-| `music_remix_pattern` | Change chord `mood`, custom `chords`, `arpStyle`, `drumIntensity`, or `transposeSemitones` | `{ "mood": "darker", "arpStyle": "driving16" }` |
-| `music_load_preset` | Switch to any of the 5 presets (`synthwave80s`, `midnight_drive`, `cozy_meadow`, `cathedral_dream`, `alpine_horizon`) | `{ "preset": "cozy_meadow", "autoplay": true }` |
-| `music_trigger_fill` | Queue an immediate 80s Simmons tom & gated-snare drum fill | `{ "steps": 4 }` |
+| `music_get_mix` | Read full live DAW state (BPM, 8/16 bars, chords, patterns, readable melody notes, clips, 5 tracks, 80s FX) | `{}` |
+| `music_transport` | Play, pause, stop, toggle, `seekBar` (0..15), or switch `analog` / `retro` mode | `{ "action": "play", "seekBar": 8 }` |
+| `music_set_track` | Mix `drums`, `bass`, `pads`, `arp`, `lead` (volume, mute, solo, pan, cutoffHz, reverb, delay, instrument) | `{ "track": "lead", "instrument": "lead_saw" }` |
+| `music_set_fx` | Dial tempo (`65–160 BPM`), `swing`, `gatedReverb`, `chorus`, `tapeWarmth`, `delayMix`, `reverbMix`, `masterCutoffHz`, `irId` | `{ "bpm": 96, "gatedReverb": 0.9, "chorus": 0.85 }` |
+| `music_remix_pattern` | Remix `mood`, custom `chords` (up to 16 bars), 16-step `drums`, `bassSteps`, `arpStyle`/`arpPattern`, `drumIntensity`, or `transposeSemitones` | `{ "mood": "darker", "arpStyle": "driving16" }` |
+| `music_compose_song` | **Compose a brand-new 4–16 bar song from scratch** (BPM, chords, drums, bass, arp, readable melody notes like `"D5"`, clip arrangement, instruments & FX) | `{ "bpm": 112, "bars": 8, "chords": ["Em9","Cmaj7","G6","D6"], "leadPhrase": [{"bar":0,"step":0,"note":"B4","dur":4}], "autoplay": true }` |
+| `music_extend_section` | **Extend the current track with a new Part B** (2–8 bars, up to 16 total) keeping Part A intact, with new chords, melody & clip arrangement | `{ "chords": ["Bbmaj7","Bbmaj7","C","C","Dm9","Fmaj7","Gm7","A7sus4"], "leadPhrase": [{"bar":0,"step":0,"note":"A4","dur":4},{"bar":0,"step":4,"note":"D5","dur":8}] }` |
+| `music_set_melody` | Write, append, replace (full song or single bar), or clear the Lead melody using readable note names (`"A4"`, `"D5"`, `"Bb4"`) | `{ "mode": "replace", "bar": 8, "notes": [{"bar":8,"step":0,"note":"F5","dur":6}] }` |
+| `music_set_arrangement` | Enable or mute timeline clips per bar on any track (intros, breakdowns, drops) | `{ "track": "drums", "bars": [0, 1], "enabled": false }` |
+| `music_load_preset` | Switch to any of the 5 built-in presets (`synthwave80s`, `midnight_drive`, `cozy_meadow`, `cathedral_dream`, `alpine_horizon`) | `{ "preset": "cozy_meadow", "autoplay": true }` |
+| `music_trigger_fill` | Queue an immediate 80s LinnDrum tom & gated-snare drum fill | `{ "steps": 4 }` |
 
 ## Files
 

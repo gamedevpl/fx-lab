@@ -64,7 +64,7 @@ const LOADERS = {
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
-  music: () => import("../effects/music/index.js?v=6").then(m => m.createMusicEffect),
+  music: () => import("../effects/music/index.js?v=7").then(m => m.createMusicEffect),
 };
 const engines = new Map();
 const moduleCache = new Map();
