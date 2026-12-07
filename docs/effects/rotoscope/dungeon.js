@@ -13,7 +13,7 @@ import {
   SWORD_W, DEATH_W,
   SWORD_GUARD_SPRITES, SWORD_ATTACK_SPRITES, SWORD_PARRY_SPRITES,
   DEATH_SPRITES, DRINK_SPRITES,
-} from "./sprites.js?v=30";
+} from "./sprites.js?v=31";
 
 const LW = 320;
 const LH = 180;

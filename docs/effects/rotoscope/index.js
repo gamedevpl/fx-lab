@@ -2,8 +2,8 @@
 // Full-bleed WebGL2 nearest-neighbor viewport wrapping the unified 2D studio + Step 5 playable 2.5D dungeon.
 
 import { FULL_VS, linkPrograms } from "../../src/gl-utils.js";
-import { createRotoscopeRenderer } from "./renderer.js?v=30";
-import { createPlayableDungeon } from "./dungeon.js?v=30";
+import { createRotoscopeRenderer } from "./renderer.js?v=31";
+import { createPlayableDungeon } from "./dungeon.js?v=31";
 
 const BLIT_FS = `#version 300 es
 precision highp float;
