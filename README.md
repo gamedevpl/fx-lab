@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**39 interactive WebGL2, WebGPU & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
+**42 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-39%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-42%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -337,13 +337,33 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
   </tr>
   <tr>
     <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/shadergraph/"><img src="./docs/thumbs/shadergraph.jpg" width="260" alt="Shader Graph 3D: Visual GLSL Studio"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/shadergraph/">Shader Graph 3D</a></b> · 6 presets<br>
+      <sub>Blender/Unreal-style visual GLSL node editor: 21 live nodes with GPU thumbnails, PBR lighting &amp; real vertex displacement.</sub><br>
+      <sub><a href="./docs/effects/shadergraph/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/compositor/"><img src="./docs/thumbs/compositor.jpg" width="260" alt="Post-FX Compositor: Multi-Pass FBO Node Graph"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/compositor/">Post-FX Compositor</a></b> · 6 presets<br>
+      <sub>Nuke/Fusion-style multi-pass WebGL2 FBO graph: branch live 3D scenes through Bloom, Sobel, Cel, Bayer Dither, Kuwahara, VHS &amp; CRT.</sub><br>
+      <sub><a href="./docs/effects/compositor/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/texgraph/"><img src="./docs/thumbs/texgraph.jpg" width="260" alt="Texture Studio: Seamless Procedural PBR Node Graph"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/texgraph/">Texture Studio (PBR)</a></b> · 6 presets<br>
+      <sub>Substance/Werkkzeug-style seamless procedural texture graph: periodic FBM, Voronoi, Bricks, Hex, Normal baker &amp; PBR PNG export.</sub><br>
+      <sub><a href="./docs/effects/texgraph/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/music/"><img src="./docs/thumbs/music.jpg" width="260" alt="Music Lab: 80s Synthwave & Live AI Mixer (WebMCP)"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/music/">Music Lab: 80s Synthwave</a></b> · Web Audio + WebMCP<br>
       <sub>5-track 100 BPM nostalgic 80s synthwave with MIT multi-samples, gated reverb drums, 8-bit A|B split &amp; live AI remixing.</sub><br>
       <sub><a href="./docs/effects/music/">Code &amp; notes</a></sub>
     </td>
     <td colspan="2" align="center" valign="middle">
-      <sub><b>Live AI Mixing (WebMCP):</b> Open Music Lab and remix tempo, chords, arpeggios, MIT samples &amp; 80s FX live via WebMCP, the built-in Mascot, or Claude in Chrome.</sub>
+      <sub><b>Visual Node Graph Suite:</b> Shared zero-dependency graph studio (<code>docs/src/node-graph/</code>) with live GPU node thumbnails, Undo/Redo, Auto-Layout, GLSL code viewer, PBR PNG export, and URL sharing.</sub>
     </td>
   </tr>
 </table>
@@ -374,7 +394,7 @@ python3 -m http.server 8080 --directory docs
 Then open <http://localhost:8080/>.
 
 <details>
-<summary><b>Project layout</b> (all 39 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (all 42 self-contained effect modules)</summary>
 
 ```text
 docs/

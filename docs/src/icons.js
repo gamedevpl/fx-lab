@@ -575,6 +575,39 @@ const ICONS = {
     `<rect x="5" y="7" width="1" height="2" fill="#111827"/>` +
     `<rect x="8" y="7" width="1" height="2" fill="#111827"/>` +
     `<rect x="1" y="10" width="10" height="1" fill="#cbd5e1"/>`,
+
+  // Shader Graph 3D: glowing node boxes connected by cyan/amber cable to a lit 3D orb
+  shadergraph:
+    `<rect x="1" y="1" width="10" height="10" fill="#121022"/>` +
+    `<rect x="2" y="2" width="3" height="3" fill="#38bdf8"/>` +
+    `<rect x="2" y="7" width="3" height="3" fill="#a78bfa"/>` +
+    `<rect x="5" y="3" width="2" height="1" fill="#00e4ac"/>` +
+    `<rect x="5" y="8" width="2" height="1" fill="#f472b6"/>` +
+    `<rect x="6" y="4" width="1" height="4" fill="#eea75e"/>` +
+    `<rect x="7" y="4" width="3" height="4" fill="#eea75e"/>` +
+    `<rect x="8" y="5" width="1" height="1" fill="#fff7dc"/>`,
+
+  // Post-FX Compositor: split-frame film strip with branching green/magenta filter nodes
+  compositor:
+    `<rect x="1" y="1" width="10" height="10" fill="#121022"/>` +
+    `<rect x="2" y="4" width="2" height="4" fill="#34d399"/>` +
+    `<rect x="4" y="3" width="2" height="1" fill="#38bdf8"/>` +
+    `<rect x="4" y="8" width="2" height="1" fill="#f472b6"/>` +
+    `<rect x="6" y="2" width="2" height="3" fill="#38bdf8"/>` +
+    `<rect x="6" y="7" width="2" height="3" fill="#f472b6"/>` +
+    `<rect x="8" y="4" width="2" height="4" fill="#fbbf24"/>`,
+
+  // Texture Studio: tiled procedural stone/normal-map swatch with violet normal corner
+  texgraph:
+    `<rect x="1" y="1" width="10" height="10" fill="#121022"/>` +
+    `<rect x="2" y="2" width="4" height="4" fill="#d97706"/>` +
+    `<rect x="3" y="3" width="2" height="2" fill="#fbbf24"/>` +
+    `<rect x="6" y="2" width="4" height="4" fill="#818cf8"/>` +
+    `<rect x="7" y="3" width="2" height="2" fill="#c4b5fd"/>` +
+    `<rect x="2" y="6" width="4" height="4" fill="#64748b"/>` +
+    `<rect x="3" y="7" width="2" height="2" fill="#cbd5e1"/>` +
+    `<rect x="6" y="6" width="4" height="4" fill="#0d9488"/>` +
+    `<rect x="7" y="7" width="2" height="2" fill="#5eead4"/>`,
 };
 
 const FALLBACK_ICON =
