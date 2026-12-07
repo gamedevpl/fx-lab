@@ -13,10 +13,71 @@ import {
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=12";
+} from "./presets.js?v=13";
 
 const MAX_BARS = 64;
 const SECTION_LETTERS = "ABCDEFGH";
+const DRUM_ROW_KEYS = ["kick", "snare", "clap", "hat", "crash", "tom"];
+const AUTOSAVE_KEY = "fxlab_music_autosave_v1";
+const SLOTS_KEY = "fxlab_music_slots_v1";
+
+function normalizeDrums(d = {}) {
+  const empty = "................";
+  const out = {};
+  for (const k of DRUM_ROW_KEYS) {
+    const raw = typeof d[k] === "string" ? d[k] : empty;
+    out[k] = raw.padEnd(16, ".").slice(0, 16);
+  }
+  return out;
+}
+
+function drumStepVel(ch) {
+  if (ch === "x" || ch === "X") return 1.0;
+  if (ch === "O") return 0.92;
+  if (ch === "o") return 0.45;
+  return 0;
+}
+
+function normalizeTrackProps(id, tr = {}) {
+  return {
+    volume: 0.78,
+    mute: false,
+    solo: false,
+    pan: 0,
+    cutoffHz: id === "bass" ? 1100 : id === "drums" ? 11500 : 4200,
+    filterType: "lowpass",
+    filterQ: id === "bass" ? 1.25 : 0.65,
+    drive: 0,
+    eqLowDb: 0,
+    eqHighDb: 0,
+    sidechain: id === "bass" ? 0.64 : id === "pads" ? 0.32 : 0,
+    octave: 0,
+    detuneCents: 0,
+    attackMs: null,
+    releaseMs: null,
+    reverb: 0.35,
+    delay: 0.20,
+    instrument: id === "drums" ? "linndrum" : "epiano",
+    ...tr,
+  };
+}
+
+function normalizeFx(fx = {}) {
+  return {
+    gatedReverb: 0.78,
+    chorus: 0.78,
+    tapeWarmth: 0.34,
+    delayMix: 0.44,
+    delayFeedback: 0.32,
+    delayDiv: "3/16",
+    reverbMix: 0.44,
+    masterCutoffHz: 14500,
+    lofi: 0,
+    sidechainAmount: 1.0,
+    ...fx,
+  };
+}
+
 function buildDefaultSections(bars, splitBar = 0) {
   if (splitBar > 0 && splitBar < bars) {
     const out = [{ name: "A", startBar: 0, bars: splitBar }];
@@ -93,14 +154,16 @@ function deepClonePreset(preset) {
     arpDiv: arpSpec.div,
     arpPattern: [...arpSpec.pattern],
     clips: defaultClips(bars),
-    drums: { ...preset.drums },
+    drums: normalizeDrums(preset.drums),
     bassSteps: [...preset.bassSteps],
     leadPhrase: preset.leadPhrase.map((n) => ({ ...n })),
     customTracks: [],
+    automations: [],
+    transitions: [],
     tracks: Object.fromEntries(
-      Object.entries(preset.tracks).map(([k, v]) => [k, { ...v }])
+      Object.entries(preset.tracks).map(([k, v]) => [k, normalizeTrackProps(k, v)])
     ),
-    fx: { ...preset.fx },
+    fx: normalizeFx(preset.fx),
   };
 }
 
@@ -188,6 +251,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let glueComp = null;
   let limiter = null;
   let masterGain = null;
+  let masterAutoGain = null;
+  let lofiDelay = null;
+  let lofiLfoGain = null;
+  let lofiTone = null;
   let analyser = null;
   let waveData = new Float32Array(256);
   let freqData = new Uint8Array(128);
@@ -209,6 +276,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let delayBus = null;
   let delayL = null;
   let delayR = null;
+  let delayFbL = null;
+  let delayFbR = null;
   let delayReturn = null;
 
   const strips = {};
@@ -217,12 +286,89 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let parsedChords = state.chords.map((c) => parseChordSymbol(c));
   let mode = "analog";
   let playing = false;
+  let recording = false;
+  let metronome = false;
+  let loopSection = null; // null = full song, or section index 0..N-1
   let schedulerTimer = null;
   let nextNoteTime = 0;
   let currentStep128 = 0;
   let displayStep128 = 0;
   let fillCountdown = 0;
   let lastIrId = "";
+  let driveCurveCache = null;
+
+  // Undo / Redo stack + debounced localStorage autosave
+  const undoStack = [];
+  const redoStack = [];
+  const MAX_UNDO = 40;
+  let autosaveTimer = null;
+  let isUserDirty = false;
+
+  function cloneStateObj(s = state) {
+    return JSON.parse(JSON.stringify(s));
+  }
+
+  function pushUndo() {
+    undoStack.push(cloneStateObj(state));
+    if (undoStack.length > MAX_UNDO) undoStack.shift();
+    redoStack.length = 0;
+    isUserDirty = true;
+    scheduleAutosave();
+  }
+
+  function scheduleAutosave() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({
+          v: 1,
+          ts: Date.now(),
+          mode,
+          state: cloneStateObj(state),
+        }));
+      } catch {}
+    }, 350);
+  }
+
+  function restoreStateObj(nextState, nextMode = mode) {
+    // Disconnect removed custom strips
+    const nextCustomIds = new Set((nextState.customTracks || []).map((t) => t.id));
+    for (const ct of state.customTracks || []) {
+      if (!nextCustomIds.has(ct.id) && strips[ct.id]) {
+        try { strips[ct.id].fader.disconnect(); } catch {}
+        delete strips[ct.id];
+        delete trackPeaks[ct.id];
+      }
+    }
+    state = cloneStateObj(nextState);
+    state.drums = normalizeDrums(state.drums);
+    state.fx = normalizeFx(state.fx);
+    if (!Array.isArray(state.automations)) state.automations = [];
+    if (!Array.isArray(state.transitions)) state.transitions = [];
+    if (!Array.isArray(state.customTracks)) state.customTracks = [];
+    if (!Array.isArray(state.sections) || !state.sections.length) {
+      state.sections = buildDefaultSections(state.bars || 8, state.sectionSplitBar || 0);
+    }
+    for (const [k, v] of Object.entries(state.tracks || {})) {
+      state.tracks[k] = normalizeTrackProps(k, v);
+    }
+    mode = nextMode === "retro" ? "retro" : "analog";
+    parsedChords = state.chords.map((c) => parseChordSymbol(c));
+    if (loopSection !== null && loopSection >= state.sections.length) loopSection = null;
+    if (currentStep128 >= state.bars * 16) {
+      currentStep128 = 0;
+      displayStep128 = 0;
+    }
+    if (ctx) {
+      for (const ct of state.customTracks) {
+        if (!strips[ct.id]) createStripNode(ct.id, 220);
+      }
+      applyAllAudioParams(false);
+      loadActiveSamples();
+      loadIr(state.irId);
+    }
+    notify();
+  }
 
   const trackPeaks = { drums: 0, bass: 0, pads: 0, arp: 0, lead: 0 };
   let activeVoices = 0;
@@ -283,6 +429,26 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     masterGain = ctx.createGain();
     masterGain.gain.value = 0.86;
 
+    masterAutoGain = ctx.createGain();
+    masterAutoGain.gain.value = 1.0;
+
+    // Subtle Lo-Fi tape wow/flutter + vinyl tone filter (bypassed cleanly at lofi=0)
+    lofiDelay = ctx.createDelay(0.04);
+    lofiDelay.delayTime.value = 0.004;
+    const lofiLfo = ctx.createOscillator();
+    lofiLfo.type = "sine";
+    lofiLfo.frequency.value = 1.35;
+    lofiLfoGain = ctx.createGain();
+    lofiLfoGain.gain.value = 0.0;
+    lofiLfo.connect(lofiLfoGain);
+    lofiLfoGain.connect(lofiDelay.delayTime);
+    lofiLfo.start();
+
+    lofiTone = ctx.createBiquadFilter();
+    lofiTone.type = "lowpass";
+    lofiTone.frequency.value = 18000;
+    lofiTone.Q.value = 0.7;
+
     analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.78;
@@ -292,15 +458,18 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     masterIn.connect(dcBlock);
     dcBlock.connect(masterWarmthShelf);
     masterWarmthShelf.connect(masterFilter);
-    masterFilter.connect(satDry);
-    masterFilter.connect(satPre);
+    masterFilter.connect(lofiDelay);
+    lofiDelay.connect(lofiTone);
+    lofiTone.connect(satDry);
+    lofiTone.connect(satPre);
     satPre.connect(satShaper);
     satShaper.connect(satWet);
     satDry.connect(glueComp);
     satWet.connect(glueComp);
     glueComp.connect(limiter);
     limiter.connect(masterGain);
-    masterGain.connect(analyser);
+    masterGain.connect(masterAutoGain);
+    masterAutoGain.connect(analyser);
     analyser.connect(ctx.destination);
 
     // 1. Silky Stereo Hall Reverb Bus (RMS-normalized procedural IR -> lush, zero mud!)
@@ -375,12 +544,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     chPanR.connect(chorusReturn);
     chorusReturn.connect(masterIn);
 
-    // 4. Warm Dotted-8th Stereo Ping-Pong Tape Delay
+    // 4. Tempo-Synced Stereo Ping-Pong Tape Delay (1/8, 3/16 dotted-8th, 1/4, 1/2!)
     delayBus = ctx.createGain();
-    delayL = ctx.createDelay(1.6);
-    delayR = ctx.createDelay(1.6);
-    const delayFbL = ctx.createGain();
-    const delayFbR = ctx.createGain();
+    delayL = ctx.createDelay(2.0);
+    delayR = ctx.createDelay(2.0);
+    delayFbL = ctx.createGain();
+    delayFbR = ctx.createGain();
     delayFbL.gain.value = 0.32;
     delayFbR.gain.value = 0.30;
     const delayToneL = ctx.createBiquadFilter();
@@ -426,11 +595,29 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
   function createStripNode(id, hpfHz = 220) {
     if (!ctx || strips[id]) return;
+    if (!driveCurveCache) driveCurveCache = makeSoftClipCurve(2.2, 2048);
     const input = ctx.createGain();
     const hpf = ctx.createBiquadFilter();
     hpf.type = "highpass";
     hpf.frequency.value = hpfHz;
     hpf.Q.value = 0.707;
+    const eqLow = ctx.createBiquadFilter();
+    eqLow.type = "lowshelf";
+    eqLow.frequency.value = 220;
+    eqLow.gain.value = 0;
+    const eqHigh = ctx.createBiquadFilter();
+    eqHigh.type = "highshelf";
+    eqHigh.frequency.value = 3800;
+    eqHigh.gain.value = 0;
+    const driveDry = ctx.createGain();
+    driveDry.gain.value = 1.0;
+    const drivePre = ctx.createGain();
+    drivePre.gain.value = 1.6;
+    const driveShaper = ctx.createWaveShaper();
+    driveShaper.curve = driveCurveCache;
+    driveShaper.oversample = "2x";
+    const driveWet = ctx.createGain();
+    driveWet.gain.value = 0.0;
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.Q.value = id === "bass" ? 1.25 : 0.65;
@@ -443,7 +630,14 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const chSend = ctx.createGain();
 
     input.connect(hpf);
-    hpf.connect(filter);
+    hpf.connect(eqLow);
+    eqLow.connect(eqHigh);
+    eqHigh.connect(driveDry);
+    eqHigh.connect(drivePre);
+    drivePre.connect(driveShaper);
+    driveShaper.connect(driveWet);
+    driveDry.connect(filter);
+    driveWet.connect(filter);
     filter.connect(panner);
     panner.connect(sidechain);
     sidechain.connect(fader);
@@ -455,7 +649,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     fader.connect(chSend);
     chSend.connect(chorusBus);
 
-    strips[id] = { input, hpf, filter, panner, sidechain, fader, revSend, delSend, chSend };
+    strips[id] = { input, hpf, eqLow, eqHigh, driveDry, drivePre, driveWet, filter, panner, sidechain, fader, revSend, delSend, chSend };
     if (trackPeaks[id] === undefined) trackPeaks[id] = 0;
   }
 
@@ -573,6 +767,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const tau = immediate ? 0.002 : 0.025;
     const anySolo = Object.values(state.tracks).some((t) => t.solo);
     const isRetro = mode === "retro";
+    const VALID_FTYPES = new Set(["lowpass", "highpass", "bandpass", "notch"]);
 
     const allIds = [...TRACK_META.map((t) => t.id), ...(state.customTracks || []).map((t) => t.id)];
     for (const id of allIds) {
@@ -584,11 +779,20 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const gain = audible ? clamp(tr.volume, 0, 1.2) : 0.0;
       st.fader.gain.setTargetAtTime(gain, now, tau);
       st.panner.pan.setTargetAtTime(clamp(tr.pan || 0, -1, 1), now, tau);
+      const fType = VALID_FTYPES.has(tr.filterType) ? tr.filterType : "lowpass";
+      if (st.filter.type !== fType) st.filter.type = fType;
       st.filter.frequency.setTargetAtTime(
-        isRetro ? Math.max(5200, tr.cutoffHz || 8000) : clamp(tr.cutoffHz || 4500, 180, 18000),
+        isRetro ? Math.max(5200, tr.cutoffHz || 8000) : clamp(tr.cutoffHz || 4500, 120, 18000),
         now,
         tau
       );
+      st.filter.Q.setTargetAtTime(clamp(tr.filterQ ?? (id === "bass" ? 1.25 : 0.65), 0.5, 12), now, tau);
+      st.eqLow.gain.setTargetAtTime(clamp(tr.eqLowDb || 0, -12, 12), now, tau);
+      st.eqHigh.gain.setTargetAtTime(clamp(tr.eqHighDb || 0, -12, 12), now, tau);
+      const drv = isRetro ? 0 : clamp(tr.drive || 0, 0, 1);
+      st.driveDry.gain.setTargetAtTime(1.0 - drv * 0.62, now, tau);
+      st.driveWet.gain.setTargetAtTime(drv * 0.72, now, tau);
+      st.drivePre.gain.setTargetAtTime(1.2 + drv * 3.2, now, tau);
       st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.08 : (tr.reverb || 0) * 0.55, now, tau);
       st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.08 : (tr.delay || 0) * 0.45, now, tau);
       const chAmt = (id === "pads" || id === "lead" || id.startsWith("track_")) && !isRetro ? (id === "pads" ? 0.85 : 0.36) : 0.0;
@@ -597,22 +801,32 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
     const fx = state.fx;
     const warmth = isRetro ? 0.0 : clamp(fx.tapeWarmth ?? 0.30, 0, 1);
-    satDry.gain.setTargetAtTime(1.0 - warmth * 0.35, now, tau);
-    satWet.gain.setTargetAtTime(warmth * 0.42, now, tau);
+    const lofi = isRetro ? 0.0 : clamp(fx.lofi ?? 0, 0, 1);
+    satDry.gain.setTargetAtTime(1.0 - Math.min(0.6, warmth * 0.35 + lofi * 0.25), now, tau);
+    satWet.gain.setTargetAtTime(warmth * 0.42 + lofi * 0.30, now, tau);
     masterFilter.frequency.setTargetAtTime(
-      isRetro ? 10500 : clamp(fx.masterCutoffHz ?? 14500, 500, 18000),
+      isRetro ? 10500 : clamp(fx.masterCutoffHz ?? 14500, 180, 18000),
       now,
       tau
     );
+    lofiLfoGain.gain.setTargetAtTime(lofi * 0.0014, now, tau);
+    lofiTone.frequency.setTargetAtTime(18000 - lofi * 13500, now, tau);
+    masterAutoGain.gain.setTargetAtTime(1.0, now, tau);
+
     reverbReturn.gain.setTargetAtTime(isRetro ? 0.08 : clamp(fx.reverbMix ?? 0.45, 0, 1) * 0.42, now, tau);
     gatedReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.gatedReverb ?? 0.78, 0, 1) * 0.66, now, tau);
     chorusReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.chorus ?? 0.78, 0, 1) * 0.64, now, tau);
     delayReturn.gain.setTargetAtTime(isRetro ? 0.06 : clamp(fx.delayMix ?? 0.44, 0, 1) * 0.42, now, tau);
 
+    const fb = clamp(fx.delayFeedback ?? 0.32, 0.08, 0.78);
+    delayFbL.gain.setTargetAtTime(fb, now, 0.04);
+    delayFbR.gain.setTargetAtTime(fb * 0.94, now, 0.04);
+
     const beatSec = 60 / clamp(state.bpm || 100, 65, 160);
-    const dotted8 = clamp(beatSec * 0.75, 0.14, 1.2);
-    delayL.delayTime.setTargetAtTime(dotted8, now, 0.06);
-    delayR.delayTime.setTargetAtTime(dotted8 * 0.985, now, 0.06);
+    const divMult = fx.delayDiv === "1/8" ? 0.5 : fx.delayDiv === "1/4" ? 1.0 : fx.delayDiv === "1/2" ? 1.5 : 0.75;
+    const dTime = clamp(beatSec * divMult, 0.10, 1.85);
+    delayL.delayTime.setTargetAtTime(dTime, now, 0.06);
+    delayR.delayTime.setTargetAtTime(dTime * 0.985, now, 0.06);
   }
 
   function pickSample(instrumentId, targetMidi) {
@@ -1079,18 +1293,241 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
 
     if (!isRetro) {
-      // Click-free smooth sidechain pump using setTargetAtTime
-      if (strips.bass?.sidechain) {
-        const sc = strips.bass.sidechain.gain;
-        sc.setTargetAtTime(0.36, time, 0.008);
-        sc.setTargetAtTime(1.0, time + 0.045, 0.055);
-      }
-      if (strips.pads?.sidechain) {
-        const sc = strips.pads.sidechain.gain;
-        sc.setTargetAtTime(0.68, time, 0.012);
-        sc.setTargetAtTime(1.0, time + 0.055, 0.075);
+      // Dynamic per-track click-free sidechain pump (controllable per track + global sidechainAmount!)
+      const globalSc = clamp(state.fx.sidechainAmount ?? 1.0, 0, 1);
+      if (globalSc > 0.02) {
+        for (const [id, st] of Object.entries(strips)) {
+          if (id === "drums" || !st?.sidechain) continue;
+          const depth = clamp((state.tracks[id]?.sidechain ?? 0) * globalSc, 0, 0.92);
+          if (depth <= 0.02) continue;
+          const sc = st.sidechain.gain;
+          sc.setTargetAtTime(1.0 - depth, time, 0.008);
+          sc.setTargetAtTime(1.0, time + 0.048, 0.062);
+        }
       }
     }
+  }
+
+  function triggerClap(time, vel = 0.78) {
+    const strip = strips.drums;
+    if (!strip) return;
+    const isRetro = mode === "retro";
+    const kit = activeDrumKit();
+    if (!isRetro && kit !== "tr808" && kit !== "tr909" && playDrumSample("clap", time, vel * 0.74, 1.0, 0.72)) {
+      return;
+    }
+    // Crisp 3-burst analog 808/909 handclap!
+    [0, 0.011, 0.022].forEach((off, idx) => {
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = isRetro ? 1600 : 1250;
+      bp.Q.value = 1.4;
+      const g = ctx.createGain();
+      const tail = idx === 2 ? 0.16 : 0.025;
+      g.gain.setValueAtTime(0.0001, time + off);
+      g.gain.linearRampToValueAtTime(vel * (idx === 2 ? 0.56 : 0.42), time + off + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + off + tail);
+      noise.connect(bp); bp.connect(g); g.connect(strip.input);
+      if (idx === 2 && !isRetro) feedDrumGate(g, 0.65);
+      noise.start(time + off);
+      noise.stop(time + off + tail + 0.02);
+    });
+  }
+
+  function triggerCrash(time, vel = 0.65) {
+    const strip = strips.drums;
+    if (!strip) return;
+    const isRetro = mode === "retro";
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = isRetro ? 3600 : 4200;
+    const peakF = ctx.createBiquadFilter();
+    peakF.type = "peaking";
+    peakF.frequency.value = 7800;
+    peakF.Q.value = 1.6;
+    peakF.gain.value = 4.5;
+    const g = ctx.createGain();
+    const dur = isRetro ? 0.65 : 1.45;
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.24 : 0.36), time + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    noise.connect(hp); hp.connect(peakF); peakF.connect(g); g.connect(strip.input);
+    if (!isRetro) {
+      const rs = ctx.createGain();
+      rs.gain.value = 0.55;
+      g.connect(rs);
+      rs.connect(reverbBus);
+    }
+    noise.start(time);
+    noise.stop(time + dur + 0.04);
+  }
+
+  function triggerMetronomeClick(time, accent = false) {
+    if (!ctx || !masterGain) return;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(accent ? 1560 : 1040, time);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.linearRampToValueAtTime(accent ? 0.24 : 0.14, time + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.032);
+    osc.connect(g);
+    g.connect(masterGain);
+    osc.start(time);
+    osc.stop(time + 0.04);
+  }
+
+  // --- Studio Transitions Engine (riser, impact, downlifter, snare_roll, reverse_crash, tape_stop) ---
+  function triggerTransitionFx(tr, time, barDur, stepDur) {
+    if (!ctx || !masterIn) return;
+    const intensity = clamp(tr.intensity ?? 0.78, 0.2, 1.0);
+    const durBars = clamp(tr.durationBars ?? (tr.type === "riser" ? 2 : 1), 0.5, 4);
+    const durSec = durBars * barDur;
+
+    if (tr.type === "riser") {
+      // Classic 80s sweeping white-noise bandpass riser + harmonic tension swell!
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      noise.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 2.4;
+      bp.frequency.setValueAtTime(240, time);
+      bp.frequency.exponentialRampToValueAtTime(5800, time + durSec);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.exponentialRampToValueAtTime(intensity * 0.34, time + durSec * 0.96);
+      g.gain.linearRampToValueAtTime(0.0001, time + durSec + 0.03);
+      noise.connect(bp); bp.connect(g); g.connect(masterIn);
+      if (reverbBus) { const rs = ctx.createGain(); rs.gain.value = 0.45; g.connect(rs); rs.connect(reverbBus); }
+      noise.start(time);
+      noise.stop(time + durSec + 0.05);
+    } else if (tr.type === "downlifter") {
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      noise.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(5200, time);
+      bp.frequency.exponentialRampToValueAtTime(220, time + durSec);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(intensity * 0.32, time + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + durSec);
+      noise.connect(bp); bp.connect(g); g.connect(masterIn);
+      noise.start(time);
+      noise.stop(time + durSec + 0.05);
+    } else if (tr.type === "impact") {
+      // Massive drop sub-boom + shimmering crash splash!
+      const sub = ctx.createOscillator();
+      sub.type = "sine";
+      sub.frequency.setValueAtTime(110, time);
+      sub.frequency.exponentialRampToValueAtTime(34, time + 0.85);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, time);
+      sg.gain.linearRampToValueAtTime(intensity * 0.62, time + 0.006);
+      sg.gain.exponentialRampToValueAtTime(0.0001, time + 1.15);
+      sub.connect(sg); sg.connect(masterIn);
+      sub.start(time); sub.stop(time + 1.2);
+      triggerCrash(time, intensity * 0.82);
+    } else if (tr.type === "reverse_crash") {
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      noise.loop = true;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.setValueAtTime(3200, time);
+      hp.frequency.exponentialRampToValueAtTime(6800, time + barDur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.exponentialRampToValueAtTime(intensity * 0.42, time + barDur * 0.97);
+      g.gain.linearRampToValueAtTime(0.0001, time + barDur + 0.015);
+      noise.connect(hp); hp.connect(g); g.connect(masterIn);
+      noise.start(time); noise.stop(time + barDur + 0.04);
+    } else if (tr.type === "snare_roll") {
+      // Accelerating 16th-note crescendo snare roll across the full lead-in bar!
+      for (let i = 0; i < 16; i++) {
+        const u = i / 15;
+        const vel = intensity * (0.22 + u * u * 0.78);
+        triggerSnare(time + i * stepDur, vel);
+      }
+    } else if (tr.type === "tape_stop") {
+      // Dramatic 4-step master filter dive + mute right before the drop, snapping open on beat 1!
+      const dropDur = stepDur * 4;
+      masterFilter.frequency.cancelScheduledValues(time);
+      masterFilter.frequency.setValueAtTime(clamp(state.fx.masterCutoffHz || 14500, 500, 18000), time);
+      masterFilter.frequency.exponentialRampToValueAtTime(160, time + dropDur * 0.92);
+      masterFilter.frequency.setTargetAtTime(clamp(state.fx.masterCutoffHz || 14500, 500, 18000), time + dropDur, 0.015);
+      masterAutoGain.gain.setTargetAtTime(0.18, time + dropDur * 0.55, 0.03);
+      masterAutoGain.gain.setTargetAtTime(1.0, time + dropDur, 0.015);
+    }
+  }
+
+  // --- Smooth Parameter Automation Evaluator (runs cleanly every 16th step!) ---
+  function applyAutomationsAt(barFloat, time) {
+    if (!ctx || !Array.isArray(state.automations) || !state.automations.length) return;
+    const touched = new Map();
+    for (const a of state.automations) {
+      if (!a || !a.target) continue;
+      if (barFloat < a.startBar || barFloat > a.endBar) continue;
+      const span = Math.max(0.0625, a.endBar - a.startBar);
+      let u = clamp((barFloat - a.startBar) / span, 0, 1);
+      if (a.curve === "smooth") u = 0.5 - 0.5 * Math.cos(u * Math.PI);
+      else if (a.curve === "exp") u = u * u;
+      const val = a.from + (a.to - a.from) * u;
+      touched.set(a.target, val);
+    }
+    const tau = 0.035;
+    if (touched.has("master.cutoffHz")) {
+      masterFilter.frequency.setTargetAtTime(clamp(touched.get("master.cutoffHz"), 180, 18000), time, tau);
+    }
+    if (touched.has("master.volume")) {
+      masterAutoGain.gain.setTargetAtTime(clamp(touched.get("master.volume"), 0.0001, 1.25), time, tau);
+    } else if (masterAutoGain) {
+      masterAutoGain.gain.setTargetAtTime(1.0, time, 0.06);
+    }
+    if (touched.has("fx.reverbMix")) reverbReturn.gain.setTargetAtTime(clamp(touched.get("fx.reverbMix"), 0, 1) * 0.42, time, tau);
+    if (touched.has("fx.delayMix")) delayReturn.gain.setTargetAtTime(clamp(touched.get("fx.delayMix"), 0, 1) * 0.42, time, tau);
+    if (touched.has("fx.chorus")) chorusReturn.gain.setTargetAtTime(clamp(touched.get("fx.chorus"), 0, 1) * 0.64, time, tau);
+    if (touched.has("fx.gatedReverb")) gatedReturn.gain.setTargetAtTime(clamp(touched.get("fx.gatedReverb"), 0, 1) * 0.66, time, tau);
+    if (touched.has("fx.lofi")) {
+      const lf = clamp(touched.get("fx.lofi"), 0, 1);
+      lofiLfoGain.gain.setTargetAtTime(lf * 0.0014, time, tau);
+      lofiTone.frequency.setTargetAtTime(18000 - lf * 13500, time, tau);
+    }
+    for (const [target, val] of touched.entries()) {
+      if (target.startsWith("master.") || target.startsWith("fx.")) continue;
+      const [trId, prop] = target.split(".");
+      const st = strips[trId];
+      if (!st) continue;
+      if (prop === "cutoffHz") st.filter.frequency.setTargetAtTime(clamp(val, 120, 18000), time, tau);
+      else if (prop === "volume") st.fader.gain.setTargetAtTime(clamp(val, 0, 1.2), time, tau);
+      else if (prop === "pan") st.panner.pan.setTargetAtTime(clamp(val, -1, 1), time, tau);
+      else if (prop === "reverb") st.revSend.gain.setTargetAtTime(clamp(val, 0, 1) * 0.55, time, tau);
+      else if (prop === "delay") st.delSend.gain.setTargetAtTime(clamp(val, 0, 1) * 0.45, time, tau);
+    }
+  }
+
+  function getSectionForBar(bar) {
+    const secs = state.sections || buildDefaultSections(state.bars, state.sectionSplitBar);
+    return secs.find((s) => bar >= s.startBar && bar < s.startBar + s.bars) || secs[0];
+  }
+
+  function getPatternsForBar(bar) {
+    const sec = getSectionForBar(bar);
+    return {
+      section: sec,
+      drums: sec?.drums ? normalizeDrums(sec.drums) : state.drums,
+      bassSteps: Array.isArray(sec?.bassSteps) ? sec.bassSteps : state.bassSteps,
+      arpPattern: Array.isArray(sec?.arpPattern) ? sec.arpPattern : state.arpPattern,
+      arpDiv: typeof sec?.arpDiv === "number" ? sec.arpDiv : (state.arpDiv || 2),
+      arpStyle: sec?.arpStyle || state.arpStyle,
+    };
   }
 
   function triggerSnare(time, vel = 0.88) {
@@ -1253,17 +1690,46 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const stepDur = 60 / clamp(state.bpm, 65, 160) / 4;
     const barDur = stepDur * 16;
     const isRetro = mode === "retro";
+    const barPats = getPatternsForBar(bar);
 
     let kickHit = false;
     let snareHit = false;
     let leadHit = false;
 
-    // 1. DRUMS (automatic LinnDrum tom turnaround at section boundaries & end of loop, only when drums aren't blank!)
-    const hasAnyDrumHits = /x/.test(
-      (state.drums.kick || "") + (state.drums.snare || "") + (state.drums.hat || "") + (state.drums.tom || "")
+    // 0. METRONOME + AUTOMATIONS + STUDIO TRANSITIONS
+    if (metronome && step % 4 === 0) {
+      triggerMetronomeClick(time, step === 0);
+    }
+    applyAutomationsAt(bar + step / 16, time);
+    if (Array.isArray(state.transitions) && state.transitions.length) {
+      for (const tr of state.transitions) {
+        const targetBar = clamp(Math.round(tr.bar ?? 0), 0, state.bars - 1);
+        if (tr.type === "riser") {
+          const leadBars = Math.min(Math.max(1, Math.round(tr.durationBars ?? 2)), Math.max(1, targetBar));
+          const startBar = (targetBar - leadBars + state.bars) % state.bars;
+          if (bar === startBar && step === 0) triggerTransitionFx({ ...tr, durationBars: leadBars }, time, barDur, stepDur);
+        } else if (tr.type === "reverse_crash" || tr.type === "snare_roll") {
+          const startBar = (targetBar - 1 + state.bars) % state.bars;
+          if (bar === startBar && step === 0) triggerTransitionFx(tr, time, barDur, stepDur);
+        } else if (tr.type === "tape_stop") {
+          const startBar = (targetBar - 1 + state.bars) % state.bars;
+          if (bar === startBar && step === 12) triggerTransitionFx(tr, time, barDur, stepDur);
+        } else if ((tr.type === "impact" || tr.type === "downlifter") && bar === targetBar && step === 0) {
+          triggerTransitionFx(tr, time, barDur, stepDur);
+        }
+      }
+    }
+
+    // 1. 6-ROW DRUMS WITH PER-STEP VELOCITY + PER-SECTION PATTERNS!
+    const dPat = barPats.drums;
+    const hasAnyDrumHits = /[xXoO]/.test(
+      DRUM_ROW_KEYS.map((k) => dPat[k] || "").join("")
     );
     const isSectionEnd = (state.sections || []).some((sec, idx) => idx > 0 && bar === sec.startBar - 1);
-    const inAutoFill = hasAnyDrumHits && step >= 12 && (bar === state.bars - 1 || isSectionEnd);
+    const hasCustomTransitionHere = (state.transitions || []).some((tr) =>
+      (tr.type === "snare_roll" || tr.type === "tape_stop") && ((tr.bar - 1 + state.bars) % state.bars) === bar
+    );
+    const inAutoFill = hasAnyDrumHits && !hasCustomTransitionHere && step >= 12 && (bar === state.bars - 1 || isSectionEnd);
     const inManualFill = fillCountdown > 0;
     if (inManualFill) fillCountdown--;
 
@@ -1276,34 +1742,57 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         if (fi === 0) snareHit = true;
         trackPeaks.drums = Math.max(trackPeaks.drums, 0.90);
       } else {
-        if (state.drums.kick?.[step] === "x") {
-          triggerKick(time, step === 0 ? 0.96 : 0.88);
+        const kv = drumStepVel(dPat.kick?.[step]);
+        if (kv > 0) {
+          triggerKick(time, (step === 0 ? 0.96 : 0.88) * kv);
           kickHit = true;
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.96);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.96 * kv);
         }
-        if (state.drums.snare?.[step] === "x") {
-          triggerSnare(time, 0.88);
+        const sv = drumStepVel(dPat.snare?.[step]);
+        if (sv > 0) {
+          triggerSnare(time, 0.88 * sv);
           snareHit = true;
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.88);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.88 * sv);
         }
-        if (state.drums.hat?.[step] === "x") {
-          const isOffbeat8 = (step % 4) === 2;
-          triggerHat(time, isOffbeat8 ? 0.34 : 0.20, isOffbeat8);
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.42);
+        const cv = drumStepVel(dPat.clap?.[step]);
+        if (cv > 0) {
+          triggerClap(time, 0.76 * cv);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.74 * cv);
         }
-        if (state.drums.tom?.[step] === "x") {
-          triggerTom(time, 165, 0.70);
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.70);
+        const hCh = dPat.hat?.[step];
+        const hv = drumStepVel(hCh);
+        if (hv > 0) {
+          const isOpen = hCh === "O" || (hCh === "x" && (step % 4) === 2);
+          triggerHat(time, (isOpen ? 0.34 : 0.22) * hv, isOpen);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.44 * hv);
+        }
+        const crv = drumStepVel(dPat.crash?.[step]);
+        if (crv > 0) {
+          triggerCrash(time, 0.68 * crv);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.78 * crv);
+        }
+        const tv = drumStepVel(dPat.tom?.[step]);
+        if (tv > 0) {
+          triggerTom(time, 165, 0.70 * tv);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.70 * tv);
         }
       }
     }
 
-    // 2. BASS — plays selected instrument (default: chewy 24 dB/oct Moog/Juno analog bass!)
-    const bassOff = state.bassSteps?.[step];
+    // Helper applying track octave shift & detune
+    const pitchForTrack = (trackId, baseMidi) => {
+      const tr = state.tracks[trackId];
+      const oct = clamp(Math.round(tr?.octave || 0), -2, 2);
+      const det = clamp(Number(tr?.detuneCents || 0), -50, 50) / 100;
+      return clamp(baseMidi + oct * 12 + det, 24, 108);
+    };
+
+    // 2. BASS — per-section bassSteps + selected instrument!
+    const bassOff = barPats.bassSteps?.[step];
     if (typeof bassOff === "number" && bassOff >= 0 && isTrackAudible("bass", bar)) {
-      const midi = chord.bass + bassOff;
+      const midi = pitchForTrack("bass", chord.bass + bassOff);
       const dur = stepDur * 0.78;
-      const grooveAcc = [0.85, 0.70, 1.00, 0.66][step % 4]; // authentic 80s 16th-note pulse bounce!
+      const grooveAcc = [0.85, 0.70, 1.00, 0.66][step % 4];
       if (isRetro) {
         playChipVoice(strips.bass, midi, time, dur, 0.72 * grooveAcc, "triangle");
       } else {
@@ -1313,7 +1802,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       trackPeaks.bass = Math.max(trackPeaks.bass, 0.84 * grooveAcc);
     }
 
-    // 3. CONTINUOUS MULTI-BAR PADS (never re-triggers mid-chord when 2+ bars share the same chord!)
+    // 3. CONTINUOUS MULTI-BAR PADS
     if (step === 0 && isTrackAudible("pads", bar)) {
       const prevSame = bar > 0 && state.chords[bar - 1] === state.chords[bar] && isTrackAudible("pads", bar - 1);
       if (!prevSame) {
@@ -1325,11 +1814,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         const padNotes = chord.pad.slice(0, 4);
         const inst = state.tracks.pads.instrument || "synth_strings";
         for (let i = 0; i < padNotes.length; i++) {
-          const m = padNotes[i];
+          const m = pitchForTrack("pads", padNotes[i]);
           if (isRetro) {
             playChipVoice(strips.pads, m, time, totalDur * 0.94, 0.26, "square");
           } else if (inst === "synth_strings" || inst === "pad_warm") {
-            // Continuous lush multi-bar pad across the full chord span!
             playInstrumentVoice(strips.pads, inst, m, time, totalDur * 0.96, 0.92, "pads");
             for (let sb = 1; sb < spanBars; sb++) {
               playSampleVoice(strips.pads, inst, m, time + sb * barDur, barDur * 0.95, 0.19, {
@@ -1339,7 +1827,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
               });
             }
           } else {
-            // Percussive/plucked chord instruments (Piano, Electric Piano, Harp, Bass, Saw) play clean chord hits!
             playInstrumentVoice(strips.pads, inst, m, time, Math.min(totalDur * 0.92, barDur * 1.4), 0.85, "pads");
           }
         }
@@ -1347,14 +1834,14 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       trackPeaks.pads = Math.max(trackPeaks.pads, 0.76);
     }
 
-    // 4. ARPEGGIO (editable step pattern, obeys selected instrument!)
-    const arpDiv = state.arpDiv || 2;
-    const arpPat = state.arpPattern || [0, 1, 2, 1, 0, 2, 3, 1];
+    // 4. ARPEGGIO (per-section arpPattern & arpDiv!)
+    const arpDiv = barPats.arpDiv || 2;
+    const arpPat = barPats.arpPattern || [0, 1, 2, 1, 0, 2, 3, 1];
     if (arpPat.length && step % arpDiv === 0 && isTrackAudible("arp", bar)) {
       const patIdx = Math.floor(step / arpDiv) % arpPat.length;
       const chordDegree = arpPat[patIdx];
       if (chordDegree >= 0) {
-        const arpMidi = chord.arp[chordDegree % chord.arp.length];
+        const arpMidi = pitchForTrack("arp", chord.arp[chordDegree % chord.arp.length]);
         const dur = stepDur * arpDiv * 0.72;
         if (isRetro) {
           playChipVoice(strips.arp, arpMidi, time, dur, 0.42, "square");
@@ -1366,17 +1853,18 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
 
-    // 5. LEAD MELODY (obeys selected instrument — Sawtooth Lead, Grand Piano, Harp, Electric Piano, Strings, Pad, Bass!)
+    // 5. LEAD MELODY (polyphonic, obeys octave/detune + selected instrument!)
     if (isTrackAudible("lead", bar) && Array.isArray(state.leadPhrase)) {
       for (const note of state.leadPhrase) {
         if (note.bar === bar && note.step === step) {
           const dur = stepDur * (note.dur || 4) * 0.90;
           const vel = note.vel ?? 0.74;
+          const midi = pitchForTrack("lead", note.midi);
           if (isRetro) {
-            playChipVoice(strips.lead, note.midi, time, dur, vel * 0.62, "square");
+            playChipVoice(strips.lead, midi, time, dur, vel * 0.62, "square");
           } else {
             const inst = state.tracks.lead.instrument || "lead_saw";
-            playInstrumentVoice(strips.lead, inst, note.midi, time, dur, vel, "lead");
+            playInstrumentVoice(strips.lead, inst, midi, time, dur, vel, "lead");
           }
           leadHit = true;
           trackPeaks.lead = Math.max(trackPeaks.lead, 0.84);
@@ -1384,7 +1872,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
 
-    // 6. CUSTOM USER / AI ADDED MELODIC TRACKS (Piano Roll tracks — obey selected instrument!)
+    // 6. CUSTOM USER / AI ADDED MELODIC TRACKS (polyphonic, obeys octave/detune + selected instrument!)
     for (const ct of state.customTracks || []) {
       if (!isTrackAudible(ct.id, bar) || !Array.isArray(ct.notes) || !ct.notes.length) continue;
       const st = strips[ct.id];
@@ -1394,10 +1882,11 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         if (note.bar === bar && note.step === step) {
           const dur = stepDur * (note.dur || 4) * 0.90;
           const vel = note.vel ?? 0.74;
+          const midi = pitchForTrack(ct.id, note.midi);
           if (isRetro) {
-            playChipVoice(st, note.midi, time, dur, vel * 0.58, "square");
+            playChipVoice(st, midi, time, dur, vel * 0.58, "square");
           } else {
-            playInstrumentVoice(st, inst, note.midi, time, dur, vel, "lead");
+            playInstrumentVoice(st, inst, midi, time, dur, vel, "lead");
           }
           trackPeaks[ct.id] = Math.max(trackPeaks[ct.id] || 0, 0.82);
         }
@@ -1421,12 +1910,25 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const stepDur = 60 / clamp(state.bpm, 65, 160) / 4;
     const totalSteps = (state.bars || 8) * 16;
 
+    // Optional Loop Section bounds!
+    let loopStart = 0;
+    let loopEnd = totalSteps;
+    if (loopSection !== null && state.sections?.[loopSection]) {
+      const sec = state.sections[loopSection];
+      loopStart = sec.startBar * 16;
+      loopEnd = Math.min(totalSteps, (sec.startBar + sec.bars) * 16);
+      if (currentStep128 < loopStart || currentStep128 >= loopEnd) {
+        currentStep128 = loopStart;
+      }
+    }
+
     while (nextNoteTime < ctx.currentTime + lookaheadSec) {
       const isOdd = (currentStep128 % 2) === 1;
       const swingOffset = isOdd ? stepDur * clamp(state.swing || 0, 0, 0.3) * 0.65 : 0;
       scheduleStep(currentStep128, nextNoteTime + swingOffset);
       nextNoteTime += stepDur;
-      currentStep128 = (currentStep128 + 1) % totalSteps;
+      currentStep128++;
+      if (currentStep128 >= loopEnd) currentStep128 = loopStart;
     }
   }
 
@@ -1511,11 +2013,31 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const valid = [...TRACK_META.map((t) => t.id), ...(state.customTracks || []).map((t) => t.id)];
       throw new Error(`Unknown track "${trackId}". Valid: ${valid.join(", ")}`);
     }
+    if (patch.instrument !== undefined || patch.filterType !== undefined || patch.mute !== undefined || patch.solo !== undefined) {
+      pushUndo();
+    } else {
+      isUserDirty = true;
+      scheduleAutosave();
+    }
     if (typeof patch.volume === "number" && Number.isFinite(patch.volume)) tr.volume = clamp(patch.volume, 0, 1.2);
     if (typeof patch.mute === "boolean") tr.mute = patch.mute;
     if (typeof patch.solo === "boolean") tr.solo = patch.solo;
     if (typeof patch.pan === "number" && Number.isFinite(patch.pan)) tr.pan = clamp(patch.pan, -1, 1);
-    if (typeof patch.cutoffHz === "number" && Number.isFinite(patch.cutoffHz)) tr.cutoffHz = clamp(patch.cutoffHz, 180, 18000);
+    if (typeof patch.cutoffHz === "number" && Number.isFinite(patch.cutoffHz)) tr.cutoffHz = clamp(patch.cutoffHz, 120, 18000);
+    if (typeof patch.filterType === "string" && ["lowpass", "highpass", "bandpass", "notch"].includes(patch.filterType)) tr.filterType = patch.filterType;
+    if (typeof patch.filterQ === "number" && Number.isFinite(patch.filterQ)) tr.filterQ = clamp(patch.filterQ, 0.5, 12);
+    if (typeof patch.drive === "number" && Number.isFinite(patch.drive)) tr.drive = clamp(patch.drive, 0, 1);
+    if (typeof patch.eqLowDb === "number" && Number.isFinite(patch.eqLowDb)) tr.eqLowDb = clamp(patch.eqLowDb, -12, 12);
+    if (typeof patch.eqHighDb === "number" && Number.isFinite(patch.eqHighDb)) tr.eqHighDb = clamp(patch.eqHighDb, -12, 12);
+    if (typeof patch.sidechain === "number" && Number.isFinite(patch.sidechain)) tr.sidechain = clamp(patch.sidechain, 0, 1);
+    if (typeof patch.octave === "number" && Number.isFinite(patch.octave)) tr.octave = clamp(Math.round(patch.octave), -2, 2);
+    if (typeof patch.detuneCents === "number" && Number.isFinite(patch.detuneCents)) tr.detuneCents = clamp(patch.detuneCents, -50, 50);
+    if (patch.attackMs === null || (typeof patch.attackMs === "number" && Number.isFinite(patch.attackMs))) {
+      tr.attackMs = patch.attackMs === null ? null : clamp(patch.attackMs, 2, 1200);
+    }
+    if (patch.releaseMs === null || (typeof patch.releaseMs === "number" && Number.isFinite(patch.releaseMs))) {
+      tr.releaseMs = patch.releaseMs === null ? null : clamp(patch.releaseMs, 30, 2500);
+    }
     if (typeof patch.reverb === "number" && Number.isFinite(patch.reverb)) tr.reverb = clamp(patch.reverb, 0, 1);
     if (typeof patch.delay === "number" && Number.isFinite(patch.delay)) tr.delay = clamp(patch.delay, 0, 1);
     if (typeof patch.instrument === "string") {
@@ -1556,9 +2078,15 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (typeof patch.chorus === "number" && Number.isFinite(patch.chorus)) state.fx.chorus = clamp(patch.chorus, 0, 1);
     if (typeof patch.tapeWarmth === "number" && Number.isFinite(patch.tapeWarmth)) state.fx.tapeWarmth = clamp(patch.tapeWarmth, 0, 1);
     if (typeof patch.delayMix === "number" && Number.isFinite(patch.delayMix)) state.fx.delayMix = clamp(patch.delayMix, 0, 1);
+    if (typeof patch.delayFeedback === "number" && Number.isFinite(patch.delayFeedback)) state.fx.delayFeedback = clamp(patch.delayFeedback, 0.08, 0.78);
+    if (typeof patch.delayDiv === "string" && ["1/8", "3/16", "1/4", "1/2"].includes(patch.delayDiv)) state.fx.delayDiv = patch.delayDiv;
     if (typeof patch.reverbMix === "number" && Number.isFinite(patch.reverbMix)) state.fx.reverbMix = clamp(patch.reverbMix, 0, 1);
-    if (typeof patch.masterCutoffHz === "number" && Number.isFinite(patch.masterCutoffHz)) state.fx.masterCutoffHz = clamp(patch.masterCutoffHz, 500, 18000);
+    if (typeof patch.masterCutoffHz === "number" && Number.isFinite(patch.masterCutoffHz)) state.fx.masterCutoffHz = clamp(patch.masterCutoffHz, 180, 18000);
+    if (typeof patch.lofi === "number" && Number.isFinite(patch.lofi)) state.fx.lofi = clamp(patch.lofi, 0, 1);
+    if (typeof patch.sidechainAmount === "number" && Number.isFinite(patch.sidechainAmount)) state.fx.sidechainAmount = clamp(patch.sidechainAmount, 0, 1);
     if (typeof patch.mode === "string" && (patch.mode === "analog" || patch.mode === "retro")) mode = patch.mode;
+    isUserDirty = true;
+    scheduleAutosave();
     applyAllAudioParams(false);
     notify();
     return { bpm: state.bpm, swing: state.swing, mode, fx: { ...state.fx } };
@@ -1572,6 +2100,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   }
 
   function remixPattern(patch = {}) {
+    pushUndo();
+    if (patch.section !== undefined && patch.section !== null) {
+      return setSectionPattern(patch.section, patch);
+    }
     if (typeof patch.mood === "string" && CHORD_MOODS[patch.mood]) {
       const mChords = CHORD_MOODS[patch.mood];
       state.chords = Array.from({ length: state.bars }, (_, i) => mChords[i % mChords.length]);
@@ -1600,7 +2132,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       });
     }
     if (patch.drums && typeof patch.drums === "object") {
-      for (const k of ["kick", "snare", "hat", "tom"]) {
+      for (const k of DRUM_ROW_KEYS) {
         if (typeof patch.drums[k] === "string" && patch.drums[k].length === 16) state.drums[k] = patch.drums[k];
       }
     }
@@ -1685,17 +2217,16 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const label = (typeof name === "string" && name.trim()) ? name.trim().slice(0, 18) : slot.name;
     const parsedNotes = normalizeLeadNotes(notes, 0, state.bars);
 
+    pushUndo();
     state.customTracks.push({ id, name: label, color: slot.color, instrument: inst, notes: parsedNotes });
-    state.tracks[id] = {
+    state.tracks[id] = normalizeTrackProps(id, {
       volume: 0.72,
-      mute: false,
-      solo: false,
       pan: state.customTracks.length % 2 === 1 ? 0.16 : -0.16,
-      cutoffHz: 3200,
+      cutoffHz: 4800,
       reverb: 0.45,
       delay: 0.36,
       instrument: inst,
-    };
+    });
     state.clips[id] = new Array(state.bars).fill(true);
     trackPeaks[id] = 0;
     if (ctx) {
@@ -1710,6 +2241,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function removeTrack(trackId) {
     const idx = (state.customTracks || []).findIndex((t) => t.id === trackId);
     if (idx < 0) return false;
+    pushUndo();
     state.customTracks.splice(idx, 1);
     delete state.tracks[trackId];
     delete state.clips[trackId];
@@ -1722,19 +2254,20 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return true;
   }
 
-  function toggleCustomNote(trackId, barIdx, stepIdx, midi, dur = 4) {
+  function toggleCustomNote(trackId, barIdx, stepIdx, midi, dur = 4, vel = 0.76) {
     const ct = (state.customTracks || []).find((t) => t.id === trackId);
-    if (!ct) return toggleLeadNote(barIdx, stepIdx, midi, dur);
+    if (!ct) return toggleLeadNote(barIdx, stepIdx, midi, dur, vel);
+    pushUndo();
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     const s = clamp(Math.round(stepIdx), 0, 15);
-    const m = clamp(Math.round(midi), 48, 96);
+    const m = clamp(Math.round(midi), 36, 96);
     const existIdx = ct.notes.findIndex((n) => n.bar === b && n.step === s && n.midi === m);
     if (existIdx >= 0) {
       ct.notes.splice(existIdx, 1);
     } else {
-      ct.notes = ct.notes.filter((n) => !(n.bar === b && n.step === s));
-      ct.notes.push({ bar: b, step: s, midi: m, dur, vel: 0.76 });
-      ct.notes.sort((a, c) => (a.bar - c.bar) || (a.step - c.step));
+      // Polyphonic! Keep other pitches on the same step so chords & harmonies work!
+      ct.notes.push({ bar: b, step: s, midi: m, dur: clamp(Math.round(dur), 1, 16), vel: clamp(vel, 0.15, 1.0) });
+      ct.notes.sort((a, c) => (a.bar - c.bar) || (a.step - c.step) || (a.midi - c.midi));
       playPreviewNote(m, trackId, 0.70);
     }
     notify();
@@ -1744,20 +2277,31 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function clearCustomBar(trackId, barIdx) {
     const ct = (state.customTracks || []).find((t) => t.id === trackId);
     if (!ct) return clearLeadBar(barIdx);
+    pushUndo();
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     ct.notes = ct.notes.filter((n) => n.bar !== b);
     notify();
   }
 
   function newSong({ bars = 8, bpm = 100 } = {}) {
+    pushUndo();
     const b = clamp(Math.round(bars), 4, MAX_BARS);
-    // Cleanly stop, rewind to Bar 1, and remove any old custom tracks
     stop(true);
-    for (const ct of [...(state.customTracks || [])]) removeTrack(ct.id);
+    loopSection = null;
+    for (const ct of [...(state.customTracks || [])]) {
+      const idx = state.customTracks.findIndex((t) => t.id === ct.id);
+      if (idx >= 0) state.customTracks.splice(idx, 1);
+      delete state.tracks[ct.id];
+      delete state.clips[ct.id];
+      delete trackPeaks[ct.id];
+      if (strips[ct.id]) { try { strips[ct.id].fader.disconnect(); } catch {} delete strips[ct.id]; }
+    }
+    state.automations = [];
+    state.transitions = [];
     const emptyClips = {
       drums: new Array(b).fill(true),
       bass:  new Array(b).fill(true),
-      pads:  new Array(b).fill(false), // Pads off by default on a blank canvas; click clip or pick chord to enable!
+      pads:  new Array(b).fill(false),
       arp:   new Array(b).fill(true),
       lead:  new Array(b).fill(true),
     };
@@ -1766,12 +2310,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       bars: b,
       sectionSplitBar: 0,
       chords: new Array(b).fill("Dm7"),
-      drums: {
-        kick:  "................",
-        snare: "................",
-        hat:   "................",
-        tom:   "................",
-      },
+      drums: normalizeDrums({}),
       bassSteps: new Array(16).fill(-1),
       arpStyle: "off",
       arpDiv: 2,
@@ -1779,6 +2318,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       leadPhrase: [],
       clearLead: true,
       clips: emptyClips,
+      automations: [],
+      transitions: [],
+      _skipUndo: true,
     });
   }
 
@@ -1837,6 +2379,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
   // Compose a brand-new 4..64-bar track from scratch in one atomic call!
   function composeSong(spec = {}) {
+    if (!spec._skipUndo) pushUndo();
     const newBars = clamp(Math.round(spec.bars ?? (Array.isArray(spec.chords) ? spec.chords.length : 8)), 4, MAX_BARS);
     state.bars = newBars;
     state.sectionSplitBar = typeof spec.sectionSplitBar === "number"
@@ -1876,9 +2419,15 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
 
     if (spec.drums && typeof spec.drums === "object") {
-      for (const k of ["kick", "snare", "hat", "tom"]) {
+      for (const k of DRUM_ROW_KEYS) {
         if (typeof spec.drums[k] === "string" && spec.drums[k].length === 16) state.drums[k] = spec.drums[k];
       }
+    }
+    if (Array.isArray(spec.automations)) {
+      state.automations = spec.automations.map((a) => ({ ...a }));
+    }
+    if (Array.isArray(spec.transitions)) {
+      state.transitions = spec.transitions.map((t) => ({ ...t }));
     }
     if (Array.isArray(spec.bassSteps) && spec.bassSteps.length >= 4) {
       state.bassSteps = Array.from({ length: 16 }, (_, i) => {
@@ -1913,10 +2462,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
     if (ctx) loadActiveSamples();
     if (spec.fx && typeof spec.fx === "object") {
-      for (const k of ["gatedReverb", "chorus", "tapeWarmth", "delayMix", "reverbMix", "masterCutoffHz"]) {
+      for (const k of ["gatedReverb", "chorus", "tapeWarmth", "delayMix", "delayFeedback", "reverbMix", "masterCutoffHz", "lofi", "sidechainAmount"]) {
         if (typeof spec.fx[k] === "number" && Number.isFinite(spec.fx[k])) {
-          state.fx[k] = k === "masterCutoffHz" ? clamp(spec.fx[k], 500, 18000) : clamp(spec.fx[k], 0, 1);
+          state.fx[k] = k === "masterCutoffHz" ? clamp(spec.fx[k], 180, 18000) : clamp(spec.fx[k], 0, 1);
         }
+      }
+      if (typeof spec.fx.delayDiv === "string" && ["1/8", "3/16", "1/4", "1/2"].includes(spec.fx.delayDiv)) {
+        state.fx.delayDiv = spec.fx.delayDiv;
       }
     }
 
@@ -2033,12 +2585,47 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     state.chords = nextChords;
     parsedChords = state.chords.map((c) => parseChordSymbol(c));
 
-    // Update section markers
+    // Update section markers (with optional per-section drums/bassSteps/arp overrides!)
+    pushUndo();
     const keepSections = state.sections.filter((s) => s.startBar < baseLen);
     const secName = (typeof spec.name === "string" && spec.name.trim())
       ? spec.name.trim().slice(0, 14)
       : (SECTION_LETTERS[keepSections.length] || `P${keepSections.length + 1}`);
-    keepSections.push({ name: secName, startBar: baseLen, bars: addLen });
+    const newSec = { name: secName, startBar: baseLen, bars: addLen };
+    if (spec.drums && typeof spec.drums === "object") {
+      newSec.drums = normalizeDrums({ ...state.drums, ...spec.drums });
+    } else if (typeof spec.drumIntensity === "string") {
+      const base = normalizeDrums(state.drums);
+      if (spec.drumIntensity === "minimal") {
+        base.kick = "x.......x......."; base.snare = "........x......."; base.hat = "..o...o...o...o."; base.clap = "................";
+      } else if (spec.drumIntensity === "standard") {
+        base.kick = "x...x...x...x..."; base.snare = "....x.......x..."; base.hat = "x.o.x.o.x.o.x.O.";
+      } else if (spec.drumIntensity === "driving") {
+        base.kick = "x...x...x..xx..."; base.snare = "....x.......x..."; base.hat = "x.oxx.Oxx.oxx.Ox"; base.clap = "....o.......x...";
+      }
+      newSec.drums = base;
+    }
+    if (Array.isArray(spec.bassSteps) && spec.bassSteps.length >= 4) {
+      newSec.bassSteps = Array.from({ length: 16 }, (_, i) => {
+        const v = spec.bassSteps[i % spec.bassSteps.length];
+        return (typeof v === "number" && v >= 0) ? clamp(Math.round(v), 0, 24) : -1;
+      });
+    }
+    if (typeof spec.arpStyle === "string" && ARP_STYLES[spec.arpStyle]) {
+      newSec.arpStyle = spec.arpStyle;
+      newSec.arpDiv = ARP_STYLES[spec.arpStyle].div;
+      newSec.arpPattern = [...ARP_STYLES[spec.arpStyle].pattern];
+    }
+    if (Array.isArray(spec.arpPattern) && spec.arpPattern.length >= 4) {
+      newSec.arpPattern = spec.arpPattern.slice(0, 16).map((v) => (v < 0 ? -1 : clamp(Math.round(v), 0, 4)));
+      if (typeof spec.arpDiv === "number") newSec.arpDiv = clamp(Math.round(spec.arpDiv), 1, 4);
+    }
+    if (typeof spec.transition === "string" && ["riser", "impact", "downlifter", "snare_roll", "reverse_crash", "tape_stop"].includes(spec.transition)) {
+      if (!Array.isArray(state.transitions)) state.transitions = [];
+      state.transitions = state.transitions.filter((t) => !(t.bar === baseLen && t.type === spec.transition));
+      state.transitions.push({ bar: baseLen, type: spec.transition, durationBars: spec.transition === "riser" ? 2 : 1, intensity: 0.80 });
+    }
+    keepSections.push(newSec);
     const afterSections = state.sections.filter((s) => s.startBar >= endBar && s.startBar < finalBars);
     state.sections = [...keepSections, ...afterSections];
     state.sectionSplitBar = state.sections[1]?.startBar || 0;
@@ -2161,98 +2748,490 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   // --- Direct DAW Live-Editing Methods ---
   function toggleClip(trackId, barIdx) {
     if (!state.clips[trackId]) return false;
+    pushUndo();
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     state.clips[trackId][b] = !state.clips[trackId][b];
     notify();
     return state.clips[trackId][b];
   }
 
-  function toggleDrumStep(row, stepIdx) {
-    if (!["kick", "snare", "hat", "tom"].includes(row)) return;
-    const i = clamp(Math.round(stepIdx), 0, 15);
-    const cur = (state.drums[row] || "................").padEnd(16, ".");
-    const ch = cur[i] === "x" ? "." : "x";
-    state.drums[row] = cur.slice(0, i) + ch + cur.slice(i + 1);
-    if (ch === "x" && !playing) {
-      ensureContext();
-      const now = ctx.currentTime + 0.005;
-      if (row === "kick") triggerKick(now, 0.85);
-      else if (row === "snare") triggerSnare(now, 0.82);
-      else if (row === "hat") triggerHat(now, 0.30, false);
-      else triggerTom(now, 165, 0.72);
+  function resolveSectionRef(secRef) {
+    const secs = state.sections || buildDefaultSections(state.bars, state.sectionSplitBar);
+    if (typeof secRef === "number" && Number.isFinite(secRef)) {
+      return secs[clamp(Math.round(secRef), 0, secs.length - 1)] || secs[0];
     }
-    notify();
-    return state.drums[row];
+    if (typeof secRef === "string") {
+      const q = secRef.trim().toLowerCase();
+      const found = secs.find((s) => s.name.toLowerCase() === q || `part ${s.name}`.toLowerCase() === q);
+      if (found) return found;
+    }
+    return secs[0];
   }
 
-  function setBassStep(stepIdx, semitoneOffset) {
+  function setSectionPattern(secRef, patch = {}) {
+    pushUndo();
+    const sec = resolveSectionRef(secRef);
+    if (!sec) return null;
+    if (patch.resetToGlobal === true) {
+      delete sec.drums;
+      delete sec.bassSteps;
+      delete sec.arpPattern;
+      delete sec.arpDiv;
+      delete sec.arpStyle;
+      notify();
+      return { section: sec.name, reset: true };
+    }
+    if (patch.copyFromSection !== undefined) {
+      const src = resolveSectionRef(patch.copyFromSection);
+      if (src) {
+        sec.drums = normalizeDrums(src.drums || state.drums);
+        sec.bassSteps = [...(src.bassSteps || state.bassSteps)];
+        sec.arpPattern = [...(src.arpPattern || state.arpPattern)];
+        sec.arpDiv = src.arpDiv || state.arpDiv || 2;
+        sec.arpStyle = src.arpStyle || state.arpStyle;
+      }
+    }
+    if (patch.drums && typeof patch.drums === "object") {
+      const base = normalizeDrums(sec.drums || state.drums);
+      for (const k of DRUM_ROW_KEYS) {
+        if (typeof patch.drums[k] === "string" && patch.drums[k].length === 16) base[k] = patch.drums[k];
+      }
+      sec.drums = base;
+    }
+    if (typeof patch.drumIntensity === "string") {
+      const base = normalizeDrums(sec.drums || state.drums);
+      if (patch.drumIntensity === "minimal") {
+        base.kick = "x.......x......."; base.snare = "........x......."; base.hat = "..o...o...o...o."; base.clap = "................";
+      } else if (patch.drumIntensity === "standard") {
+        base.kick = "x...x...x...x..."; base.snare = "....x.......x..."; base.hat = "x.o.x.o.x.o.x.O.";
+      } else if (patch.drumIntensity === "driving") {
+        base.kick = "x...x...x..xx..."; base.snare = "....x.......x..."; base.hat = "x.oxx.Oxx.oxx.Ox"; base.clap = "....o.......x...";
+      }
+      sec.drums = base;
+    }
+    if (Array.isArray(patch.bassSteps) && patch.bassSteps.length >= 4) {
+      sec.bassSteps = Array.from({ length: 16 }, (_, i) => {
+        const v = patch.bassSteps[i % patch.bassSteps.length];
+        return (typeof v === "number" && v >= 0) ? clamp(Math.round(v), 0, 24) : -1;
+      });
+    }
+    if (typeof patch.arpStyle === "string" && ARP_STYLES[patch.arpStyle]) {
+      sec.arpStyle = patch.arpStyle;
+      sec.arpDiv = ARP_STYLES[patch.arpStyle].div;
+      sec.arpPattern = [...ARP_STYLES[patch.arpStyle].pattern];
+    }
+    if (Array.isArray(patch.arpPattern) && patch.arpPattern.length >= 4) {
+      sec.arpPattern = patch.arpPattern.slice(0, 16).map((v) => (v < 0 ? -1 : clamp(Math.round(v), 0, 4)));
+      if (typeof patch.arpDiv === "number") sec.arpDiv = clamp(Math.round(patch.arpDiv), 1, 4);
+    }
+    if (Array.isArray(patch.chords) && patch.chords.length >= 1) {
+      for (let i = 0; i < sec.bars; i++) {
+        state.chords[sec.startBar + i] = String(patch.chords[i % patch.chords.length]).trim();
+      }
+      parsedChords = state.chords.map((c) => parseChordSymbol(c));
+    }
+    notify();
+    return {
+      section: sec.name,
+      startBar: sec.startBar,
+      bars: sec.bars,
+      hasCustomDrums: !!sec.drums,
+      hasCustomBass: !!sec.bassSteps,
+      hasCustomArp: !!sec.arpPattern,
+    };
+  }
+
+  function toggleDrumStep(row, stepIdx, barIdx = null, cycleVelocity = true) {
+    if (!DRUM_ROW_KEYS.includes(row)) return;
+    pushUndo();
     const i = clamp(Math.round(stepIdx), 0, 15);
-    if (!Array.isArray(state.bassSteps) || state.bassSteps.length < 16) {
-      state.bassSteps = new Array(16).fill(-1);
+    let targetDrums = state.drums;
+    if (typeof barIdx === "number" && (state.sections?.length || 0) > 1) {
+      const sec = getSectionForBar(barIdx);
+      if (sec) {
+        if (!sec.drums) sec.drums = normalizeDrums(state.drums);
+        targetDrums = sec.drums;
+      }
+    }
+    const cur = (targetDrums[row] || "................").padEnd(16, ".");
+    const prev = cur[i];
+    let ch = "x";
+    if (cycleVelocity) {
+      if (row === "hat") ch = prev === "." ? "x" : prev === "x" ? "O" : prev === "O" ? "o" : ".";
+      else ch = prev === "." ? "x" : prev === "x" ? "o" : ".";
+    } else {
+      ch = prev === "." ? "x" : ".";
+    }
+    targetDrums[row] = cur.slice(0, i) + ch + cur.slice(i + 1);
+    const vel = drumStepVel(ch);
+    if (vel > 0 && !playing) {
+      ensureContext();
+      const now = ctx.currentTime + 0.005;
+      if (row === "kick") triggerKick(now, 0.85 * vel);
+      else if (row === "snare") triggerSnare(now, 0.82 * vel);
+      else if (row === "clap") triggerClap(now, 0.78 * vel);
+      else if (row === "hat") triggerHat(now, 0.34 * vel, ch === "O");
+      else if (row === "crash") triggerCrash(now, 0.68 * vel);
+      else triggerTom(now, 165, 0.72 * vel);
+    }
+    notify();
+    return targetDrums[row];
+  }
+
+  function setBassStep(stepIdx, semitoneOffset, barIdx = null) {
+    pushUndo();
+    const i = clamp(Math.round(stepIdx), 0, 15);
+    let targetBass = state.bassSteps;
+    if (typeof barIdx === "number" && (state.sections?.length || 0) > 1) {
+      const sec = getSectionForBar(barIdx);
+      if (sec) {
+        if (!Array.isArray(sec.bassSteps)) sec.bassSteps = [...state.bassSteps];
+        targetBass = sec.bassSteps;
+      }
+    }
+    if (!Array.isArray(targetBass) || targetBass.length < 16) {
+      targetBass = new Array(16).fill(-1);
+      if (typeof barIdx === "number" && (state.sections?.length || 0) > 1) {
+        const sec = getSectionForBar(barIdx);
+        if (sec) sec.bassSteps = targetBass;
+      } else {
+        state.bassSteps = targetBass;
+      }
     }
     if (semitoneOffset === undefined) {
       const cycle = [-1, 0, 7, 12];
-      const cur = state.bassSteps[i];
-      state.bassSteps[i] = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+      const cur = targetBass[i];
+      targetBass[i] = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
     } else {
-      state.bassSteps[i] = semitoneOffset < 0 ? -1 : clamp(Math.round(semitoneOffset), 0, 24);
+      targetBass[i] = semitoneOffset < 0 ? -1 : clamp(Math.round(semitoneOffset), 0, 24);
     }
-    if (state.bassSteps[i] >= 0 && !playing) {
-      const ch = parsedChords[0] || parseChordSymbol("Dm7");
-      playPreviewNote(ch.bass + state.bassSteps[i], "bass", 0.65);
+    if (targetBass[i] >= 0 && !playing) {
+      const ch = parsedChords[typeof barIdx === "number" ? clamp(barIdx, 0, parsedChords.length - 1) : 0] || parseChordSymbol("Dm7");
+      playPreviewNote(ch.bass + targetBass[i], "bass", 0.65);
     }
     notify();
-    return [...state.bassSteps];
+    return [...targetBass];
   }
 
-  function setArpStep(stepIdx, degree) {
-    const len = state.arpPattern?.length || 8;
+  function setArpStep(stepIdx, degree, barIdx = null) {
+    pushUndo();
+    let targetArp = state.arpPattern;
+    if (typeof barIdx === "number" && (state.sections?.length || 0) > 1) {
+      const sec = getSectionForBar(barIdx);
+      if (sec) {
+        if (!Array.isArray(sec.arpPattern)) {
+          sec.arpPattern = [...state.arpPattern];
+          sec.arpDiv = state.arpDiv || 2;
+        }
+        targetArp = sec.arpPattern;
+      }
+    }
+    const len = targetArp?.length || 8;
     const i = clamp(Math.round(stepIdx), 0, len - 1);
     if (degree === undefined) {
       const cycle = [-1, 0, 1, 2, 3, 4];
-      const cur = state.arpPattern[i] ?? -1;
-      state.arpPattern[i] = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+      const cur = targetArp[i] ?? -1;
+      targetArp[i] = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
     } else {
-      state.arpPattern[i] = degree < 0 ? -1 : clamp(Math.round(degree), 0, 4);
+      targetArp[i] = degree < 0 ? -1 : clamp(Math.round(degree), 0, 4);
     }
-    if (state.arpPattern[i] >= 0 && !playing) {
-      const ch = parsedChords[0] || parseChordSymbol("Dm7");
-      playPreviewNote(ch.arp[state.arpPattern[i] % ch.arp.length], "arp", 0.62);
+    if (targetArp[i] >= 0 && !playing) {
+      const ch = parsedChords[typeof barIdx === "number" ? clamp(barIdx, 0, parsedChords.length - 1) : 0] || parseChordSymbol("Dm7");
+      playPreviewNote(ch.arp[targetArp[i] % ch.arp.length], "arp", 0.62);
     }
     notify();
-    return [...state.arpPattern];
+    return [...targetArp];
   }
 
-  function toggleLeadNote(barIdx, stepIdx, midi, dur = 4) {
+  function toggleLeadNote(barIdx, stepIdx, midi, dur = 4, vel = 0.76) {
+    pushUndo();
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     const s = clamp(Math.round(stepIdx), 0, 15);
-    const m = clamp(Math.round(midi), 48, 96);
+    const m = clamp(Math.round(midi), 36, 96);
     const existIdx = state.leadPhrase.findIndex((n) => n.bar === b && n.step === s && n.midi === m);
     if (existIdx >= 0) {
       state.leadPhrase.splice(existIdx, 1);
     } else {
-      state.leadPhrase = state.leadPhrase.filter((n) => !(n.bar === b && n.step === s));
-      state.leadPhrase.push({ bar: b, step: s, midi: m, dur, vel: 0.74 });
-      state.leadPhrase.sort((a, c) => (a.bar - c.bar) || (a.step - c.step));
-      playPreviewNote(m, "lead", 0.66);
+      // Polyphonic! Allow stacking multiple pitches on the same step for chords & harmonies!
+      state.leadPhrase.push({ bar: b, step: s, midi: m, dur: clamp(Math.round(dur), 1, 16), vel: clamp(vel, 0.15, 1.0) });
+      state.leadPhrase.sort((a, c) => (a.bar - c.bar) || (a.step - c.step) || (a.midi - c.midi));
+      playPreviewNote(m, "lead", 0.68);
     }
     notify();
     return state.leadPhrase;
   }
 
   function clearLeadBar(barIdx) {
+    pushUndo();
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     state.leadPhrase = state.leadPhrase.filter((n) => n.bar !== b);
     notify();
   }
 
   function setBarChord(barIdx, chordSymbol) {
+    pushUndo();
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     state.chords[b] = String(chordSymbol || "Dm7").trim();
     if (state.clips.pads) state.clips.pads[b] = true;
     parsedChords = state.chords.map((c) => parseChordSymbol(c));
     notify();
     return [...state.chords];
+  }
+
+  // --- Automation, Transitions, Copy/Duplicate, Live Recording, Loop, Undo/Redo, Save/Load ---
+  function setAutomation({ mode: editMode = "add", target, startBar = 0, endBar, from, to, curve = "smooth", automations } = {}) {
+    pushUndo();
+    if (!Array.isArray(state.automations)) state.automations = [];
+    if (editMode === "clear") {
+      state.automations = target ? state.automations.filter((a) => a.target !== target) : [];
+      applyAllAudioParams(false);
+      notify();
+      return [...state.automations];
+    }
+    const norm = (raw) => ({
+      target: String(raw.target || "master.cutoffHz"),
+      startBar: clamp(Number(raw.startBar ?? 0), 0, state.bars),
+      endBar: clamp(Number(raw.endBar ?? Math.min(state.bars, (raw.startBar ?? 0) + 4)), 0.25, state.bars),
+      from: Number(raw.from ?? 600),
+      to: Number(raw.to ?? 14500),
+      curve: ["linear", "exp", "smooth"].includes(raw.curve) ? raw.curve : "smooth",
+    });
+    if (editMode === "replace" && Array.isArray(automations)) {
+      state.automations = automations.map(norm);
+    } else if (target) {
+      const entry = norm({ target, startBar, endBar: endBar ?? Math.min(state.bars, startBar + 4), from, to, curve });
+      if (editMode === "replace") {
+        state.automations = state.automations.filter((a) => a.target !== entry.target);
+      }
+      state.automations.push(entry);
+    }
+    notify();
+    return [...state.automations];
+  }
+
+  function setTransition({ mode: editMode = "add", bar = 8, type = "riser", durationBars, intensity = 0.80, transitions } = {}) {
+    pushUndo();
+    if (!Array.isArray(state.transitions)) state.transitions = [];
+    const VALID = new Set(["riser", "impact", "downlifter", "snare_roll", "reverse_crash", "tape_stop"]);
+    if (editMode === "clear") {
+      state.transitions = typeof bar === "number" && !Number.isNaN(bar) && arguments[0]?.bar !== undefined
+        ? state.transitions.filter((t) => t.bar !== clamp(Math.round(bar), 0, state.bars - 1))
+        : [];
+      notify();
+      return [...state.transitions];
+    }
+    const norm = (raw) => ({
+      bar: clamp(Math.round(raw.bar ?? 8), 0, state.bars - 1),
+      type: VALID.has(raw.type) ? raw.type : "riser",
+      durationBars: clamp(Number(raw.durationBars ?? (raw.type === "riser" ? 2 : 1)), 0.5, 4),
+      intensity: clamp(Number(raw.intensity ?? 0.80), 0.2, 1.0),
+    });
+    if (editMode === "replace" && Array.isArray(transitions)) {
+      state.transitions = transitions.map(norm);
+    } else {
+      const entry = norm({ bar, type, durationBars, intensity });
+      state.transitions = state.transitions.filter((t) => !(t.bar === entry.bar && t.type === entry.type));
+      state.transitions.push(entry);
+      state.transitions.sort((a, b) => a.bar - b.bar);
+    }
+    notify();
+    return [...state.transitions];
+  }
+
+  function copyBar(trackId, fromBar, toBar) {
+    pushUndo();
+    const src = clamp(Math.round(fromBar), 0, state.bars - 1);
+    const dst = clamp(Math.round(toBar), 0, state.bars - 1);
+    if (src === dst) return false;
+    if (trackId === "pads") {
+      state.chords[dst] = state.chords[src];
+      parsedChords = state.chords.map((c) => parseChordSymbol(c));
+    } else if (trackId === "lead") {
+      const notes = state.leadPhrase.filter((n) => n.bar === src).map((n) => ({ ...n, bar: dst }));
+      state.leadPhrase = [...state.leadPhrase.filter((n) => n.bar !== dst), ...notes].sort((a, b) => (a.bar - b.bar) || (a.step - b.step));
+    } else {
+      const ct = (state.customTracks || []).find((t) => t.id === trackId);
+      if (ct) {
+        const notes = ct.notes.filter((n) => n.bar === src).map((n) => ({ ...n, bar: dst }));
+        ct.notes = [...ct.notes.filter((n) => n.bar !== dst), ...notes].sort((a, b) => (a.bar - b.bar) || (a.step - b.step));
+      }
+    }
+    if (state.clips[trackId]) state.clips[trackId][dst] = state.clips[trackId][src];
+    notify();
+    return true;
+  }
+
+  function duplicateSection(secRef) {
+    const src = resolveSectionRef(secRef);
+    if (!src) throw new Error("Section not found.");
+    if (state.bars + src.bars > MAX_BARS) throw new Error(`Cannot exceed ${MAX_BARS} bars.`);
+    pushUndo();
+    const prevBars = state.bars;
+    const len = src.bars;
+    const nextName = SECTION_LETTERS[state.sections.length] || `P${state.sections.length + 1}`;
+    const newSec = {
+      name: nextName,
+      startBar: prevBars,
+      bars: len,
+      ...(src.drums ? { drums: normalizeDrums(src.drums) } : {}),
+      ...(src.bassSteps ? { bassSteps: [...src.bassSteps] } : {}),
+      ...(src.arpPattern ? { arpPattern: [...src.arpPattern], arpDiv: src.arpDiv || state.arpDiv || 2, arpStyle: src.arpStyle || state.arpStyle } : {}),
+    };
+    state.bars = prevBars + len;
+    state.chords = [...state.chords, ...state.chords.slice(src.startBar, src.startBar + len)];
+    parsedChords = state.chords.map((c) => parseChordSymbol(c));
+    state.sections.push(newSec);
+    state.sectionSplitBar = state.sections[1]?.startBar || 0;
+    for (const id of Object.keys(state.clips)) {
+      const slice = (state.clips[id] || []).slice(src.startBar, src.startBar + len);
+      while (slice.length < len) slice.push(true);
+      state.clips[id] = [...(state.clips[id] || []), ...slice];
+    }
+    const leadCopy = state.leadPhrase
+      .filter((n) => n.bar >= src.startBar && n.bar < src.startBar + len)
+      .map((n) => ({ ...n, bar: prevBars + (n.bar - src.startBar) }));
+    state.leadPhrase = [...state.leadPhrase, ...leadCopy].sort((a, b) => (a.bar - b.bar) || (a.step - b.step));
+    for (const ct of state.customTracks || []) {
+      const ctCopy = ct.notes
+        .filter((n) => n.bar >= src.startBar && n.bar < src.startBar + len)
+        .map((n) => ({ ...n, bar: prevBars + (n.bar - src.startBar) }));
+      ct.notes = [...ct.notes, ...ctCopy].sort((a, b) => (a.bar - b.bar) || (a.step - b.step));
+    }
+    notify();
+    return getSnapshot();
+  }
+
+  function setLoopSection(secIdx) {
+    if (secIdx === null || secIdx === undefined || secIdx === false || secIdx < 0) {
+      loopSection = null;
+    } else {
+      const maxIdx = Math.max(0, (state.sections?.length || 1) - 1);
+      loopSection = clamp(Math.round(secIdx), 0, maxIdx);
+      const sec = state.sections[loopSection];
+      if (sec) seekBar(sec.startBar);
+    }
+    notify();
+    return loopSection;
+  }
+
+  function setRecording(on) {
+    recording = !!on;
+    notify();
+    return recording;
+  }
+
+  function setMetronome(on) {
+    metronome = !!on;
+    notify();
+    return metronome;
+  }
+
+  function recordLiveNote(midi, trackId = "lead", dur = 4) {
+    const trId = trackId === "drums" ? "lead" : trackId;
+    playPreviewNote(midi, trId, 0.82);
+    if (!recording || !playing) return null;
+    const bar = Math.floor(displayStep128 / 16) % state.bars;
+    const step = displayStep128 % 16;
+    const m = clamp(Math.round(midi), 36, 96);
+    pushUndo();
+    const ct = trId !== "lead" ? (state.customTracks || []).find((t) => t.id === trId) : null;
+    const list = ct ? ct.notes : state.leadPhrase;
+    if (!list.some((n) => n.bar === bar && n.step === step && n.midi === m)) {
+      list.push({ bar, step, midi: m, dur, vel: 0.82 });
+      list.sort((a, b) => (a.bar - b.bar) || (a.step - b.step) || (a.midi - b.midi));
+    }
+    notify();
+    return { track: ct ? ct.id : "lead", bar, step, midi: m, note: midiToName(m) };
+  }
+
+  function undo() {
+    if (!undoStack.length) return false;
+    redoStack.push(cloneStateObj(state));
+    const prev = undoStack.pop();
+    restoreStateObj(prev, mode);
+    scheduleAutosave();
+    return true;
+  }
+
+  function redo() {
+    if (!redoStack.length) return false;
+    undoStack.push(cloneStateObj(state));
+    const next = redoStack.pop();
+    restoreStateObj(next, mode);
+    scheduleAutosave();
+    return true;
+  }
+
+  function exportProjectJson() {
+    return JSON.stringify({
+      format: "fxlab-music-project-v1",
+      savedAt: new Date().toISOString(),
+      mode,
+      state: cloneStateObj(state),
+    }, null, 2);
+  }
+
+  function importProjectJson(raw) {
+    const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const nextState = obj?.state || obj;
+    if (!nextState || !Array.isArray(nextState.chords) || !nextState.tracks) {
+      throw new Error("Invalid Music Lab project JSON.");
+    }
+    pushUndo();
+    restoreStateObj(nextState, obj?.mode || mode);
+    scheduleAutosave();
+    return getSnapshot();
+  }
+
+  function listProjectSlots() {
+    try {
+      const map = JSON.parse(localStorage.getItem(SLOTS_KEY) || "{}");
+      return Object.entries(map).map(([name, item]) => ({
+        name,
+        savedAt: item.savedAt,
+        bars: item.state?.bars || 8,
+        bpm: item.state?.bpm || 100,
+      })).sort((a, b) => (b.savedAt || "").localeCompare(a.savedAt || ""));
+    } catch { return []; }
+  }
+
+  function saveProjectSlot(name) {
+    const clean = String(name || "").trim().slice(0, 32) || `Track ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    const map = JSON.parse(localStorage.getItem(SLOTS_KEY) || "{}");
+    map[clean] = { savedAt: new Date().toISOString(), mode, state: cloneStateObj(state) };
+    localStorage.setItem(SLOTS_KEY, JSON.stringify(map));
+    return { name: clean, slots: listProjectSlots() };
+  }
+
+  function loadProjectSlot(name) {
+    const map = JSON.parse(localStorage.getItem(SLOTS_KEY) || "{}");
+    const entry = map[name];
+    if (!entry?.state) throw new Error(`Saved project "${name}" not found.`);
+    pushUndo();
+    restoreStateObj(entry.state, entry.mode || "analog");
+    return getSnapshot();
+  }
+
+  function deleteProjectSlot(name) {
+    const map = JSON.parse(localStorage.getItem(SLOTS_KEY) || "{}");
+    delete map[name];
+    localStorage.setItem(SLOTS_KEY, JSON.stringify(map));
+    return listProjectSlots();
+  }
+
+  function hasAutosave() {
+    try { return !!localStorage.getItem(AUTOSAVE_KEY); } catch { return false; }
+  }
+
+  function restoreAutosave() {
+    try {
+      const raw = localStorage.getItem(AUTOSAVE_KEY);
+      if (!raw) return false;
+      const obj = JSON.parse(raw);
+      if (!obj?.state?.chords) return false;
+      restoreStateObj(obj.state, obj.mode || "analog");
+      return true;
+    } catch { return false; }
   }
 
   function auditionChord(barIdx) {
@@ -2269,13 +3248,30 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       worldId: state.worldId,
       irId: state.irId,
       playing,
+      recording,
+      metronome,
+      loopSection,
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0,
       mode,
       bpm: state.bpm,
       swing: state.swing,
       bars: state.bars,
       maxBars: MAX_BARS,
       sectionSplitBar: state.sectionSplitBar || 0,
-      sections: (state.sections || buildDefaultSections(state.bars, state.sectionSplitBar)).map((s) => ({ ...s })),
+      sections: (state.sections || buildDefaultSections(state.bars, state.sectionSplitBar)).map((s) => ({
+        name: s.name,
+        startBar: s.startBar,
+        bars: s.bars,
+        hasCustomDrums: !!s.drums,
+        hasCustomBass: !!s.bassSteps,
+        hasCustomArp: !!s.arpPattern,
+        ...(s.drums ? { drums: { ...s.drums } } : {}),
+        ...(s.bassSteps ? { bassSteps: [...s.bassSteps] } : {}),
+        ...(s.arpPattern ? { arpPattern: [...s.arpPattern], arpDiv: s.arpDiv || 2, arpStyle: s.arpStyle } : {}),
+      })),
+      automations: (state.automations || []).map((a) => ({ ...a })),
+      transitions: (state.transitions || []).map((t) => ({ ...t })),
       loopSeconds,
       currentBar: Math.floor(displayStep128 / 16) + 1,
       currentStep: (displayStep128 % 16) + 1,
@@ -2356,6 +3352,26 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     extendSection,
     addSection,
     removeLastSection,
+    duplicateSection,
+    setSectionPattern,
+    getPatternsForBar,
+    setAutomation,
+    setTransition,
+    copyBar,
+    setLoopSection,
+    setRecording,
+    setMetronome,
+    recordLiveNote,
+    undo,
+    redo,
+    exportProjectJson,
+    importProjectJson,
+    saveProjectSlot,
+    loadProjectSlot,
+    listProjectSlots,
+    deleteProjectSlot,
+    hasAutosave,
+    restoreAutosave,
     setMelody,
     setArrangement,
     triggerFill,

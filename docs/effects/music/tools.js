@@ -1,11 +1,11 @@
-// FX Lab #39 (Music Lab) — Unified 14-Tool AI Composer & Live-Mixing Suite.
+// FX Lab #39 (Music Lab) — Unified 18-Tool AI Producer, Arranger & Sound-Designer Suite.
 // Powers THREE control paths with one canonical JSON Schema definition:
 //   1. WebMCP (document.modelContext / navigator.modelContext via genaicode-browser.js exposeWebMcp)
 //   2. In-Browser FX Lab Mascot (docs/src/assistant.js)
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=12";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=13";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
@@ -15,6 +15,9 @@ const PRESET_IDS = MUSIC_PRESETS.map((p) => p.id);
 const MOOD_IDS = Object.keys(CHORD_MOODS);
 const ARP_IDS = Object.keys(ARP_STYLES);
 const IR_IDS = ["synth_city", "synth_hall", "synth_small_room", "synth_cave", "synth_canyon", "synth_open_field"];
+const TRANSITION_TYPES = ["riser", "impact", "downlifter", "snare_roll", "reverse_crash", "tape_stop"];
+const FILTER_TYPES = ["lowpass", "highpass", "bandpass", "notch"];
+const DELAY_DIVS = ["1/8", "3/16", "1/4", "1/2"];
 
 const LEAD_NOTE_SCHEMA = {
   type: "object",
@@ -32,13 +35,41 @@ const LEAD_NOTE_SCHEMA = {
 
 const DRUMS_SCHEMA = {
   type: "object",
-  description: "16-character step strings where 'x' = hit and '.' = rest (e.g. 'x...x...x...x...').",
+  description: "16-character step strings per drum row: 'x' = strong hit, 'o' = soft ghost hit, 'O' = open hi-hat (on hat row), '.' = rest (e.g. 'x...x...x...x...').",
   properties: {
     kick:  { type: "string", minLength: 16, maxLength: 16 },
     snare: { type: "string", minLength: 16, maxLength: 16 },
+    clap:  { type: "string", minLength: 16, maxLength: 16 },
     hat:   { type: "string", minLength: 16, maxLength: 16 },
+    crash: { type: "string", minLength: 16, maxLength: 16 },
     tom:   { type: "string", minLength: 16, maxLength: 16 },
   },
+  additionalProperties: false,
+};
+
+const AUTOMATION_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    target: { type: "string", description: "Target param: 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.lofi', or '<track>.cutoffHz' / '<track>.volume' / '<track>.pan'." },
+    startBar: { type: "number", minimum: 0, maximum: 64 },
+    endBar: { type: "number", minimum: 0.25, maximum: 64 },
+    from: { type: "number" },
+    to: { type: "number" },
+    curve: { type: "string", enum: ["linear", "exp", "smooth"] },
+  },
+  required: ["target", "startBar", "endBar", "from", "to"],
+  additionalProperties: false,
+};
+
+const TRANSITION_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    bar: { type: "integer", minimum: 0, maximum: 63, description: "0-indexed target bar where the drop/section lands." },
+    type: { type: "string", enum: TRANSITION_TYPES },
+    durationBars: { type: "number", minimum: 0.5, maximum: 4 },
+    intensity: { type: "number", minimum: 0.2, maximum: 1.0 },
+  },
+  required: ["bar", "type"],
   additionalProperties: false,
 };
 
@@ -66,33 +97,39 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_transport",
-      description: "Control playback transport: play, pause, stop (rewind to bar 1), toggle, seekBar (jump immediately to 0-indexed bar 0..63), or switch sound mode ('analog' | 'retro').",
+      description: "Control playback transport: play, pause, stop (rewind to bar 1), toggle, seekBar (0..63), loopSection (0-based section index to loop, or -1 for full song), metronome, recording, or sound mode ('analog' | 'retro').",
       inputSchema: {
         type: "object",
         properties: {
           action: { type: "string", enum: ["play", "pause", "stop", "toggle"] },
           mode: { type: "string", enum: ["analog", "retro"] },
           seekBar: { type: "integer", minimum: 0, maximum: 63 },
+          loopSection: { type: "integer", minimum: -1, maximum: 15, description: "0-indexed section to loop, or -1 to disable section loop." },
+          metronome: { type: "boolean" },
+          recording: { type: "boolean" },
         },
         additionalProperties: false,
       },
       write: true,
       summary: (a) => `transport ${a.action || ""} ${a.seekBar !== undefined ? `bar ${a.seekBar + 1}` : ""}`.trim(),
-      run: ({ action, mode, seekBar }) => {
+      run: ({ action, mode, seekBar, loopSection, metronome, recording }) => {
         if (mode) engine.setMode(mode);
+        if (typeof loopSection === "number") engine.setLoopSection(loopSection < 0 ? null : loopSection);
+        if (typeof metronome === "boolean") engine.setMetronome(metronome);
+        if (typeof recording === "boolean") engine.setRecording(recording);
         if (typeof seekBar === "number") engine.seekBar(seekBar);
         if (action === "play") engine.start();
         else if (action === "pause") engine.stop(false);
         else if (action === "stop") engine.stop(true);
         else if (action === "toggle") engine.togglePlay();
         const snap = engine.getSnapshot();
-        emitActivity("music_transport", { action, mode, seekBar }, `${snap.playing ? "Playing" : "Paused"} · Bar ${snap.currentBar}`);
-        return { playing: snap.playing, mode: snap.mode, bpm: snap.bpm, currentBar: snap.currentBar, currentChord: snap.currentChord };
+        emitActivity("music_transport", { action, mode, seekBar, loopSection }, `${snap.playing ? "Playing" : "Paused"} · Bar ${snap.currentBar}`);
+        return { playing: snap.playing, mode: snap.mode, bpm: snap.bpm, currentBar: snap.currentBar, currentChord: snap.currentChord, loopSection: snap.loopSection };
       },
     },
     {
       name: "music_set_track",
-      description: `Mix any track (drums, bass, pads, arp, lead, or custom track_1..4): volume (0..1.2), mute, solo, pan (-1..1), cutoffHz (180..18000), reverb/delay sends (0..1), or swap sound: 34 MIT instruments (${INSTRUMENT_IDS.join(", ")}) on melodic tracks, or 6 drum kits (${DRUM_KIT_IDS.join(", ")}) on 'drums'.`,
+      description: `Sculpt and mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (34 MIT instruments or 6 drum kits on 'drums'), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12 resonance), drive (0..1 overdrive), eqLowDb / eqHighDb (-12..12), sidechain (0..1 kick ducking depth), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
       inputSchema: {
         type: "object",
         properties: {
@@ -101,7 +138,15 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           mute: { type: "boolean" },
           solo: { type: "boolean" },
           pan: { type: "number", minimum: -1, maximum: 1 },
-          cutoffHz: { type: "number", minimum: 180, maximum: 18000 },
+          filterType: { type: "string", enum: FILTER_TYPES },
+          cutoffHz: { type: "number", minimum: 120, maximum: 18000 },
+          filterQ: { type: "number", minimum: 0.5, maximum: 12 },
+          drive: { type: "number", minimum: 0, maximum: 1 },
+          eqLowDb: { type: "number", minimum: -12, maximum: 12 },
+          eqHighDb: { type: "number", minimum: -12, maximum: 12 },
+          sidechain: { type: "number", minimum: 0, maximum: 1 },
+          octave: { type: "integer", minimum: -2, maximum: 2 },
+          detuneCents: { type: "number", minimum: -50, maximum: 50 },
           reverb: { type: "number", minimum: 0, maximum: 1 },
           delay: { type: "number", minimum: 0, maximum: 1 },
           instrument: { type: "string", enum: ALL_SOUND_IDS },
@@ -110,7 +155,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         additionalProperties: false,
       },
       write: true,
-      summary: (a) => `mix track ${a.track}`,
+      summary: (a) => `sculpt ${a.track}`,
       run: (args) => {
         const res = engine.setTrack(args.track, args);
         const detail = args.mute !== undefined
@@ -119,14 +164,14 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
             ? `${args.track} ${args.solo ? "solo" : "unsolo"}`
             : args.instrument
               ? `${args.track} → ${args.instrument}`
-              : `${args.track} mixed`;
+              : `${args.track} sculpted`;
         emitActivity("music_set_track", args, detail, [args.track]);
         return res;
       },
     },
     {
       name: "music_set_fx",
-      description: "Tune the 80s Analog Master FX Rack, tempo, and room IR live: bpm (65..160), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), delayMix (0..1), reverbMix (0..1), masterCutoffHz (500..18000), irId, or mode ('analog' | 'retro').",
+      description: "Tune the Master Studio FX Rack, tempo & room IR live: bpm (65..160), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), lofi (0..1 cassette flutter & warmth), delayMix (0..1), delayFeedback (0.08..0.78), delayDiv ('1/8'|'3/16'|'1/4'|'1/2'), reverbMix (0..1), masterCutoffHz (180..18000), sidechainAmount (0..1), irId, or mode ('analog'|'retro').",
       inputSchema: {
         type: "object",
         properties: {
@@ -135,9 +180,13 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           gatedReverb: { type: "number", minimum: 0, maximum: 1 },
           chorus: { type: "number", minimum: 0, maximum: 1 },
           tapeWarmth: { type: "number", minimum: 0, maximum: 1 },
+          lofi: { type: "number", minimum: 0, maximum: 1 },
           delayMix: { type: "number", minimum: 0, maximum: 1 },
+          delayFeedback: { type: "number", minimum: 0.08, maximum: 0.78 },
+          delayDiv: { type: "string", enum: DELAY_DIVS },
           reverbMix: { type: "number", minimum: 0, maximum: 1 },
-          masterCutoffHz: { type: "number", minimum: 500, maximum: 18000 },
+          masterCutoffHz: { type: "number", minimum: 180, maximum: 18000 },
+          sidechainAmount: { type: "number", minimum: 0, maximum: 1 },
           irId: { type: "string", enum: IR_IDS },
           mode: { type: "string", enum: ["analog", "retro"] },
         },
@@ -233,12 +282,18 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
               gatedReverb: { type: "number", minimum: 0, maximum: 1 },
               chorus: { type: "number", minimum: 0, maximum: 1 },
               tapeWarmth: { type: "number", minimum: 0, maximum: 1 },
+              lofi: { type: "number", minimum: 0, maximum: 1 },
               delayMix: { type: "number", minimum: 0, maximum: 1 },
+              delayFeedback: { type: "number", minimum: 0.08, maximum: 0.78 },
+              delayDiv: { type: "string", enum: DELAY_DIVS },
               reverbMix: { type: "number", minimum: 0, maximum: 1 },
-              masterCutoffHz: { type: "number", minimum: 500, maximum: 18000 },
+              masterCutoffHz: { type: "number", minimum: 180, maximum: 18000 },
+              sidechainAmount: { type: "number", minimum: 0, maximum: 1 },
             },
             additionalProperties: false,
           },
+          automations: { type: "array", items: AUTOMATION_ITEM_SCHEMA, maxItems: 32 },
+          transitions: { type: "array", items: TRANSITION_ITEM_SCHEMA, maxItems: 32 },
           irId: { type: "string", enum: IR_IDS },
           autoplay: { type: "boolean" },
         },
@@ -261,12 +316,18 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_extend_section",
-      description: "Extend the current song by APPENDING a brand-new section (Part B, Part C, Part D, Bridge, Solo, Outro — 2..16 bars each, up to 64 bars total!) keeping all earlier sections intact! Pass replaceLast: true or startBar to overwrite an existing section instead. Accepts name, chords, leadPhrase (bar indices 0..N-1 relative to the new section), optional customNotes ({ track_1: [...] }), per-track clip flags, and jumps right to the new section.",
+      description: "Extend the current song by APPENDING a brand-new section (Part B, Part C, Bridge, Solo, Outro — 2..16 bars each, up to 64 bars total!) keeping earlier sections intact. Now supports per-section drums (6-row velocity), bassSteps, arpStyle/arpPattern, leadPhrase, customNotes, clips, AND an entry transition ('riser'|'impact'|'downlifter'|'snare_roll'|'reverse_crash'|'tape_stop')!",
       inputSchema: {
         type: "object",
         properties: {
-          name: { type: "string", description: "Optional short section label like 'C', 'Bridge', 'Chorus', 'Solo', 'Outro'." },
+          name: { type: "string", description: "Short section label like 'C', 'Bridge', 'Chorus', 'Solo', 'Outro'." },
           chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 16 },
+          drums: DRUMS_SCHEMA,
+          drumIntensity: { type: "string", enum: ["minimal", "standard", "driving"] },
+          bassSteps: { type: "array", items: { type: "integer", minimum: -1, maximum: 24 }, minItems: 4, maxItems: 16 },
+          arpStyle: { type: "string", enum: ARP_IDS },
+          arpPattern: { type: "array", items: { type: "integer", minimum: -1, maximum: 4 }, minItems: 4, maxItems: 16 },
+          arpDiv: { type: "integer", minimum: 1, maximum: 4 },
           leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 128 },
           customNotes: {
             type: "object",
@@ -277,6 +338,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
             type: "object",
             additionalProperties: { type: "array", items: { type: "boolean" } },
           },
+          transition: { type: "string", enum: TRANSITION_TYPES, description: "Optional studio transition leading into or landing on this section!" },
           replaceLast: { type: "boolean", description: "If true, overwrites the last section instead of appending a new one." },
           startBar: { type: "integer", minimum: 0, maximum: 62, description: "Optional 0-indexed start bar to write/overwrite this section at." },
           jumpToNewSection: { type: "boolean" },
@@ -298,6 +360,119 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           leadNoteCount: snap.leadPhrase.length,
           currentBar: snap.currentBar,
         };
+      },
+    },
+    {
+      name: "music_set_section_pattern",
+      description: "Give any specific song section (e.g. 'A', 'B', 'C', 'Bridge', or 0-based index) its OWN independent 6-row drum beat (with velocity x/o/O), bassline (bassSteps), arpeggio (arpStyle/arpPattern), or chords — so verses, choruses, and bridges feel genuinely distinct!",
+      inputSchema: {
+        type: "object",
+        properties: {
+          section: { description: "Section name (e.g. 'A', 'B', 'Bridge') or 0-based section index." },
+          drums: DRUMS_SCHEMA,
+          drumIntensity: { type: "string", enum: ["minimal", "standard", "driving"] },
+          bassSteps: { type: "array", items: { type: "integer", minimum: -1, maximum: 24 }, minItems: 4, maxItems: 16 },
+          arpStyle: { type: "string", enum: ARP_IDS },
+          arpPattern: { type: "array", items: { type: "integer", minimum: -1, maximum: 4 }, minItems: 4, maxItems: 16 },
+          arpDiv: { type: "integer", minimum: 1, maximum: 4 },
+          chords: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 16 },
+          copyFromSection: { description: "Optional section name or index to copy patterns from." },
+          resetToGlobal: { type: "boolean", description: "If true, clears section overrides so it inherits global patterns again." },
+        },
+        required: ["section"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `section ${a.section} pattern`,
+      run: (args) => {
+        const res = engine.setSectionPattern(args.section, args);
+        emitActivity("music_set_section_pattern", args, `Part ${res?.section || args.section} groove`, ["drums", "bass", "arp"]);
+        return res;
+      },
+    },
+    {
+      name: "music_set_automation",
+      description: "Create, replace, or clear smooth parameter automation sweeps over bar ranges! E.g. sweep 'master.cutoffHz' from 400 to 15000 over bars 6..8 before a chorus, fade out 'master.volume' from 1.0 to 0.0 over bars 28..32, or automate 'pads.cutoffHz', 'bass.cutoffHz', 'lead.pan', 'fx.reverbMix', 'fx.delayMix', 'fx.lofi'.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["add", "replace", "clear"] },
+          target: { type: "string", description: "Param path: 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.lofi', or '<track>.cutoffHz' / '<track>.volume' / '<track>.pan'." },
+          startBar: { type: "number", minimum: 0, maximum: 64 },
+          endBar: { type: "number", minimum: 0.25, maximum: 64 },
+          from: { type: "number" },
+          to: { type: "number" },
+          curve: { type: "string", enum: ["linear", "exp", "smooth"] },
+          automations: { type: "array", items: AUTOMATION_ITEM_SCHEMA, maxItems: 32 },
+        },
+        required: ["mode"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `automate ${a.target || a.mode}`,
+      run: (args) => {
+        const res = engine.setAutomation(args);
+        emitActivity("music_set_automation", args, `auto ${args.target || args.mode} (${res.length})`);
+        return { count: res.length, automations: res };
+      },
+    },
+    {
+      name: "music_set_transition",
+      description: "Place or clear studio transitions at any bar boundary (0..63): 'riser' (noise filter build-up leading into bar), 'impact' (sub-drop + crash splash on beat 1), 'downlifter' (falling whoosh), 'snare_roll' (crescendo 16th snare build-up), 'reverse_crash' (suction cymbal swell), or 'tape_stop' (dramatic filter stop before drop).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["add", "replace", "clear"] },
+          bar: { type: "integer", minimum: 0, maximum: 63, description: "0-indexed target bar where the transition lands (e.g. 8 for Part B drop)." },
+          type: { type: "string", enum: TRANSITION_TYPES },
+          durationBars: { type: "number", minimum: 0.5, maximum: 4 },
+          intensity: { type: "number", minimum: 0.2, maximum: 1.0 },
+          transitions: { type: "array", items: TRANSITION_ITEM_SCHEMA, maxItems: 32 },
+        },
+        required: ["mode"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `transition ${a.type || a.mode} @ bar ${(a.bar ?? 0) + 1}`,
+      run: (args) => {
+        const res = engine.setTransition(args);
+        emitActivity("music_set_transition", args, `${args.type || args.mode} @ B${(args.bar ?? 0) + 1}`, ["drums"]);
+        return { count: res.length, transitions: res };
+      },
+    },
+    {
+      name: "music_project",
+      description: "Project & workflow actions: 'undo', 'redo', 'duplicateSection' (clone a section with all chords, clips, melody & custom notes), 'copyBar' (copy notes/chord from one bar to another), 'saveSlot', 'loadSlot', 'listSlots', 'exportJson', or 'importJson'.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["undo", "redo", "duplicateSection", "copyBar", "saveSlot", "loadSlot", "listSlots", "exportJson", "importJson"] },
+          section: { description: "Section name or 0-based index (for duplicateSection)." },
+          track: { type: "string", description: "Track id (for copyBar)." },
+          fromBar: { type: "integer", minimum: 0, maximum: 63 },
+          toBar: { type: "integer", minimum: 0, maximum: 63 },
+          name: { type: "string", description: "Project slot name (for saveSlot / loadSlot)." },
+          json: { type: "string", description: "Project JSON string (for importJson)." },
+        },
+        required: ["action"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `project ${a.action}`,
+      run: (args) => {
+        const { action } = args;
+        let out;
+        if (action === "undo") out = { ok: engine.undo() };
+        else if (action === "redo") out = { ok: engine.redo() };
+        else if (action === "duplicateSection") out = { bars: engine.duplicateSection(args.section ?? 0).bars };
+        else if (action === "copyBar") out = { ok: engine.copyBar(args.track || "lead", args.fromBar ?? 0, args.toBar ?? 1) };
+        else if (action === "saveSlot") out = engine.saveProjectSlot(args.name);
+        else if (action === "loadSlot") out = { bars: engine.loadProjectSlot(args.name).bars };
+        else if (action === "listSlots") out = { slots: engine.listProjectSlots() };
+        else if (action === "exportJson") out = { json: engine.exportProjectJson() };
+        else if (action === "importJson") out = { bars: engine.importProjectJson(args.json).bars };
+        emitActivity("music_project", args, `project: ${action}`);
+        return out;
       },
     },
     {
@@ -503,6 +678,10 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     remixPattern: (patch) => callTool("music_remix_pattern", patch),
     composeSong: (spec) => callTool("music_compose_song", spec),
     extendSection: (spec) => callTool("music_extend_section", spec),
+    setSectionPattern: (spec) => callTool("music_set_section_pattern", spec),
+    setAutomation: (spec) => callTool("music_set_automation", spec),
+    setTransition: (spec) => callTool("music_set_transition", spec),
+    project: (spec) => callTool("music_project", spec),
     addSection: (spec = {}) => engine.addSection(spec),
     removeLastSection: () => engine.removeLastSection(),
     setMelody: (spec) => callTool("music_set_melody", spec),

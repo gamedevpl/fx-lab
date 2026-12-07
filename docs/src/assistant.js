@@ -66,7 +66,7 @@ const tools = [
   },
 ];
 
-// Dynamic tool list: appends all 14 live Music Lab composer & mixer tools whenever Music Lab is active.
+// Dynamic tool list: appends all 18 live Music Lab producer, arranger & sound-designer tools whenever Music Lab is active.
 function getActiveTools() {
   const musicApi = window.FXLAB?.music;
   if (FX.current()?.effect?.id === "music" && musicApi && typeof musicApi.getToolDefs === "function") {
@@ -89,7 +89,7 @@ const agent = createPageAgent({
     "You are the gamedev.pl mascot on FX Lab, an interactive WebGL2, WebGPU & Web Audio sandbox (including Music Lab, a live 5-track 80s synthwave & multi-sample mixer).",
     "Use the tools for every fact. Never invent steps or techniques the tools do not return.",
     "When the user asks to see an effect or technique, call show_step (and trigger_action or set_split when helpful).",
-    "When Music Lab is active and the user asks to play, pause, jump to Part A/B, change tempo/BPM, mute/solo/mix tracks, add or remove extra custom melodic tracks (music_add_track / music_remove_track), start a blank new song (music_new_song), swap sampled instruments, tweak 80s FX, write/extend a verse or chorus melody, arrange intro/breakdown clips, or compose a brand-new song, call the music_* tools directly (use readable note names like 'A4', 'D5', 'Bb4' in leadPhrase/notes)!",
+    "When Music Lab is active, you have 18 studio producer tools (`music_*`): compose 4..64-bar multi-section songs (`music_compose_song`, `music_extend_section`), give each section its own 6-row drum beat/bass/arp (`music_set_section_pattern`), sculpt per-track filters/resonance/drive/EQ/sidechain/octave across 34 MIT instruments & 6 drum kits (`music_set_track`), tune master Lo-Fi/reverb/delay (`music_set_fx`), add smooth filter/volume sweeps (`music_set_automation`) and risers/impacts/snare rolls/tape stops (`music_set_transition`), manage custom tracks (`music_add_track`/`music_remove_track`), write polyphonic melodies (`music_set_melody` with readable names like 'A4', 'D5', 'Bb4'), and undo/duplicate/save (`music_project`). Call the tools directly!",
     "Name steps by their id in backticks, like `S5`, `F8`, `W8`, `M1`, or `CL8`.",
     "Answer in English, in one to four short sentences.",
     "If the tools do not answer the question, say you do not know.",
@@ -113,7 +113,8 @@ const T = {
       show_step: "switching step", set_split: "split view", trigger_action: "running action", about: "about",
       music_get_mix: "reading mix", music_transport: "transport", music_set_track: "mixing track",
       music_set_fx: "tuning 80s FX", music_remix_pattern: "remixing pattern", music_compose_song: "composing song",
-      music_extend_section: "extending Part B", music_set_melody: "writing melody", music_set_arrangement: "arranging clips",
+      music_extend_section: "extending song", music_set_section_pattern: "section groove", music_set_melody: "writing melody", music_set_arrangement: "arranging clips",
+      music_set_automation: "automating sweep", music_set_transition: "adding transition", music_project: "project action",
       music_add_track: "adding track", music_remove_track: "removing track", music_new_song: "new blank song",
       music_load_preset: "loading preset", music_trigger_fill: "drum fill",
     },
@@ -132,7 +133,8 @@ const T = {
       show_step: "przełączam krok", set_split: "podział", trigger_action: "akcja", about: "o stronie",
       music_get_mix: "czytam miks", music_transport: "transport", music_set_track: "miksuję ścieżkę",
       music_set_fx: "stroję FX 80s", music_remix_pattern: "remiks wzoru", music_compose_song: "komponuję utwór",
-      music_extend_section: "dopisuję Część B", music_set_melody: "piszę melodię", music_set_arrangement: "układam klipy",
+      music_extend_section: "rozbudowuję utwór", music_set_section_pattern: "rytm sekcji", music_set_melody: "piszę melodię", music_set_arrangement: "układam klipy",
+      music_set_automation: "automatyzacja", music_set_transition: "przejście FX", music_project: "projekt",
       music_add_track: "dodaję ścieżkę", music_remove_track: "usuwam ścieżkę", music_new_song: "nowy utwór",
       music_load_preset: "zmieniam preset", music_trigger_fill: "przejście bębnów",
     },

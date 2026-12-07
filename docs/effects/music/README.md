@@ -54,10 +54,10 @@ Built from spectral analysis (`100.00 BPM`, 8 bars = `19.20 s` in D natural mino
 
 ## 3-Way Live AI Composing & Mixing (WebMCP · Mascot · Claude in Chrome)
 
-Music Lab exposes **14 live composing & mixing tools** from a single canonical JSON Schema definition (`tools.js`):
+Music Lab exposes **18 live AI producer, arranger & sound-designer tools** from a single canonical JSON Schema definition (`tools.js`):
 
 1. **WebMCP (`document.modelContext` / `navigator.modelContext`):** Registered via `exposeWebMcp` (`docs/vendor/genaicode-browser.js`) when Music Lab is active and cleanly unregistered on leave.
-2. **In-Browser FX Lab Mascot (`docs/src/assistant.js`):** Dynamically loads all 14 `music_*` tools plus composition prompt chips (*"Jump to Part B chorus"*, *"Write a new verse & melody"*, *"Compose a darker 112 BPM track"*, *"Make a 2-bar pad intro"*).
+2. **In-Browser FX Lab Mascot (`docs/src/assistant.js`):** Dynamically loads all 18 `music_*` tools plus composition prompt chips (*"Jump to Part B chorus"*, *"Write a new verse & melody"*, *"Compose a darker 112 BPM track"*, *"Make a 2-bar pad intro"*).
 3. **Claude in Chrome / DOM / `window.FXLAB.music`:** Clean `data-music-*` and `aria-label` controls plus `window.FXLAB.music.callTool(name, args)`. Touched tracks and the top-right `WebMCP` badge flash electric cyan live when an agent composes or remixes.
 
 | Tool | What it does | Example arguments |
@@ -68,7 +68,11 @@ Music Lab exposes **14 live composing & mixing tools** from a single canonical J
 | `music_set_fx` | Dial tempo (`65–160 BPM`), `swing`, `gatedReverb`, `chorus`, `tapeWarmth`, `delayMix`, `reverbMix`, `masterCutoffHz`, `irId` | `{ "bpm": 96, "gatedReverb": 0.9, "chorus": 0.85 }` |
 | `music_remix_pattern` | Remix `mood`, custom `chords` (up to 16 bars), 16-step `drums`, `bassSteps`, `arpStyle`/`arpPattern`, `drumIntensity`, or `transposeSemitones` | `{ "mood": "darker", "arpStyle": "driving16" }` |
 | `music_compose_song` | **Compose a brand-new 4–16 bar song from scratch** (BPM, chords, drums, bass, arp, readable melody notes like `"D5"`, clip arrangement, instruments & FX) | `{ "bpm": 112, "bars": 8, "chords": ["Em9","Cmaj7","G6","D6"], "leadPhrase": [{"bar":0,"step":0,"note":"B4","dur":4}], "autoplay": true }` |
-| `music_extend_section` | **Extend the current track with a new Part B** (2–8 bars, up to 16 total) keeping Part A intact, with new chords, melody & clip arrangement | `{ "chords": ["Bbmaj7","Bbmaj7","C","C","Dm9","Fmaj7","Gm7","A7sus4"], "leadPhrase": [{"bar":0,"step":0,"note":"A4","dur":4},{"bar":0,"step":4,"note":"D5","dur":8}] }` |
+| `music_extend_section` | **Extend the song with a new named section** (`Part C`, `Bridge`, `Solo`, `Outro` — up to **64 bars** total!) with its own chords, 6-row drums, bass, arp, melody, custom notes & entry transition | `{ "name": "Bridge", "chords": ["Gm7","C","Fmaj7","Bbmaj7"], "drumIntensity": "minimal", "transition": "riser" }` |
+| `music_set_section_pattern` | Give any section (`A`, `B`, `Bridge`, ...) its own 6-row drum beat (with velocity `x`/`o`/`O`), bassline, arp, or chords | `{ "section": "B", "drumIntensity": "driving", "arpStyle": "driving16" }` |
+| `music_set_automation` | Add, replace, or clear smooth parameter sweeps (`master.cutoffHz`, `master.volume`, `pads.cutoffHz`, `lead.pan`, `fx.reverbMix`, `fx.lofi`) | `{ "mode": "add", "target": "master.cutoffHz", "startBar": 6, "endBar": 8, "from": 450, "to": 14500, "curve": "smooth" }` |
+| `music_set_transition` | Place studio transitions at any bar (`riser`, `impact`, `downlifter`, `snare_roll`, `reverse_crash`, `tape_stop`) | `{ "mode": "add", "bar": 8, "type": "riser", "durationBars": 2 }` |
+| `music_project` | Undo/redo, `duplicateSection`, `copyBar`, `saveSlot` / `loadSlot` / `listSlots`, `exportJson` / `importJson` | `{ "action": "duplicateSection", "section": "B" }` |
 | `music_set_melody` | Write, append, replace (full song or single bar), or clear the melody on `lead` or any custom track (`track_1`) using readable note names (`"A4"`, `"D5"`, `"Bb4"`) | `{ "mode": "replace", "track": "lead", "bar": 8, "notes": [{"bar":8,"step":0,"note":"F5","dur":6}] }` |
 | `music_set_arrangement` | Enable or mute timeline clips per bar on any base or custom track (intros, breakdowns, drops) | `{ "track": "drums", "bars": [0, 1], "enabled": false }` |
 | `music_add_track` | **Add a new editable melodic track** (up to 4 extra tracks, 9 total) with its own WebAudio strip, MIT instrument & Piano Roll | `{ "name": "Piano", "instrument": "piano", "notes": [{"bar":0,"step":0,"note":"D5","dur":4}] }` |
@@ -81,7 +85,7 @@ Music Lab exposes **14 live composing & mixing tools** from a single canonical J
 
 - [`index.js`](./index.js) — Full-viewport DAW UI: transport LCD, live oscilloscope/spectrum, 5-track 8-bar arrangement canvas, drum/bass/chord/arp/piano-roll editors, 80s FX rack, 2-octave keyboard, and URL settings sync
 - [`engine.js`](./engine.js) — Lookahead 128-step Web Audio scheduler, `FluidR3_GM` multi-sample sampler, kick-triggered sidechain pump, 80s analog DSP rack, and 8-bit chip mode
-- [`tools.js`](./tools.js) — 14 JSON-Schema AI composing & mixing tools registered with WebMCP (`exposeWebMcp`), FX Lab Mascot, and `window.FXLAB.music`
+- [`tools.js`](./tools.js) — 18 JSON-Schema AI producer, arranger & sound-designer tools registered with WebMCP (`exposeWebMcp`), FX Lab Mascot, and `window.FXLAB.music`
 - [`presets.js`](./presets.js) — Chord parser, scales, *Midnight Recall* transcription + 4 presets, chord moods, and arpeggio patterns
 - [`../../audio-pack/instruments/`](../../audio-pack/instruments/) — 162 normalized MIT OGG sample anchors across **34 `FluidR3_GM` instruments** (lazy-loaded on demand across 5 categories: 80s Synths & Pads, Keys & Mallets, Bass, Guitars & Plucked, Orchestra & Brass)
 - [`../../audio-pack/drums/`](../../audio-pack/drums/) — **6 switchable Drum Kits**: **LinnDrum LM-2** (PD), **Roland TR-808** (Analog), **Roland TR-909** (House), **Roland TR-505** (PD), **Roland CR-78** (PD), and **Pearl Master Studio Acoustic** (CC-BY 3.0)
