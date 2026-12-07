@@ -49,12 +49,13 @@ export function parseChordSymbol(sym, rootOct = 3) {
 }
 
 export const INSTRUMENTS = [
-  { id: "pad_warm",   label: "Warm Analog Pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
-  { id: "epiano",     label: "80s Electric Piano", anchors: ["C3", "G3", "C4", "G4", "C5"] },
-  { id: "synth_bass", label: "Analog Synth Bass",  anchors: ["C2", "G2", "C3", "G3"] },
-  { id: "lead_saw",   label: "80s Sawtooth Lead",  anchors: ["C4", "G4", "C5", "G5"] },
-  { id: "piano",      label: "Grand Piano",        anchors: ["C3", "G3", "C4", "G4", "C5"] },
-  { id: "harp",       label: "Orchestral Harp",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "synth_strings", label: "80s Synth Strings",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "pad_warm",      label: "Warm Analog Pad",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "epiano",        label: "80s Electric Piano", anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "synth_bass",    label: "Analog Synth Bass",  anchors: ["C2", "G2", "C3", "G3"] },
+  { id: "lead_saw",      label: "80s Sawtooth Lead",  anchors: ["C4", "G4", "C5", "G5"] },
+  { id: "piano",         label: "Grand Piano",        anchors: ["C3", "G3", "C4", "G4", "C5"] },
+  { id: "harp",          label: "Orchestral Harp",    anchors: ["C3", "G3", "C4", "G4", "C5"] },
 ];
 
 export const TRACK_META = [
@@ -75,7 +76,7 @@ export const CHORD_MOODS = {
 };
 
 export const ARP_STYLES = {
-  midnight8: { div: 2, pattern: [0, 1, 2, 1, 0, 2, 3, 1], gate: 0.78 }, // Midnight Recall slow 8th dreamy arp
+  midnight8: { div: 2, pattern: [0, 2, 1, 2, 0, 2, 3, 2], gate: 0.72 }, // Midnight Recall hypnotic slow 8th arp
   slow8:     { div: 2, pattern: [0, 1, 2, 4, 2, 1, 3, 2], gate: 0.72 }, // nostalgic slow 8th-note wave
   dreamy:    { div: 2, pattern: [0, 2, 4, 3, 1, 2, 4, -1], gate: 0.85 },
   driving16: { div: 1, pattern: [0, 1, 2, 3, 4, 3, 2, 1, 0, 2, 3, 4, 3, 2, 1, 2], gate: 0.42 },
@@ -113,38 +114,22 @@ export const MUSIC_PRESETS = [
     },
     // Exact 16th-note dark pulsing synth bass extracted from clean Midnight Recall bass stem (cut on beat for kick!)
     bassSteps: [-1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0],
-    // Subtle dreamy upper shimmer notes matching Midnight Recall other stem
-    leadPhrase: [
-      { bar: 0, step: 0,  midi: 69, dur: 4, vel: 0.68 }, // A4
-      { bar: 0, step: 8,  midi: 74, dur: 6, vel: 0.70 }, // D5
-      { bar: 1, step: 0,  midi: 69, dur: 4, vel: 0.66 }, // A4
-      { bar: 1, step: 6,  midi: 77, dur: 4, vel: 0.72 }, // F5
-      { bar: 2, step: 0,  midi: 74, dur: 4, vel: 0.68 }, // D5
-      { bar: 2, step: 8,  midi: 67, dur: 6, vel: 0.66 }, // G4
-      { bar: 3, step: 6,  midi: 76, dur: 6, vel: 0.72 }, // E5
-      { bar: 4, step: 0,  midi: 67, dur: 4, vel: 0.66 }, // G4
-      { bar: 4, step: 8,  midi: 74, dur: 4, vel: 0.70 }, // D5
-      { bar: 5, step: 0,  midi: 79, dur: 4, vel: 0.72 }, // G5
-      { bar: 5, step: 8,  midi: 74, dur: 4, vel: 0.66 }, // D5
-      { bar: 6, step: 0,  midi: 74, dur: 4, vel: 0.68 }, // D5
-      { bar: 6, step: 6,  midi: 76, dur: 4, vel: 0.70 }, // E5
-      { bar: 7, step: 0,  midi: 76, dur: 6, vel: 0.70 }, // E5
-      { bar: 7, step: 8,  midi: 67, dur: 4, vel: 0.64 }, // G4
-    ],
-    // Stem-calibrated balance matching Midnight Recall isolated stems (drums 0.104 : bass 0.086 : other 0.037)
-    // and solo spectral rolloffs (bass R85=118Hz, pads R85=463Hz, arp R85=581Hz)!
+    // Clean Midnight Recall has NO separate lead — pads + arp carry the harmony!
+    // Lead track is left open & ready for you to draw notes in the Piano Roll or play on the keyboard.
+    leadPhrase: [],
+    // Stem-calibrated balance: LinnDrum LM-2 + 24dB pulsing bass + continuous 2-bar 80s synth strings + dreamy arp
     tracks: {
-      drums: { volume: 1.05, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.18, delay: 0.00, instrument: "drums_80s" },
-      bass:  { volume: 0.84, mute: false, solo: false, pan:  0.00, cutoffHz:   520, reverb: 0.00, delay: 0.00, instrument: "synth_bass" },
-      pads:  { volume: 0.72, mute: false, solo: false, pan:  0.00, cutoffHz:  1050, reverb: 0.56, delay: 0.12, instrument: "pad_warm" },
-      arp:   { volume: 0.50, mute: false, solo: false, pan:  0.18, cutoffHz:  1550, reverb: 0.38, delay: 0.52, instrument: "epiano" },
-      lead:  { volume: 0.36, mute: false, solo: false, pan: -0.16, cutoffHz:  1850, reverb: 0.48, delay: 0.44, instrument: "epiano" },
+      drums: { volume: 1.02, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.14, delay: 0.00, instrument: "drums_80s" },
+      bass:  { volume: 0.92, mute: false, solo: false, pan:  0.00, cutoffHz:   680, reverb: 0.00, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.74, mute: false, solo: false, pan:  0.00, cutoffHz:  1150, reverb: 0.54, delay: 0.10, instrument: "synth_strings" },
+      arp:   { volume: 0.44, mute: false, solo: false, pan:  0.14, cutoffHz:  1350, reverb: 0.40, delay: 0.50, instrument: "pad_warm" },
+      lead:  { volume: 0.65, mute: false, solo: false, pan: -0.14, cutoffHz:  2600, reverb: 0.45, delay: 0.40, instrument: "epiano" },
     },
     fx: {
-      gatedReverb: 0.82,
-      chorus: 0.86,
+      gatedReverb: 0.85,
+      chorus: 0.88,
       tapeWarmth: 0.34,
-      delayMix: 0.46,
+      delayMix: 0.44,
       reverbMix: 0.44,
       masterCutoffHz: 13500,
     },

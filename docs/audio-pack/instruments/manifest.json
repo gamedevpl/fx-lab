@@ -278,5 +278,55 @@
     "license": "MIT",
     "source": "FluidR3_GM (orchestral_harp) via gleitz/midi-js-soundfonts",
     "author": "Frank Wen"
+  },
+  {
+    "id": "synth_strings_C3",
+    "instrument": "synth_strings",
+    "note": "C3",
+    "path": "instruments/synth_strings/C3.ogg",
+    "bytes": 15278,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_strings_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_strings_G3",
+    "instrument": "synth_strings",
+    "note": "G3",
+    "path": "instruments/synth_strings/G3.ogg",
+    "bytes": 17786,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_strings_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_strings_C4",
+    "instrument": "synth_strings",
+    "note": "C4",
+    "path": "instruments/synth_strings/C4.ogg",
+    "bytes": 19022,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_strings_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_strings_G4",
+    "instrument": "synth_strings",
+    "note": "G4",
+    "path": "instruments/synth_strings/G4.ogg",
+    "bytes": 22964,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_strings_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
+  },
+  {
+    "id": "synth_strings_C5",
+    "instrument": "synth_strings",
+    "note": "C5",
+    "path": "instruments/synth_strings/C5.ogg",
+    "bytes": 24242,
+    "license": "MIT",
+    "source": "FluidR3_GM (synth_strings_1) via gleitz/midi-js-soundfonts",
+    "author": "Frank Wen"
   }
 ]

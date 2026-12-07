@@ -61,7 +61,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_track",
-      description: "Mix one of the 5 live stems (drums, bass, pads, arp, lead): change volume (0..1.2), mute, solo, stereo pan (-1..1), filter cutoffHz (180..18000), reverb/delay sends (0..1), or swap the sampled MIT instrument (pad_warm, epiano, synth_bass, lead_saw, piano, harp).",
+      description: "Mix one of the 5 live stems (drums, bass, pads, arp, lead): change volume (0..1.2), mute, solo, stereo pan (-1..1), filter cutoffHz (180..18000), reverb/delay sends (0..1), or swap the sampled MIT instrument (synth_strings, pad_warm, epiano, synth_bass, lead_saw, piano, harp).",
       inputSchema: {
         type: "object",
         properties: {

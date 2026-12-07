@@ -76,10 +76,11 @@ Music Lab exposes **7 live mixing tools** from a single canonical JSON Schema de
 - [`engine.js`](./engine.js) — Lookahead 128-step Web Audio scheduler, `FluidR3_GM` multi-sample sampler, kick-triggered sidechain pump, 80s analog DSP rack, and 8-bit chip mode
 - [`tools.js`](./tools.js) — 7 JSON-Schema AI mixing tools registered with WebMCP (`exposeWebMcp`), FX Lab Mascot, and `window.FXLAB.music`
 - [`presets.js`](./presets.js) — Chord parser, scales, *Midnight Recall* transcription + 4 presets, chord moods, and arpeggio patterns
-- [`../../audio-pack/instruments/`](../../audio-pack/instruments/) — 28 normalized MIT OGG sample anchors (`404 KB` total) across 6 `FluidR3_GM` instruments
+- [`../../audio-pack/instruments/`](../../audio-pack/instruments/) — 33 normalized MIT OGG sample anchors across 7 `FluidR3_GM` instruments (including `synth_strings_1`)
+- [`../../audio-pack/drums/`](../../audio-pack/drums/) — 8 Public Domain **LinnDrum LM-2** 1980s drum machine one-shots (`kick`, `snare`, `clap`, `hat_closed`, `hat_open`, `tom_hi/mid/lo`)
 
 ## Licensing & Scope Note
 
 - All code in `docs/effects/music/` is **MIT licensed** (see root [`LICENSE`](../../../LICENSE)).
-- All 28 multi-sample anchors in `docs/audio-pack/instruments/` are sourced from **FluidR3_GM** by Frank Wen (MIT License) via `gleitz/midi-js-soundfonts` — see [`docs/audio-pack/LICENSE-SAMPLES.md`](../../audio-pack/LICENSE-SAMPLES.md).
+- All 33 multi-sample anchors in `docs/audio-pack/instruments/` are sourced from **FluidR3_GM** by Frank Wen (MIT License) via `gleitz/midi-js-soundfonts`, and the 8 **LinnDrum LM-2** drum one-shots in `docs/audio-pack/drums/` are **Public Domain** via `oramics/sampled` — see [`docs/audio-pack/LICENSE-SAMPLES.md`](../../audio-pack/LICENSE-SAMPLES.md).
 - Like SFX Lab, Music Lab is an interactive web studio with shareable settings URLs — **no WAV/audio download export is provided**.

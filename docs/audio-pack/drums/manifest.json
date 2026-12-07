@@ -1,0 +1,58 @@
+[
+  {
+    "id": "kick",
+    "path": "drums/kick.ogg",
+    "bytes": 5665,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (kick.wav) via oramics/sampled"
+  },
+  {
+    "id": "snare",
+    "path": "drums/snare.ogg",
+    "bytes": 5215,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (snare-m.wav) via oramics/sampled"
+  },
+  {
+    "id": "clap",
+    "path": "drums/clap.ogg",
+    "bytes": 5588,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (clap.wav) via oramics/sampled"
+  },
+  {
+    "id": "hat_closed",
+    "path": "drums/hat_closed.ogg",
+    "bytes": 5007,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (hihat-closed.wav) via oramics/sampled"
+  },
+  {
+    "id": "hat_open",
+    "path": "drums/hat_open.ogg",
+    "bytes": 10193,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (hihat-open.wav) via oramics/sampled"
+  },
+  {
+    "id": "tom_hi",
+    "path": "drums/tom_hi.ogg",
+    "bytes": 6199,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (tom-h.wav) via oramics/sampled"
+  },
+  {
+    "id": "tom_mid",
+    "path": "drums/tom_mid.ogg",
+    "bytes": 7010,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (tom-m.wav) via oramics/sampled"
+  },
+  {
+    "id": "tom_lo",
+    "path": "drums/tom_lo.ogg",
+    "bytes": 8716,
+    "license": "Public Domain",
+    "source": "LinnDrum LM-2 (tom-l.wav) via oramics/sampled"
+  }
+]

@@ -16,7 +16,13 @@ Every file in `docs/audio-pack/` is explicitly licensed for redistribution:
 | `instruments/lead_saw/*.ogg` | MIT | Frank Wen (`FluidR3_GM`, `lead_2_sawtooth`) via `gleitz/midi-js-soundfonts` | 4 sampled anchor notes (`C4–G5`), OGG normalized |
 | `instruments/piano/*.ogg` | MIT | Frank Wen (`FluidR3_GM`, `acoustic_grand_piano`) via `gleitz/midi-js-soundfonts` | 5 sampled anchor notes (`C3–C5`), OGG normalized |
 | `instruments/harp/*.ogg` | MIT | Frank Wen (`FluidR3_GM`, `orchestral_harp`) via `gleitz/midi-js-soundfonts` | 5 sampled anchor notes (`C3–C5`), OGG normalized |
+| `instruments/synth_strings/*.ogg` | MIT | Frank Wen (`FluidR3_GM`, `synth_strings_1`) via `gleitz/midi-js-soundfonts` | 5 sampled anchor notes (`C3–C5`), OGG normalized |
+| `drums/*.ogg` | Public Domain | LinnDrum LM-2 (`oramics/sampled`, `machines.hyperreal.org`) | 8 classic 80s drum one-shots (`kick`, `snare`, `clap`, `hat_closed`, `hat_open`, `tom_hi/mid/lo`) |
 
 ### FluidR3_GM MIT Notice
 
 FluidR3_GM SoundFont by Frank Wen, released under the MIT License (via [gleitz/midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts)). Subset converted to OGG for web playback in FX Lab.
+
+### LinnDrum LM-2 Public Domain Notice
+
+LinnDrum LM-2 drum machine one-shots (`docs/audio-pack/drums/*.ogg`) sourced from [`oramics/sampled`](https://github.com/oramics/sampled/tree/master/DM/LM-2) under Public Domain license.

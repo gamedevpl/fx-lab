@@ -127,10 +127,11 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let ctx = null;
   let noiseBuf = null;
   let sampleBuffers = new Map();
+  let drumBuffers = new Map(); // Public Domain LinnDrum LM-2 one-shots!
   let irBuffers = new Map();
   let samplesLoading = false;
   let samplesLoadedCount = 0;
-  let samplesTotalCount = 28;
+  let samplesTotalCount = 41; // 33 FluidR3_GM MIT anchors + 8 LinnDrum LM-2 Public Domain one-shots
 
   // Audio graph nodes
   let masterIn = null;
@@ -408,29 +409,39 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   async function loadSamples() {
     if (samplesLoading || !ctx) return;
     samplesLoading = true;
+    const localCtx = ctx;
     try {
-      const resp = await fetch(`${PACK_BASE}instruments/manifest.json`);
-      if (!resp.ok) return;
-      const entries = await resp.json();
-      samplesTotalCount = entries.length;
-      const localCtx = ctx;
-      await Promise.all(
-        entries.map(async (item) => {
+      const [instResp, drumResp] = await Promise.all([
+        fetch(`${PACK_BASE}instruments/manifest.json`),
+        fetch(`${PACK_BASE}drums/manifest.json`),
+      ]);
+      const instEntries = instResp.ok ? await instResp.json() : [];
+      const drumEntries = drumResp.ok ? await drumResp.json() : [];
+      samplesTotalCount = instEntries.length + drumEntries.length;
+
+      await Promise.all([
+        ...instEntries.map(async (item) => {
           try {
             const r = await fetch(`${PACK_BASE}${item.path}`);
             if (!r.ok) return;
-            const ab = await r.arrayBuffer();
-            const audioBuf = await localCtx.decodeAudioData(ab);
+            const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
             const midi = noteToMidi(item.note);
             if (!sampleBuffers.has(item.instrument)) sampleBuffers.set(item.instrument, []);
             sampleBuffers.get(item.instrument).push({ midi, buffer: audioBuf });
             samplesLoadedCount++;
           } catch {}
-        })
-      );
-      for (const arr of sampleBuffers.values()) {
-        arr.sort((a, b) => a.midi - b.midi);
-      }
+        }),
+        ...drumEntries.map(async (item) => {
+          try {
+            const r = await fetch(`${PACK_BASE}${item.path}`);
+            if (!r.ok) return;
+            const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
+            drumBuffers.set(item.id, audioBuf);
+            samplesLoadedCount++;
+          } catch {}
+        }),
+      ]);
+      for (const arr of sampleBuffers.values()) arr.sort((a, b) => a.midi - b.midi);
       notify();
     } catch {}
   }
@@ -615,48 +626,71 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     osc.stop(time + Math.max(0.05, dur + 0.02));
   }
 
-  // --- Silky, Punchy 80s LinnDrum / Simmons Drums (ZERO harsh static, ZERO clicks!) ---
+  // --- Real LinnDrum LM-2 Sampled 80s Drums (+ crisp analog sub punch & RMS-normalized Gated Reverb!) ---
+  function playDrumSample(id, time, gainVal = 0.7, rate = 1.0, feedGate = 0) {
+    const buf = drumBuffers.get(id);
+    if (!buf || !strips.drums) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.setValueAtTime(rate, time);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(clamp(gainVal, 0.01, 1.15), time);
+    src.connect(g);
+    g.connect(strips.drums.input);
+
+    if (feedGate > 0.01 && mode !== "retro" && state.fx.gatedReverb > 0.01) {
+      const anySolo = Object.values(state.tracks).some((t) => t.solo);
+      const drumsOn = !state.tracks.drums.mute && (!anySolo || state.tracks.drums.solo);
+      if (drumsOn) {
+        const gs = ctx.createGain();
+        gs.gain.value = state.tracks.drums.volume * feedGate;
+        g.connect(gs);
+        gs.connect(gatedBus);
+      }
+    }
+    src.start(time);
+    return true;
+  }
+
   function triggerKick(time, vel = 0.92) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
-    const osc = ctx.createOscillator();
-    osc.type = isRetro ? "triangle" : "sine";
-    osc.frequency.setValueAtTime(isRetro ? 150 : 118, time);
-    osc.frequency.exponentialRampToValueAtTime(44, time + (isRetro ? 0.08 : 0.12));
 
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.48 : 0.80), time + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.14 : 0.29));
-
-    osc.connect(g);
-    g.connect(strip.input);
-    osc.start(time);
-    osc.stop(time + 0.30);
+    if (!isRetro && playDrumSample("kick", time, vel * 0.86, 0.94, 0)) {
+      // Subtle warm 50Hz analog sub weight under the real LinnDrum LM-2 kick!
+      const sub = ctx.createOscillator();
+      sub.type = "sine";
+      sub.frequency.setValueAtTime(98, time);
+      sub.frequency.exponentialRampToValueAtTime(45, time + 0.11);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, time);
+      sg.gain.linearRampToValueAtTime(vel * 0.42, time + 0.005);
+      sg.gain.exponentialRampToValueAtTime(0.0001, time + 0.25);
+      sub.connect(sg);
+      sg.connect(strip.input);
+      sub.start(time);
+      sub.stop(time + 0.28);
+    } else {
+      const osc = ctx.createOscillator();
+      osc.type = isRetro ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(isRetro ? 150 : 118, time);
+      osc.frequency.exponentialRampToValueAtTime(44, time + (isRetro ? 0.08 : 0.12));
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.48 : 0.80), time + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.14 : 0.29));
+      osc.connect(g);
+      g.connect(strip.input);
+      osc.start(time);
+      osc.stop(time + 0.30);
+    }
 
     if (!isRetro) {
-      // Soft rounded beater thump (1200 Hz, NOT harsh click!)
-      const click = ctx.createBufferSource();
-      click.buffer = noiseBuf;
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.value = 1200;
-      bp.Q.value = 1.6;
-      const cg = ctx.createGain();
-      cg.gain.setValueAtTime(0.0001, time);
-      cg.gain.linearRampToValueAtTime(vel * 0.12, time + 0.002);
-      cg.gain.exponentialRampToValueAtTime(0.0001, time + 0.016);
-      click.connect(bp);
-      bp.connect(cg);
-      cg.connect(strip.input);
-      click.start(time);
-      click.stop(time + 0.025);
-
-      // Click-free smooth sidechain pump using setTargetAtTime (never abruptly jumps!)
+      // Click-free smooth sidechain pump using setTargetAtTime
       if (strips.bass?.sidechain) {
         const sc = strips.bass.sidechain.gain;
-        sc.setTargetAtTime(0.38, time, 0.008);
+        sc.setTargetAtTime(0.36, time, 0.008);
         sc.setTargetAtTime(1.0, time + 0.045, 0.055);
       }
       if (strips.pads?.sidechain) {
@@ -667,12 +701,18 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
   }
 
-  function triggerSnare(time, vel = 0.85) {
+  function triggerSnare(time, vel = 0.88) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
 
-    // Warm bandpassed snare noise (crisp 2.4kHz presence without piercing highs!)
+    if (!isRetro && playDrumSample("snare", time, vel * 0.78, 0.96, 0.92)) {
+      // Classic 80s synthwave trick: subtle LinnDrum clap layered 6ms behind snare into Gated Reverb!
+      playDrumSample("clap", time + 0.006, vel * 0.24, 1.0, 0.55);
+      return;
+    }
+
+    // Fallback / 8-bit retro snare
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuf;
     const bp = ctx.createBiquadFilter();
@@ -687,7 +727,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     bp.connect(ng);
     ng.connect(strip.input);
 
-    // Warm 80s snare body (185 -> 118 Hz)
     const body = ctx.createOscillator();
     body.type = "triangle";
     body.frequency.setValueAtTime(188, time);
@@ -698,18 +737,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     bg.gain.exponentialRampToValueAtTime(0.0001, time + 0.12);
     body.connect(bg);
     bg.connect(strip.input);
-
-    // Feed RMS-normalized 80s Gated Reverb Bus
-    const anySolo = Object.values(state.tracks).some((t) => t.solo);
-    const drumsOn = !state.tracks.drums.mute && (!anySolo || state.tracks.drums.solo);
-    if (!isRetro && drumsOn && state.fx.gatedReverb > 0.01) {
-      const gateSend = ctx.createGain();
-      gateSend.gain.value = state.tracks.drums.volume * 0.72;
-      ng.connect(gateSend);
-      bg.connect(gateSend);
-      gateSend.connect(gatedBus);
-    }
-
     noise.start(time);
     noise.stop(time + 0.22);
     body.start(time);
@@ -720,6 +747,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
+    if (!isRetro && playDrumSample(open ? "hat_open" : "hat_closed", time, vel * (open ? 0.34 : 0.44), 1.0, 0)) {
+      return;
+    }
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuf;
     const bp = ctx.createBiquadFilter();
@@ -742,6 +772,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
+    if (!isRetro) {
+      const tomId = pitchHz >= 200 ? "tom_hi" : (pitchHz >= 150 ? "tom_mid" : "tom_lo");
+      if (playDrumSample(tomId, time, vel * 0.76, 1.0, 0.58)) return;
+    }
     const osc = ctx.createOscillator();
     osc.type = isRetro ? "triangle" : "sine";
     osc.frequency.setValueAtTime(pitchHz * 1.35, time);
@@ -752,15 +786,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     g.gain.exponentialRampToValueAtTime(0.0001, time + 0.22);
     osc.connect(g);
     g.connect(strip.input);
-
-    const anySolo = Object.values(state.tracks).some((t) => t.solo);
-    const drumsOn = !state.tracks.drums.mute && (!anySolo || state.tracks.drums.solo);
-    if (!isRetro && drumsOn && state.fx.gatedReverb > 0.01) {
-      const gateSend = ctx.createGain();
-      gateSend.gain.value = state.tracks.drums.volume * 0.48;
-      g.connect(gateSend);
-      gateSend.connect(gatedBus);
-    }
     osc.start(time);
     osc.stop(time + 0.26);
   }
@@ -821,64 +846,98 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
 
-    // 2. BASS (warm, clean, non-clashing analog synth bass + optional user-picked sample!)
+    // 2. BASS — 24 dB/oct dual-filter Moog/Juno analog bass with dynamic 16th groove accents!
     const bassOff = state.bassSteps?.[step];
     if (typeof bassOff === "number" && bassOff >= 0 && isTrackAudible("bass", bar)) {
       const midi = chord.bass + bassOff;
-      const dur = stepDur * 0.82; // tight non-overlapping 16th/8th pulse!
+      const dur = stepDur * 0.78;
+      const grooveAcc = [0.85, 0.70, 1.00, 0.66][step % 4]; // authentic 80s 16th-note pulse bounce!
       if (isRetro) {
-        playChipVoice(strips.bass, midi, time, dur, 0.72, "triangle");
+        playChipVoice(strips.bass, midi, time, dur, 0.72 * grooveAcc, "triangle");
       } else {
         const inst = state.tracks.bass.instrument || "synth_bass";
-        // Pure warm dark Juno/Prophet analog sub+saw bass (matches solo_bass Cent=103Hz, R85=118Hz, 0% Pres!)
-        playAnalogVoice(strips.bass, midi, time, dur, 0.72, {
-          type: "sawtooth",
-          detune: [-3, 3],
-          subSine: true,
-          attack: 0.006,
-          release: 0.055,
-          sustain: 0.76,
-          cutoffStart: 560,
-          cutoffEnd: 210,
-          q: 1.35,
-        });
+        // Cascaded 24dB/oct Moog/Prophet filter pluck for rich, chewy 80s bass character!
+        const freq = midiToFreq(midi);
+        const f1 = ctx.createBiquadFilter();
+        f1.type = "lowpass";
+        f1.frequency.setValueAtTime(980 * grooveAcc + 220, time);
+        f1.frequency.exponentialRampToValueAtTime(210, time + 0.095);
+        f1.Q.value = 1.6;
+        const f2 = ctx.createBiquadFilter();
+        f2.type = "lowpass";
+        f2.frequency.setValueAtTime(1100 * grooveAcc + 260, time);
+        f2.frequency.exponentialRampToValueAtTime(250, time + 0.11);
+        f2.Q.value = 2.1;
+
+        const bg = ctx.createGain();
+        const pk = 0.54 * grooveAcc;
+        bg.gain.setValueAtTime(0.0001, time);
+        bg.gain.linearRampToValueAtTime(pk, time + 0.005);
+        bg.gain.setValueAtTime(pk * 0.78, time + dur * 0.72);
+        bg.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.045);
+
+        f1.connect(f2);
+        f2.connect(bg);
+        bg.connect(strips.bass.input);
+
+        const oscSaw1 = ctx.createOscillator();
+        const oscSaw2 = ctx.createOscillator();
+        const oscSub = ctx.createOscillator();
+        oscSaw1.type = "sawtooth"; oscSaw1.frequency.setValueAtTime(freq, time); oscSaw1.detune.setValueAtTime(-5, time);
+        oscSaw2.type = "sawtooth"; oscSaw2.frequency.setValueAtTime(freq, time); oscSaw2.detune.setValueAtTime(5, time);
+        oscSub.type = "sine";      oscSub.frequency.setValueAtTime(freq, time);
+        oscSaw1.connect(f1); oscSaw2.connect(f1); oscSub.connect(f1);
+        oscSaw1.start(time); oscSaw2.start(time); oscSub.start(time);
+        const stopAt = time + dur + 0.06;
+        oscSaw1.stop(stopAt); oscSaw2.stop(stopAt); oscSub.stop(stopAt);
+
         if (inst !== "synth_bass") {
-          playSampleVoice(strips.bass, inst, midi, time, dur, 0.32, { attack: 0.008, release: 0.08 });
+          playSampleVoice(strips.bass, inst, midi, time, dur, 0.30 * grooveAcc, { attack: 0.008, release: 0.07 });
         }
       }
-      trackPeaks.bass = Math.max(trackPeaks.bass, 0.82);
+      trackPeaks.bass = Math.max(trackPeaks.bass, 0.84 * grooveAcc);
     }
 
-    // 3. WARM ANALOG PADS (velvety Juno saw/triangle pad + soft warm sample layer)
+    // 3. CONTINUOUS MULTI-BAR WARM ANALOG PADS (never re-triggers mid-chord when 2+ bars share the same chord!)
     if (step === 0 && isTrackAudible("pads", bar)) {
-      const padNotes = chord.pad.slice(0, 4);
-      const inst = state.tracks.pads.instrument || "pad_warm";
-      for (let i = 0; i < padNotes.length; i++) {
-        const m = padNotes[i];
-        if (isRetro) {
-          playChipVoice(strips.pads, m, time, barDur * 0.88, 0.28, "square");
-        } else {
-          // Primary warm Juno analog pad (matches solo_pads: R85=463Hz, 0% Pres, ultra-warm & wide!)
-          playAnalogVoice(strips.pads, m, time, barDur * 0.94, 0.24, {
-            type: "sawtooth",
-            detune: [-9, 0, 9],
-            subTriangle: true,
-            attack: 0.36,
-            release: 0.98,
-            sustain: 0.85,
-            cutoffStart: 880,
-            cutoffEnd: 560,
-            q: 0.55,
-          });
-          // Gentle MIT multi-sample texture underneath
-          playSampleVoice(strips.pads, inst, m, time, barDur * 0.94, 0.14, {
-            attack: 0.40,
-            release: 0.90,
-            sustain: 0.82,
-          });
+      const prevSame = bar > 0 && state.chords[bar - 1] === state.chords[bar] && isTrackAudible("pads", bar - 1);
+      if (!prevSame) {
+        let spanBars = 1;
+        while (bar + spanBars < state.bars && state.chords[bar + spanBars] === state.chords[bar] && isTrackAudible("pads", bar + spanBars)) {
+          spanBars++;
+        }
+        const totalDur = barDur * spanBars;
+        const padNotes = chord.pad.slice(0, 4);
+        const inst = state.tracks.pads.instrument || "synth_strings";
+        for (let i = 0; i < padNotes.length; i++) {
+          const m = padNotes[i];
+          if (isRetro) {
+            playChipVoice(strips.pads, m, time, totalDur * 0.94, 0.26, "square");
+          } else {
+            // Lush continuous Juno-106 analog string-pad across full 2-bar chord span (4.8s!)
+            playAnalogVoice(strips.pads, m, time, totalDur * 0.96, 0.22, {
+              type: "sawtooth",
+              detune: [-10, -3, 4, 10],
+              subTriangle: true,
+              attack: 0.42,
+              release: 1.15,
+              sustain: 0.88,
+              cutoffStart: 920,
+              cutoffEnd: 640,
+              q: 0.55,
+            });
+            // Layer MIT FluidR3_GM synth_strings_1 (or chosen pad sample) cleanly on each bar inside the span
+            for (let sb = 0; sb < spanBars; sb++) {
+              playSampleVoice(strips.pads, inst, m, time + sb * barDur, barDur * 0.95, 0.19, {
+                attack: sb === 0 ? 0.38 : 0.48,
+                release: 0.85,
+                sustain: 0.82,
+              });
+            }
+          }
         }
       }
-      trackPeaks.pads = Math.max(trackPeaks.pads, 0.74);
+      trackPeaks.pads = Math.max(trackPeaks.pads, 0.76);
     }
 
     // 4. ARPEGGIO (editable step pattern!)
