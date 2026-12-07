@@ -85,6 +85,17 @@ h1 em{font-style:normal;color:var(--amber)}
   box-shadow:0 0 0 2px var(--ink),2px 2px 0 1px rgba(0,0,0,.35);
 }
 .fx-scroll-btn:hover{background:#352f4d;color:#fff3dc}
+.fx-cat-tag{
+  flex:none;display:inline-flex;align-items:center;gap:4px;
+  margin-left:8px;padding:3px 7px;min-height:22px;border-radius:3px;
+  font:700 10px/1 var(--pix);letter-spacing:.7px;text-transform:uppercase;
+  background:#151224d8;color:var(--cat-accent, #94a3b8);
+  border-left:2px solid var(--cat-accent, #94a3b8);
+  box-shadow:0 0 0 1px rgba(255,255,255,.08);
+  opacity:.86;cursor:pointer;
+}
+.fx-cat-tag.is-first{margin-left:0}
+.fx-cat-tag:hover{opacity:1;background:#26213d;color:#fff3dc}
 .fx-pill{
   flex:none;display:inline-flex;align-items:center;gap:6px;
   padding:4px 10px 4px 7px;min-height:30px;font:700 13px var(--sans);

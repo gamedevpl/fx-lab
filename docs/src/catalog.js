@@ -5110,6 +5110,8 @@ export const EFFECTS = [
   {
     id: "materials",
     category: "lighting",
+    categoryEn: "Lighting & Materials",
+    categoryPl: "Światło i materiały",
     accent: "#7dd3fc",
     thumb: "thumbs/materials.jpg",
     sourcePath: "docs/effects/materials",
@@ -5239,6 +5241,8 @@ export const EFFECTS = [
   {
     id: "pixelwave",
     category: "stylization",
+    categoryEn: "Stylization",
+    categoryPl: "Stylizacja",
     accent: "#63c74d",
     thumb: "thumbs/pixelwave.jpg",
     sourcePath: "docs/effects/pixelwave",
@@ -6084,6 +6088,45 @@ export const EFFECTS = [
     })),
   },
 ];
+
+export const CATEGORIES = [
+  { id: "stylization", shortEn: "Style",   shortPl: "Styl",    en: "Stylization",         pl: "Stylizacja",            accent: "#f472b6" },
+  { id: "fluids",      shortEn: "Fluids",  shortPl: "Płyny",   en: "Volumetrics & Fluids", pl: "Wolumeny i płyny",     accent: "#38bdf8" },
+  { id: "lighting",    shortEn: "Light",   shortPl: "Światło", en: "Lighting & Materials", pl: "Światło i materiały",  accent: "#fbbf24" },
+  { id: "physics",     shortEn: "Physics", shortPl: "Fizyka",  en: "Physics & Motion",     pl: "Fizyka i ruch",        accent: "#34d399" },
+  { id: "geometry",    shortEn: "World",   shortPl: "Świat",   en: "Geometry & Space",     pl: "Geometria i przestrzeń", accent: "#a3e635" },
+  { id: "rendering",   shortEn: "Render",  shortPl: "Render",  en: "Rendering & Shaders",  pl: "Rendering i shadery",  accent: "#a78bfa" },
+  { id: "audio",       shortEn: "Audio",   shortPl: "Audio",   en: "Audio & Music",        pl: "Audio i muzyka",       accent: "#22d3ee" },
+];
+
+const CATEGORY_RANK = new Map(CATEGORIES.map((c, i) => [c.id, i]));
+const EFFECT_ORDER = [
+  // Stylization
+  "splats", "styles", "toon", "borderlands", "rotoscope", "hd2d", "pixel3d", "pixelwave", "dithering", "ascii",
+  // Volumetrics & Fluids
+  "fire", "water", "clouds", "metaballs",
+  // Lighting & Materials
+  "shadows", "gi", "reflections", "glass", "fog", "neon", "materials", "skin", "tonemapping",
+  // Physics & Motion
+  "cloth", "fur", "grass", "animation", "destruction", "collisions",
+  // Geometry & Space
+  "terrain",
+  // Rendering & Shaders
+  "pathtracing", "aa", "dof", "motionblur", "surface", "textures", "portals",
+  // Audio & Music
+  "sfxgen", "music",
+];
+const EFFECT_RANK = new Map(EFFECT_ORDER.map((id, i) => [id, i]));
+
+EFFECTS.sort((a, b) => {
+  const ca = CATEGORY_RANK.has(a.category) ? CATEGORY_RANK.get(a.category) : 99;
+  const cb = CATEGORY_RANK.has(b.category) ? CATEGORY_RANK.get(b.category) : 99;
+  if (ca !== cb) return ca - cb;
+  const ra = EFFECT_RANK.has(a.id) ? EFFECT_RANK.get(a.id) : 999;
+  const rb = EFFECT_RANK.has(b.id) ? EFFECT_RANK.get(b.id) : 999;
+  if (ra !== rb) return ra - rb;
+  return (a.shortEn || a.en || a.id).localeCompare(b.shortEn || b.en || b.id);
+});
 
 export function getEffect(id) {
   return EFFECTS.find(e => e.id === id) || EFFECTS[0];

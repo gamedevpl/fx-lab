@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=33";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=34";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js";
 import { createAudioEngine } from "./audio.js?v=12";
@@ -582,7 +582,29 @@ function renderPicker() {
 
   const prevScroll = rib.scrollLeft;
   rib.innerHTML = "";
+  const catMap = new Map(CATEGORIES.map(c => [c.id, c]));
+  let lastCat = null;
   for (const fx of EFFECTS) {
+    if (fx.category && fx.category !== lastCat) {
+      const cat = catMap.get(fx.category);
+      const tag = document.createElement("button");
+      tag.type = "button";
+      tag.className = "fx-cat-tag" + (lastCat === null ? " is-first" : "");
+      tag.dataset.cat = fx.category;
+      if (cat?.accent) tag.style.setProperty("--cat-accent", cat.accent);
+      const shortLbl = cat ? (lang === "pl" ? cat.shortPl : cat.shortEn) : fx.category;
+      const fullLbl = cat ? (lang === "pl" ? cat.pl : cat.en) : fx.category;
+      tag.textContent = shortLbl;
+      tag.title = lang === "pl" ? `Katalog: ${fullLbl}` : `Browse category: ${fullLbl}`;
+      tag.addEventListener("click", () => {
+        audio.playUi("click");
+        filterCat = fx.category;
+        filterQuery = "";
+        setCatalogOpen(true);
+      });
+      rib.appendChild(tag);
+      lastCat = fx.category;
+    }
     const isCur = fx.id === currentEffect.id;
     const isLoad = fx.id === loadingEffectId;
     const isSeen = visitedIds.has(fx.id) && !isCur;
@@ -590,6 +612,7 @@ function renderPicker() {
     b.type = "button";
     b.className = "fx-pill" + (isLoad ? " is-loading" : "") + (isSeen ? " is-seen" : "");
     b.dataset.fx = fx.id;
+    b.dataset.cat = fx.category || "";
     b.setAttribute("aria-current", String(isCur));
     b.title = lang === "pl" ? fx.pl : fx.en;
     const label = lang === "pl" ? fx.shortPl : fx.shortEn;
@@ -603,7 +626,9 @@ function renderPicker() {
   }
   rib.scrollLeft = prevScroll;
   const activePill = rib.querySelector('[aria-current="true"]');
-  if (activePill) activePill.scrollIntoView({ block: "nearest", inline: "center" });
+  if (activePill) {
+    activePill.scrollIntoView({ block: "nearest", inline: "center", behavior: hasBooted ? "smooth" : "instant" });
+  }
   requestAnimationFrame(updateRibbonOverflow);
 }
 
@@ -629,12 +654,23 @@ function renderCatalogModal() {
   const showFilters = EFFECTS.length >= 6;
   $("catalogFilters").hidden = !showFilters;
   if (showFilters) {
-    const cats = [{ id: "all", label: u.catalogAll }];
+    const counts = new Map();
+    for (const fx of EFFECTS) {
+      if (fx.category) counts.set(fx.category, (counts.get(fx.category) || 0) + 1);
+    }
+    const cats = [{ id: "all", label: `${u.catalogAll} (${EFFECTS.length})` }];
     const seen = new Set();
+    for (const c of CATEGORIES) {
+      const n = counts.get(c.id) || 0;
+      if (n > 0) {
+        seen.add(c.id);
+        cats.push({ id: c.id, label: `${lang === "pl" ? c.pl : c.en} (${n})` });
+      }
+    }
     for (const fx of EFFECTS) {
       if (fx.category && !seen.has(fx.category)) {
         seen.add(fx.category);
-        cats.push({ id: fx.category, label: lang === "pl" ? fx.categoryPl : fx.categoryEn });
+        cats.push({ id: fx.category, label: `${lang === "pl" ? fx.categoryPl : fx.categoryEn} (${counts.get(fx.category) || 0})` });
       }
     }
     const catsHost = $("catalogCats");
