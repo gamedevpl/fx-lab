@@ -235,6 +235,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     play: () => engine.start(),
     pause: () => engine.stop(false),
     stop: () => engine.stop(true),
+    seekBar: (b) => engine.seekBar(b),
     togglePlay: () => engine.togglePlay(),
     setMode: (m) => engine.setMode(m),
     setTrack: (track, patch) => callTool("music_set_track", { track, ...patch }),

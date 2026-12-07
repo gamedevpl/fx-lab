@@ -89,22 +89,28 @@ export const MUSIC_PRESETS = [
   {
     id: "synthwave80s",
     stepId: "M1",
-    era: "100 BPM · Dm",
+    era: "100 BPM · A+B",
     tabEn: "Midnight Recall",
     tabPl: "Midnight Recall",
-    en: "1. Midnight Recall — 80s Synthwave (100 BPM · Dm)",
-    pl: "1. Midnight Recall — 80s Synthwave (100 BPM · Dm)",
-    noteEn: "Transcribed from spectral analysis at 100 BPM (8-bar 19.2 s loop in D minor: Dm7 → C → Gm7 → Am7). Four-on-the-floor kick with sidechained synth bass, gated-reverb snare on beats 2 & 4, offbeat hats, warm Juno-chorused analog pads, and slow dreamy 8th-note arpeggio.",
-    notePl: "Rozpracowane widmowo w 100 BPM (8 taktów = 19,2 s w D-moll: Dm7 → C → Gm7 → Am7). Stopa four-on-the-floor z pompującym basem sidechain, werbel z bramkowanym pogłosem na 2 i 4, offbeatowy hi-hat, szerokie pady Juno i wolne senne arpeggio.",
+    en: "1. Midnight Recall (A+B) — 16-Bar 80s Synthwave",
+    pl: "1. Midnight Recall (A+B) — 16 taktów 80s Synthwave",
+    noteEn: "Part A (Bars 1–8): faithful Midnight Recall groove in D minor (Dm7 → C → Gm7 → Am7). Part B (Bars 9–16): new nostalgic chorus lift (Bbmaj7 → C → Dm9 → Fmaj7 → Gm7 → A7sus4) introducing a singing 80s analog lead motif.",
+    notePl: "Część A (Takty 1–8): wierny motyw Midnight Recall w D-moll (Dm7 → C → Gm7 → Am7). Część B (Takty 9–16): nowa zwrotka/refren (Bbmaj7 → C → Dm9 → Fmaj7 → Gm7 → A7sus4) z nostalgicznym, śpiewnym motywem leadu lat 80.",
     worldId: "synth_city",
     irId: "synth_city",
     accent: "#38bdf8",
     bpm: 100,
     swing: 0.03,
-    bars: 8,
+    bars: 16,
+    sectionSplitBar: 8,
     scaleRoot: 50, // D3
     scaleIntervals: [0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19], // D natural minor (D E F G A Bb C)
-    chords: ["Dm7", "Dm7", "C", "C", "Gm7", "Gm7", "Am7", "Am7"],
+    // Bars 1–8: Original Midnight Recall (i -> VII -> iv -> v)
+    // Bars 9–16: New Nostalgic Chorus / Motif (VI -> VII -> i9 -> III -> iv -> V7sus4)
+    chords: [
+      "Dm7", "Dm7", "C", "C", "Gm7", "Gm7", "Am7", "Am7",
+      "Bbmaj7", "Bbmaj7", "C", "C", "Dm9", "Fmaj7", "Gm7", "A7sus4",
+    ],
     arpStyle: "midnight8",
     drums: {
       kick:  "x...x...x...x...",
@@ -112,18 +118,51 @@ export const MUSIC_PRESETS = [
       hat:   "x.x.x.x.x.x.x.x.",
       tom:   "................",
     },
-    // Exact 16th-note dark pulsing synth bass extracted from clean Midnight Recall bass stem (cut on beat for kick!)
     bassSteps: [-1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0],
-    // Clean Midnight Recall has NO separate lead — pads + arp carry the harmony!
-    // Lead track is left open & ready for you to draw notes in the Piano Roll or play on the keyboard.
-    leadPhrase: [],
-    // Stem-calibrated balance: LinnDrum LM-2 + 24dB pulsing bass + continuous 2-bar 80s synth strings + dreamy arp
+    // Part A (bars 0..7): clean original Midnight Recall (no lead).
+    // Part B (bars 8..15): new singing, spacious nostalgic 80s synthwave lead motif!
+    leadPhrase: [
+      // Bar 9 (Bbmaj7): warm opening leap A4 -> D5 -> C5
+      { bar: 8,  step: 0,  midi: 69, dur: 4, vel: 0.72 }, // A4
+      { bar: 8,  step: 4,  midi: 74, dur: 8, vel: 0.82 }, // D5
+      { bar: 8,  step: 12, midi: 72, dur: 4, vel: 0.70 }, // C5
+      // Bar 10 (Bbmaj7): nostalgic sigh A4 -> F4
+      { bar: 9,  step: 0,  midi: 69, dur: 6, vel: 0.76 }, // A4
+      { bar: 9,  step: 6,  midi: 65, dur: 8, vel: 0.68 }, // F4
+      // Bar 11 (C): rising answer G4 -> C5 -> D5
+      { bar: 10, step: 0,  midi: 67, dur: 4, vel: 0.72 }, // G4
+      { bar: 10, step: 4,  midi: 72, dur: 6, vel: 0.78 }, // C5
+      { bar: 10, step: 10, midi: 74, dur: 6, vel: 0.82 }, // D5
+      // Bar 12 (C): soaring peak E5 -> D5 -> C5
+      { bar: 11, step: 0,  midi: 76, dur: 8, vel: 0.85 }, // E5
+      { bar: 11, step: 8,  midi: 74, dur: 4, vel: 0.76 }, // D5
+      { bar: 11, step: 12, midi: 72, dur: 4, vel: 0.72 }, // C5
+      // Bar 13 (Dm9): emotional climax F5 -> E5 -> D5 -> A4
+      { bar: 12, step: 0,  midi: 77, dur: 6, vel: 0.86 }, // F5
+      { bar: 12, step: 6,  midi: 76, dur: 2, vel: 0.76 }, // E5
+      { bar: 12, step: 8,  midi: 74, dur: 4, vel: 0.80 }, // D5
+      { bar: 12, step: 12, midi: 69, dur: 4, vel: 0.72 }, // A4
+      // Bar 14 (Fmaj7): warm sunlit float C5 -> A4 -> G4
+      { bar: 13, step: 0,  midi: 72, dur: 8, vel: 0.78 }, // C5
+      { bar: 13, step: 8,  midi: 69, dur: 4, vel: 0.72 }, // A4
+      { bar: 13, step: 12, midi: 67, dur: 4, vel: 0.68 }, // G4
+      // Bar 15 (Gm7): tender descent Bb4 -> A4 -> G4 -> F4
+      { bar: 14, step: 0,  midi: 70, dur: 6, vel: 0.76 }, // Bb4
+      { bar: 14, step: 6,  midi: 69, dur: 2, vel: 0.70 }, // A4
+      { bar: 14, step: 8,  midi: 67, dur: 4, vel: 0.72 }, // G4
+      { bar: 14, step: 12, midi: 65, dur: 4, vel: 0.66 }, // F4
+      // Bar 16 (A7sus4): suspended resolve E4 -> G4 -> A4 pulling home to Dm7!
+      { bar: 15, step: 0,  midi: 64, dur: 4, vel: 0.68 }, // E4
+      { bar: 15, step: 4,  midi: 67, dur: 4, vel: 0.72 }, // G4
+      { bar: 15, step: 8,  midi: 69, dur: 8, vel: 0.76 }, // A4
+    ],
+    // Stem-calibrated balance: LinnDrum LM-2 + 24dB pulsing bass + continuous 2-bar 80s synth strings + dreamy arp + Part B singing lead
     tracks: {
       drums: { volume: 1.02, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.14, delay: 0.00, instrument: "drums_80s" },
       bass:  { volume: 0.92, mute: false, solo: false, pan:  0.00, cutoffHz:   680, reverb: 0.00, delay: 0.00, instrument: "synth_bass" },
       pads:  { volume: 0.74, mute: false, solo: false, pan:  0.00, cutoffHz:  1150, reverb: 0.54, delay: 0.10, instrument: "synth_strings" },
       arp:   { volume: 0.44, mute: false, solo: false, pan:  0.14, cutoffHz:  1350, reverb: 0.40, delay: 0.50, instrument: "pad_warm" },
-      lead:  { volume: 0.65, mute: false, solo: false, pan: -0.14, cutoffHz:  2600, reverb: 0.45, delay: 0.40, instrument: "epiano" },
+      lead:  { volume: 0.76, mute: false, solo: false, pan: -0.10, cutoffHz:  2100, reverb: 0.56, delay: 0.48, instrument: "lead_saw" },
     },
     fx: {
       gatedReverb: 0.85,

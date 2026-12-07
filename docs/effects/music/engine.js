@@ -48,6 +48,7 @@ function deepClonePreset(preset) {
     bpm: preset.bpm,
     swing: preset.swing,
     bars,
+    sectionSplitBar: preset.sectionSplitBar || 0,
     scaleRoot: preset.scaleRoot,
     scaleIntervals: [...preset.scaleIntervals],
     chords: [...preset.chords],
@@ -810,8 +811,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     let snareHit = false;
     let leadHit = false;
 
-    // 1. DRUMS
-    const inAutoFill = bar === state.bars - 1 && step >= 12;
+    // 1. DRUMS (automatic LinnDrum tom turnaround at the end of Part A Bar 8 and end of loop!)
+    const inPartAFill = state.sectionSplitBar > 0 && bar === state.sectionSplitBar - 1 && step >= 12;
+    const inEndFill = bar === state.bars - 1 && step >= 12;
+    const inAutoFill = inPartAFill || inEndFill;
     const inManualFill = fillCountdown > 0;
     if (inManualFill) fillCountdown--;
 
@@ -973,32 +976,63 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
 
-    // 5. LEAD MELODY (clean, dreamy, singing Rhodes / synth lead)
+    // 5. LEAD MELODY (warm, singing 80s analog lead with lush vibrato + sample blend)
     if (isTrackAudible("lead", bar) && Array.isArray(state.leadPhrase)) {
       for (const note of state.leadPhrase) {
         if (note.bar === bar && note.step === step) {
-          const dur = stepDur * (note.dur || 4) * 0.88;
-          const vel = note.vel ?? 0.72;
+          const dur = stepDur * (note.dur || 4) * 0.90;
+          const vel = note.vel ?? 0.74;
           if (isRetro) {
             playChipVoice(strips.lead, note.midi, time, dur, vel * 0.62, "square");
           } else {
-            const inst = state.tracks.lead.instrument || "epiano";
-            const ok = playSampleVoice(strips.lead, inst, note.midi, time, dur, vel * 0.50, {
-              attack: 0.014,
-              release: 0.46,
-              sustain: 0.74,
+            const inst = state.tracks.lead.instrument || "lead_saw";
+            // Singing warm 80s analog saw+triangle lead with gentle delayed vibrato (5.2 Hz, ±7 cents)
+            const freq = midiToFreq(note.midi);
+            const lf = ctx.createBiquadFilter();
+            lf.type = "lowpass";
+            lf.frequency.setValueAtTime(2150, time);
+            lf.frequency.exponentialRampToValueAtTime(1150, time + Math.max(0.15, dur));
+            lf.Q.value = 1.1;
+
+            const lg = ctx.createGain();
+            const pk = vel * 0.34;
+            lg.gain.setValueAtTime(0.0001, time);
+            lg.gain.linearRampToValueAtTime(pk, time + 0.045);
+            lg.gain.setValueAtTime(pk * 0.85, time + Math.max(0.06, dur));
+            lg.gain.exponentialRampToValueAtTime(0.0001, time + dur + 0.48);
+
+            lf.connect(lg);
+            lg.connect(strips.lead.input);
+
+            const vib = ctx.createOscillator();
+            vib.frequency.value = 5.2;
+            const vibG = ctx.createGain();
+            vibG.gain.setValueAtTime(0.0, time);
+            vibG.gain.linearRampToValueAtTime(7.5, time + Math.min(0.45, dur * 0.6));
+            vib.connect(vibG);
+
+            [-6, 6].forEach((dtC, idx) => {
+              const o = ctx.createOscillator();
+              o.type = idx === 0 ? "sawtooth" : "triangle";
+              o.frequency.setValueAtTime(freq, time);
+              o.detune.setValueAtTime(dtC, time);
+              vibG.connect(o.detune);
+              o.connect(lf);
+              o.start(time);
+              o.stop(time + dur + 0.52);
             });
-            playAnalogVoice(strips.lead, note.midi, time, dur * 0.85, ok ? vel * 0.12 : vel * 0.34, {
-              type: "triangle",
-              detune: [-5, 5],
-              attack: 0.025,
-              release: 0.42,
-              cutoffStart: 2800,
-              cutoffEnd: 1400,
+            vib.start(time);
+            vib.stop(time + dur + 0.52);
+
+            // Subtle MIT multi-sample layer on top
+            playSampleVoice(strips.lead, inst, note.midi, time, dur, vel * 0.24, {
+              attack: 0.035,
+              release: 0.48,
+              sustain: 0.72,
             });
           }
           leadHit = true;
-          trackPeaks.lead = Math.max(trackPeaks.lead, 0.82);
+          trackPeaks.lead = Math.max(trackPeaks.lead, 0.84);
         }
       }
     }
@@ -1057,6 +1091,15 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
     notify();
     return getSnapshot();
+  }
+
+  function seekBar(barIdx) {
+    const b = clamp(Math.round(barIdx), 0, state.bars - 1);
+    currentStep128 = b * 16;
+    displayStep128 = currentStep128;
+    if (ctx && playing) nextNoteTime = ctx.currentTime + 0.03;
+    notify();
+    return b;
   }
 
   function togglePlay() {
@@ -1352,6 +1395,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       bpm: state.bpm,
       swing: state.swing,
       bars: state.bars,
+      sectionSplitBar: state.sectionSplitBar || 0,
       loopSeconds,
       currentBar: Math.floor(displayStep128 / 16) + 1,
       currentStep: (displayStep128 % 16) + 1,
@@ -1411,6 +1455,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     ensureContext,
     start,
     stop,
+    seekBar,
     togglePlay,
     loadPreset,
     setTrack,
