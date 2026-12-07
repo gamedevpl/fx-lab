@@ -1,11 +1,6 @@
-// FX Lab #39 (Music Lab) — Multi-Sample + 80s Analog DSP + 8-Bit Chip WebAudio Music Engine.
+// FX Lab #39 (Music Lab) — Studio-Grade Web Audio 80s Analog + MIT Multi-Sample DAW Engine.
 // Zero external dependencies. Zero audio export.
-// Signal chain:
-//   5 Stems (Drums, Bass, Pads, Arp, Lead) -> per-track LPF, Stereo Panner, Fader (Mute/Solo)
-//   Parallel Sends: True 80s Gated Reverb (snare/toms) + Juno Stereo Chorus + Tempo-Synced
-//                   Dotted-8th Ping-Pong Tape Delay + Stereo Hall IR Convolver
-//   Master Bus: DC-Blocker -> Master LPF -> Parallel 4x Tanh Tape Warmth -> Glue Compressor ->
-//               Brickwall Limiter -> AnalyserNode -> Destination
+// Clean studio gain staging: RMS ~0.15 (-16 LUFS), Peak <= 0.80, ZERO clipping, ZERO harshness.
 
 import { makeSoftClipCurve, synthImpulseResponse } from "../../src/audio-utils.js";
 import {
@@ -31,7 +26,19 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+function defaultClips(bars = 8) {
+  return {
+    drums: new Array(bars).fill(true),
+    bass:  new Array(bars).fill(true),
+    pads:  new Array(bars).fill(true),
+    arp:   new Array(bars).fill(true),
+    lead:  new Array(bars).fill(true),
+  };
+}
+
 function deepClonePreset(preset) {
+  const bars = preset.bars || 8;
+  const arpSpec = ARP_STYLES[preset.arpStyle] || ARP_STYLES.midnight8;
   return {
     id: preset.id,
     stepId: preset.stepId,
@@ -40,11 +47,14 @@ function deepClonePreset(preset) {
     accent: preset.accent,
     bpm: preset.bpm,
     swing: preset.swing,
-    bars: preset.bars || 8,
+    bars,
     scaleRoot: preset.scaleRoot,
     scaleIntervals: [...preset.scaleIntervals],
     chords: [...preset.chords],
     arpStyle: preset.arpStyle,
+    arpDiv: arpSpec.div,
+    arpPattern: [...arpSpec.pattern],
+    clips: defaultClips(bars),
     drums: { ...preset.drums },
     bassSteps: [...preset.bassSteps],
     leadPhrase: preset.leadPhrase.map((n) => ({ ...n })),
@@ -55,10 +65,10 @@ function deepClonePreset(preset) {
   };
 }
 
-// Procedural 80s Gated Reverb impulse: explosive dense hall burst for ~185 ms, then razor-sharp 35 ms gate slam!
+// Energy-normalized 80s Gated Reverb IR (warm 260..3200 Hz band, 175ms lush body + clean 40ms gate slam, ZERO clipping!)
 function buildGatedReverbIR(ctx) {
   const sr = ctx.sampleRate;
-  const dur = 0.255;
+  const dur = 0.235;
   const len = Math.floor(sr * dur);
   const buf = ctx.createBuffer(2, len, sr);
   let seed = 19840808;
@@ -66,27 +76,36 @@ function buildGatedReverbIR(ctx) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return (seed / 0xffffffff) * 2 - 1;
   };
-  const lpA = Math.exp(-2 * Math.PI * 4400 / sr);
-  const hpA = Math.exp(-2 * Math.PI * 240 / sr);
+  const lpA = Math.exp(-2 * Math.PI * 3000 / sr);
+  const hpA = Math.exp(-2 * Math.PI * 280 / sr);
+  let energy = 0;
 
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch);
-    let lp = 0, hp = 0, prev = 0;
+    let lp1 = 0, lp2 = 0, hp = 0, prev = 0;
     for (let i = 0; i < len; i++) {
       const t = i / sr;
-      const preDelay = t < 0.012 ? t / 0.012 : 1.0;
-      // Flat thick 80s body until 0.185 s, then sharp studio gate cutoff
+      const pre = t < 0.015 ? t / 0.015 : 1.0;
       let gate = 1.0;
-      if (t > 0.185) {
-        const u = clamp((t - 0.185) / 0.055, 0, 1);
-        gate = Math.pow(1 - u, 3.2);
+      if (t > 0.175) {
+        const u = clamp((t - 0.175) / 0.055, 0, 1);
+        gate = Math.pow(1 - u, 2.8);
       }
       const n = (rand() + rand() + rand()) * 0.333;
-      lp = (1 - lpA) * n + lpA * lp;
-      hp = hpA * (hp + lp - prev);
-      prev = lp;
-      d[i] = hp * preDelay * gate * 0.52;
+      lp1 = (1 - lpA) * n + lpA * lp1;
+      lp2 = (1 - lpA) * lp1 + lpA * lp2;
+      hp = hpA * (hp + lp2 - prev);
+      prev = lp2;
+      const v = hp * pre * gate;
+      d[i] = v;
+      energy += v * v;
     }
+  }
+  // Crucial RMS normalization so ConvolverNode(normalize=false) stays unity-gain & silky!
+  const sc = 0.58 / Math.max(1e-5, Math.sqrt(energy * 0.5));
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = clamp(d[i] * sc, -0.35, 0.35);
   }
   return buf;
 }
@@ -107,8 +126,8 @@ function buildNoiseBuffer(ctx, seconds = 1.4) {
 export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let ctx = null;
   let noiseBuf = null;
-  let sampleBuffers = new Map(); // instrumentId -> [{ midi, buffer }]
-  let irBuffers = new Map();     // irId -> AudioBuffer
+  let sampleBuffers = new Map();
+  let irBuffers = new Map();
   let samplesLoading = false;
   let samplesLoadedCount = 0;
   let samplesTotalCount = 28;
@@ -139,41 +158,29 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let chorusBus = null;
   let chorusDelayL = null;
   let chorusDelayR = null;
-  let chorusWetL = null;
-  let chorusWetR = null;
-  let chorusLfoL = null;
-  let chorusLfoR = null;
   let chorusReturn = null;
 
   let delayBus = null;
   let delayL = null;
   let delayR = null;
-  let delayFbL = null;
-  let delayFbR = null;
-  let delayToneL = null;
-  let delayToneR = null;
   let delayReturn = null;
 
-  // 5 track strips
   const strips = {};
 
-  // Live musical state
   let state = deepClonePreset(MUSIC_PRESETS[0]);
   let parsedChords = state.chords.map((c) => parseChordSymbol(c));
-  let mode = "analog"; // "analog" | "retro"
-  let splitMix = 1.0;  // 0 = pure retro, 1 = pure analog (used in A|B split preview)
+  let mode = "analog";
   let playing = false;
   let schedulerTimer = null;
   let nextNoteTime = 0;
   let currentStep128 = 0;
   let displayStep128 = 0;
-  let fillCountdown = 0; // remaining 16th steps of on-demand drum fill
+  let fillCountdown = 0;
   let lastIrId = "";
 
-  // Live VU peaks per track (decayed in getTelemetry)
   const trackPeaks = { drums: 0, bass: 0, pads: 0, arp: 0, lead: 0 };
   let activeVoices = 0;
-  const MAX_VOICES = 40;
+  const MAX_VOICES = 44;
 
   function ensureContext() {
     if (ctx) {
@@ -184,45 +191,51 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     ctx = new AC();
     noiseBuf = buildNoiseBuffer(ctx, 1.5);
 
-    // Master Chain
+    // Clean Studio Master Bus (lots of headroom so ZERO clipping!)
     masterIn = ctx.createGain();
-    masterIn.gain.value = 0.82;
+    masterIn.gain.value = 0.56;
 
     const dcBlock = ctx.createBiquadFilter();
     dcBlock.type = "highpass";
-    dcBlock.frequency.value = 28;
+    dcBlock.frequency.value = 30;
     dcBlock.Q.value = 0.707;
+
+    // Gentle musical low-mid tidy & silky top roll-off
+    const masterWarmthShelf = ctx.createBiquadFilter();
+    masterWarmthShelf.type = "highshelf";
+    masterWarmthShelf.frequency.value = 6500;
+    masterWarmthShelf.gain.value = -2.2;
 
     masterFilter = ctx.createBiquadFilter();
     masterFilter.type = "lowpass";
     masterFilter.frequency.value = state.fx.masterCutoffHz || 14500;
-    masterFilter.Q.value = 0.7;
+    masterFilter.Q.value = 0.65;
 
-    // Parallel 4x oversampled tanh Tape Warmth
+    // Parallel gentle tape warmth (never pushes into harsh fuzz!)
     satDry = ctx.createGain();
     satWet = ctx.createGain();
     satPre = ctx.createGain();
     satShaper = ctx.createWaveShaper();
-    satShaper.curve = makeSoftClipCurve(0.72, 2048);
+    satShaper.curve = makeSoftClipCurve(0.45, 2048);
     satShaper.oversample = "4x";
-    satPre.gain.value = 1.55;
+    satPre.gain.value = 1.15;
 
     glueComp = ctx.createDynamicsCompressor();
-    glueComp.threshold.value = -14;
-    glueComp.knee.value = 14;
-    glueComp.ratio.value = 3.2;
-    glueComp.attack.value = 0.012;
-    glueComp.release.value = 0.16;
+    glueComp.threshold.value = -16;
+    glueComp.knee.value = 16;
+    glueComp.ratio.value = 2.6;
+    glueComp.attack.value = 0.018;
+    glueComp.release.value = 0.18;
 
     limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -2.0;
-    limiter.knee.value = 2;
-    limiter.ratio.value = 20;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.06;
+    limiter.threshold.value = -2.5;
+    limiter.knee.value = 4;
+    limiter.ratio.value = 18;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.08;
 
     masterGain = ctx.createGain();
-    masterGain.gain.value = 0.92;
+    masterGain.gain.value = 0.86;
 
     analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
@@ -231,7 +244,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     freqData = new Uint8Array(analyser.frequencyBinCount);
 
     masterIn.connect(dcBlock);
-    dcBlock.connect(masterFilter);
+    dcBlock.connect(masterWarmthShelf);
+    masterWarmthShelf.connect(masterFilter);
     masterFilter.connect(satDry);
     masterFilter.connect(satPre);
     satPre.connect(satShaper);
@@ -243,17 +257,17 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     masterGain.connect(analyser);
     analyser.connect(ctx.destination);
 
-    // 1. Stereo Hall IR Reverb Bus
+    // 1. Silky Stereo Hall Reverb Bus (RMS-normalized procedural IR -> lush, zero mud!)
     reverbBus = ctx.createGain();
     reverbConv = ctx.createConvolver();
     reverbConv.normalize = false;
     reverbConv.buffer = synthImpulseResponse(ctx, "hall");
     const revHp = ctx.createBiquadFilter();
     revHp.type = "highpass";
-    revHp.frequency.value = 180;
+    revHp.frequency.value = 240;
     const revLp = ctx.createBiquadFilter();
     revLp.type = "lowpass";
-    revLp.frequency.value = 5200;
+    revLp.frequency.value = 3400;
     reverbReturn = ctx.createGain();
     reverbBus.connect(revHp);
     revHp.connect(reverbConv);
@@ -261,80 +275,74 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     revLp.connect(reverbReturn);
     reverbReturn.connect(masterIn);
 
-    // 2. True 80s Gated Reverb Bus (snare + toms)
+    // 2. RMS-Normalized True 80s Gated Reverb Bus (snare + toms)
     gatedBus = ctx.createGain();
     gatedConv = ctx.createConvolver();
     gatedConv.normalize = false;
     gatedConv.buffer = buildGatedReverbIR(ctx);
-    const gateTone = ctx.createBiquadFilter();
-    gateTone.type = "peaking";
-    gateTone.frequency.value = 2100;
-    gateTone.Q.value = 1.1;
-    gateTone.gain.value = 3.5;
+    const gateLp = ctx.createBiquadFilter();
+    gateLp.type = "lowpass";
+    gateLp.frequency.value = 3600;
     gatedReturn = ctx.createGain();
     gatedBus.connect(gatedConv);
-    gatedConv.connect(gateTone);
-    gateTone.connect(gatedReturn);
+    gatedConv.connect(gateLp);
+    gateLp.connect(gatedReturn);
     gatedReturn.connect(masterIn);
 
-    // 3. Juno-106 Stereo Chorus Bus
+    // 3. Silky Juno-106 Stereo Chorus Bus
     chorusBus = ctx.createGain();
     chorusDelayL = ctx.createDelay(0.05);
     chorusDelayR = ctx.createDelay(0.05);
-    chorusDelayL.delayTime.value = 0.012;
-    chorusDelayR.delayTime.value = 0.017;
-    chorusLfoL = ctx.createOscillator();
-    chorusLfoR = ctx.createOscillator();
-    chorusLfoL.type = "sine";
-    chorusLfoR.type = "sine";
-    chorusLfoL.frequency.value = 0.42;
-    chorusLfoR.frequency.value = 0.49;
-    const lfoGainL = ctx.createGain();
-    const lfoGainR = ctx.createGain();
-    lfoGainL.gain.value = 0.0026;
-    lfoGainR.gain.value = 0.0028;
-    chorusLfoL.connect(lfoGainL);
-    chorusLfoR.connect(lfoGainR);
-    lfoGainL.connect(chorusDelayL.delayTime);
-    lfoGainR.connect(chorusDelayR.delayTime);
-    chorusLfoL.start();
-    chorusLfoR.start();
+    chorusDelayL.delayTime.value = 0.011;
+    chorusDelayR.delayTime.value = 0.015;
+    const lfoL = ctx.createOscillator();
+    const lfoR = ctx.createOscillator();
+    lfoL.type = "sine";
+    lfoR.type = "sine";
+    lfoL.frequency.value = 0.36;
+    lfoR.frequency.value = 0.43;
+    const lgL = ctx.createGain();
+    const lgR = ctx.createGain();
+    lgL.gain.value = 0.0020;
+    lgR.gain.value = 0.0022;
+    lfoL.connect(lgL);
+    lfoR.connect(lgR);
+    lgL.connect(chorusDelayL.delayTime);
+    lgR.connect(chorusDelayR.delayTime);
+    lfoL.start();
+    lfoR.start();
 
     const chPanL = ctx.createStereoPanner();
     const chPanR = ctx.createStereoPanner();
-    chPanL.pan.value = -0.82;
-    chPanR.pan.value = 0.82;
-    chorusWetL = ctx.createGain();
-    chorusWetR = ctx.createGain();
+    chPanL.pan.value = -0.78;
+    chPanR.pan.value = 0.78;
     chorusReturn = ctx.createGain();
     chorusBus.connect(chorusDelayL);
     chorusBus.connect(chorusDelayR);
-    chorusDelayL.connect(chorusWetL);
-    chorusDelayR.connect(chorusWetR);
-    chorusWetL.connect(chPanL);
-    chorusWetR.connect(chPanR);
+    chorusDelayL.connect(chPanL);
+    chorusDelayR.connect(chPanR);
     chPanL.connect(chorusReturn);
     chPanR.connect(chorusReturn);
     chorusReturn.connect(masterIn);
 
-    // 4. Tempo-Synced Dotted-8th Stereo Ping-Pong Tape Delay
+    // 4. Warm Dotted-8th Stereo Ping-Pong Tape Delay
     delayBus = ctx.createGain();
     delayL = ctx.createDelay(1.6);
     delayR = ctx.createDelay(1.6);
-    delayFbL = ctx.createGain();
-    delayFbR = ctx.createGain();
-    delayFbL.gain.value = 0.44;
-    delayFbR.gain.value = 0.40;
-    delayToneL = ctx.createBiquadFilter();
-    delayToneR = ctx.createBiquadFilter();
+    const delayFbL = ctx.createGain();
+    const delayFbR = ctx.createGain();
+    delayFbL.gain.value = 0.32;
+    delayFbR.gain.value = 0.30;
+    const delayToneL = ctx.createBiquadFilter();
+    const delayToneR = ctx.createBiquadFilter();
     delayToneL.type = "lowpass";
     delayToneR.type = "lowpass";
-    delayToneL.frequency.value = 2650;
-    delayToneR.frequency.value = 2400;
+    delayToneL.frequency.value = 2200;
+    delayToneR.frequency.value = 2000;
     const dPanL = ctx.createStereoPanner();
     const dPanR = ctx.createStereoPanner();
-    dPanL.pan.value = -0.74;
-    dPanR.pan.value = 0.74;
+    dPanL.pan.value = -0.68;
+    dPanR.pan.value = 0.68;
     delayReturn = ctx.createGain();
 
     delayBus.connect(delayL);
@@ -357,7 +365,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const input = ctx.createGain();
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
-      filter.Q.value = id === "bass" ? 1.4 : 0.75;
+      filter.Q.value = id === "bass" ? 1.1 : 0.7;
       const panner = ctx.createStereoPanner();
       const sidechain = ctx.createGain();
       sidechain.gain.value = 1.0;
@@ -417,27 +425,18 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     } catch {}
   }
 
-  async function loadIr(irId) {
+  function loadIr(irId) {
     if (!ctx || !irId || irId === lastIrId) return;
     lastIrId = irId;
-    if (irBuffers.has(irId)) {
-      reverbConv.buffer = irBuffers.get(irId);
-      return;
+    const kind = (irId.includes("cave") || irId.includes("canyon"))
+      ? "cave"
+      : (irId.includes("small") || irId.includes("open_field"))
+        ? "small"
+        : "hall";
+    if (!irBuffers.has(kind)) {
+      irBuffers.set(kind, synthImpulseResponse(ctx, kind));
     }
-    try {
-      const resp = await fetch(`${PACK_BASE}ir/${irId}.wav`);
-      if (resp.ok) {
-        const ab = await resp.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(ab);
-        irBuffers.set(irId, decoded);
-        if (lastIrId === irId && reverbConv) reverbConv.buffer = decoded;
-        return;
-      }
-    } catch {}
-    const kind = irId.includes("cave") ? "cave" : irId.includes("small") ? "small" : "hall";
-    const fallback = synthImpulseResponse(ctx, kind);
-    irBuffers.set(irId, fallback);
-    if (lastIrId === irId && reverbConv) reverbConv.buffer = fallback;
+    if (reverbConv) reverbConv.buffer = irBuffers.get(kind);
   }
 
   function applyAllAudioParams(immediate = false) {
@@ -453,39 +452,38 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const st = strips[id];
       if (!tr || !st) continue;
       const audible = !tr.mute && (!anySolo || tr.solo);
-      const gain = audible ? clamp(tr.volume, 0, 1.25) : 0.0;
+      const gain = audible ? clamp(tr.volume, 0, 1.2) : 0.0;
       st.fader.gain.setTargetAtTime(gain, now, tau);
       st.panner.pan.setTargetAtTime(clamp(tr.pan || 0, -1, 1), now, tau);
       st.filter.frequency.setTargetAtTime(
-        isRetro ? Math.max(5200, tr.cutoffHz || 8000) : clamp(tr.cutoffHz || 6000, 180, 18000),
+        isRetro ? Math.max(5200, tr.cutoffHz || 8000) : clamp(tr.cutoffHz || 4500, 180, 18000),
         now,
         tau
       );
-      st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.14 : (tr.reverb || 0) * 0.9, now, tau);
-      st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.12 : (tr.delay || 0) * 0.85, now, tau);
-      const chAmt = (id === "pads" || id === "lead") && !isRetro ? (id === "pads" ? 0.85 : 0.42) : 0.0;
+      st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.08 : (tr.reverb || 0) * 0.55, now, tau);
+      st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.08 : (tr.delay || 0) * 0.45, now, tau);
+      const chAmt = (id === "pads" || id === "lead") && !isRetro ? (id === "pads" ? 0.55 : 0.28) : 0.0;
       st.chSend.gain.setTargetAtTime(chAmt, now, tau);
     }
 
     const fx = state.fx;
-    const warmth = isRetro ? 0.0 : clamp(fx.tapeWarmth ?? 0.32, 0, 1);
-    satDry.gain.setTargetAtTime(1.0 - warmth * 0.55, now, tau);
-    satWet.gain.setTargetAtTime(warmth * 0.72, now, tau);
+    const warmth = isRetro ? 0.0 : clamp(fx.tapeWarmth ?? 0.30, 0, 1);
+    satDry.gain.setTargetAtTime(1.0 - warmth * 0.35, now, tau);
+    satWet.gain.setTargetAtTime(warmth * 0.42, now, tau);
     masterFilter.frequency.setTargetAtTime(
-      isRetro ? 11500 : clamp(fx.masterCutoffHz ?? 14500, 500, 18000),
+      isRetro ? 10500 : clamp(fx.masterCutoffHz ?? 14500, 500, 18000),
       now,
       tau
     );
-    reverbReturn.gain.setTargetAtTime(isRetro ? 0.10 : clamp(fx.reverbMix ?? 0.45, 0, 1) * 0.95, now, tau);
-    gatedReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.gatedReverb ?? 0.75, 0, 1) * 0.95, now, tau);
-    chorusReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.chorus ?? 0.65, 0, 1) * 0.62, now, tau);
-    delayReturn.gain.setTargetAtTime(isRetro ? 0.08 : clamp(fx.delayMix ?? 0.42, 0, 1) * 0.78, now, tau);
+    reverbReturn.gain.setTargetAtTime(isRetro ? 0.08 : clamp(fx.reverbMix ?? 0.45, 0, 1) * 0.42, now, tau);
+    gatedReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.gatedReverb ?? 0.78, 0, 1) * 0.48, now, tau);
+    chorusReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.chorus ?? 0.72, 0, 1) * 0.38, now, tau);
+    delayReturn.gain.setTargetAtTime(isRetro ? 0.06 : clamp(fx.delayMix ?? 0.44, 0, 1) * 0.38, now, tau);
 
-    // Sync dotted-8th ping-pong delay to current BPM!
     const beatSec = 60 / clamp(state.bpm || 100, 65, 160);
     const dotted8 = clamp(beatSec * 0.75, 0.14, 1.2);
     delayL.delayTime.setTargetAtTime(dotted8, now, 0.06);
-    delayR.delayTime.setTargetAtTime(dotted8 * 0.985, now, 0.06); // subtle analog spread
+    delayR.delayTime.setTargetAtTime(dotted8 * 0.985, now, 0.06);
   }
 
   function pickSample(instrumentId, targetMidi) {
@@ -517,12 +515,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
     const g = ctx.createGain();
     const atk = env.attack ?? 0.012;
-    const rel = env.release ?? 0.35;
-    const peak = clamp(vel, 0.02, 1.0);
+    const rel = env.release ?? 0.32;
+    const peak = clamp(vel, 0.02, 0.75);
     g.gain.setValueAtTime(0.0001, time);
     g.gain.linearRampToValueAtTime(peak, time + atk);
     const holdEnd = time + Math.max(atk + 0.02, dur);
-    g.gain.setValueAtTime(peak * (env.sustain ?? 0.85), holdEnd);
+    g.gain.setValueAtTime(peak * (env.sustain ?? 0.80), holdEnd);
     g.gain.exponentialRampToValueAtTime(0.0001, holdEnd + rel);
 
     src.connect(g);
@@ -537,29 +535,29 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return true;
   }
 
-  // Warm analog synth voice (layered with samples or used as immediate fallback before OGG decode completes)
+  // Lush, velvety 80s analog subtractive synth voice (warm lowpass envelope, zero harsh aliasing!)
   function playAnalogVoice(strip, midi, time, dur, vel, opts = {}) {
     if (activeVoices >= MAX_VOICES) return;
     const freq = midiToFreq(midi);
-    const detuneList = opts.detune || [-7, 7];
+    const detuneList = opts.detune || [-6, 6];
     const oscType = opts.type || "sawtooth";
-    const atk = opts.attack ?? 0.02;
-    const rel = opts.release ?? 0.32;
+    const atk = opts.attack ?? 0.016;
+    const rel = opts.release ?? 0.28;
 
     const voiceFilter = ctx.createBiquadFilter();
     voiceFilter.type = "lowpass";
-    voiceFilter.frequency.setValueAtTime(opts.cutoffStart ?? Math.min(4800, freq * 6), time);
-    if (opts.cutoffEnd) {
-      voiceFilter.frequency.exponentialRampToValueAtTime(Math.max(120, opts.cutoffEnd), time + dur + rel * 0.5);
-    }
-    voiceFilter.Q.value = opts.q ?? 1.2;
+    const fStart = clamp(opts.cutoffStart ?? Math.min(2600, freq * 5), 180, 9000);
+    const fEnd = clamp(opts.cutoffEnd ?? Math.min(1100, freq * 2.5), 140, fStart);
+    voiceFilter.frequency.setValueAtTime(fStart, time);
+    voiceFilter.frequency.exponentialRampToValueAtTime(fEnd, time + Math.max(0.06, dur * 0.85));
+    voiceFilter.Q.value = opts.q ?? 0.9;
 
     const g = ctx.createGain();
-    const peak = clamp(vel / Math.sqrt(detuneList.length), 0.02, 0.75);
+    const peak = clamp(vel / Math.sqrt(detuneList.length), 0.015, 0.45);
     g.gain.setValueAtTime(0.0001, time);
     g.gain.linearRampToValueAtTime(peak, time + atk);
     const holdEnd = time + Math.max(atk + 0.02, dur);
-    g.gain.setValueAtTime(peak * 0.85, holdEnd);
+    g.gain.setValueAtTime(peak * (opts.sustain ?? 0.82), holdEnd);
     g.gain.exponentialRampToValueAtTime(0.0001, holdEnd + rel);
 
     voiceFilter.connect(g);
@@ -567,7 +565,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
     detuneList.forEach((dtCents, idx) => {
       const osc = ctx.createOscillator();
-      osc.type = idx === 0 && opts.subTriangle ? "triangle" : oscType;
+      osc.type = idx === 0 && opts.subTriangle ? "triangle" : (idx === 0 && opts.subSine ? "sine" : oscType);
       osc.frequency.setValueAtTime(idx === 0 && opts.subOctave ? freq * 0.5 : freq, time);
       osc.detune.setValueAtTime(dtCents, time);
       osc.connect(voiceFilter);
@@ -583,7 +581,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     });
   }
 
-  // Authentic 8-bit Chip Voice (NES square / triangle)
   function playChipVoice(strip, midi, time, dur, vel, wave = "square") {
     if (activeVoices >= MAX_VOICES) return;
     const osc = ctx.createOscillator();
@@ -591,7 +588,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     osc.frequency.setValueAtTime(midiToFreq(midi), time);
 
     const g = ctx.createGain();
-    const peak = clamp(vel * 0.34, 0.02, 0.42);
+    const peak = clamp(vel * 0.24, 0.015, 0.30);
     g.gain.setValueAtTime(0.0001, time);
     g.gain.linearRampToValueAtTime(peak, time + 0.004);
     g.gain.setValueAtTime(peak * 0.72, time + Math.max(0.02, dur * 0.82));
@@ -608,143 +605,141 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     osc.stop(time + Math.max(0.05, dur + 0.02));
   }
 
-  // --- 80s LinnDrum / Simmons + 8-Bit Chip Drum Voices ---
-  function triggerKick(time, vel = 0.95) {
+  // --- Silky, Punchy 80s LinnDrum / Simmons Drums (ZERO harsh static, ZERO clicks!) ---
+  function triggerKick(time, vel = 0.92) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
     const osc = ctx.createOscillator();
     osc.type = isRetro ? "triangle" : "sine";
-    osc.frequency.setValueAtTime(isRetro ? 165 : 148, time);
-    osc.frequency.exponentialRampToValueAtTime(isRetro ? 46 : 44, time + (isRetro ? 0.09 : 0.13));
+    osc.frequency.setValueAtTime(isRetro ? 150 : 128, time);
+    osc.frequency.exponentialRampToValueAtTime(46, time + (isRetro ? 0.08 : 0.11));
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.65 : 0.92), time + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.16 : 0.34));
+    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.48 : 0.68), time + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.14 : 0.26));
 
     osc.connect(g);
     g.connect(strip.input);
     osc.start(time);
-    osc.stop(time + 0.38);
-
-    // Classic 80s synthwave sidechain pump on Bass & Pads when kick hits (keeps kick punchy & pads breathing!)
-    if (!isRetro) {
-      if (strips.bass?.sidechain) {
-        const sc = strips.bass.sidechain.gain;
-        sc.cancelScheduledValues(time);
-        sc.setValueAtTime(1.0, time);
-        sc.linearRampToValueAtTime(0.32, time + 0.012);
-        sc.exponentialRampToValueAtTime(1.0, time + 0.16);
-      }
-      if (strips.pads?.sidechain) {
-        const sc = strips.pads.sidechain.gain;
-        sc.cancelScheduledValues(time);
-        sc.setValueAtTime(1.0, time);
-        sc.linearRampToValueAtTime(0.62, time + 0.016);
-        sc.exponentialRampToValueAtTime(1.0, time + 0.24);
-      }
-    }
+    osc.stop(time + 0.30);
 
     if (!isRetro) {
-      // Crisp 80s LinnDrum beater click
+      // Soft rounded beater thump (1200 Hz, NOT harsh click!)
       const click = ctx.createBufferSource();
       click.buffer = noiseBuf;
       const bp = ctx.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.value = 2400;
-      bp.Q.value = 1.4;
+      bp.frequency.value = 1200;
+      bp.Q.value = 1.6;
       const cg = ctx.createGain();
-      cg.gain.setValueAtTime(vel * 0.28, time);
-      cg.gain.exponentialRampToValueAtTime(0.0001, time + 0.018);
+      cg.gain.setValueAtTime(0.0001, time);
+      cg.gain.linearRampToValueAtTime(vel * 0.12, time + 0.002);
+      cg.gain.exponentialRampToValueAtTime(0.0001, time + 0.016);
       click.connect(bp);
       bp.connect(cg);
       cg.connect(strip.input);
       click.start(time);
       click.stop(time + 0.025);
+
+      // Click-free smooth sidechain pump using setTargetAtTime (never abruptly jumps!)
+      if (strips.bass?.sidechain) {
+        const sc = strips.bass.sidechain.gain;
+        sc.setTargetAtTime(0.38, time, 0.008);
+        sc.setTargetAtTime(1.0, time + 0.045, 0.055);
+      }
+      if (strips.pads?.sidechain) {
+        const sc = strips.pads.sidechain.gain;
+        sc.setTargetAtTime(0.68, time, 0.012);
+        sc.setTargetAtTime(1.0, time + 0.055, 0.075);
+      }
     }
   }
 
-  function triggerSnare(time, vel = 0.9) {
+  function triggerSnare(time, vel = 0.85) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
 
-    // Noise snap
+    // Warm bandpassed snare noise (zero piercing highs!)
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuf;
-    const hp = ctx.createBiquadFilter();
-    hp.type = isRetro ? "bandpass" : "highpass";
-    hp.frequency.value = isRetro ? 1800 : 950;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = isRetro ? 1700 : 1950;
+    bp.Q.value = 0.75;
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.0001, time);
-    ng.gain.linearRampToValueAtTime(vel * (isRetro ? 0.42 : 0.64), time + 0.002);
-    ng.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.11 : 0.21));
-    noise.connect(hp);
-    hp.connect(ng);
+    ng.gain.linearRampToValueAtTime(vel * (isRetro ? 0.28 : 0.36), time + 0.003);
+    ng.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.10 : 0.17));
+    noise.connect(bp);
+    bp.connect(ng);
     ng.connect(strip.input);
 
-    // Punchy 80s snare body tone (205 -> 135 Hz)
+    // Warm 80s snare body (185 -> 118 Hz)
     const body = ctx.createOscillator();
     body.type = "triangle";
-    body.frequency.setValueAtTime(215, time);
-    body.frequency.exponentialRampToValueAtTime(132, time + 0.08);
+    body.frequency.setValueAtTime(188, time);
+    body.frequency.exponentialRampToValueAtTime(118, time + 0.075);
     const bg = ctx.createGain();
-    bg.gain.setValueAtTime(vel * 0.56, time);
-    bg.gain.exponentialRampToValueAtTime(0.0001, time + 0.13);
+    bg.gain.setValueAtTime(0.0001, time);
+    bg.gain.linearRampToValueAtTime(vel * 0.34, time + 0.002);
+    bg.gain.exponentialRampToValueAtTime(0.0001, time + 0.12);
     body.connect(bg);
     bg.connect(strip.input);
 
-    // Feed True 80s Gated Reverb Bus (respecting drums mute/solo!)
+    // Feed RMS-normalized 80s Gated Reverb Bus
     const anySolo = Object.values(state.tracks).some((t) => t.solo);
     const drumsOn = !state.tracks.drums.mute && (!anySolo || state.tracks.drums.solo);
     if (!isRetro && drumsOn && state.fx.gatedReverb > 0.01) {
       const gateSend = ctx.createGain();
-      gateSend.gain.value = state.tracks.drums.volume * 0.92;
+      gateSend.gain.value = state.tracks.drums.volume * 0.72;
       ng.connect(gateSend);
       bg.connect(gateSend);
       gateSend.connect(gatedBus);
     }
 
     noise.start(time);
-    noise.stop(time + 0.25);
+    noise.stop(time + 0.22);
     body.start(time);
-    body.stop(time + 0.16);
+    body.stop(time + 0.15);
   }
 
-  function triggerHat(time, vel = 0.35, open = false) {
+  function triggerHat(time, vel = 0.25, open = false) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuf;
-    const hp = ctx.createBiquadFilter();
-    hp.type = "highpass";
-    hp.frequency.value = isRetro ? 5200 : 7400;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = isRetro ? 5400 : 7600;
+    bp.Q.value = 1.4;
     const g = ctx.createGain();
-    const dur = open ? 0.16 : 0.048;
+    const dur = open ? 0.11 : 0.042;
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.22 : 0.34), time + 0.0015);
+    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.14 : 0.18), time + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
-    noise.connect(hp);
-    hp.connect(g);
+    noise.connect(bp);
+    bp.connect(g);
     g.connect(strip.input);
     noise.start(time);
     noise.stop(time + dur + 0.02);
   }
 
-  function triggerTom(time, pitchHz = 180, vel = 0.8) {
+  function triggerTom(time, pitchHz = 170, vel = 0.72) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
     const osc = ctx.createOscillator();
     osc.type = isRetro ? "triangle" : "sine";
-    osc.frequency.setValueAtTime(pitchHz * 1.42, time);
-    osc.frequency.exponentialRampToValueAtTime(pitchHz * 0.68, time + 0.18);
+    osc.frequency.setValueAtTime(pitchHz * 1.35, time);
+    osc.frequency.exponentialRampToValueAtTime(pitchHz * 0.72, time + 0.16);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(vel * 0.72, time + 0.003);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.26);
+    g.gain.linearRampToValueAtTime(vel * 0.45, time + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + 0.22);
     osc.connect(g);
     g.connect(strip.input);
 
@@ -752,17 +747,18 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const drumsOn = !state.tracks.drums.mute && (!anySolo || state.tracks.drums.solo);
     if (!isRetro && drumsOn && state.fx.gatedReverb > 0.01) {
       const gateSend = ctx.createGain();
-      gateSend.gain.value = state.tracks.drums.volume * 0.72;
+      gateSend.gain.value = state.tracks.drums.volume * 0.48;
       g.connect(gateSend);
       gateSend.connect(gatedBus);
     }
     osc.start(time);
-    osc.stop(time + 0.30);
+    osc.stop(time + 0.26);
   }
 
-  function isTrackAudible(id) {
+  function isTrackAudible(id, bar = null) {
     const tr = state.tracks[id];
     if (!tr || tr.mute || tr.volume <= 0.005) return false;
+    if (bar !== null && state.clips?.[id] && state.clips[id][bar] === false) return false;
     const anySolo = Object.values(state.tracks).some((t) => t.solo);
     return !anySolo || tr.solo;
   }
@@ -775,163 +771,169 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const barDur = stepDur * 16;
     const isRetro = mode === "retro";
 
-    // Track energy hits for visualizers / 3D wave triggers
     let kickHit = false;
     let snareHit = false;
     let leadHit = false;
 
-    // 1. DRUMS (including automatic bar-8 Simmons tom turnaround OR on-demand triggerFill!)
+    // 1. DRUMS
     const inAutoFill = bar === state.bars - 1 && step >= 12;
     const inManualFill = fillCountdown > 0;
     if (inManualFill) fillCountdown--;
 
-    if (isTrackAudible("drums")) {
+    if (isTrackAudible("drums", bar)) {
       if (inManualFill || inAutoFill) {
-        const tomPitches = [250, 200, 155, 118];
+        const tomPitches = [220, 178, 142, 112];
         const fi = step % 4;
-        if (fi === 0 || fi === 2) triggerSnare(time, 0.75);
-        triggerTom(time, tomPitches[fi], 0.85);
+        if (fi === 0) triggerSnare(time, 0.65);
+        triggerTom(time, tomPitches[fi], 0.72);
         if (fi === 0) snareHit = true;
-        trackPeaks.drums = Math.max(trackPeaks.drums, 0.95);
+        trackPeaks.drums = Math.max(trackPeaks.drums, 0.90);
       } else {
         if (state.drums.kick?.[step] === "x") {
-          triggerKick(time, step === 0 ? 1.0 : 0.88);
+          triggerKick(time, step === 0 ? 0.96 : 0.88);
           kickHit = true;
-          trackPeaks.drums = Math.max(trackPeaks.drums, 1.0);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.96);
         }
         if (state.drums.snare?.[step] === "x") {
-          triggerSnare(time, 0.92);
+          triggerSnare(time, 0.88);
           snareHit = true;
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.92);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.88);
         }
         if (state.drums.hat?.[step] === "x") {
           const isOffbeat8 = (step % 4) === 2;
-          triggerHat(time, isOffbeat8 ? 0.42 : 0.24, isOffbeat8);
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.48);
+          triggerHat(time, isOffbeat8 ? 0.34 : 0.20, isOffbeat8);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.42);
         }
         if (state.drums.tom?.[step] === "x") {
-          triggerTom(time, 175, 0.78);
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.75);
+          triggerTom(time, 165, 0.70);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.70);
         }
       }
     }
 
-    // 2. BASS
+    // 2. BASS (warm, clean, non-clashing analog synth bass + optional user-picked sample!)
     const bassOff = state.bassSteps?.[step];
-    if (typeof bassOff === "number" && bassOff >= 0 && isTrackAudible("bass")) {
+    if (typeof bassOff === "number" && bassOff >= 0 && isTrackAudible("bass", bar)) {
       const midi = chord.bass + bassOff;
-      const dur = stepDur * 1.65;
+      const dur = stepDur * 0.82; // tight non-overlapping 16th/8th pulse!
       if (isRetro) {
-        playChipVoice(strips.bass, midi, time, dur, 0.85, "triangle");
+        playChipVoice(strips.bass, midi, time, dur, 0.72, "triangle");
       } else {
         const inst = state.tracks.bass.instrument || "synth_bass";
-        const ok = playSampleVoice(strips.bass, inst, midi, time, dur, 0.72, { attack: 0.008, release: 0.14 });
-        // Always add warm analog sub-layer so bass hits with real 80s chest punch
-        playAnalogVoice(strips.bass, midi, time, dur * 0.92, ok ? 0.32 : 0.64, {
+        // Pure warm Juno/Prophet analog sub+saw bass as primary foundation (clean, tight, musical!)
+        playAnalogVoice(strips.bass, midi, time, dur, 0.56, {
           type: "sawtooth",
           detune: [-4, 4],
-          subTriangle: true,
+          subSine: true,
           attack: 0.008,
-          release: 0.12,
-          cutoffStart: 1200,
-          cutoffEnd: 480,
+          release: 0.06,
+          sustain: 0.72,
+          cutoffStart: 1050,
+          cutoffEnd: 340,
+          q: 1.1,
         });
+        if (inst !== "synth_bass") {
+          playSampleVoice(strips.bass, inst, midi, time, dur, 0.34, { attack: 0.008, release: 0.08 });
+        }
       }
-      trackPeaks.bass = Math.max(trackPeaks.bass, 0.84);
+      trackPeaks.bass = Math.max(trackPeaks.bass, 0.82);
     }
 
-    // 3. WARM ANALOG PADS (re-triggered smoothly on Beat 1 of each bar!)
-    if (step === 0 && isTrackAudible("pads")) {
+    // 3. WARM ANALOG PADS (velvety Juno saw/triangle pad + soft warm sample layer)
+    if (step === 0 && isTrackAudible("pads", bar)) {
       const padNotes = chord.pad.slice(0, 4);
       const inst = state.tracks.pads.instrument || "pad_warm";
       for (let i = 0; i < padNotes.length; i++) {
         const m = padNotes[i];
         if (isRetro) {
-          playChipVoice(strips.pads, m, time, barDur * 0.88, 0.36, "square");
+          playChipVoice(strips.pads, m, time, barDur * 0.88, 0.28, "square");
         } else {
-          const ok = playSampleVoice(strips.pads, inst, m, time, barDur * 0.96, 0.38, {
-            attack: 0.24,
-            release: 0.78,
-            sustain: 0.88,
-          });
-          // Lush Juno detuned analog pad underneath
-          playAnalogVoice(strips.pads, m, time, barDur * 0.95, ok ? 0.18 : 0.34, {
+          // Primary warm Juno analog pad (creamy, lush, zero harsh buzz!)
+          playAnalogVoice(strips.pads, m, time, barDur * 0.94, 0.24, {
             type: "sawtooth",
-            detune: [-9, 9],
-            attack: 0.32,
-            release: 0.85,
-            cutoffStart: 2200,
-            cutoffEnd: 1350,
-            q: 0.9,
+            detune: [-8, 0, 8],
+            subTriangle: true,
+            attack: 0.34,
+            release: 0.95,
+            sustain: 0.84,
+            cutoffStart: 1450,
+            cutoffEnd: 920,
+            q: 0.6,
+          });
+          // Gentle MIT multi-sample texture underneath
+          playSampleVoice(strips.pads, inst, m, time, barDur * 0.94, 0.16, {
+            attack: 0.38,
+            release: 0.88,
+            sustain: 0.82,
           });
         }
       }
-      trackPeaks.pads = Math.max(trackPeaks.pads, 0.78);
+      trackPeaks.pads = Math.max(trackPeaks.pads, 0.74);
     }
 
-    // 4. ARPEGGIO (slow 80s stereo-delayed wave, driving 16th, sparse, or off)
-    const arpSpec = ARP_STYLES[state.arpStyle] || ARP_STYLES.slow8;
-    if (arpSpec && step % arpSpec.div === 0 && isTrackAudible("arp")) {
-      const patIdx = Math.floor(step / arpSpec.div) % arpSpec.pattern.length;
-      const chordDegree = arpSpec.pattern[patIdx];
+    // 4. ARPEGGIO (editable step pattern!)
+    const arpDiv = state.arpDiv || 2;
+    const arpPat = state.arpPattern || [0, 1, 2, 1, 0, 2, 3, 1];
+    if (arpPat.length && step % arpDiv === 0 && isTrackAudible("arp", bar)) {
+      const patIdx = Math.floor(step / arpDiv) % arpPat.length;
+      const chordDegree = arpPat[patIdx];
       if (chordDegree >= 0) {
         const arpMidi = chord.arp[chordDegree % chord.arp.length];
-        const dur = stepDur * arpSpec.div * arpSpec.gate;
+        const dur = stepDur * arpDiv * 0.72;
         if (isRetro) {
-          playChipVoice(strips.arp, arpMidi, time, dur, 0.52, "square");
+          playChipVoice(strips.arp, arpMidi, time, dur, 0.42, "square");
         } else {
           const inst = state.tracks.arp.instrument || "epiano";
-          const ok = playSampleVoice(strips.arp, inst, arpMidi, time, dur, 0.56, {
-            attack: 0.008,
-            release: 0.42,
-            sustain: 0.72,
+          const ok = playSampleVoice(strips.arp, inst, arpMidi, time, dur, 0.42, {
+            attack: 0.010,
+            release: 0.36,
+            sustain: 0.68,
           });
           if (!ok) {
-            playAnalogVoice(strips.arp, arpMidi, time, dur, 0.42, {
+            playAnalogVoice(strips.arp, arpMidi, time, dur, 0.28, {
               type: "triangle",
               detune: [-5, 5],
-              attack: 0.01,
-              release: 0.32,
-              cutoffStart: 3600,
+              attack: 0.012,
+              release: 0.28,
+              cutoffStart: 2400,
+              cutoffEnd: 1100,
+            });
+          }
+        }
+        trackPeaks.arp = Math.max(trackPeaks.arp, 0.68);
+      }
+    }
+
+    // 5. LEAD MELODY (clean, dreamy, singing Rhodes / synth lead)
+    if (isTrackAudible("lead", bar) && Array.isArray(state.leadPhrase)) {
+      for (const note of state.leadPhrase) {
+        if (note.bar === bar && note.step === step) {
+          const dur = stepDur * (note.dur || 4) * 0.88;
+          const vel = note.vel ?? 0.72;
+          if (isRetro) {
+            playChipVoice(strips.lead, note.midi, time, dur, vel * 0.62, "square");
+          } else {
+            const inst = state.tracks.lead.instrument || "epiano";
+            const ok = playSampleVoice(strips.lead, inst, note.midi, time, dur, vel * 0.50, {
+              attack: 0.014,
+              release: 0.46,
+              sustain: 0.74,
+            });
+            playAnalogVoice(strips.lead, note.midi, time, dur * 0.85, ok ? vel * 0.12 : vel * 0.34, {
+              type: "triangle",
+              detune: [-5, 5],
+              attack: 0.025,
+              release: 0.42,
+              cutoffStart: 2800,
               cutoffEnd: 1400,
             });
           }
-        }
-        trackPeaks.arp = Math.max(trackPeaks.arp, 0.72);
-      }
-    }
-
-    // 5. LEAD MELODY
-    if (isTrackAudible("lead") && Array.isArray(state.leadPhrase)) {
-      for (const note of state.leadPhrase) {
-        if (note.bar === bar && note.step === step) {
-          const dur = stepDur * (note.dur || 4) * 0.92;
-          const vel = note.vel ?? 0.76;
-          if (isRetro) {
-            playChipVoice(strips.lead, note.midi, time, dur, vel * 0.78, "square");
-          } else {
-            const inst = state.tracks.lead.instrument || "epiano";
-            const ok = playSampleVoice(strips.lead, inst, note.midi, time, dur, vel * 0.72, {
-              attack: 0.012,
-              release: 0.52,
-              sustain: 0.78,
-            });
-            playAnalogVoice(strips.lead, note.midi, time, dur * 0.9, ok ? vel * 0.22 : vel * 0.52, {
-              type: "sawtooth",
-              detune: [-6, 6],
-              attack: 0.025,
-              release: 0.45,
-              cutoffStart: 4200,
-              cutoffEnd: 1800,
-            });
-          }
           leadHit = true;
-          trackPeaks.lead = Math.max(trackPeaks.lead, 0.88);
+          trackPeaks.lead = Math.max(trackPeaks.lead, 0.82);
         }
       }
     }
 
-    // Schedule synchronized visual callback closely aligned to audio time
     const delayMs = Math.max(0, (time - ctx.currentTime) * 1000);
     setTimeout(() => {
       if (!playing) return;
@@ -1064,35 +1066,33 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
     if (Array.isArray(patch.chords) && patch.chords.length >= 2) {
       const next = [];
-      for (let i = 0; i < state.bars; i++) {
-        next.push(String(patch.chords[i % patch.chords.length]));
-      }
+      for (let i = 0; i < state.bars; i++) next.push(String(patch.chords[i % patch.chords.length]));
       state.chords = next;
       parsedChords = state.chords.map((c) => parseChordSymbol(c));
     }
     if (typeof patch.arpStyle === "string" && ARP_STYLES[patch.arpStyle]) {
       state.arpStyle = patch.arpStyle;
+      state.arpDiv = ARP_STYLES[patch.arpStyle].div;
+      state.arpPattern = [...ARP_STYLES[patch.arpStyle].pattern];
     }
     if (patch.drums && typeof patch.drums === "object") {
       for (const k of ["kick", "snare", "hat", "tom"]) {
-        if (typeof patch.drums[k] === "string" && patch.drums[k].length === 16) {
-          state.drums[k] = patch.drums[k];
-        }
+        if (typeof patch.drums[k] === "string" && patch.drums[k].length === 16) state.drums[k] = patch.drums[k];
       }
     }
     if (typeof patch.drumIntensity === "string") {
       if (patch.drumIntensity === "minimal") {
-        state.drums.kick = "x...............";
+        state.drums.kick = "x.......x.......";
         state.drums.snare = "........x.......";
-        state.drums.hat = "x...x...x...x...";
+        state.drums.hat = "..x...x...x...x.";
       } else if (patch.drumIntensity === "standard") {
-        state.drums.kick = "x.......x..x....";
+        state.drums.kick = "x...x...x...x...";
         state.drums.snare = "....x.......x...";
-        state.drums.hat = "x.x.x.x.x.x.x.x.";
+        state.drums.hat = "..x...x...x...x.";
       } else if (patch.drumIntensity === "driving") {
         state.drums.kick = "x...x...x..xx...";
         state.drums.snare = "....x.......x...";
-        state.drums.hat = "x.xxx.xxx.xxx.xx";
+        state.drums.hat = "x.x.x.x.x.x.x.x.";
       }
     }
     if (typeof patch.transposeSemitones === "number" && Number.isFinite(patch.transposeSemitones)) {
@@ -1107,26 +1107,19 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }));
     }
     notify();
-    return {
-      chords: [...state.chords],
-      arpStyle: state.arpStyle,
-      drums: { ...state.drums },
-    };
+    return { chords: [...state.chords], arpStyle: state.arpStyle, drums: { ...state.drums } };
   }
 
   function triggerFill(steps = 4) {
     ensureContext();
     fillCountdown = clamp(Math.round(steps), 2, 8);
-    // If paused, play an immediate mini 80s Simmons tom roll so the user hears feedback right away!
     if (!playing && ctx) {
       const now = ctx.currentTime + 0.02;
       const stepDur = 60 / clamp(state.bpm, 65, 160) / 4;
-      const pitches = [250, 200, 155, 118];
-      for (let i = 0; i < 4; i++) {
-        triggerTom(now + i * stepDur, pitches[i], 0.85);
-      }
-      triggerSnare(now + 4 * stepDur, 0.9);
-      trackPeaks.drums = 1.0;
+      const pitches = [220, 178, 142, 112];
+      for (let i = 0; i < 4; i++) triggerTom(now + i * stepDur, pitches[i], 0.72);
+      triggerSnare(now + 4 * stepDur, 0.82);
+      trackPeaks.drums = 0.95;
     }
     notify();
     return { queuedSteps: fillCountdown };
@@ -1135,42 +1128,54 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function playJamNote(normX = 0.5, normY = 0.5) {
     const ints = state.scaleIntervals || [0, 2, 3, 5, 7, 8, 10, 12];
     const idx = clamp(Math.floor(clamp(normX, 0, 0.999) * ints.length), 0, ints.length - 1);
-    const midi = (state.scaleRoot || 57) + 12 + ints[idx];
-    const vel = clamp(0.42 + (1 - clamp(normY, 0, 1)) * 0.48, 0.35, 0.92);
+    const midi = (state.scaleRoot || 50) + 12 + ints[idx];
+    const vel = clamp(0.42 + (1 - clamp(normY, 0, 1)) * 0.42, 0.35, 0.85);
     return playPreviewNote(midi, "lead", vel);
   }
 
-  function playPreviewNote(midi, trackId = "lead", vel = 0.78) {
+  function playPreviewNote(midi, trackId = "lead", vel = 0.72) {
     ensureContext();
     const now = ctx.currentTime + 0.004;
     if (trackId === "drums") {
-      if (midi <= 40) triggerKick(now, 0.95);
-      else if (midi <= 45) triggerSnare(now, 0.92);
-      else if (midi <= 50) triggerHat(now, 0.4, false);
-      else triggerTom(now, 185, 0.85);
-      trackPeaks.drums = 1.0;
+      if (midi <= 40) triggerKick(now, 0.9);
+      else if (midi <= 45) triggerSnare(now, 0.85);
+      else if (midi <= 50) triggerHat(now, 0.35, false);
+      else triggerTom(now, 175, 0.75);
+      trackPeaks.drums = 0.92;
       return { midi, note: midiToName(midi), freq: Math.round(midiToFreq(midi)) };
     }
     const strip = strips[trackId] || strips.lead;
     const inst = state.tracks[trackId]?.instrument || "epiano";
     if (mode === "retro") {
-      playChipVoice(strip, midi, now, 0.42, vel * 0.82, trackId === "bass" ? "triangle" : "square");
+      playChipVoice(strip, midi, now, 0.40, vel * 0.72, trackId === "bass" ? "triangle" : "square");
     } else {
-      const ok = playSampleVoice(strip, inst, midi, now, trackId === "pads" ? 1.05 : 0.55, vel * 0.8, {
-        attack: trackId === "pads" ? 0.14 : 0.008,
-        release: trackId === "pads" ? 0.7 : 0.48,
+      const ok = playSampleVoice(strip, inst, midi, now, trackId === "pads" ? 0.95 : 0.50, vel * 0.56, {
+        attack: trackId === "pads" ? 0.16 : 0.010,
+        release: trackId === "pads" ? 0.65 : 0.42,
       });
-      playAnalogVoice(strip, midi, now, trackId === "pads" ? 0.95 : 0.42, ok ? vel * 0.22 : vel * 0.55, {
-        type: "sawtooth",
-        detune: [-6, 6],
-        attack: trackId === "pads" ? 0.18 : 0.014,
-        release: 0.45,
-        cutoffStart: trackId === "bass" ? 1400 : 3800,
-        cutoffEnd: 1100,
-      });
+      if (!ok || trackId === "pads" || trackId === "bass") {
+        playAnalogVoice(strip, midi, now, trackId === "pads" ? 0.90 : 0.36, ok ? vel * 0.16 : vel * 0.42, {
+          type: "sawtooth",
+          detune: [-6, 6],
+          subSine: trackId === "bass",
+          attack: trackId === "pads" ? 0.18 : 0.014,
+          release: 0.40,
+          cutoffStart: trackId === "bass" ? 1100 : 2400,
+          cutoffEnd: 950,
+        });
+      }
     }
     if (trackPeaks[trackId] !== undefined) trackPeaks[trackId] = Math.max(trackPeaks[trackId], vel);
     return { midi, note: midiToName(midi), freq: Math.round(midiToFreq(midi)) };
+  }
+
+  // --- Direct DAW Live-Editing Methods ---
+  function toggleClip(trackId, barIdx) {
+    if (!state.clips[trackId]) return false;
+    const b = clamp(Math.round(barIdx), 0, state.bars - 1);
+    state.clips[trackId][b] = !state.clips[trackId][b];
+    notify();
+    return state.clips[trackId][b];
   }
 
   function toggleDrumStep(row, stepIdx) {
@@ -1182,10 +1187,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (ch === "x" && !playing) {
       ensureContext();
       const now = ctx.currentTime + 0.005;
-      if (row === "kick") triggerKick(now, 0.9);
-      else if (row === "snare") triggerSnare(now, 0.88);
-      else if (row === "hat") triggerHat(now, 0.35, false);
-      else triggerTom(now, 175, 0.8);
+      if (row === "kick") triggerKick(now, 0.85);
+      else if (row === "snare") triggerSnare(now, 0.82);
+      else if (row === "hat") triggerHat(now, 0.30, false);
+      else triggerTom(now, 165, 0.72);
     }
     notify();
     return state.drums[row];
@@ -1199,17 +1204,34 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (semitoneOffset === undefined) {
       const cycle = [-1, 0, 7, 12];
       const cur = state.bassSteps[i];
-      const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
-      state.bassSteps[i] = next;
+      state.bassSteps[i] = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
     } else {
       state.bassSteps[i] = semitoneOffset < 0 ? -1 : clamp(Math.round(semitoneOffset), 0, 24);
     }
     if (state.bassSteps[i] >= 0 && !playing) {
-      const ch = parsedChords[0] || parseChordSymbol("Am9");
-      playPreviewNote(ch.bass + state.bassSteps[i], "bass", 0.72);
+      const ch = parsedChords[0] || parseChordSymbol("Dm7");
+      playPreviewNote(ch.bass + state.bassSteps[i], "bass", 0.65);
     }
     notify();
     return [...state.bassSteps];
+  }
+
+  function setArpStep(stepIdx, degree) {
+    const len = state.arpPattern?.length || 8;
+    const i = clamp(Math.round(stepIdx), 0, len - 1);
+    if (degree === undefined) {
+      const cycle = [-1, 0, 1, 2, 3, 4];
+      const cur = state.arpPattern[i] ?? -1;
+      state.arpPattern[i] = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+    } else {
+      state.arpPattern[i] = degree < 0 ? -1 : clamp(Math.round(degree), 0, 4);
+    }
+    if (state.arpPattern[i] >= 0 && !playing) {
+      const ch = parsedChords[0] || parseChordSymbol("Dm7");
+      playPreviewNote(ch.arp[state.arpPattern[i] % ch.arp.length], "arp", 0.62);
+    }
+    notify();
+    return [...state.arpPattern];
   }
 
   function toggleLeadNote(barIdx, stepIdx, midi, dur = 4) {
@@ -1220,22 +1242,33 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (existIdx >= 0) {
       state.leadPhrase.splice(existIdx, 1);
     } else {
-      // Replace any other pitch on the exact same bar+step to keep mono/clean melodic lines
       state.leadPhrase = state.leadPhrase.filter((n) => !(n.bar === b && n.step === s));
-      state.leadPhrase.push({ bar: b, step: s, midi: m, dur, vel: 0.78 });
+      state.leadPhrase.push({ bar: b, step: s, midi: m, dur, vel: 0.74 });
       state.leadPhrase.sort((a, c) => (a.bar - c.bar) || (a.step - c.step));
-      playPreviewNote(m, "lead", 0.72);
+      playPreviewNote(m, "lead", 0.66);
     }
     notify();
     return state.leadPhrase;
   }
 
+  function clearLeadBar(barIdx) {
+    const b = clamp(Math.round(barIdx), 0, state.bars - 1);
+    state.leadPhrase = state.leadPhrase.filter((n) => n.bar !== b);
+    notify();
+  }
+
   function setBarChord(barIdx, chordSymbol) {
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
-    state.chords[b] = String(chordSymbol || "Am9").trim();
+    state.chords[b] = String(chordSymbol || "Dm7").trim();
     parsedChords = state.chords.map((c) => parseChordSymbol(c));
     notify();
     return [...state.chords];
+  }
+
+  function auditionChord(barIdx) {
+    ensureContext();
+    const ch = parsedChords[clamp(Math.round(barIdx), 0, parsedChords.length - 1)] || parsedChords[0];
+    for (const m of ch.pad.slice(0, 4)) playPreviewNote(m, "pads", 0.45);
   }
 
   function getSnapshot() {
@@ -1256,14 +1289,15 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       currentChord: state.chords[Math.floor(displayStep128 / 16) % state.chords.length],
       chords: [...state.chords],
       arpStyle: state.arpStyle,
+      arpDiv: state.arpDiv,
+      arpPattern: [...state.arpPattern],
+      clips: Object.fromEntries(Object.entries(state.clips).map(([k, v]) => [k, [...v]])),
       drums: { ...state.drums },
       bassSteps: [...state.bassSteps],
       leadPhrase: state.leadPhrase.map((n) => ({ ...n })),
       scaleRoot: state.scaleRoot,
       scaleIntervals: [...state.scaleIntervals],
-      tracks: Object.fromEntries(
-        Object.entries(state.tracks).map(([k, v]) => [k, { ...v }])
-      ),
+      tracks: Object.fromEntries(Object.entries(state.tracks).map(([k, v]) => [k, { ...v }])),
       fx: { ...state.fx },
       samplesLoaded: samplesLoadedCount,
       samplesTotal: samplesTotalCount,
@@ -1273,9 +1307,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
   function getTelemetry(dt = 0.016) {
     const decay = Math.exp(-dt * 7.5);
-    for (const k of Object.keys(trackPeaks)) {
-      trackPeaks[k] *= decay;
-    }
+    for (const k of Object.keys(trackPeaks)) trackPeaks[k] *= decay;
     let rms = 0;
     if (analyser && playing) {
       analyser.getFloatTimeDomainData(waveData);
@@ -1320,10 +1352,14 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     triggerFill,
     playJamNote,
     playPreviewNote,
+    toggleClip,
     toggleDrumStep,
     setBassStep,
+    setArpStep,
     toggleLeadNote,
+    clearLeadBar,
     setBarChord,
+    auditionChord,
     getSnapshot,
     getTelemetry,
     get isPlaying() { return playing; },

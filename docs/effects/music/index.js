@@ -266,7 +266,40 @@ body.is-music-lab #c { pointer-events:none!important; }
   );
 }
 .daw-track-row.is-selected .daw-lane{background-color:rgba(56,189,248,.05)}
-.daw-lane-canvas{width:100%; height:100%; display:block}
+.daw-lane-canvas{width:100%; height:100%; display:block; pointer-events:none}
+.daw-clip-overlay{
+  position:absolute; inset:0;
+  display:grid; grid-template-columns:repeat(8, minmax(0,1fr));
+  pointer-events:none;
+}
+.daw-clip-slot{
+  position:relative; pointer-events:auto;
+  border-right:1px solid rgba(35,44,66,.45);
+  transition:background .12s;
+}
+.daw-clip-slot:hover{background:rgba(255,255,255,.04)}
+.daw-clip-slot.is-sel{box-shadow:inset 0 0 0 1px rgba(56,189,248,.55)}
+.daw-clip-slot.is-off{
+  background:repeating-linear-gradient(
+    -45deg,
+    rgba(10,14,25,.76) 0,
+    rgba(10,14,25,.76) 5px,
+    rgba(24,31,48,.76) 5px,
+    rgba(24,31,48,.76) 10px
+  );
+}
+.daw-clip-tog{
+  position:absolute; top:2px; right:3px;
+  width:15px; height:15px; padding:0; border-radius:4px;
+  border:1px solid rgba(148,163,184,.28);
+  background:rgba(11,15,26,.78); color:#94a3b8;
+  font:800 9px/1 inherit; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  opacity:.72; transition:opacity .12s,background .12s,color .12s;
+}
+.daw-clip-slot:hover .daw-clip-tog,.daw-clip-slot.is-off .daw-clip-tog{opacity:1}
+.daw-clip-tog[aria-pressed="true"]{color:var(--tr-col, #38bdf8); border-color:rgba(255,255,255,.22)}
+.daw-clip-tog[aria-pressed="false"]{background:#1e1624; color:#fb7185; border-color:#fb718566}
 
 /* Continuous vertical playhead over the right timeline area */
 .daw-playhead{
@@ -586,7 +619,16 @@ export async function createMusicEffect(gl) {
           <div class="daw-vu-bg"><div class="daw-vu-fill"></div></div>
         </div>
       </div>
-      <div class="daw-lane"><canvas class="daw-lane-canvas"></canvas></div>
+      <div class="daw-lane">
+        <canvas class="daw-lane-canvas"></canvas>
+        <div class="daw-clip-overlay">
+          ${Array.from({ length: 8 }, (_, b) => `
+            <div class="daw-clip-slot" data-clip-track="${meta.id}" data-clip-bar="${b}" title="Click to edit ${meta.en} Bar ${b + 1} · Double-click or button to toggle clip">
+              <button type="button" class="daw-clip-tog" data-clip-toggle="${meta.id}:${b}" aria-pressed="true" aria-label="Toggle ${meta.en} bar ${b + 1} clip" title="Enable / Mute Bar ${b + 1} clip">●</button>
+            </div>
+          `).join("")}
+        </div>
+      </div>
     `;
     $lanesWrap.appendChild(row);
     rowEls[meta.id] = {
@@ -600,6 +642,8 @@ export async function createMusicEffect(gl) {
       vu: row.querySelector(".daw-vu-fill"),
       lane: row.querySelector(".daw-lane"),
       canvas: row.querySelector(".daw-lane-canvas"),
+      clipSlots: [...row.querySelectorAll(".daw-clip-slot")],
+      clipTogs: [...row.querySelectorAll(".daw-clip-tog")],
       aiTimer: null,
     };
   }
@@ -742,14 +786,15 @@ export async function createMusicEffect(gl) {
           c.fillText(snap.chords[b] || "", x + 6, h - 7);
         }
       } else if (meta.id === "arp") {
-        const spec = ARP_STYLES[snap.arpStyle] || ARP_STYLES.slow8;
+        const div = snap.arpDiv || 2;
+        const pat = snap.arpPattern || [0, 1, 2, 1, 0, 2, 3, 1];
         c.fillStyle = "rgba(56,189,248,0.85)";
         for (let b = 0; b < 8; b++) {
-          for (let s = 0; s < 16; s += spec.div) {
-            const deg = spec.pattern[Math.floor(s / spec.div) % spec.pattern.length];
+          for (let s = 0; s < 16; s += div) {
+            const deg = pat[Math.floor(s / div) % pat.length];
             if (deg >= 0) {
               const ny = 0.78 - (deg / 5) * 0.56;
-              c.fillRect(b * barW + s * stepW + 1, h * ny, Math.max(2.5, stepW * spec.div * 0.65), 4);
+              c.fillRect(b * barW + s * stepW + 1, h * ny, Math.max(2.5, stepW * div * 0.65), 4);
             }
           }
         }
@@ -788,6 +833,7 @@ export async function createMusicEffect(gl) {
           <button type="button" class="daw-chip" data-drum-preset="minimal">${pl ? "Minimal" : "Minimal"}</button>
           <button type="button" class="daw-chip" data-drum-preset="standard">${pl ? "Klasyczne 80s" : "Classic 80s"}</button>
           <button type="button" class="daw-chip" data-drum-preset="driving">${pl ? "Mocny Outrun" : "Driving Outrun"}</button>
+          <button type="button" class="daw-chip" data-drum-clear="1">${pl ? "Wyczyść" : "Clear"}</button>
         </div>
         <div class="daw-drum-grid">
           ${DRUM_ROWS.map((dr) => `
@@ -807,6 +853,9 @@ export async function createMusicEffect(gl) {
           engine.remixPattern({ drumIntensity: b.dataset.drumPreset });
           syncAppUrl();
         });
+      });
+      $panelEditor.querySelector("[data-drum-clear]")?.addEventListener("click", () => {
+        engine.remixPattern({ drums: { kick: "................", snare: "................", hat: "................", tom: "................" } });
       });
       $panelEditor.querySelectorAll("[data-drum-row]").forEach((b) => {
         b.addEventListener("click", () => {
@@ -854,7 +903,10 @@ export async function createMusicEffect(gl) {
         <div class="daw-chord-grid">
           ${snap.chords.map((ch, idx) => `
             <div class="daw-chord-card">
-              <span>${pl ? "TAKT" : "BAR"} ${idx + 1}</span>
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <span>${pl ? "TAKT" : "BAR"} ${idx + 1}</span>
+                <button type="button" class="daw-chip" style="padding:2px 5px;font-size:9.5px" data-aud-chord="${idx}" title="Preview chord">▶</button>
+              </div>
               <select data-bar-chord="${idx}" aria-label="Bar ${idx + 1} chord">
                 ${(CHORD_PALETTE.includes(ch) ? CHORD_PALETTE : [ch, ...CHORD_PALETTE])
                   .map((opt) => `<option value="${opt}" ${opt === ch ? "selected" : ""}>${opt}</option>`)
@@ -870,6 +922,11 @@ export async function createMusicEffect(gl) {
           syncAppUrl();
         });
       });
+      $panelEditor.querySelectorAll("[data-aud-chord]").forEach((b) => {
+        b.addEventListener("click", () => {
+          engine.auditionChord(parseInt(b.dataset.audChord, 10));
+        });
+      });
       $panelEditor.querySelectorAll("[data-bar-chord]").forEach((sel) => {
         sel.addEventListener("change", () => {
           engine.setBarChord(parseInt(sel.dataset.barChord, 10), sel.value);
@@ -880,24 +937,23 @@ export async function createMusicEffect(gl) {
     }
 
     if (selectedTrack === "arp") {
-      const spec = ARP_STYLES[snap.arpStyle] || ARP_STYLES.slow8;
+      const pat = snap.arpPattern || [0, 1, 2, 1, 0, 2, 3, 1];
+      const degNames = ["1st", "3rd", "5th", "7th", "9th"];
       $panelEditor.innerHTML = `
         <div class="daw-drum-bar">
-          <span>${pl ? "Wybierz wzór arpeggio:" : "Choose Arpeggio Pattern:"}</span>
+          <span>${pl ? "Wzór arpeggio (klikaj kroki poniżej, by zmieniać nuty):" : "Arpeggio pattern (click steps below to edit notes live):"}</span>
           ${Object.keys(ARP_STYLES).map((id) => `
             <button type="button" class="daw-chip" data-arp-id="${id}" aria-pressed="${snap.arpStyle === id}">${pl ? ARP_LABELS[id][1] : ARP_LABELS[id][0]}</button>
           `).join("")}
         </div>
-        <div class="daw-bass-grid">
-          ${Array.from({ length: 16 }, (_, s) => {
-            const hit = s % spec.div === 0;
-            const deg = hit ? spec.pattern[Math.floor(s / spec.div) % spec.pattern.length] : -1;
+        <div class="daw-bass-grid" style="grid-template-columns:repeat(${pat.length}, minmax(0,1fr))">
+          ${pat.map((deg, idx) => {
             const on = deg >= 0;
-            const degLbl = on ? ["1st", "3rd", "5th", "7th", "9th"][deg % 5] : "·";
-            return `<div class="daw-bass-cell ${on ? "is-on" : ""}" style="${on ? "background:#0c2b42;border-color:#38bdf8;color:#7dd3fc" : ""}" data-arp-step="${s}">
-              <span style="font-size:9px;opacity:.6">${s + 1}</span>
+            const degLbl = on ? degNames[deg % 5] : "—";
+            return `<button type="button" class="daw-bass-cell ${on ? "is-on" : ""}" style="${on ? "background:#0c2b42;border-color:#38bdf8;color:#7dd3fc" : ""}" data-arp-edit-step="${idx}" data-arp-step="${idx * (snap.arpDiv || 2)}" aria-pressed="${on}">
+              <span style="font-size:9px;opacity:.6">${idx + 1}</span>
               <b>${degLbl}</b>
-            </div>`;
+            </button>`;
           }).join("")}
         </div>
       `;
@@ -905,6 +961,11 @@ export async function createMusicEffect(gl) {
         b.addEventListener("click", () => {
           engine.remixPattern({ arpStyle: b.dataset.arpId });
           syncAppUrl();
+        });
+      });
+      $panelEditor.querySelectorAll("[data-arp-edit-step]").forEach((b) => {
+        b.addEventListener("click", () => {
+          engine.setArpStep(parseInt(b.dataset.arpEditStep, 10));
         });
       });
       return;
@@ -923,7 +984,7 @@ export async function createMusicEffect(gl) {
         ${Array.from({ length: 8 }, (_, b) =>
           `<button type="button" class="daw-chip" data-pr-bar="${b}" aria-pressed="${b === selectedBar}">${b + 1}: ${snap.chords[b]}</button>`
         ).join("")}
-        <span style="font-size:10.5px;color:#64748b;margin-left:auto">${pl ? "Klikaj kratki, by dodawać/usuwać nuty w skali" : "Click cells to add/remove scale-locked melody notes"}</span>
+        <button type="button" class="daw-chip" data-pr-clear="1" style="margin-left:auto">${pl ? "Wyczyść takt" : "Clear Bar"}</button>
       </div>
       <div class="daw-pr-grid">
         ${scaleRows.map((m) => `
@@ -947,6 +1008,9 @@ export async function createMusicEffect(gl) {
       b.addEventListener("click", () => {
         engine.toggleLeadNote(selectedBar, parseInt(b.dataset.prStep, 10), parseInt(b.dataset.prMidi, 10), 4);
       });
+    });
+    $panelEditor.querySelector("[data-pr-clear]")?.addEventListener("click", () => {
+      engine.clearLeadBar(selectedBar);
     });
   }
 
@@ -1137,6 +1201,17 @@ export async function createMusicEffect(gl) {
       r.soloBtn.setAttribute("aria-pressed", String(!!tr.solo));
       if (r.sel && tr.instrument) r.sel.value = tr.instrument;
       if (document.activeElement !== r.vol) r.vol.value = String(tr.volume);
+      const trackClips = snap.clips?.[meta.id] || [];
+      for (let b = 0; b < 8; b++) {
+        const on = trackClips[b] !== false;
+        r.clipSlots[b]?.classList.toggle("is-off", !on);
+        r.clipSlots[b]?.classList.toggle("is-sel", selectedTrack === meta.id && selectedBar === b);
+        const tg = r.clipTogs[b];
+        if (tg) {
+          tg.setAttribute("aria-pressed", String(on));
+          tg.textContent = on ? "●" : "✕";
+        }
+      }
     }
 
     updateMcpPill();
@@ -1191,13 +1266,31 @@ export async function createMusicEffect(gl) {
         syncAllUi();
       }
     });
-    r.lane.addEventListener("click", (ev) => {
-      selectedTrack = meta.id;
-      const rect = r.lane.getBoundingClientRect();
-      if (rect.width > 0) {
-        selectedBar = clamp(Math.floor(((ev.clientX - rect.left) / rect.width) * 8), 0, 7);
-      }
-      syncAllUi();
+    r.clipSlots.forEach((slot, b) => {
+      slot.addEventListener("click", (ev) => {
+        if (ev.target.closest(".daw-clip-tog")) return;
+        selectedTrack = meta.id;
+        selectedBar = b;
+        // Automatically focus the bottom editor tab when clicking a clip on the timeline!
+        if (activeTab !== "editor") {
+          activeTab = "editor";
+          for (const x of $tabBtns) x.setAttribute("aria-selected", String(x.dataset.dawTab === "editor"));
+          $panelEditor.hidden = false;
+          $panelFx.hidden = true;
+          $panelKbd.hidden = true;
+        }
+        syncAllUi();
+      });
+      slot.addEventListener("dblclick", (ev) => {
+        if (ev.target.closest(".daw-clip-tog")) return;
+        engine.toggleClip(meta.id, b);
+      });
+    });
+    r.clipTogs.forEach((tg, b) => {
+      tg.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        engine.toggleClip(meta.id, b);
+      });
     });
     r.muteBtn.addEventListener("click", () => {
       engine.setTrack(meta.id, { mute: !engine.state.tracks[meta.id].mute });

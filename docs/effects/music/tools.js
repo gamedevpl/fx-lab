@@ -242,6 +242,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     remixPattern: (patch) => callTool("music_remix_pattern", patch),
     loadPreset: (preset, autoplay) => callTool("music_load_preset", { preset, ...(autoplay !== undefined ? { autoplay } : {}) }),
     triggerFill: (steps = 4) => callTool("music_trigger_fill", { steps }),
+    toggleClip: (track, bar) => engine.toggleClip(track, bar),
     jam: (normX = 0.5, normY = 0.5) => engine.playJamNote(normX, normY),
     listTools,
     callTool,
