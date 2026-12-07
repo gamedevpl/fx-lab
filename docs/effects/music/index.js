@@ -7,7 +7,7 @@
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
-import { createMusicEngine, midiToName } from "./engine.js?v=16";
+import { createMusicEngine, midiToName } from "./engine.js?v=17";
 import { createMusicTools } from "./tools.js?v=15";
 import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=16";
 import { clamp } from "../../src/gl-utils.js";

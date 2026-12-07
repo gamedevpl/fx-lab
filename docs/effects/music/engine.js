@@ -596,9 +596,23 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return ctx;
   }
 
-  function createStripNode(id, hpfHz = 220) {
+  let tubeAmpCurve = null;
+  function makeTubeAmpCurve(k = 7.5, n = 4096) {
+    const c = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      // Asymmetric tube triode clipping: positive half clips harder than negative -> rich 2nd + 3rd harmonics
+      const y = x >= 0
+        ? Math.tanh(x * k * 1.15)
+        : Math.tanh(x * k * 0.85) * 0.94;
+      c[i] = y;
+    }
+    return c;
+  }
+
+  function createStripNode(id, hpfHz = 82) {
     if (!ctx || strips[id]) return;
-    if (!driveCurveCache) driveCurveCache = makeSoftClipCurve(2.2, 2048);
+    if (!tubeAmpCurve) tubeAmpCurve = makeTubeAmpCurve(7.2, 4096);
     const input = ctx.createGain();
     const hpf = ctx.createBiquadFilter();
     hpf.type = "highpass";
@@ -614,11 +628,30 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     eqHigh.gain.value = 0;
     const driveDry = ctx.createGain();
     driveDry.gain.value = 1.0;
+    // Summed track-bus guitar amp / overdrive stage (polyphonic power chords intermodulate BEFORE clipping!)
+    const driveTightHp = ctx.createBiquadFilter();
+    driveTightHp.type = "highpass";
+    driveTightHp.frequency.value = 115;
+    driveTightHp.Q.value = 0.7;
+    const driveMid = ctx.createBiquadFilter();
+    driveMid.type = "peaking";
+    driveMid.frequency.value = 840;
+    driveMid.Q.value = 1.1;
+    driveMid.gain.value = 0;
     const drivePre = ctx.createGain();
     drivePre.gain.value = 1.6;
     const driveShaper = ctx.createWaveShaper();
-    driveShaper.curve = driveCurveCache;
-    driveShaper.oversample = "2x";
+    driveShaper.curve = tubeAmpCurve;
+    driveShaper.oversample = "4x";
+    const driveCabLp = ctx.createBiquadFilter();
+    driveCabLp.type = "lowpass";
+    driveCabLp.frequency.value = 12000;
+    driveCabLp.Q.value = 1.15;
+    const driveCabBody = ctx.createBiquadFilter();
+    driveCabBody.type = "peaking";
+    driveCabBody.frequency.value = 140;
+    driveCabBody.Q.value = 1.3;
+    driveCabBody.gain.value = 0;
     const driveWet = ctx.createGain();
     driveWet.gain.value = 0.0;
     const filter = ctx.createBiquadFilter();
@@ -636,9 +669,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     hpf.connect(eqLow);
     eqLow.connect(eqHigh);
     eqHigh.connect(driveDry);
-    eqHigh.connect(drivePre);
+    eqHigh.connect(driveTightHp);
+    driveTightHp.connect(driveMid);
+    driveMid.connect(drivePre);
     drivePre.connect(driveShaper);
-    driveShaper.connect(driveWet);
+    driveShaper.connect(driveCabLp);
+    driveCabLp.connect(driveCabBody);
+    driveCabBody.connect(driveWet);
     driveDry.connect(filter);
     driveWet.connect(filter);
     filter.connect(panner);
@@ -652,20 +689,27 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     fader.connect(chSend);
     chSend.connect(chorusBus);
 
-    strips[id] = { input, hpf, eqLow, eqHigh, driveDry, drivePre, driveWet, filter, panner, sidechain, fader, revSend, delSend, chSend };
+    strips[id] = {
+      input, hpf, eqLow, eqHigh,
+      driveDry, driveTightHp, driveMid, drivePre, driveShaper, driveCabLp, driveCabBody, driveWet,
+      filter, panner, sidechain, fader, revSend, delSend, chSend,
+    };
     if (trackPeaks[id] === undefined) trackPeaks[id] = 0;
   }
 
+  const PACK_VER = "v=17";
   function ensureManifests() {
     if (manifestsPromise) return manifestsPromise;
     manifestsPromise = (async () => {
       try {
         const [instResp, drumResp] = await Promise.all([
-          fetch(`${PACK_BASE}instruments/manifest.json`),
-          fetch(`${PACK_BASE}drums/manifest.json`),
+          fetch(`${PACK_BASE}instruments/manifest.json?${PACK_VER}`),
+          fetch(`${PACK_BASE}drums/manifest.json?${PACK_VER}`),
         ]);
-        const instEntries = instResp.ok ? await instResp.json() : [];
-        const drumEntries = drumResp.ok ? await drumResp.json() : [];
+        const rawInst = instResp.ok ? await instResp.json() : [];
+        const rawDrum = drumResp.ok ? await drumResp.json() : [];
+        const instEntries = Array.isArray(rawInst) ? rawInst : (rawInst?.instruments || []);
+        const drumEntries = Array.isArray(rawDrum) ? rawDrum : (rawDrum?.drums || []);
         instManifestMap = new Map();
         for (const e of instEntries) {
           if (!instManifestMap.has(e.instrument)) instManifestMap.set(e.instrument, []);
@@ -678,7 +722,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           drumManifestMap.get(kit).push({ ...d, kit, slot: d.slot || d.id });
         }
         samplesTotalCount = instEntries.length + drumEntries.length;
-      } catch {}
+      } catch (err) {
+        console.error("[MusicLab] Failed to load sample manifests:", err);
+      }
     })();
     return manifestsPromise;
   }
@@ -707,14 +753,16 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
       await Promise.all(entries.map(async (item) => {
         try {
-          const r = await fetch(`${PACK_BASE}${item.path}`);
+          const r = await fetch(`${PACK_BASE}${item.path}?${PACK_VER}`);
           if (!r.ok) return;
           const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
           const midi = noteToMidi(item.note);
           if (!sampleBuffers.has(resolvedId)) sampleBuffers.set(resolvedId, []);
           sampleBuffers.get(resolvedId).push({ midi, buffer: audioBuf });
           samplesLoadedCount++;
-        } catch {}
+        } catch (err) {
+          console.warn("[MusicLab] Failed to decode sample:", item.path, err);
+        }
       }));
       const arr = sampleBuffers.get(resolvedId);
       if (arr) arr.sort((a, b) => a.midi - b.midi);
@@ -736,7 +784,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const entries = drumManifestMap?.get(kitId) || [];
       await Promise.all(entries.map(async (item) => {
         try {
-          const r = await fetch(`${PACK_BASE}${item.path}`);
+          const r = await fetch(`${PACK_BASE}${item.path}?${PACK_VER}`);
           if (!r.ok) return;
           const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
           drumBuffers.set(`${kitId}:${item.slot}`, audioBuf);
@@ -786,7 +834,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const allIds = [...TRACK_META.map((t) => t.id), ...(state.customTracks || []).map((t) => t.id)];
     for (const id of allIds) {
       const tr = state.tracks[id];
-      if (!strips[id]) createStripNode(id, 220);
+      if (!strips[id]) createStripNode(id, 82);
       const st = strips[id];
       if (!tr || !st) continue;
       const audible = !tr.mute && (!anySolo || tr.solo);
@@ -803,10 +851,33 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       st.filter.Q.setTargetAtTime(clamp(tr.filterQ ?? (id === "bass" ? 1.25 : 0.65), 0.5, 12), now, tau);
       st.eqLow.gain.setTargetAtTime(clamp(tr.eqLowDb || 0, -12, 12), now, tau);
       st.eqHigh.gain.setTargetAtTime(clamp(tr.eqHighDb || 0, -12, 12), now, tau);
-      const drv = isRetro ? 0 : clamp(tr.drive || 0, 0, 1);
-      st.driveDry.gain.setTargetAtTime(1.0 - drv * 0.62, now, tau);
-      st.driveWet.gain.setTargetAtTime(drv * 0.72, now, tau);
-      st.drivePre.gain.setTargetAtTime(1.2 + drv * 3.2, now, tau);
+
+      // Summed guitar amp + 4x12 cab modeling: guitar_dist & guitar_overdrive engage real polyphonic tube clipping automatically!
+      const rawDrv = isRetro ? 0 : clamp(tr.drive || 0, 0, 1);
+      const isDistGtr = !isRetro && tr.instrument === "guitar_dist";
+      const isOdGtr = !isRetro && tr.instrument === "guitar_overdrive";
+      const effDrv = isDistGtr ? Math.max(rawDrv, 0.78) : isOdGtr ? Math.max(rawDrv, 0.46) : rawDrv;
+      const isAmpActive = isDistGtr || isOdGtr || effDrv > 0.02;
+      if (!isAmpActive) {
+        st.driveDry.gain.setTargetAtTime(1.0, now, tau);
+        st.driveWet.gain.setTargetAtTime(0.0, now, tau);
+        st.drivePre.gain.setTargetAtTime(1.0, now, tau);
+        st.driveMid.gain.setTargetAtTime(0.0, now, tau);
+        st.driveCabBody.gain.setTargetAtTime(0.0, now, tau);
+        st.driveCabLp.frequency.setTargetAtTime(14000, now, tau);
+      } else {
+        const wetMix = (isDistGtr || isOdGtr) ? 1.0 : Math.min(1.0, effDrv * 1.15);
+        const dryMix = isDistGtr ? 0.0 : isOdGtr ? 0.12 : Math.max(0.0, 1.0 - effDrv * 0.92);
+        const preGain = isDistGtr ? (4.8 + effDrv * 9.2) : isOdGtr ? (2.4 + effDrv * 4.2) : (1.5 + effDrv * 8.5);
+        const wetComp = isDistGtr ? 0.56 : isOdGtr ? 0.68 : (0.76 - effDrv * 0.18);
+        const cabCut = isDistGtr ? (4400 - effDrv * 650) : isOdGtr ? 5000 : (11000 - effDrv * 6600);
+        st.driveDry.gain.setTargetAtTime(dryMix, now, tau);
+        st.driveWet.gain.setTargetAtTime(wetMix * wetComp, now, tau);
+        st.drivePre.gain.setTargetAtTime(preGain, now, tau);
+        st.driveMid.gain.setTargetAtTime(isDistGtr ? 4.8 : isOdGtr ? 3.0 : effDrv * 3.5, now, tau);
+        st.driveCabBody.gain.setTargetAtTime(isDistGtr ? 3.5 : isOdGtr ? 2.2 : effDrv * 2.0, now, tau);
+        st.driveCabLp.frequency.setTargetAtTime(clamp(cabCut, 3200, 14000), now, tau);
+      }
       st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.08 : (tr.reverb || 0) * 0.55, now, tau);
       st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.08 : (tr.delay || 0) * 0.45, now, tau);
       // Only send actual 80s synth/pad/epiano instruments to the Juno chorus (keep guitars, piano, sax, orchestra crisp & pure!)
@@ -1199,8 +1270,11 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     };
     const e = envByCat[cat] || envByCat.keys;
     const extraEnv = {};
-    if (inst === "guitar_overdrive") extraEnv.ampMode = "overdrive";
-    else if (inst === "guitar_dist") extraEnv.ampMode = "dist";
+    // When playing on a real track strip, guitar_dist & guitar_overdrive use the summed polyphonic track amp + 4x12 cab!
+    // When auditioning directly to masterIn (Sound Browser preview), engage per-voice ampMode so the preview roars too!
+    const isDirectPreview = !strip?.fader;
+    if (isDirectPreview && inst === "guitar_overdrive") extraEnv.ampMode = "overdrive";
+    else if (isDirectPreview && inst === "guitar_dist") extraEnv.ampMode = "dist";
     else if (inst === "guitar_jazz") extraEnv.toneLpHz = 3100;
     else if (inst === "tenor_sax") extraEnv.toneLpHz = 3800;
     else if (inst === "acoustic_bass") { extraEnv.toneLpHz = 2400; extraEnv.release = 0.42; }
@@ -2806,6 +2880,27 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const cleanBus = { input: masterIn };
     const now = ctx.currentTime + 0.01;
     const role = trackId === "bass" ? "bass" : trackId === "pads" ? "pads" : "lead";
+    if (instId === "guitar_dist" || instId === "guitar_overdrive") {
+      // Audition a true summed power chord (D2-A2-D3) through a tube amp + 4x12 cab so intermodulation roars!
+      if (!tubeAmpCurve) tubeAmpCurve = makeTubeAmpCurve(7.2, 4096);
+      const isDist = instId === "guitar_dist";
+      const sumIn = ctx.createGain();
+      const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 115;
+      const mid = ctx.createBiquadFilter(); mid.type = "peaking"; mid.frequency.value = 840; mid.gain.value = isDist ? 4.8 : 3.0;
+      const pre = ctx.createGain(); pre.gain.value = isDist ? 11.5 : 4.6;
+      const shp = ctx.createWaveShaper(); shp.curve = tubeAmpCurve; shp.oversample = "4x";
+      const cab = ctx.createBiquadFilter(); cab.type = "lowpass"; cab.frequency.value = isDist ? 3950 : 4900; cab.Q.value = 1.15;
+      const out = ctx.createGain(); out.gain.value = isDist ? 0.50 : 0.62;
+      sumIn.connect(hp); hp.connect(mid); mid.connect(pre); pre.connect(shp); shp.connect(cab); cab.connect(out); out.connect(masterIn);
+      const ampBus = { input: sumIn, fader: out };
+      [38, 45, 50].forEach((m, idx) => {
+        playInstrumentVoice(ampBus, "guitar_clean", m, now + idx * 0.014, 0.95, 0.92, "lead");
+      });
+      setTimeout(() => {
+        for (const n of [sumIn, hp, mid, pre, shp, cab, out]) { try { n.disconnect(); } catch {} }
+      }, 2200);
+      return;
+    }
     if (/^(guitar_|harp|banjo|koto)/.test(instId)) {
       // Play an unmistakable, crisp 4-string chord strum (D3-A3-D4-F4)
       const strumNotes = [50, 57, 62, 65];
