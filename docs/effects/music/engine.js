@@ -314,13 +314,17 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
     const chPanL = ctx.createStereoPanner();
     const chPanR = ctx.createStereoPanner();
-    chPanL.pan.value = -0.78;
-    chPanR.pan.value = 0.78;
+    chPanL.pan.value = -0.95;
+    chPanR.pan.value = 0.95;
+    // Slight phase invert on R chorus branch creates lush wide Juno-106 stereo spread (like solo_pads W=1.95!)
+    const chInvR = ctx.createGain();
+    chInvR.gain.value = -0.85;
     chorusReturn = ctx.createGain();
     chorusBus.connect(chorusDelayL);
     chorusBus.connect(chorusDelayR);
     chorusDelayL.connect(chPanL);
-    chorusDelayR.connect(chPanR);
+    chorusDelayR.connect(chInvR);
+    chInvR.connect(chPanR);
     chPanL.connect(chorusReturn);
     chPanR.connect(chorusReturn);
     chorusReturn.connect(masterIn);
@@ -359,13 +363,18 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     delayFbR.connect(delayL);
     delayReturn.connect(masterIn);
 
-    // 5 Track Strips
+    // 5 Track Strips (with per-track HPF so pads/arp/lead keep 0% sub mud — matching solo_pads & solo_arp!)
+    const HPF_HZ = { drums: 28, bass: 32, pads: 185, arp: 220, lead: 260 };
     for (const meta of TRACK_META) {
       const id = meta.id;
       const input = ctx.createGain();
+      const hpf = ctx.createBiquadFilter();
+      hpf.type = "highpass";
+      hpf.frequency.value = HPF_HZ[id] || 30;
+      hpf.Q.value = 0.707;
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
-      filter.Q.value = id === "bass" ? 1.1 : 0.7;
+      filter.Q.value = id === "bass" ? 1.25 : 0.65;
       const panner = ctx.createStereoPanner();
       const sidechain = ctx.createGain();
       sidechain.gain.value = 1.0;
@@ -374,7 +383,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const delSend = ctx.createGain();
       const chSend = ctx.createGain();
 
-      input.connect(filter);
+      input.connect(hpf);
+      hpf.connect(filter);
       filter.connect(panner);
       panner.connect(sidechain);
       sidechain.connect(fader);
@@ -386,7 +396,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       fader.connect(chSend);
       chSend.connect(chorusBus);
 
-      strips[id] = { input, filter, panner, sidechain, fader, revSend, delSend, chSend };
+      strips[id] = { input, hpf, filter, panner, sidechain, fader, revSend, delSend, chSend };
     }
 
     applyAllAudioParams(true);
@@ -462,7 +472,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       );
       st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.08 : (tr.reverb || 0) * 0.55, now, tau);
       st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.08 : (tr.delay || 0) * 0.45, now, tau);
-      const chAmt = (id === "pads" || id === "lead") && !isRetro ? (id === "pads" ? 0.55 : 0.28) : 0.0;
+      const chAmt = (id === "pads" || id === "lead") && !isRetro ? (id === "pads" ? 0.85 : 0.36) : 0.0;
       st.chSend.gain.setTargetAtTime(chAmt, now, tau);
     }
 
@@ -476,9 +486,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       tau
     );
     reverbReturn.gain.setTargetAtTime(isRetro ? 0.08 : clamp(fx.reverbMix ?? 0.45, 0, 1) * 0.42, now, tau);
-    gatedReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.gatedReverb ?? 0.78, 0, 1) * 0.48, now, tau);
-    chorusReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.chorus ?? 0.72, 0, 1) * 0.38, now, tau);
-    delayReturn.gain.setTargetAtTime(isRetro ? 0.06 : clamp(fx.delayMix ?? 0.44, 0, 1) * 0.38, now, tau);
+    gatedReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.gatedReverb ?? 0.78, 0, 1) * 0.66, now, tau);
+    chorusReturn.gain.setTargetAtTime(isRetro ? 0.0 : clamp(fx.chorus ?? 0.78, 0, 1) * 0.64, now, tau);
+    delayReturn.gain.setTargetAtTime(isRetro ? 0.06 : clamp(fx.delayMix ?? 0.44, 0, 1) * 0.42, now, tau);
 
     const beatSec = 60 / clamp(state.bpm || 100, 65, 160);
     const dotted8 = clamp(beatSec * 0.75, 0.14, 1.2);
@@ -612,13 +622,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const isRetro = mode === "retro";
     const osc = ctx.createOscillator();
     osc.type = isRetro ? "triangle" : "sine";
-    osc.frequency.setValueAtTime(isRetro ? 150 : 128, time);
-    osc.frequency.exponentialRampToValueAtTime(46, time + (isRetro ? 0.08 : 0.11));
+    osc.frequency.setValueAtTime(isRetro ? 150 : 118, time);
+    osc.frequency.exponentialRampToValueAtTime(44, time + (isRetro ? 0.08 : 0.12));
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.48 : 0.68), time + 0.004);
-    g.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.14 : 0.26));
+    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.48 : 0.80), time + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.14 : 0.29));
 
     osc.connect(g);
     g.connect(strip.input);
@@ -662,17 +672,17 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (!strip) return;
     const isRetro = mode === "retro";
 
-    // Warm bandpassed snare noise (zero piercing highs!)
+    // Warm bandpassed snare noise (crisp 2.4kHz presence without piercing highs!)
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuf;
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
-    bp.frequency.value = isRetro ? 1700 : 1950;
-    bp.Q.value = 0.75;
+    bp.frequency.value = isRetro ? 1700 : 2400;
+    bp.Q.value = 0.72;
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.0001, time);
-    ng.gain.linearRampToValueAtTime(vel * (isRetro ? 0.28 : 0.36), time + 0.003);
-    ng.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.10 : 0.17));
+    ng.gain.linearRampToValueAtTime(vel * (isRetro ? 0.28 : 0.46), time + 0.003);
+    ng.gain.exponentialRampToValueAtTime(0.0001, time + (isRetro ? 0.10 : 0.18));
     noise.connect(bp);
     bp.connect(ng);
     ng.connect(strip.input);
@@ -719,7 +729,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const g = ctx.createGain();
     const dur = open ? 0.11 : 0.042;
     g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.14 : 0.18), time + 0.002);
+    g.gain.linearRampToValueAtTime(vel * (isRetro ? 0.14 : 0.25), time + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
     noise.connect(bp);
     bp.connect(g);
@@ -820,20 +830,20 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         playChipVoice(strips.bass, midi, time, dur, 0.72, "triangle");
       } else {
         const inst = state.tracks.bass.instrument || "synth_bass";
-        // Pure warm Juno/Prophet analog sub+saw bass as primary foundation (clean, tight, musical!)
-        playAnalogVoice(strips.bass, midi, time, dur, 0.56, {
+        // Pure warm dark Juno/Prophet analog sub+saw bass (matches solo_bass Cent=103Hz, R85=118Hz, 0% Pres!)
+        playAnalogVoice(strips.bass, midi, time, dur, 0.72, {
           type: "sawtooth",
-          detune: [-4, 4],
+          detune: [-3, 3],
           subSine: true,
-          attack: 0.008,
-          release: 0.06,
-          sustain: 0.72,
-          cutoffStart: 1050,
-          cutoffEnd: 340,
-          q: 1.1,
+          attack: 0.006,
+          release: 0.055,
+          sustain: 0.76,
+          cutoffStart: 560,
+          cutoffEnd: 210,
+          q: 1.35,
         });
         if (inst !== "synth_bass") {
-          playSampleVoice(strips.bass, inst, midi, time, dur, 0.34, { attack: 0.008, release: 0.08 });
+          playSampleVoice(strips.bass, inst, midi, time, dur, 0.32, { attack: 0.008, release: 0.08 });
         }
       }
       trackPeaks.bass = Math.max(trackPeaks.bass, 0.82);
@@ -848,22 +858,22 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         if (isRetro) {
           playChipVoice(strips.pads, m, time, barDur * 0.88, 0.28, "square");
         } else {
-          // Primary warm Juno analog pad (creamy, lush, zero harsh buzz!)
+          // Primary warm Juno analog pad (matches solo_pads: R85=463Hz, 0% Pres, ultra-warm & wide!)
           playAnalogVoice(strips.pads, m, time, barDur * 0.94, 0.24, {
             type: "sawtooth",
-            detune: [-8, 0, 8],
+            detune: [-9, 0, 9],
             subTriangle: true,
-            attack: 0.34,
-            release: 0.95,
-            sustain: 0.84,
-            cutoffStart: 1450,
-            cutoffEnd: 920,
-            q: 0.6,
+            attack: 0.36,
+            release: 0.98,
+            sustain: 0.85,
+            cutoffStart: 880,
+            cutoffEnd: 560,
+            q: 0.55,
           });
           // Gentle MIT multi-sample texture underneath
-          playSampleVoice(strips.pads, inst, m, time, barDur * 0.94, 0.16, {
-            attack: 0.38,
-            release: 0.88,
+          playSampleVoice(strips.pads, inst, m, time, barDur * 0.94, 0.14, {
+            attack: 0.40,
+            release: 0.90,
             sustain: 0.82,
           });
         }
@@ -884,21 +894,21 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           playChipVoice(strips.arp, arpMidi, time, dur, 0.42, "square");
         } else {
           const inst = state.tracks.arp.instrument || "epiano";
-          const ok = playSampleVoice(strips.arp, inst, arpMidi, time, dur, 0.42, {
-            attack: 0.010,
-            release: 0.36,
-            sustain: 0.68,
+          // Warm rounded analog pluck blended with MIT sample (matches solo_arp: Cent=394Hz, R85=581Hz!)
+          playAnalogVoice(strips.arp, arpMidi, time, dur, 0.22, {
+            type: "triangle",
+            detune: [-5, 5],
+            attack: 0.008,
+            release: 0.26,
+            cutoffStart: 1350,
+            cutoffEnd: 620,
+            q: 0.8,
           });
-          if (!ok) {
-            playAnalogVoice(strips.arp, arpMidi, time, dur, 0.28, {
-              type: "triangle",
-              detune: [-5, 5],
-              attack: 0.012,
-              release: 0.28,
-              cutoffStart: 2400,
-              cutoffEnd: 1100,
-            });
-          }
+          playSampleVoice(strips.arp, inst, arpMidi, time, dur, 0.26, {
+            attack: 0.010,
+            release: 0.34,
+            sustain: 0.65,
+          });
         }
         trackPeaks.arp = Math.max(trackPeaks.arp, 0.68);
       }

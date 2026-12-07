@@ -108,51 +108,45 @@ export const MUSIC_PRESETS = [
     drums: {
       kick:  "x...x...x...x...",
       snare: "....x.......x...",
-      hat:   "..x...x...x...x.",
+      hat:   "x.x.x.x.x.x.x.x.",
       tom:   "................",
     },
-    // Sidechained pulsing analog bass (leaves beat 1/2/3/4 punchy for kick, drives on 16ths + octave lift on step 15)
-    bassSteps: [-1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 12],
-    // Spectral-transcribed nostalgic upper melody shimmer across 8 bars (Dm7 -> C -> Gm7 -> Am7)
+    // Exact 16th-note dark pulsing synth bass extracted from clean Midnight Recall bass stem (cut on beat for kick!)
+    bassSteps: [-1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0],
+    // Subtle dreamy upper shimmer notes matching Midnight Recall other stem
     leadPhrase: [
-      { bar: 0, step: 0,  midi: 69, dur: 4, vel: 0.76 }, // A4
-      { bar: 0, step: 6,  midi: 65, dur: 2, vel: 0.66 }, // F4
-      { bar: 0, step: 8,  midi: 74, dur: 6, vel: 0.78 }, // D5
-      { bar: 1, step: 0,  midi: 69, dur: 4, vel: 0.74 }, // A4
-      { bar: 1, step: 6,  midi: 77, dur: 4, vel: 0.80 }, // F5
-      { bar: 1, step: 12, midi: 74, dur: 4, vel: 0.70 }, // D5
-      { bar: 2, step: 0,  midi: 74, dur: 4, vel: 0.76 }, // D5
-      { bar: 2, step: 4,  midi: 69, dur: 4, vel: 0.70 }, // A4
-      { bar: 2, step: 8,  midi: 67, dur: 6, vel: 0.74 }, // G4
-      { bar: 3, step: 6,  midi: 76, dur: 6, vel: 0.80 }, // E5
-      { bar: 3, step: 12, midi: 72, dur: 4, vel: 0.70 }, // C5
-      { bar: 4, step: 0,  midi: 67, dur: 4, vel: 0.74 }, // G4
-      { bar: 4, step: 8,  midi: 74, dur: 4, vel: 0.78 }, // D5
-      { bar: 4, step: 14, midi: 79, dur: 2, vel: 0.72 }, // G5
-      { bar: 5, step: 0,  midi: 79, dur: 4, vel: 0.82 }, // G5
-      { bar: 5, step: 8,  midi: 74, dur: 4, vel: 0.74 }, // D5
-      { bar: 5, step: 12, midi: 67, dur: 4, vel: 0.68 }, // G4
-      { bar: 6, step: 0,  midi: 74, dur: 4, vel: 0.76 }, // D5
-      { bar: 6, step: 6,  midi: 76, dur: 4, vel: 0.78 }, // E5
-      { bar: 6, step: 10, midi: 67, dur: 6, vel: 0.70 }, // G4
-      { bar: 7, step: 0,  midi: 76, dur: 6, vel: 0.78 }, // E5
-      { bar: 7, step: 8,  midi: 67, dur: 4, vel: 0.72 }, // G4
-      { bar: 7, step: 12, midi: 64, dur: 4, vel: 0.66 }, // E4
+      { bar: 0, step: 0,  midi: 69, dur: 4, vel: 0.68 }, // A4
+      { bar: 0, step: 8,  midi: 74, dur: 6, vel: 0.70 }, // D5
+      { bar: 1, step: 0,  midi: 69, dur: 4, vel: 0.66 }, // A4
+      { bar: 1, step: 6,  midi: 77, dur: 4, vel: 0.72 }, // F5
+      { bar: 2, step: 0,  midi: 74, dur: 4, vel: 0.68 }, // D5
+      { bar: 2, step: 8,  midi: 67, dur: 6, vel: 0.66 }, // G4
+      { bar: 3, step: 6,  midi: 76, dur: 6, vel: 0.72 }, // E5
+      { bar: 4, step: 0,  midi: 67, dur: 4, vel: 0.66 }, // G4
+      { bar: 4, step: 8,  midi: 74, dur: 4, vel: 0.70 }, // D5
+      { bar: 5, step: 0,  midi: 79, dur: 4, vel: 0.72 }, // G5
+      { bar: 5, step: 8,  midi: 74, dur: 4, vel: 0.66 }, // D5
+      { bar: 6, step: 0,  midi: 74, dur: 4, vel: 0.68 }, // D5
+      { bar: 6, step: 6,  midi: 76, dur: 4, vel: 0.70 }, // E5
+      { bar: 7, step: 0,  midi: 76, dur: 6, vel: 0.70 }, // E5
+      { bar: 7, step: 8,  midi: 67, dur: 4, vel: 0.64 }, // G4
     ],
+    // Stem-calibrated balance matching Midnight Recall isolated stems (drums 0.104 : bass 0.086 : other 0.037)
+    // and solo spectral rolloffs (bass R85=118Hz, pads R85=463Hz, arp R85=581Hz)!
     tracks: {
-      drums: { volume: 0.90, mute: false, solo: false, pan:  0.00, cutoffHz: 12500, reverb: 0.22, delay: 0.04, instrument: "drums_80s" },
-      bass:  { volume: 0.86, mute: false, solo: false, pan:  0.00, cutoffHz:  1250, reverb: 0.08, delay: 0.00, instrument: "synth_bass" },
-      pads:  { volume: 0.84, mute: false, solo: false, pan: -0.06, cutoffHz:  2150, reverb: 0.64, delay: 0.16, instrument: "pad_warm" },
-      arp:   { volume: 0.68, mute: false, solo: false, pan:  0.22, cutoffHz:  4100, reverb: 0.46, delay: 0.52, instrument: "epiano" },
-      lead:  { volume: 0.66, mute: false, solo: false, pan: -0.18, cutoffHz:  4800, reverb: 0.52, delay: 0.48, instrument: "epiano" },
+      drums: { volume: 1.05, mute: false, solo: false, pan:  0.00, cutoffHz: 11500, reverb: 0.18, delay: 0.00, instrument: "drums_80s" },
+      bass:  { volume: 0.84, mute: false, solo: false, pan:  0.00, cutoffHz:   520, reverb: 0.00, delay: 0.00, instrument: "synth_bass" },
+      pads:  { volume: 0.72, mute: false, solo: false, pan:  0.00, cutoffHz:  1050, reverb: 0.56, delay: 0.12, instrument: "pad_warm" },
+      arp:   { volume: 0.50, mute: false, solo: false, pan:  0.18, cutoffHz:  1550, reverb: 0.38, delay: 0.52, instrument: "epiano" },
+      lead:  { volume: 0.36, mute: false, solo: false, pan: -0.16, cutoffHz:  1850, reverb: 0.48, delay: 0.44, instrument: "epiano" },
     },
     fx: {
-      gatedReverb: 0.84,
-      chorus: 0.80,
-      tapeWarmth: 0.36,
-      delayMix: 0.48,
-      reverbMix: 0.50,
-      masterCutoffHz: 14500,
+      gatedReverb: 0.82,
+      chorus: 0.86,
+      tapeWarmth: 0.34,
+      delayMix: 0.46,
+      reverbMix: 0.44,
+      masterCutoffHz: 13500,
     },
   },
   {
