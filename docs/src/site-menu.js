@@ -1,5 +1,6 @@
 // Unified gamedev.pl hamburger navigation menu.
 // Keep byte-for-byte identical across:
+//   - gamedevpl/gamedevpl.github.io: site-menu.js
 //   - gamedevpl/fx-lab:           docs/src/site-menu.js
 //   - gamedevpl/gdc:              docs/src/site-menu.js
 //   - gamedevpl/silnik3d-od-zera: docs/site-menu.js
@@ -256,7 +257,14 @@ export function initSiteMenu(opts = {}) {
       </a>`;
     }).join("");
 
+    const homeLink = opts.currentSite || window.location.pathname !== "/"
+      ? `<a class="gdpl-site-menu-item" role="menuitem" href="https://gamedevpl.github.io/">
+          <span class="gdpl-site-menu-text"><strong>${pl ? "Wszystkie projekty" : "All projects"}</strong></span>
+        </a>`
+      : "";
+
     menu.innerHTML = `
+      ${homeLink}
       <div class="gdpl-site-menu-label">${pl ? "Projekty" : "Projects"}</div>
       ${projectItems}
       <div class="gdpl-site-menu-sep" role="separator"></div>
