@@ -6,9 +6,9 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=11";
-import { createMusicEngine, midiToName } from "./engine.js?v=11";
-import { createMusicTools } from "./tools.js?v=11";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=12";
+import { createMusicEngine, midiToName } from "./engine.js?v=12";
+import { createMusicTools } from "./tools.js?v=12";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -148,6 +148,11 @@ body.is-music-lab #c { pointer-events:none!important; }
   padding:5px 9px; border-radius:6px; font:700 11px/1 inherit; cursor:pointer;
 }
 .daw-seg button[aria-pressed="true"]{background:#38bdf8; color:#050814}
+.daw-seg button.is-add{color:#7dd3fc; border-left:1px solid #242e47; border-radius:0 6px 6px 0; padding:5px 7px}
+.daw-seg button.is-add:hover:not(:disabled){background:#132a44; color:#fff}
+.daw-seg button.is-add:disabled{opacity:.4; cursor:default}
+.daw-seg button.is-trim{color:#94a3b8; padding:5px 6px}
+.daw-seg button.is-trim:hover{background:#3b1522; color:#fda4af}
 
 .daw-spacer{flex:1}
 
@@ -162,23 +167,33 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-mcp.is-live .dot{background:#34d399; box-shadow:0 0 8px #34d399}
 .daw-mcp.is-flash{border-color:#38bdf8; color:#fff; box-shadow:0 0 14px rgba(56,189,248,.45)}
 
-/* 2. Multi-Track Arrangement Timeline */
+/* 2. Multi-Track Arrangement Timeline (horizontal + vertical scroll for up to 64 bars!) */
 .daw-arrange{
   flex:1 1 0; min-height:170px;
   display:flex; flex-direction:column;
   background:#0f1421;
   border:1px solid #232c42;
   border-radius:12px;
-  overflow:hidden;
+  overflow:auto;
+  position:relative;
+}
+.daw-arrange-inner{
+  display:flex; flex-direction:column;
+  min-width:100%;
+  width:max(100%, calc(256px + var(--daw-bars, 8) * 68px));
+  min-height:100%;
 }
 .daw-ruler-row{
   flex:none;
+  position:sticky; top:0; z-index:6;
   display:grid; grid-template-columns:256px minmax(0,1fr);
   background:#131929;
   border-bottom:1px solid #232c42;
   height:30px;
 }
 .daw-ruler-left{
+  position:sticky; left:0; z-index:8;
+  background:#131929;
   display:flex; align-items:center; justify-content:space-between; gap:5px;
   padding:0 7px 0 9px; border-right:1px solid #232c42;
   font:700 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
@@ -211,7 +226,6 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-lanes-wrap{
   position:relative; flex:1 1 0; min-height:0;
   display:grid; grid-template-rows:repeat(5, minmax(42px,1fr));
-  overflow-y:auto; overflow-x:hidden;
 }
 .daw-track-row{
   display:grid; grid-template-columns:256px minmax(0,1fr);
@@ -224,6 +238,7 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-track-row.is-ai .daw-thdr{box-shadow:inset 0 0 0 1px #38bdf8; background:#142842}
 
 .daw-thdr{
+  position:sticky; left:0; z-index:5;
   display:flex; flex-direction:column; justify-content:center; gap:3px;
   padding:4px 10px 4px 11px;
   border-right:1px solid #232c42;
@@ -473,6 +488,7 @@ body.is-music-lab #c { pointer-events:none!important; }
   .daw-root{bottom:64px}
 }
 @media (max-width: 960px){
+  .daw-arrange-inner{width:max(100%, calc(196px + var(--daw-bars, 8) * 60px))}
   .daw-ruler-row,.daw-track-row{grid-template-columns:196px minmax(0,1fr)}
   .daw-playhead{left:196px}
   .daw-fx-grid{grid-template-columns:repeat(2, minmax(0,1fr))}
@@ -482,6 +498,7 @@ body.is-music-lab #c { pointer-events:none!important; }
   .daw-root{top:52px; left:6px; right:6px; bottom:50px; gap:5px}
   .daw-top{padding:5px 7px; gap:5px}
   .daw-lcd,.daw-mcp,.daw-link-grp{display:none}
+  .daw-arrange-inner{width:max(100%, calc(148px + var(--daw-bars, 8) * 52px))}
   .daw-ruler-row,.daw-track-row{grid-template-columns:148px minmax(0,1fr)}
   .daw-playhead{left:148px}
   .daw-thdr{padding:3px 6px}
@@ -495,7 +512,8 @@ body.is-music-lab #c { pointer-events:none!important; }
 }
 `;
 
-export async function createMusicEffect(gl) {
+export async function createMusicEffect(gl, opts = {}) {
+  const hostAudio = opts?.audio || null;
   if (!document.getElementById(CSS_ID)) {
     const st = document.createElement("style");
     st.id = CSS_ID;
@@ -531,10 +549,7 @@ export async function createMusicEffect(gl) {
       </div>
       <div class="daw-lcd" id="dawLcd">BAR <b>01.1</b> · <span class="daw-chord-lcd">Am9</span> · 19.2s</div>
       <canvas class="daw-scope" id="dawScope" width="308" height="60" aria-label="Live master oscilloscope and spectrum"></canvas>
-      <div class="daw-seg" id="dawSecSeg" role="group" aria-label="Jump to section A or B">
-        <button type="button" id="dawJumpA" aria-pressed="true" title="Jump to Part A (Bar 1)">Part A</button>
-        <button type="button" id="dawJumpB" aria-pressed="false" title="Jump to Part B — New Motif (Bar 9)">Part B ★</button>
-      </div>
+      <div class="daw-seg" id="dawSecSeg" role="group" aria-label="Song sections (A, B, C, D... up to 64 bars)"></div>
       <div class="daw-seg" role="group" aria-label="Sound engine">
         <button type="button" data-music-mode="analog" aria-pressed="true">80s Analog</button>
         <button type="button" data-music-mode="retro" aria-pressed="false">8-Bit Chip</button>
@@ -553,17 +568,19 @@ export async function createMusicEffect(gl) {
       </span>
     </div>
 
-    <div class="daw-arrange" role="region" aria-label="Multi-Track Arrangement Timeline">
-      <div class="daw-ruler-row">
-        <div class="daw-ruler-left">
-          <span id="dawTrackCount">5 TRK · 16B</span>
-          <span id="dawSampleBadge" title="Loaded MIT/PD audio samples">41/41</span>
-          <button type="button" class="daw-add-track" id="dawAddTrack" data-music-add-track="true" title="Add a new melodic track (up to 9 tracks)">+ Track</button>
+    <div class="daw-arrange" id="dawArrange" role="region" aria-label="Multi-Track Arrangement Timeline">
+      <div class="daw-arrange-inner" id="dawArrangeInner">
+        <div class="daw-ruler-row">
+          <div class="daw-ruler-left">
+            <span id="dawTrackCount">5 TRK · 16B</span>
+            <span id="dawSampleBadge" title="Loaded MIT/PD audio samples">34 INST</span>
+            <button type="button" class="daw-add-track" id="dawAddTrack" data-music-add-track="true" title="Add a new melodic track (up to 9 tracks)">+ Track</button>
+          </div>
+          <div class="daw-ruler-bars" id="dawRuler"></div>
         </div>
-        <div class="daw-ruler-bars" id="dawRuler"></div>
-      </div>
-      <div class="daw-lanes-wrap" id="dawLanes">
-        <div class="daw-playhead" id="dawPlayhead"></div>
+        <div class="daw-lanes-wrap" id="dawLanes">
+          <div class="daw-playhead" id="dawPlayhead"></div>
+        </div>
       </div>
     </div>
 
@@ -594,12 +611,12 @@ export async function createMusicEffect(gl) {
   const $addTrackBtn = root.querySelector("#dawAddTrack");
   const $newSongBtn = root.querySelector("#dawNew");
   const $secSeg = root.querySelector("#dawSecSeg");
-  const $jumpA = root.querySelector("#dawJumpA");
-  const $jumpB = root.querySelector("#dawJumpB");
+  const $arrange = root.querySelector("#dawArrange");
   const $ruler = root.querySelector("#dawRuler");
   let $barHdrs = [];
   let renderedBarCount = 0;
-  let renderedSplitBar = -1;
+  let renderedSecSig = "";
+  let renderedSecPillSig = "";
   const $lanesWrap = root.querySelector("#dawLanes");
   const $playhead = root.querySelector("#dawPlayhead");
   const $modeBtns = [...root.querySelectorAll("[data-music-mode]")];
@@ -789,11 +806,16 @@ export async function createMusicEffect(gl) {
         selectedBar = 0;
       } else if (tool === "music_extend_section" || tool === "music_set_melody") {
         selectedTrack = args?.track || "lead";
-        if (tool === "music_extend_section" && engine.state.sectionSplitBar > 0) {
-          selectedBar = engine.state.sectionSplitBar;
+        if (tool === "music_extend_section") {
+          const secs = engine.getSnapshot().sections || [];
+          const lastSec = secs[secs.length - 1];
+          if (lastSec) selectedBar = lastSec.startBar;
         }
       }
       syncAllUi();
+      if (tool === "music_extend_section") {
+        $barHdrs[selectedBar]?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+      }
       syncAppUrl();
     },
   });
@@ -811,8 +833,72 @@ export async function createMusicEffect(gl) {
       : `AI Mixer · ${st.toolCount} tools`;
   }
 
-  // Rebuild bar ruler, dynamic track rows & clip slots whenever bar count or custom track list changes
-  function ensureTimelineBars(allMetas, bars, splitBar = 0) {
+  function renderSectionPills(snap) {
+    const secs = snap.sections || [{ name: "A", startBar: 0, bars: snap.bars || 8 }];
+    const sig = secs.map((s) => `${s.name}:${s.startBar}:${s.bars}`).join("|") + `|${snap.bars}`;
+    const curBar0 = Math.max(0, (snap.currentBar || 1) - 1);
+    const activeSecIdx = Math.max(0, secs.findIndex((s) => curBar0 >= s.startBar && curBar0 < s.startBar + s.bars));
+
+    if (renderedSecPillSig !== sig) {
+      renderedSecPillSig = sig;
+      const compact = secs.length > 2;
+      const pl = getLang() === "pl";
+      const pillsHtml = secs.map((s, idx) => {
+        const lbl = compact ? s.name : (idx === 1 && s.name === "B" ? "Part B ★" : `Part ${s.name}`);
+        return `<button type="button" data-sec-idx="${idx}" data-sec-bar="${s.startBar}" aria-pressed="${idx === activeSecIdx}" title="Jump to ${s.name} (Bars ${s.startBar + 1}–${s.startBar + s.bars})">${lbl}</button>`;
+      }).join("");
+      const trimHtml = secs.length > 1
+        ? `<button type="button" class="is-trim" id="dawTrimPart" title="${pl ? "Usuń ostatnią sekcję" : "Remove last section"}">−</button>`
+        : "";
+      const canAdd = (snap.bars || 8) < (snap.maxBars || 64);
+      const addHtml = `<button type="button" class="is-add" id="dawAddPart" data-music-add-part="true" ${canAdd ? "" : "disabled"} title="${pl ? "Dodaj kolejną sekcję (+8 taktów, do 64 taktów)" : "Add another section (+8 bars, up to 64 bars)"}">+ Part</button>`;
+      $secSeg.innerHTML = pillsHtml + trimHtml + addHtml;
+
+      $secSeg.querySelectorAll("[data-sec-bar]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const sb = parseInt(btn.dataset.secBar, 10);
+          selectedBar = sb;
+          engine.seekBar(sb);
+          if (!engine.isPlaying) {
+            hostAudio?.setLessonMode?.(true);
+            engine.start();
+          }
+          syncAllUi();
+          $barHdrs[sb]?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+        });
+      });
+      $secSeg.querySelector("#dawAddPart")?.addEventListener("click", () => {
+        try {
+          const prevBars = engine.state.bars;
+          engine.addSection({ bars: 8, copyLast: true });
+          selectedBar = prevBars;
+          syncAllUi();
+          requestAnimationFrame(() => {
+            refreshMetrics();
+            $barHdrs[prevBars]?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+          });
+          syncAppUrl();
+        } catch {}
+      });
+      $secSeg.querySelector("#dawTrimPart")?.addEventListener("click", () => {
+        engine.removeLastSection();
+        if (selectedBar >= engine.state.bars) selectedBar = Math.max(0, engine.state.bars - 1);
+        syncAllUi();
+        requestAnimationFrame(() => refreshMetrics());
+        syncAppUrl();
+      });
+    } else {
+      $secSeg.querySelectorAll("[data-sec-idx]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(parseInt(btn.dataset.secIdx, 10) === activeSecIdx));
+      });
+    }
+  }
+
+  // Rebuild bar ruler, dynamic track rows & clip slots whenever bar count, sections or custom tracks change
+  function ensureTimelineBars(allMetas, bars, sections = []) {
+    const secStarts = new Set(sections.slice(1).map((s) => s.startBar));
+    const secSig = [...secStarts].join(",");
+
     // 1. Add missing custom track rows & remove deleted custom rows
     const validIds = new Set(allMetas.map((m) => m.id));
     for (const id of Object.keys(rowEls)) {
@@ -826,15 +912,17 @@ export async function createMusicEffect(gl) {
     }
     $lanesWrap.style.gridTemplateRows = `repeat(${allMetas.length}, minmax(42px, 1fr))`;
 
-    // 2. Rebuild top bar ruler if bar count or splitBar changed
-    if (renderedBarCount !== bars || renderedSplitBar !== splitBar) {
+    // 2. Rebuild top bar ruler if bar count or section boundaries changed
+    if (renderedBarCount !== bars || renderedSecSig !== secSig) {
       renderedBarCount = bars;
-      renderedSplitBar = splitBar;
+      renderedSecSig = secSig;
       root.style.setProperty("--daw-bars", String(bars));
 
-      $ruler.innerHTML = Array.from({ length: bars }, (_, i) =>
-        `<button type="button" class="daw-bar-hdr ${splitBar && i === splitBar ? "is-sec-b" : ""}" data-bar="${i}" title="Jump to Bar ${i + 1}"><span class="daw-bar-num">${i + 1}</span><span class="daw-bar-ch">—</span></button>`
-      ).join("");
+      const secLabelAt = new Map(sections.map((s) => [s.startBar, s.name]));
+      $ruler.innerHTML = Array.from({ length: bars }, (_, i) => {
+        const tag = secLabelAt.has(i) && sections.length > 1 ? `<b style="color:#c084fc;margin-right:2px">${secLabelAt.get(i)}</b>` : "";
+        return `<button type="button" class="daw-bar-hdr ${secStarts.has(i) ? "is-sec-b" : ""}" data-bar="${i}" title="Jump to Bar ${i + 1}"><span class="daw-bar-num">${tag}${i + 1}</span><span class="daw-bar-ch">—</span></button>`;
+      }).join("");
       $barHdrs = [...$ruler.querySelectorAll(".daw-bar-hdr")];
       $barHdrs.forEach((b) => {
         b.addEventListener("click", () => {
@@ -846,14 +934,14 @@ export async function createMusicEffect(gl) {
       });
     }
 
-    // 3. Ensure every row has clip slots matching current bars & splitBar
+    // 3. Ensure every row has clip slots matching current bars & section boundaries
     for (const meta of allMetas) {
       const r = rowEls[meta.id];
-      if (!r || (r.clipBarsBuilt === bars && r.clipSplitBuilt === splitBar)) continue;
+      if (!r || (r.clipBarsBuilt === bars && r.clipSecSig === secSig)) continue;
       r.clipBarsBuilt = bars;
-      r.clipSplitBuilt = splitBar;
+      r.clipSecSig = secSig;
       r.clipOverlay.innerHTML = Array.from({ length: bars }, (_, b) => `
-        <div class="daw-clip-slot ${splitBar && b === splitBar ? "is-sec-b" : ""}" data-clip-track="${meta.id}" data-clip-bar="${b}" title="Click to edit ${meta.en} Bar ${b + 1} · Double-click or button to toggle clip">
+        <div class="daw-clip-slot ${secStarts.has(b) ? "is-sec-b" : ""}" data-clip-track="${meta.id}" data-clip-bar="${b}" title="Click to edit ${meta.en} Bar ${b + 1} · Double-click or button to toggle clip">
           <button type="button" class="daw-clip-tog" data-clip-toggle="${meta.id}:${b}" aria-pressed="true" aria-label="Toggle ${meta.en} bar ${b + 1} clip" title="Enable / Mute Bar ${b + 1} clip">●</button>
         </div>
       `).join("");
@@ -888,38 +976,44 @@ export async function createMusicEffect(gl) {
     }
   }
 
-  // --- Render Arrangement Track Clips (Crisp Vector MIDI / Drum Blocks for 8 or 16 bars) ---
+  // --- Render Arrangement Track Clips (Crisp Vector MIDI / Drum Blocks for 4..64 bars!) ---
   function drawAllTrackLanes() {
     const snap = engine.getSnapshot();
     const bars = snap.bars || 8;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const secs = snap.sections || [{ name: "A", startBar: 0, bars }];
+    const secEnds = new Set(secs.slice(1).map((s) => s.startBar - 1));
     const allMetas = getAllTrackMetas(snap);
+
+    const firstLane = rowEls.drums?.lane;
+    if (firstLane && firstLane.offsetWidth > 10) cachedTimelineW = firstLane.offsetWidth;
 
     for (const meta of allMetas) {
       const r = rowEls[meta.id];
       if (!r) continue;
-      const rect = r.lane.getBoundingClientRect();
-      if (rect.width < 10 || rect.height < 6) continue;
-      const cw = Math.round(rect.width * dpr);
-      const ch = Math.round(rect.height * dpr);
+      const w = r.lane.offsetWidth || r.lane.getBoundingClientRect().width;
+      const h = r.lane.offsetHeight || r.lane.getBoundingClientRect().height;
+      if (w < 10 || h < 6) continue;
+      const dpr = w > 2400 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.round(w * dpr);
+      const ch = Math.round(h * dpr);
       if (r.canvas.width !== cw || r.canvas.height !== ch) {
         r.canvas.width = cw;
         r.canvas.height = ch;
       }
       const c = r.canvas.getContext("2d");
       c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const w = rect.width;
-      const h = rect.height;
       c.clearRect(0, 0, w, h);
 
       const barW = w / bars;
       const stepW = barW / 16;
 
-      // Subtle Part B tint if 16-bar song with A/B sections
-      if (snap.sectionSplitBar > 0 && snap.sectionSplitBar < bars) {
-        c.fillStyle = "rgba(168,85,247,0.055)";
-        c.fillRect(snap.sectionSplitBar * barW, 0, (bars - snap.sectionSplitBar) * barW, h);
-      }
+      // Subtle alternating tint for odd sections (B, D, F, H)
+      secs.forEach((sec, idx) => {
+        if (idx % 2 === 1) {
+          c.fillStyle = "rgba(168,85,247,0.055)";
+          c.fillRect(sec.startBar * barW, 0, sec.bars * barW, h);
+        }
+      });
 
       // Subtle selected-bar tint
       c.fillStyle = "rgba(56,189,248,0.07)";
@@ -944,7 +1038,7 @@ export async function createMusicEffect(gl) {
               }
             }
           }
-          if (hasAnyDrumHits && (b === bars - 1 || (snap.sectionSplitBar > 0 && b === snap.sectionSplitBar - 1))) {
+          if (hasAnyDrumHits && (b === bars - 1 || secEnds.has(b))) {
             c.fillStyle = "rgba(251,146,60,0.88)";
             for (let s = 12; s < 16; s++) {
               c.fillRect(b * barW + s * stepW + 0.5, h * (0.28 + (s - 12) * 0.14), Math.max(2, stepW - 1), 4);
@@ -1189,12 +1283,23 @@ export async function createMusicEffect(gl) {
       sourceNotes.filter((n) => n.bar === selectedBar).map((n) => `${n.step}:${n.midi}`)
     );
 
+    const totalBars = snap.bars || 8;
+    const secs = snap.sections || [{ name: "A", startBar: 0, bars: totalBars }];
+    const activeSec = secs.find((s) => selectedBar >= s.startBar && selectedBar < s.startBar + s.bars) || secs[0];
+    const barRangeStart = totalBars > 16 ? activeSec.startBar : 0;
+    const barRangeEnd = totalBars > 16 ? Math.min(totalBars, activeSec.startBar + activeSec.bars) : totalBars;
+    const secTabsHtml = totalBars > 16
+      ? secs.map((s) => `<button type="button" class="daw-chip" style="border-color:#7c3aed66" data-pr-sec="${s.startBar}" aria-pressed="${s === activeSec}">Part ${s.name}</button>`).join("") + `<span style="opacity:.35">|</span>`
+      : "";
+
     $panelEditor.innerHTML = `
       <div class="daw-pr-top">
+        ${secTabsHtml}
         <span style="font-size:11px;color:#94a3b8">${pl ? "Takt:" : "Bar:"}</span>
-        ${Array.from({ length: snap.bars || 8 }, (_, b) =>
-          `<button type="button" class="daw-chip" data-pr-bar="${b}" aria-pressed="${b === selectedBar}">${b + 1}: ${snap.chords[b]}</button>`
-        ).join("")}
+        ${Array.from({ length: barRangeEnd - barRangeStart }, (_, i) => {
+          const b = barRangeStart + i;
+          return `<button type="button" class="daw-chip" data-pr-bar="${b}" aria-pressed="${b === selectedBar}">${b + 1}: ${snap.chords[b]}</button>`;
+        }).join("")}
         <button type="button" class="daw-chip" data-pr-clear="1" style="margin-left:auto">${pl ? "Wyczyść takt" : "Clear Bar"}</button>
       </div>
       <div class="daw-pr-grid" style="--pr-col:${meta.color || "#34d399"}">
@@ -1209,6 +1314,13 @@ export async function createMusicEffect(gl) {
         `).join("")}
       </div>
     `;
+    $panelEditor.querySelectorAll("[data-pr-sec]").forEach((b) => {
+      b.addEventListener("click", () => {
+        selectedBar = parseInt(b.dataset.prSec, 10);
+        syncAllUi();
+        $barHdrs[selectedBar]?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" });
+      });
+    });
     $panelEditor.querySelectorAll("[data-pr-bar]").forEach((b) => {
       b.addEventListener("click", () => {
         selectedBar = parseInt(b.dataset.prBar, 10);
@@ -1395,7 +1507,7 @@ export async function createMusicEffect(gl) {
     const allMetas = getAllTrackMetas(snap);
     if (!allMetas.some((m) => m.id === selectedTrack)) selectedTrack = "drums";
     if (selectedBar >= bars) selectedBar = 0;
-    ensureTimelineBars(allMetas, bars, snap.sectionSplitBar || 0);
+    ensureTimelineBars(allMetas, bars, snap.sections || []);
 
     $play.textContent = snap.playing ? (pl ? "❚❚ Pauza" : "❚❚ Pause") : (pl ? "▶ Graj" : "▶ Play");
     $play.classList.toggle("is-playing", snap.playing);
@@ -1407,13 +1519,7 @@ export async function createMusicEffect(gl) {
     $addTrackBtn.textContent = pl ? "+ Ścieżka" : "+ Track";
     $newSongBtn.textContent = pl ? "+ Nowy" : "+ New";
 
-    const hasSec = snap.sectionSplitBar > 0;
-    $secSeg.hidden = !hasSec;
-    if (hasSec) {
-      const inB = (snap.currentBar - 1) >= snap.sectionSplitBar;
-      $jumpA.setAttribute("aria-pressed", String(!inB));
-      $jumpB.setAttribute("aria-pressed", String(inB));
-    }
+    renderSectionPills(snap);
 
     const beat = Math.floor((snap.currentStep - 1) / 4) + 1;
     $lcd.innerHTML = `${pl ? "TAKT" : "BAR"} <b>${String(snap.currentBar).padStart(2, "0")}.${beat}</b> · <span class="daw-chord-lcd">${snap.currentChord}</span> · ${snap.loopSeconds}s`;
@@ -1460,7 +1566,10 @@ export async function createMusicEffect(gl) {
   }
 
   // --- Wire Transport, Tracks, Tabs & Events ---
-  $play.addEventListener("click", () => engine.togglePlay());
+  $play.addEventListener("click", () => {
+    if (!engine.isPlaying) hostAudio?.setLessonMode?.(true);
+    engine.togglePlay();
+  });
   $stop.addEventListener("click", () => engine.stop(true));
   root.querySelector("#dawBpmDn").addEventListener("click", () => {
     engine.setFx({ bpm: engine.state.bpm - 5 });
@@ -1502,21 +1611,6 @@ export async function createMusicEffect(gl) {
     setTimeout(() => { btn.textContent = "Link"; }, 1500);
   });
 
-  $jumpA.addEventListener("click", () => {
-    selectedBar = 0;
-    engine.seekBar(0);
-    if (!engine.isPlaying) engine.start();
-    syncAllUi();
-  });
-  $jumpB.addEventListener("click", () => {
-    const sb = engine.state.sectionSplitBar || 8;
-    selectedBar = sb;
-    selectedTrack = "lead";
-    engine.seekBar(sb);
-    if (!engine.isPlaying) engine.start();
-    syncAllUi();
-  });
-
   for (const b of $modeBtns) {
     b.addEventListener("click", () => {
       engine.setMode(b.dataset.musicMode);
@@ -1539,7 +1633,7 @@ export async function createMusicEffect(gl) {
 
   function refreshMetrics() {
     const firstLane = rowEls.drums?.lane;
-    if (firstLane) cachedTimelineW = firstLane.getBoundingClientRect().width || 600;
+    if (firstLane) cachedTimelineW = firstLane.offsetWidth || firstLane.getBoundingClientRect().width || 600;
     drawAllTrackLanes();
   }
   window.addEventListener("resize", refreshMetrics);
@@ -1598,6 +1692,7 @@ export async function createMusicEffect(gl) {
       document.body.classList.toggle("is-music-lab", visible);
       root.hidden = !visible;
       if (visible) {
+        hostAudio?.setLessonMode?.(true);
         if (window.FXLAB) window.FXLAB.music = toolsCtrl.publicApi;
         toolsCtrl.registerWebMcp();
         requestAnimationFrame(() => {
@@ -1727,11 +1822,7 @@ export async function createMusicEffect(gl) {
         const pl = getLang() === "pl";
         const beat = Math.floor(step0 / 4) + 1;
         $lcd.innerHTML = `${pl ? "TAKT" : "BAR"} <b>${String(tel.bar).padStart(2, "0")}.${beat}</b> · <span class="daw-chord-lcd">${snap.currentChord}</span> · ${snap.loopSeconds}s`;
-        if (snap.sectionSplitBar > 0) {
-          const inB = bar0 >= snap.sectionSplitBar;
-          $jumpA.setAttribute("aria-pressed", String(!inB));
-          $jumpB.setAttribute("aria-pressed", String(inB));
-        }
+        renderSectionPills(snap);
         for (let i = 0; i < $barHdrs.length; i++) {
           $barHdrs[i].classList.toggle("is-now", i === bar0);
         }

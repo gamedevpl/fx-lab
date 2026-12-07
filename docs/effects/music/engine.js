@@ -13,7 +13,35 @@ import {
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=11";
+} from "./presets.js?v=12";
+
+const MAX_BARS = 64;
+const SECTION_LETTERS = "ABCDEFGH";
+function buildDefaultSections(bars, splitBar = 0) {
+  if (splitBar > 0 && splitBar < bars) {
+    const out = [{ name: "A", startBar: 0, bars: splitBar }];
+    let cur = splitBar;
+    let idx = 1;
+    while (cur < bars) {
+      const len = Math.min(8, bars - cur);
+      out.push({ name: SECTION_LETTERS[idx] || `P${idx + 1}`, startBar: cur, bars: len });
+      cur += len;
+      idx++;
+    }
+    return out;
+  }
+  if (bars <= 8) return [{ name: "A", startBar: 0, bars }];
+  const out = [];
+  let cur = 0;
+  let idx = 0;
+  while (cur < bars) {
+    const len = Math.min(8, bars - cur);
+    out.push({ name: SECTION_LETTERS[idx] || `P${idx + 1}`, startBar: cur, bars: len });
+    cur += len;
+    idx++;
+  }
+  return out;
+}
 
 const INST_BY_ID = new Map(INSTRUMENTS.map((i) => [i.id, i]));
 const DRUM_KIT_IDS = new Set(DRUM_KITS.map((k) => k.id));
@@ -57,6 +85,7 @@ function deepClonePreset(preset) {
     swing: preset.swing,
     bars,
     sectionSplitBar: preset.sectionSplitBar || 0,
+    sections: buildDefaultSections(bars, preset.sectionSplitBar || 0),
     scaleRoot: preset.scaleRoot,
     scaleIntervals: [...preset.scaleIntervals],
     chords: [...preset.chords],
@@ -1229,13 +1258,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     let snareHit = false;
     let leadHit = false;
 
-    // 1. DRUMS (automatic LinnDrum tom turnaround at the end of Part A Bar 8 and end of loop, only when drums aren't blank!)
+    // 1. DRUMS (automatic LinnDrum tom turnaround at section boundaries & end of loop, only when drums aren't blank!)
     const hasAnyDrumHits = /x/.test(
       (state.drums.kick || "") + (state.drums.snare || "") + (state.drums.hat || "") + (state.drums.tom || "")
     );
-    const inPartAFill = hasAnyDrumHits && state.sectionSplitBar > 0 && bar === state.sectionSplitBar - 1 && step >= 12;
-    const inEndFill = hasAnyDrumHits && bar === state.bars - 1 && step >= 12;
-    const inAutoFill = inPartAFill || inEndFill;
+    const isSectionEnd = (state.sections || []).some((sec, idx) => idx > 0 && bar === sec.startBar - 1);
+    const inAutoFill = hasAnyDrumHits && step >= 12 && (bar === state.bars - 1 || isSectionEnd);
     const inManualFill = fillCountdown > 0;
     if (inManualFill) fillCountdown--;
 
@@ -1722,7 +1750,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   }
 
   function newSong({ bars = 8, bpm = 100 } = {}) {
-    const b = clamp(Math.round(bars), 4, 16);
+    const b = clamp(Math.round(bars), 4, MAX_BARS);
     // Cleanly stop, rewind to Bar 1, and remove any old custom tracks
     stop(true);
     for (const ct of [...(state.customTracks || [])]) removeTrack(ct.id);
@@ -1807,13 +1835,14 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return Object.fromEntries(Object.entries(state.clips).map(([k, v]) => [k, [...v]]));
   }
 
-  // Compose a brand-new 4..16-bar track from scratch in one atomic call!
+  // Compose a brand-new 4..64-bar track from scratch in one atomic call!
   function composeSong(spec = {}) {
-    const newBars = clamp(Math.round(spec.bars ?? (Array.isArray(spec.chords) ? spec.chords.length : 8)), 4, 16);
+    const newBars = clamp(Math.round(spec.bars ?? (Array.isArray(spec.chords) ? spec.chords.length : 8)), 4, MAX_BARS);
     state.bars = newBars;
     state.sectionSplitBar = typeof spec.sectionSplitBar === "number"
       ? clamp(Math.round(spec.sectionSplitBar), 0, newBars - 1)
-      : (newBars >= 12 ? Math.floor(newBars / 2) : 0);
+      : (newBars > 8 ? 8 : 0);
+    state.sections = buildDefaultSections(newBars, state.sectionSplitBar);
 
     if (typeof spec.bpm === "number" && Number.isFinite(spec.bpm)) state.bpm = Math.round(clamp(spec.bpm, 65, 160));
     if (typeof spec.swing === "number" && Number.isFinite(spec.swing)) state.swing = clamp(spec.swing, 0, 0.3);
@@ -1899,36 +1928,138 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return getSnapshot();
   }
 
-  // Extend the current song with a new Part B / verse / chorus (or replace Part B if already 16 bars!)
+  // Add a new section (+8 bars by default, up to 64 bars total: Parts A, B, C, D, E, F, G, H!)
+  function addSection({ bars = 8, name, chords, copyLast = true } = {}) {
+    if (state.bars >= MAX_BARS) {
+      throw new Error(`Maximum song length (${MAX_BARS} bars) reached.`);
+    }
+    const prevBars = state.bars;
+    const addLen = clamp(Math.round(bars), 2, MAX_BARS - prevBars);
+    const totalBars = prevBars + addLen;
+    if (!Array.isArray(state.sections) || !state.sections.length) {
+      state.sections = buildDefaultSections(prevBars, state.sectionSplitBar);
+    }
+    const lastSec = state.sections[state.sections.length - 1];
+    const lastChords = state.chords.slice(lastSec.startBar, lastSec.startBar + lastSec.bars);
+    const addChords = Array.isArray(chords) && chords.length >= 1
+      ? Array.from({ length: addLen }, (_, i) => String(chords[i % chords.length]).trim())
+      : Array.from({ length: addLen }, (_, i) => (copyLast && lastChords.length ? lastChords[i % lastChords.length] : "Dm7"));
+
+    const secName = (typeof name === "string" && name.trim())
+      ? name.trim().slice(0, 14)
+      : (SECTION_LETTERS[state.sections.length] || `P${state.sections.length + 1}`);
+
+    state.bars = totalBars;
+    state.chords = [...state.chords, ...addChords];
+    parsedChords = state.chords.map((c) => parseChordSymbol(c));
+    state.sections.push({ name: secName, startBar: prevBars, bars: addLen });
+    state.sectionSplitBar = state.sections[1]?.startBar || 0;
+
+    const allTrackIds = [...TRACK_META.map((t) => t.id), ...(state.customTracks || []).map((t) => t.id)];
+    for (const id of allTrackIds) {
+      const prev = (state.clips[id] || []).slice(0, prevBars);
+      while (prev.length < prevBars) prev.push(true);
+      const srcSlice = prev.slice(lastSec.startBar, lastSec.startBar + lastSec.bars);
+      const nextClips = Array.from({ length: addLen }, (_, i) => (copyLast && srcSlice.length ? srcSlice[i % srcSlice.length] : true));
+      state.clips[id] = [...prev, ...nextClips];
+    }
+
+    notify();
+    return getSnapshot();
+  }
+
+  function removeLastSection() {
+    if (!Array.isArray(state.sections) || state.sections.length <= 1) {
+      if (state.bars <= 8) return getSnapshot();
+      const target = Math.max(4, state.bars - 8);
+      state.bars = target;
+      state.sections = buildDefaultSections(target, 0);
+    } else {
+      const popped = state.sections.pop();
+      state.bars = Math.max(4, popped.startBar);
+    }
+    state.sectionSplitBar = state.sections[1]?.startBar || 0;
+    state.chords = state.chords.slice(0, state.bars);
+    parsedChords = state.chords.map((c) => parseChordSymbol(c));
+    for (const id of Object.keys(state.clips)) {
+      state.clips[id] = (state.clips[id] || []).slice(0, state.bars);
+    }
+    state.leadPhrase = state.leadPhrase.filter((n) => n.bar < state.bars);
+    for (const ct of state.customTracks || []) {
+      ct.notes = ct.notes.filter((n) => n.bar < state.bars);
+    }
+    if (currentStep128 >= state.bars * 16) {
+      currentStep128 = 0;
+      displayStep128 = 0;
+    }
+    notify();
+    return getSnapshot();
+  }
+
+  // Extend the current song by APPENDING a new section (Part B, C, D... up to 64 bars!) or replacing a section!
   function extendSection(spec = {}) {
     const newChords = Array.isArray(spec.chords) && spec.chords.length >= 2
       ? spec.chords.map((c) => String(c).trim())
       : ["Bbmaj7", "Bbmaj7", "C", "C", "Dm9", "Fmaj7", "Gm7", "A7sus4"];
-    const baseLen = (state.sectionSplitBar > 0 && state.bars >= 12) ? state.sectionSplitBar : Math.min(state.bars, 8);
-    const addLen = clamp(newChords.length, 2, 16 - baseLen);
-    const totalBars = clamp(baseLen + addLen, 4, 16);
 
-    const partAChords = state.chords.slice(0, baseLen);
-    const partBChords = Array.from({ length: addLen }, (_, i) => newChords[i % newChords.length]);
-    state.bars = totalBars;
-    state.sectionSplitBar = baseLen;
-    state.chords = [...partAChords, ...partBChords];
-    parsedChords = state.chords.map((c) => parseChordSymbol(c));
-
-    // Preserve Part A clips, enable/apply Part B clips (for base + custom tracks!)
-    const allTrackIds = [...TRACK_META.map((t) => t.id), ...(state.customTracks || []).map((t) => t.id)];
-    for (const id of allTrackIds) {
-      const prevA = (state.clips[id] || []).slice(0, baseLen);
-      while (prevA.length < baseLen) prevA.push(true);
-      const partBClips = Array.from({ length: addLen }, (_, i) => {
-        if (spec.clips?.[id] && spec.clips[id][i] !== undefined) return spec.clips[id][i] !== false;
-        return true;
-      });
-      state.clips[id] = [...prevA, ...partBClips];
+    if (!Array.isArray(state.sections) || !state.sections.length) {
+      state.sections = buildDefaultSections(state.bars, state.sectionSplitBar);
     }
 
-    // Keep Part A lead notes intact, add/replace Part B lead notes (bar indices 0..addLen-1 relative to Part B!)
-    const keepA = state.leadPhrase.filter((n) => n.bar < baseLen);
+    let baseLen = state.bars;
+    let replacing = false;
+    if (typeof spec.startBar === "number" && Number.isFinite(spec.startBar)) {
+      baseLen = clamp(Math.round(spec.startBar), 0, Math.max(0, state.bars));
+      replacing = baseLen < state.bars;
+    } else if (spec.replaceLast === true && state.sections.length > 1) {
+      baseLen = state.sections[state.sections.length - 1].startBar;
+      replacing = true;
+    }
+
+    const remaining = MAX_BARS - baseLen;
+    if (remaining < 2) {
+      throw new Error(`Song is already at maximum length (${MAX_BARS} bars). Pass replaceLast: true or startBar to overwrite a section.`);
+    }
+    const addLen = clamp(newChords.length, 2, Math.min(16, remaining));
+    const endBar = baseLen + addLen;
+    const totalBars = Math.max(replacing ? endBar : baseLen + addLen, replacing ? state.bars : endBar);
+    const finalBars = clamp(spec.replaceLast ? endBar : totalBars, 4, MAX_BARS);
+
+    const nextChords = Array.from({ length: finalBars }, (_, i) => {
+      if (i >= baseLen && i < endBar) return newChords[(i - baseLen) % newChords.length];
+      return state.chords[i] || state.chords[i % state.chords.length] || "Dm7";
+    });
+    state.bars = finalBars;
+    state.chords = nextChords;
+    parsedChords = state.chords.map((c) => parseChordSymbol(c));
+
+    // Update section markers
+    const keepSections = state.sections.filter((s) => s.startBar < baseLen);
+    const secName = (typeof spec.name === "string" && spec.name.trim())
+      ? spec.name.trim().slice(0, 14)
+      : (SECTION_LETTERS[keepSections.length] || `P${keepSections.length + 1}`);
+    keepSections.push({ name: secName, startBar: baseLen, bars: addLen });
+    const afterSections = state.sections.filter((s) => s.startBar >= endBar && s.startBar < finalBars);
+    state.sections = [...keepSections, ...afterSections];
+    state.sectionSplitBar = state.sections[1]?.startBar || 0;
+
+    // Preserve previous clips, apply new section clips (base + custom tracks!)
+    const allTrackIds = [...TRACK_META.map((t) => t.id), ...(state.customTracks || []).map((t) => t.id)];
+    for (const id of allTrackIds) {
+      const prev = state.clips[id] || [];
+      const arr = Array.from({ length: finalBars }, (_, i) => {
+        if (i >= baseLen && i < endBar) {
+          const rel = i - baseLen;
+          if (spec.clips?.[id] && spec.clips[id][rel] !== undefined) return spec.clips[id][rel] !== false;
+          return true;
+        }
+        return prev[i] !== false;
+      });
+      state.clips[id] = arr;
+    }
+
+    // Preserve lead notes outside [baseLen, endBar), add new section lead notes (bar indices relative to baseLen!)
+    const keepLead = state.leadPhrase.filter((n) => n.bar < baseLen || (n.bar >= endBar && n.bar < finalBars));
     const addNotes = Array.isArray(spec.leadPhrase)
       ? normalizeLeadNotes(
           spec.leadPhrase.map((n) => ({
@@ -1936,10 +2067,25 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
             bar: (n.bar ?? 0) >= baseLen ? (n.bar ?? 0) : (n.bar ?? 0) + baseLen,
           })),
           0,
-          totalBars
+          finalBars
         )
       : [];
-    state.leadPhrase = [...keepA, ...addNotes].sort((a, b) => (a.bar - b.bar) || (a.step - b.step));
+    state.leadPhrase = [...keepLead, ...addNotes].sort((a, b) => (a.bar - b.bar) || (a.step - b.step));
+
+    // Optional customNotes map: { track_1: [{ bar: 0..addLen-1, step, note, dur }] }
+    if (spec.customNotes && typeof spec.customNotes === "object") {
+      for (const [trId, rawList] of Object.entries(spec.customNotes)) {
+        const ct = (state.customTracks || []).find((t) => t.id === trId);
+        if (!ct || !Array.isArray(rawList)) continue;
+        const keepCt = ct.notes.filter((n) => n.bar < baseLen || (n.bar >= endBar && n.bar < finalBars));
+        const addCt = normalizeLeadNotes(
+          rawList.map((n) => ({ ...n, bar: (n.bar ?? 0) >= baseLen ? (n.bar ?? 0) : (n.bar ?? 0) + baseLen })),
+          0,
+          finalBars
+        );
+        ct.notes = [...keepCt, ...addCt].sort((a, b) => (a.bar - b.bar) || (a.step - b.step));
+      }
+    }
 
     if (spec.jumpToNewSection !== false) {
       seekBar(baseLen);
@@ -2127,7 +2273,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       bpm: state.bpm,
       swing: state.swing,
       bars: state.bars,
+      maxBars: MAX_BARS,
       sectionSplitBar: state.sectionSplitBar || 0,
+      sections: (state.sections || buildDefaultSections(state.bars, state.sectionSplitBar)).map((s) => ({ ...s })),
       loopSeconds,
       currentBar: Math.floor(displayStep128 / 16) + 1,
       currentStep: (displayStep128 % 16) + 1,
@@ -2206,6 +2354,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     remixPattern,
     composeSong,
     extendSection,
+    addSection,
+    removeLastSection,
     setMelody,
     setArrangement,
     triggerFill,

@@ -4,7 +4,7 @@
 import { EFFECTS, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=33";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js";
-import { createAudioEngine } from "./audio.js";
+import { createAudioEngine } from "./audio.js?v=12";
 import { initSiteMenu } from "./site-menu.js";
 
 const canvas = document.getElementById("c");
@@ -64,7 +64,7 @@ const LOADERS = {
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
-  music: () => import("../effects/music/index.js?v=11").then(m => m.createMusicEffect),
+  music: () => import("../effects/music/index.js?v=12").then(m => m.createMusicEffect),
 };
 const engines = new Map();
 const moduleCache = new Map();
@@ -373,10 +373,12 @@ function updateAudioControls() {
   sBtn.title = sTitle;
   sBtn.setAttribute("aria-label", sTitle);
 
-  const mOn = st.soundEnabled && st.musicEnabled;
+  const mOn = !audio.isLessonMode() && st.soundEnabled && st.musicEnabled;
   mBtn.innerHTML = mOn ? SVG_MUSIC_ON : SVG_MUSIC_OFF;
   mBtn.setAttribute("aria-pressed", String(mOn));
-  const mTitle = mOn ? u.musicOn : u.musicOff;
+  const mTitle = audio.isLessonMode()
+    ? (lang === "pl" ? "Muzyka w tle wyłączona w Audio/Music Lab" : "Lab background music muted in Audio/Music Lab")
+    : (mOn ? u.musicOn : u.musicOff);
   mBtn.title = mTitle;
   mBtn.setAttribute("aria-label", mTitle);
 }

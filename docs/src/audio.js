@@ -255,7 +255,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
 
     // Buses
     uiGain = ctx.createGain();
-    uiGain.gain.value = 0.52;
+    uiGain.gain.value = lessonMode ? 0.0001 : 0.52;
     uiGain.connect(comp);
 
     sfxGain = ctx.createGain();
@@ -263,11 +263,11 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     sfxGain.connect(comp);
 
     ambMasterGain = ctx.createGain();
-    ambMasterGain.gain.value = 0.55;
+    ambMasterGain.gain.value = lessonMode ? 0.0001 : 0.55;
     ambMasterGain.connect(comp);
 
     musicGain = ctx.createGain();
-    musicGain.gain.value = musicEnabled ? 0.34 : 0.0001;
+    musicGain.gain.value = (!lessonMode && musicEnabled) ? 0.34 : 0.0001;
     musicGain.connect(comp);
 
     // Dedicated pristine bus for interactive audio lessons (e.g. sfxgen) with brickwall safety limiter
@@ -337,7 +337,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     if (!unlocked) {
       unlocked = true;
       applyBusGains();
-      rebuildSceneAmbience();
+      if (!lessonMode) rebuildSceneAmbience();
       startMusicLoop();
       notify();
     } else {
@@ -505,7 +505,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
   // ---- LAYER 2: LIVE SCENE INTERACTIVE FOLEY & EVENT CUES ----
 
   function duckMusic(amount = 0.55, hold = 0.35) {
-    if (!ctx || !musicGain || !soundEnabled || !musicEnabled) return;
+    if (!ctx || !musicGain || lessonMode || !soundEnabled || !musicEnabled) return;
     const now = ctx.currentTime;
     musicGain.gain.cancelScheduledValues(now);
     musicGain.gain.setTargetAtTime(0.34 * amount, now, 0.02);

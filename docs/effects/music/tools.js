@@ -5,7 +5,7 @@
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=11";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=12";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
@@ -19,7 +19,7 @@ const IR_IDS = ["synth_city", "synth_hall", "synth_small_room", "synth_cave", "s
 const LEAD_NOTE_SCHEMA = {
   type: "object",
   properties: {
-    bar:  { type: "integer", minimum: 0, maximum: 15, description: "0-indexed bar number (0..15)." },
+    bar:  { type: "integer", minimum: 0, maximum: 63, description: "0-indexed bar number (0..63)." },
     step: { type: "integer", minimum: 0, maximum: 15, description: "0-indexed 16th-note step inside the bar (0..15)." },
     note: { type: "string", description: "Readable pitch name like 'A4', 'D5', 'Bb4', 'F#4' (preferred over midi)." },
     midi: { type: "integer", minimum: 48, maximum: 96, description: "Optional MIDI note number (48..96) if 'note' is omitted." },
@@ -66,13 +66,13 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_transport",
-      description: "Control playback transport: play, pause, stop (rewind to bar 1), toggle, seekBar (jump immediately to 0-indexed bar 0..15, e.g. 8 for Part B), or switch sound mode ('analog' | 'retro').",
+      description: "Control playback transport: play, pause, stop (rewind to bar 1), toggle, seekBar (jump immediately to 0-indexed bar 0..63), or switch sound mode ('analog' | 'retro').",
       inputSchema: {
         type: "object",
         properties: {
           action: { type: "string", enum: ["play", "pause", "stop", "toggle"] },
           mode: { type: "string", enum: ["analog", "retro"] },
-          seekBar: { type: "integer", minimum: 0, maximum: 15 },
+          seekBar: { type: "integer", minimum: 0, maximum: 63 },
         },
         additionalProperties: false,
       },
@@ -155,12 +155,12 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_remix_pattern",
-      description: "Remix patterns live without stopping playback: change chord mood ('midnight', 'nostalgic', 'dreamier', 'darker', 'uplifting', 'dorian'), pass custom chords (up to 16 bars), custom 16-char drum patterns, 16-step bassSteps (semitone offsets from chord root, -1=rest), arpStyle/arpPattern, drumIntensity, or transposeSemitones (-12..12).",
+      description: "Remix patterns live without stopping playback: change chord mood ('midnight', 'nostalgic', 'dreamier', 'darker', 'uplifting', 'dorian'), pass custom chords (up to 64 bars), custom 16-char drum patterns, 16-step bassSteps (semitone offsets from chord root, -1=rest), arpStyle/arpPattern, drumIntensity, or transposeSemitones (-12..12).",
       inputSchema: {
         type: "object",
         properties: {
           mood: { type: "string", enum: MOOD_IDS },
-          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 16 },
+          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 64 },
           drums: DRUMS_SCHEMA,
           bassSteps: { type: "array", items: { type: "integer", minimum: -1, maximum: 24 }, minItems: 4, maxItems: 16 },
           arpStyle: { type: "string", enum: ARP_IDS },
@@ -187,23 +187,23 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_compose_song",
-      description: "Compose a brand-new 4..16-bar song from scratch (or completely overhaul the current track) in a single atomic call: bpm, bars (4..16), chords, drums (16-step kick/snare/hat/tom), bassSteps (16 semitone offsets, -1=rest), arpStyle/arpPattern, leadPhrase (melody notes with readable names like 'D5', 'Bb4'), clip arrangement (intro/breakdown/drop), instruments, and 80s FX.",
+      description: "Compose a brand-new 4..64-bar full song from scratch (or overhaul the current track) in a single atomic call: bpm, bars (4..64), chords, drums (16-step kick/snare/hat/tom), bassSteps (16 semitone offsets, -1=rest), arpStyle/arpPattern, leadPhrase (melody notes with readable names like 'D5', 'Bb4'), clip arrangement (intro/breakdown/drop), instruments (34 MIT instruments + 6 drum kits), and 80s FX.",
       inputSchema: {
         type: "object",
         properties: {
           bpm: { type: "number", minimum: 65, maximum: 160 },
           swing: { type: "number", minimum: 0, maximum: 0.3 },
-          bars: { type: "integer", minimum: 4, maximum: 16 },
-          sectionSplitBar: { type: "integer", minimum: 0, maximum: 15 },
+          bars: { type: "integer", minimum: 4, maximum: 64 },
+          sectionSplitBar: { type: "integer", minimum: 0, maximum: 63 },
           mode: { type: "string", enum: ["analog", "retro"] },
-          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 16 },
+          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 64 },
           mood: { type: "string", enum: MOOD_IDS },
           drums: DRUMS_SCHEMA,
           bassSteps: { type: "array", items: { type: "integer", minimum: -1, maximum: 24 }, minItems: 4, maxItems: 16 },
           arpStyle: { type: "string", enum: ARP_IDS },
           arpPattern: { type: "array", items: { type: "integer", minimum: -1, maximum: 4 }, minItems: 4, maxItems: 16 },
           arpDiv: { type: "integer", minimum: 1, maximum: 4 },
-          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 96 },
+          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 256 },
           clearLead: { type: "boolean" },
           clips: {
             type: "object",
@@ -261,23 +261,24 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_extend_section",
-      description: "Extend the current song by adding or replacing Part B (a new verse, chorus, or bridge of 2..8 bars, up to 16 bars total) while keeping Part A intact! Accepts new chords, a new leadPhrase melody (bar indices 0..N-1 relative to Part B, using readable note names like 'D5', 'Bb4'), optional per-track clip flags for Part B, and jumps right to the new section.",
+      description: "Extend the current song by APPENDING a brand-new section (Part B, Part C, Part D, Bridge, Solo, Outro — 2..16 bars each, up to 64 bars total!) keeping all earlier sections intact! Pass replaceLast: true or startBar to overwrite an existing section instead. Accepts name, chords, leadPhrase (bar indices 0..N-1 relative to the new section), optional customNotes ({ track_1: [...] }), per-track clip flags, and jumps right to the new section.",
       inputSchema: {
         type: "object",
         properties: {
-          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
-          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 64 },
+          name: { type: "string", description: "Optional short section label like 'C', 'Bridge', 'Chorus', 'Solo', 'Outro'." },
+          chords: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 16 },
+          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 128 },
+          customNotes: {
+            type: "object",
+            description: "Optional map of custom track id -> note array (e.g. { track_1: [{ bar: 0, step: 0, note: 'B4', dur: 4 }] }).",
+            additionalProperties: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 128 },
+          },
           clips: {
             type: "object",
-            properties: {
-              drums: { type: "array", items: { type: "boolean" } },
-              bass:  { type: "array", items: { type: "boolean" } },
-              pads:  { type: "array", items: { type: "boolean" } },
-              arp:   { type: "array", items: { type: "boolean" } },
-              lead:  { type: "array", items: { type: "boolean" } },
-            },
-            additionalProperties: false,
+            additionalProperties: { type: "array", items: { type: "boolean" } },
           },
+          replaceLast: { type: "boolean", description: "If true, overwrites the last section instead of appending a new one." },
+          startBar: { type: "integer", minimum: 0, maximum: 62, description: "Optional 0-indexed start bar to write/overwrite this section at." },
           jumpToNewSection: { type: "boolean" },
           autoplay: { type: "boolean" },
         },
@@ -285,13 +286,14 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         additionalProperties: false,
       },
       write: true,
-      summary: (a) => `extend song with ${a.chords?.length || 8}-bar Part B`,
+      summary: (a) => `extend song (+${a.chords?.length || 8} bars${a.name ? ` · ${a.name}` : ""})`,
       run: (args) => {
         const snap = engine.extendSection(args);
-        emitActivity("music_extend_section", args, `Part B (${args.chords.length} bars)`, ["pads", "lead"]);
+        const lastSec = snap.sections?.[snap.sections.length - 1];
+        emitActivity("music_extend_section", args, `Part ${lastSec?.name || "New"} (${snap.bars}B total)`, ["pads", "lead"]);
         return {
           bars: snap.bars,
-          sectionSplitBar: snap.sectionSplitBar,
+          sections: snap.sections,
           chords: snap.chords,
           leadNoteCount: snap.leadPhrase.length,
           currentBar: snap.currentBar,
@@ -300,14 +302,14 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_melody",
-      description: "Write, append, replace (for the whole song or a single bar), or clear the melody on 'lead' or any custom track (e.g. 'track_1') using readable note names like 'A4', 'D5', 'F5', 'Bb4' (or MIDI 48..96).",
+      description: "Write, append, replace (for the whole song or a single bar 0..63), or clear the melody on 'lead' or any custom track (e.g. 'track_1') using readable note names like 'A4', 'D5', 'F5', 'Bb4' (or MIDI 48..96).",
       inputSchema: {
         type: "object",
         properties: {
           mode: { type: "string", enum: ["replace", "append", "clear"] },
           track: { type: "string", description: "Target track id: 'lead' (default) or a custom track id like 'track_1'." },
-          bar: { type: "integer", minimum: 0, maximum: 15, description: "Optional 0-indexed bar to replace or clear exclusively." },
-          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 96 },
+          bar: { type: "integer", minimum: 0, maximum: 63, description: "Optional 0-indexed bar (0..63) to replace or clear exclusively." },
+          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 256 },
         },
         required: ["mode"],
         additionalProperties: false,
@@ -322,12 +324,12 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_arrangement",
-      description: "Arrange timeline clips (enable or mute specific bars on any base or custom track for intros, breakdowns, and drops). Either pass { track, bars: [0,1], enabled: false } or a full clips map.",
+      description: "Arrange timeline clips (enable or mute specific bars 0..63 on any base or custom track for intros, breakdowns, and drops). Either pass { track, bars: [0,1], enabled: false } or a full clips map.",
       inputSchema: {
         type: "object",
         properties: {
           track: { type: "string", description: "Track id: drums, bass, pads, arp, lead, or a custom track id." },
-          bars: { type: "array", items: { type: "integer", minimum: 0, maximum: 15 } },
+          bars: { type: "array", items: { type: "integer", minimum: 0, maximum: 63 } },
           enabled: { type: "boolean" },
           clips: {
             type: "object",
@@ -385,11 +387,11 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_new_song",
-      description: "Start a clean, blank starter song from scratch (clears custom tracks & lead melody, sets 4..16 bars and BPM ready for building a brand-new track).",
+      description: "Start a clean, blank song from scratch (clears custom tracks, drums, bass, arp, pads & lead, sets 4..64 bars and BPM ready for building a brand-new track).",
       inputSchema: {
         type: "object",
         properties: {
-          bars: { type: "integer", minimum: 4, maximum: 16 },
+          bars: { type: "integer", minimum: 4, maximum: 64 },
           bpm: { type: "number", minimum: 65, maximum: 160 },
         },
         additionalProperties: false,
@@ -501,6 +503,8 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     remixPattern: (patch) => callTool("music_remix_pattern", patch),
     composeSong: (spec) => callTool("music_compose_song", spec),
     extendSection: (spec) => callTool("music_extend_section", spec),
+    addSection: (spec = {}) => engine.addSection(spec),
+    removeLastSection: () => engine.removeLastSection(),
     setMelody: (spec) => callTool("music_set_melody", spec),
     setArrangement: (spec) => callTool("music_set_arrangement", spec),
     addTrack: (spec = {}) => callTool("music_add_track", spec),
