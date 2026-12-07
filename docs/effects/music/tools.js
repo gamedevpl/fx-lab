@@ -1,11 +1,11 @@
-// FX Lab #39 (Music Lab) — Unified 11-Tool AI Composer & Live-Mixing Suite.
+// FX Lab #39 (Music Lab) — Unified 14-Tool AI Composer & Live-Mixing Suite.
 // Powers THREE control paths with one canonical JSON Schema definition:
 //   1. WebMCP (document.modelContext / navigator.modelContext via genaicode-browser.js exposeWebMcp)
 //   2. In-Browser FX Lab Mascot (docs/src/assistant.js)
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=8";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
@@ -90,11 +90,11 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_track",
-      description: "Mix one of the 5 stems (drums, bass, pads, arp, lead): volume (0..1.2), mute, solo, pan (-1..1), cutoffHz (180..18000), reverb/delay sends (0..1), or swap MIT sampled instrument (synth_strings, pad_warm, epiano, synth_bass, lead_saw, piano, harp).",
+      description: "Mix any track — the 5 base stems (drums, bass, pads, arp, lead) or any custom track added with music_add_track (e.g. track_1): volume (0..1.2), mute, solo, pan (-1..1), cutoffHz (180..18000), reverb/delay sends (0..1), or swap MIT sampled instrument (synth_strings, pad_warm, epiano, synth_bass, lead_saw, piano, harp).",
       inputSchema: {
         type: "object",
         properties: {
-          track: { type: "string", enum: TRACK_IDS },
+          track: { type: "string", description: "Track id: drums, bass, pads, arp, lead, or a custom track id like track_1." },
           volume: { type: "number", minimum: 0, maximum: 1.2 },
           mute: { type: "boolean" },
           solo: { type: "boolean" },
@@ -297,11 +297,12 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_melody",
-      description: "Write, append, replace (for the whole song or a single bar), or clear the Lead track melody using readable note names like 'A4', 'D5', 'F5', 'Bb4' (or MIDI 48..96).",
+      description: "Write, append, replace (for the whole song or a single bar), or clear the melody on 'lead' or any custom track (e.g. 'track_1') using readable note names like 'A4', 'D5', 'F5', 'Bb4' (or MIDI 48..96).",
       inputSchema: {
         type: "object",
         properties: {
           mode: { type: "string", enum: ["replace", "append", "clear"] },
+          track: { type: "string", description: "Target track id: 'lead' (default) or a custom track id like 'track_1'." },
           bar: { type: "integer", minimum: 0, maximum: 15, description: "Optional 0-indexed bar to replace or clear exclusively." },
           notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 96 },
         },
@@ -309,32 +310,25 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         additionalProperties: false,
       },
       write: true,
-      summary: (a) => `${a.mode} lead melody (${a.notes?.length || 0} notes)`,
+      summary: (a) => `${a.mode} ${a.track || "lead"} melody (${a.notes?.length || 0} notes)`,
       run: (args) => {
         const res = engine.setMelody(args);
-        emitActivity("music_set_melody", args, `lead ${args.mode} (${res.count} notes)`, ["lead"]);
+        emitActivity("music_set_melody", args, `${res.track} ${args.mode} (${res.count} notes)`, [res.track]);
         return res;
       },
     },
     {
       name: "music_set_arrangement",
-      description: "Arrange timeline clips (enable or mute specific bars on any track for intros, breakdowns, and drops). Either pass { track, bars: [0,1], enabled: false } or a full clips map.",
+      description: "Arrange timeline clips (enable or mute specific bars on any base or custom track for intros, breakdowns, and drops). Either pass { track, bars: [0,1], enabled: false } or a full clips map.",
       inputSchema: {
         type: "object",
         properties: {
-          track: { type: "string", enum: TRACK_IDS },
+          track: { type: "string", description: "Track id: drums, bass, pads, arp, lead, or a custom track id." },
           bars: { type: "array", items: { type: "integer", minimum: 0, maximum: 15 } },
           enabled: { type: "boolean" },
           clips: {
             type: "object",
-            properties: {
-              drums: { type: "array", items: { type: "boolean" } },
-              bass:  { type: "array", items: { type: "boolean" } },
-              pads:  { type: "array", items: { type: "boolean" } },
-              arp:   { type: "array", items: { type: "boolean" } },
-              lead:  { type: "array", items: { type: "boolean" } },
-            },
-            additionalProperties: false,
+            additionalProperties: { type: "array", items: { type: "boolean" } },
           },
         },
         additionalProperties: false,
@@ -345,6 +339,64 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         const res = engine.setArrangement(args);
         emitActivity("music_set_arrangement", args, args.track ? `${args.track} clips ${args.enabled ? "ON" : "OFF"}` : "arrangement updated", args.track ? [args.track] : TRACK_IDS);
         return res;
+      },
+    },
+    {
+      name: "music_add_track",
+      description: "Add a new custom editable melodic track (up to 4 extra tracks, 9 total) with its own WebAudio strip, MIT sampled instrument (piano, harp, synth_strings, epiano, pad_warm, synth_bass, lead_saw), Mute/Solo, clip toggles, and Piano Roll notes.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Short display name for the new track (e.g. 'Piano', 'Counter', 'Harp')." },
+          instrument: { type: "string", enum: INSTRUMENT_IDS },
+          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 96 },
+        },
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `add track ${a.name || a.instrument || "new"}`,
+      run: (args = {}) => {
+        const created = engine.addTrack(args);
+        emitActivity("music_add_track", args, `+ ${created.name} (${created.id})`, [created.id]);
+        return created;
+      },
+    },
+    {
+      name: "music_remove_track",
+      description: "Remove a previously added custom track by its track id (e.g. 'track_1'). Built-in tracks (drums, bass, pads, arp, lead) cannot be removed.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          track: { type: "string", description: "Custom track id to remove (e.g. 'track_1')." },
+        },
+        required: ["track"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `remove track ${a.track}`,
+      run: ({ track }) => {
+        const removed = engine.removeTrack(track);
+        emitActivity("music_remove_track", { track }, removed ? `removed ${track}` : `${track} not found`);
+        return { track, removed };
+      },
+    },
+    {
+      name: "music_new_song",
+      description: "Start a clean, blank starter song from scratch (clears custom tracks & lead melody, sets 4..16 bars and BPM ready for building a brand-new track).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          bars: { type: "integer", minimum: 4, maximum: 16 },
+          bpm: { type: "number", minimum: 65, maximum: 160 },
+        },
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `start new ${a.bars || 8}-bar song`,
+      run: (args = {}) => {
+        const snap = engine.newSong(args);
+        emitActivity("music_new_song", args, `new ${snap.bars}-bar song · ${snap.bpm} BPM`, TRACK_IDS);
+        return { bars: snap.bars, bpm: snap.bpm, chords: snap.chords, playing: snap.playing };
       },
     },
     {
@@ -448,6 +500,9 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     extendSection: (spec) => callTool("music_extend_section", spec),
     setMelody: (spec) => callTool("music_set_melody", spec),
     setArrangement: (spec) => callTool("music_set_arrangement", spec),
+    addTrack: (spec = {}) => callTool("music_add_track", spec),
+    removeTrack: (track) => callTool("music_remove_track", { track }),
+    newSong: (spec = {}) => callTool("music_new_song", spec),
     loadPreset: (preset, autoplay) => callTool("music_load_preset", { preset, ...(autoplay !== undefined ? { autoplay } : {}) }),
     triggerFill: (steps = 4) => callTool("music_trigger_fill", { steps }),
     toggleClip: (track, bar) => engine.toggleClip(track, bar),
