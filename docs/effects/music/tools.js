@@ -5,7 +5,7 @@
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=19";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
@@ -18,6 +18,7 @@ const IR_IDS = ["synth_city", "synth_hall", "synth_small_room", "synth_cave", "s
 const TRANSITION_TYPES = ["riser", "impact", "downlifter", "snare_roll", "reverse_crash", "tape_stop"];
 const FILTER_TYPES = ["lowpass", "highpass", "bandpass", "notch"];
 const DRIVE_TYPES = ["auto", "clean", "crunch", "overdrive", "fuzz", "metal", "bitcrush"];
+const LFO_RATES = ["off", "1/2", "1/4", "1/8", "1/16"];
 const DELAY_DIVS = ["1/8", "3/16", "1/4", "1/2"];
 
 const LEAD_NOTE_SCHEMA = {
@@ -36,7 +37,7 @@ const LEAD_NOTE_SCHEMA = {
 
 const DRUMS_SCHEMA = {
   type: "object",
-  description: "16-character step strings per drum row: 'x' = strong hit, 'o' = soft ghost hit, 'O' = open hi-hat (on hat row), '.' = rest (e.g. 'x...x...x...x...').",
+  description: "16-character step strings per drum row: 'x' = strong hit, 'o' = soft ghost hit, 'O' = open hi-hat (on hat row), 'r' = 1/32 double-hit ratchet, 'R' = 1/32 pitched-up Jungle roll, '.' = rest (e.g. 'x...x...x...x...' or Jungle snare '....x..o.o..x..R').",
   properties: {
     kick:  { type: "string", minLength: 16, maxLength: 16 },
     snare: { type: "string", minLength: 16, maxLength: 16 },
@@ -130,7 +131,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_track",
-      description: `Sculpt, amp & mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (64 studio & MIT instruments + 6 drum kits), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12), per-track Pedalboard / Amp: driveType ('auto'|'clean'|'crunch'|'overdrive'|'fuzz'|'metal'|'bitcrush'), drive (0..1 gain), cabSim (boolean 4x12 guitar cabinet simulation), chorus (0..1 per-track stereo chorus), eqLowDb / eqHighDb (-12..12), sidechain (0..1), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
+      description: `Sculpt, amp, modulate & mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (69 studio, club & MIT instruments incl. Trance Supersaw, Trance Pluck, Acid TB-303, Jungle Reese Bass, 808 Sub Glide, guitars, basses, sax, orchestra + 8 drum kits incl. techno_rumble & jungle_break), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12), Pedalboard (driveType: auto/clean/crunch/overdrive/fuzz/metal/bitcrush, drive 0..1, cabSim boolean, chorus 0..1), Rhythmic Modulation (tranceGate 0..1, gatePattern 16-char string, lfoRate off/1/2/1/4/1/8/1/16, lfoDepth 0..1), eqLowDb / eqHighDb (-12..12), sidechain (0..1), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
       inputSchema: {
         type: "object",
         properties: {
@@ -146,6 +147,10 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           drive: { type: "number", minimum: 0, maximum: 1, description: "Preamp gain / distortion intensity (0..1)." },
           cabSim: { type: "boolean", description: "Toggle 4x12 guitar speaker cabinet simulation (smooths high-gain fizz, adds cabinet thump)." },
           chorus: { type: "number", minimum: 0, maximum: 1, description: "Per-track stereo chorus send (0..1)." },
+          tranceGate: { type: "number", minimum: 0, maximum: 1, description: "Rhythmic 16th-note Trance Gate depth (0=off, 0.7..1.0=sharp uplifting trance pad chopper)." },
+          gatePattern: { type: "string", minLength: 16, maxLength: 16, description: "Optional 16-char Trance Gate pattern ('x'=open, 'o'=half, '.'=closed, default 'x.xx.x.xx.xx.x.x')." },
+          lfoRate: { type: "string", enum: LFO_RATES, description: "Tempo-synced Filter LFO rate: off, 1/2, 1/4 (Jungle wobble), 1/8, or 1/16 (Techno pulse)." },
+          lfoDepth: { type: "number", minimum: 0, maximum: 1, description: "Filter LFO modulation depth (0..1)." },
           eqLowDb: { type: "number", minimum: -12, maximum: 12 },
           eqHighDb: { type: "number", minimum: -12, maximum: 12 },
           sidechain: { type: "number", minimum: 0, maximum: 1 },
@@ -177,11 +182,11 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_fx",
-      description: "Tune the Master Studio FX Rack, tempo & room IR live: bpm (65..160), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), lofi (0..1 cassette flutter & warmth), delayMix (0..1), delayFeedback (0.08..0.78), delayDiv ('1/8'|'3/16'|'1/4'|'1/2'), reverbMix (0..1), masterCutoffHz (180..18000), sidechainAmount (0..1), irId, or mode ('analog'|'retro').",
+      description: "Tune the Master Studio FX Rack, tempo & room IR live: bpm (65..200 — supports Trance 138, Techno 136-148, Jungle/DnB 170-176!), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), lofi (0..1 cassette flutter & warmth), delayMix (0..1), delayFeedback (0.08..0.78), delayDiv ('1/8'|'3/16'|'1/4'|'1/2'), reverbMix (0..1), masterCutoffHz (180..18000), sidechainAmount (0..1), irId, or mode ('analog'|'retro').",
       inputSchema: {
         type: "object",
         properties: {
-          bpm: { type: "number", minimum: 65, maximum: 160 },
+          bpm: { type: "number", minimum: 65, maximum: 200 },
           swing: { type: "number", minimum: 0, maximum: 0.3 },
           gatedReverb: { type: "number", minimum: 0, maximum: 1 },
           chorus: { type: "number", minimum: 0, maximum: 1 },
@@ -242,12 +247,12 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_compose_song",
-      description: "Compose a brand-new 4..64-bar full song from scratch (or overhaul the current track) in a single atomic call: title, bpm, bars (4..64), chords, drums (16-step kick/snare/clap/hat/crash/tom), bassSteps (16 semitone offsets, -1=rest), arpStyle/arpPattern, leadPhrase (melody notes with readable names like 'D5', 'Bb4'), clip arrangement (intro/breakdown/drop), instruments (64 MIT instruments + 6 drum kits), and FX.",
+      description: "Compose a brand-new 4..64-bar full song from scratch in ANY genre (Trance 138, Berlin Techno 136, Jungle/DnB 172, Synthwave, Rock, Jazz, Folk, Orchestra) in one atomic call: title, bpm (65..200), bars (4..64), chords, drums (16-step with x/o/O/r/R 1/32 rolls), bassSteps, arpStyle/arpPattern, leadPhrase, clips, instruments (69 instruments + 8 drum kits), and FX.",
       inputSchema: {
         type: "object",
         properties: {
           title: { type: "string", maxLength: 48 },
-          bpm: { type: "number", minimum: 65, maximum: 160 },
+          bpm: { type: "number", minimum: 65, maximum: 200 },
           swing: { type: "number", minimum: 0, maximum: 0.3 },
           bars: { type: "integer", minimum: 4, maximum: 64 },
           sectionSplitBar: { type: "integer", minimum: 0, maximum: 63 },
@@ -575,7 +580,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         properties: {
           title: { type: "string", maxLength: 48 },
           bars: { type: "integer", minimum: 4, maximum: 64 },
-          bpm: { type: "number", minimum: 65, maximum: 160 },
+          bpm: { type: "number", minimum: 65, maximum: 200 },
         },
         additionalProperties: false,
       },

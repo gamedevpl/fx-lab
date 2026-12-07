@@ -6,9 +6,9 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
-import { createMusicEngine, midiToName } from "./engine.js?v=18";
-import { createMusicTools } from "./tools.js?v=18";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=19";
+import { createMusicEngine, midiToName } from "./engine.js?v=19";
+import { createMusicTools } from "./tools.js?v=19";
 import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=16";
 import { clamp } from "../../src/gl-utils.js";
 
@@ -616,6 +616,10 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-step-pad.is-open{
   background:var(--pad-col, #fda4af); border-color:#fff; box-shadow:inset 0 0 0 2px #0f1421!important;
 }
+.daw-step-pad.is-roll{
+  background:linear-gradient(135deg, var(--pad-col, #fb7185), #38bdf8);
+  border-color:#7dd3fc; color:#040814; font:800 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+}
 .daw-step-pad.is-cur{outline:2px solid #38bdf8; outline-offset:-1px}
 
 /* Bass Step Sequencer */
@@ -836,7 +840,7 @@ export async function createMusicEffect(gl, opts = {}) {
         <div class="daw-ruler-row">
           <div class="daw-ruler-left">
             <span id="dawTrackCount">5 TRK · 16B</span>
-            <span id="dawSampleBadge" title="64 MIT Instruments + 6 Drum Kits">64 INST</span>
+            <span id="dawSampleBadge" title="69 Studio, Club & MIT Instruments + 8 Drum Kits">69 INST</span>
             <button type="button" class="daw-add-track" id="dawAddTrack" data-music-add-track="true" title="Add a new melodic track (up to 9 tracks)">+ Track</button>
           </div>
           <div class="daw-ruler-bars" id="dawRuler"></div>
@@ -874,7 +878,7 @@ export async function createMusicEffect(gl, opts = {}) {
         </div>
         <div class="daw-inst-search-row" id="dawInstSearchRow">
           <span style="color:#64748b;font-size:12px" aria-hidden="true">⌕</span>
-          <input type="text" id="dawInstSearch" placeholder="Search 64 instruments (guitar, sax, bass, synth, violin…)" autocomplete="off">
+          <input type="text" id="dawInstSearch" placeholder="Search 69 instruments (supersaw, 303, reese, guitar, sax, bass…)" autocomplete="off">
           <button type="button" class="daw-chip" id="dawInstSearchClear" hidden>✕</button>
         </div>
         <div class="daw-inst-cats" id="dawInstCats"></div>
@@ -905,7 +909,7 @@ export async function createMusicEffect(gl, opts = {}) {
               <button type="button" data-new-bars="24" aria-pressed="false">24B</button>
               <button type="button" data-new-bars="32" aria-pressed="false">32B</button>
             </div>
-            <input type="number" class="daw-new-bpm" id="dawNewBpm" min="65" max="160" step="1" value="100" aria-label="BPM">
+            <input type="number" class="daw-new-bpm" id="dawNewBpm" min="65" max="200" step="1" value="100" aria-label="BPM">
             <span style="font-size:11px;color:#94a3b8">BPM</span>
           </div>
         </div>
@@ -1105,6 +1109,7 @@ export async function createMusicEffect(gl, opts = {}) {
     "80s Synths & Pads":  "#c084fc",
     "Orchestra & Choir":  "#f472b6",
     "World & Folk":       "#34d399",
+    "Club & Rave":        "#22d3ee",
     "Drums":              "#f43f5e",
   };
   const INST_GROUPS = (() => {
@@ -1651,9 +1656,9 @@ export async function createMusicEffect(gl, opts = {}) {
           for (const dr of rows) {
             for (let s = 0; s < 16; s++) {
               const ch = dr.pat?.[s];
-              if (ch === "x" || ch === "X" || ch === "O" || ch === "o") {
+              if (ch === "x" || ch === "X" || ch === "O" || ch === "o" || ch === "r" || ch === "R") {
                 c.globalAlpha = ch === "o" ? 0.48 : 1.0;
-                c.fillStyle = dr.col;
+                c.fillStyle = (ch === "r" || ch === "R") ? "#38bdf8" : dr.col;
                 c.fillRect(b * barW + s * stepW + 0.5, h * dr.y - dr.hh * 0.5, Math.max(1.8, stepW - 1), dr.hh);
               }
             }
@@ -1773,7 +1778,7 @@ export async function createMusicEffect(gl, opts = {}) {
       const sec = barPats.section;
       const multiSec = (snap.sections?.length || 1) > 1;
       const dPat = barPats.drums;
-      const hasExtraHits = /[xXoO]/.test((dPat.clap || "") + (dPat.crash || ""));
+      const hasExtraHits = /[xXoOrR]/.test((dPat.clap || "") + (dPat.crash || ""));
       const expanded = showExtraDrums || hasExtraHits;
       const visibleRows = expanded ? DRUM_ROWS : DRUM_ROWS.filter((r) => r.key !== "clap" && r.key !== "crash");
       $panelEditor.innerHTML = `
@@ -1782,6 +1787,8 @@ export async function createMusicEffect(gl, opts = {}) {
           <button type="button" class="daw-chip" data-drum-preset="minimal">Minimal</button>
           <button type="button" class="daw-chip" data-drum-preset="standard">80s</button>
           <button type="button" class="daw-chip" data-drum-preset="driving">Driving</button>
+          <button type="button" class="daw-chip" data-club-groove="techno" style="border-color:#22d3ee55;color:#67e8f9">Techno 909</button>
+          <button type="button" class="daw-chip" data-club-groove="jungle" style="border-color:#c084fc66;color:#e9d5ff">Jungle 172</button>
           <button type="button" class="daw-chip" data-drum-clear="1">${pl ? "Wyczyść" : "Clear"}</button>
           <button type="button" class="daw-chip" data-drum-extra="1" aria-pressed="${expanded}">${expanded ? (pl ? "Ukryj Clap/Crash" : "Hide Clap/Crash") : "+ Clap & Crash"}</button>
           ${multiSec && sec.drums ? `<button type="button" class="daw-chip" data-sec-reset="1" style="margin-left:auto">${pl ? "Wspólny wzór" : "Use Global"}</button>` : ""}
@@ -1795,10 +1802,11 @@ export async function createMusicEffect(gl, opts = {}) {
                 const isStrong = ch === "x" || ch === "X";
                 const isOpen = ch === "O";
                 const isGhost = ch === "o";
-                const on = isStrong || isOpen || isGhost;
-                const cls = isOpen ? "is-open" : isStrong ? "is-on" : isGhost ? "is-ghost" : "";
+                const isRoll = ch === "r" || ch === "R";
+                const on = isStrong || isOpen || isGhost || isRoll;
+                const cls = isRoll ? "is-roll" : isOpen ? "is-open" : isStrong ? "is-on" : isGhost ? "is-ghost" : "";
                 const isBeat = i % 4 === 0;
-                return `<button type="button" class="daw-step-pad ${isBeat ? "is-beat" : ""} ${cls}" style="--pad-col:${dr.color};height:${expanded ? 20 : 27}px" data-drum-row="${dr.key}" data-step="${i}" aria-label="${dr.label} step ${i + 1}" aria-pressed="${on}"></button>`;
+                return `<button type="button" class="daw-step-pad ${isBeat ? "is-beat" : ""} ${cls}" style="--pad-col:${dr.color};height:${expanded ? 20 : 27}px" data-drum-row="${dr.key}" data-step="${i}" aria-label="${dr.label} step ${i + 1}" aria-pressed="${on}">${isRoll ? "2×" : ""}</button>`;
               }).join("")}
             </div>
           `).join("")}
@@ -1807,6 +1815,37 @@ export async function createMusicEffect(gl, opts = {}) {
       $panelEditor.querySelector("[data-drum-extra]")?.addEventListener("click", () => {
         showExtraDrums = !expanded;
         renderEditorPanel();
+      });
+      $panelEditor.querySelectorAll("[data-club-groove]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const g = b.dataset.clubGroove;
+          if (g === "techno") {
+            const drums = {
+              kick:  "x...x...x...x...",
+              snare: "....x.......x...",
+              clap:  "....x.......x...",
+              hat:   "..O...O...O...O.",
+              crash: "................",
+              tom:   "...........o..o.",
+            };
+            engine.setTrack("drums", { instrument: "techno_rumble" });
+            if (multiSec) engine.setSectionPattern(sec.name, { drums });
+            else engine.remixPattern({ drums });
+          } else if (g === "jungle") {
+            const drums = {
+              kick:  "x..o......x.....",
+              snare: "....x..o.o..x..R",
+              clap:  "................",
+              hat:   "x.x.x.x.x.x.x.xr",
+              crash: "x...............",
+              tom:   "................",
+            };
+            engine.setTrack("drums", { instrument: "jungle_break" });
+            if (multiSec) engine.setSectionPattern(sec.name, { drums });
+            else engine.remixPattern({ drums });
+          }
+          syncAppUrl();
+        });
       });
       $panelEditor.querySelectorAll("[data-drum-preset]").forEach((b) => {
         b.addEventListener("click", () => {
@@ -2059,7 +2098,8 @@ export async function createMusicEffect(gl, opts = {}) {
     const tr = snap.tracks[selectedTrack] || snap.tracks.pads;
     const meta = allMetas.find((t) => t.id === selectedTrack) || allMetas[0];
     const hasTrOrAuto = (snap.transitions?.length || 0) + (snap.automations?.length || 0) > 0;
-    const advOpen = showAdvancedFx || hasTrOrAuto;
+    const hasModActive = (tr.tranceGate || 0) > 0.01 || (tr.lfoRate && tr.lfoRate !== "off");
+    const advOpen = showAdvancedFx || hasTrOrAuto || hasModActive;
 
     $panelFx.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:11px;color:#94a3b8">
@@ -2148,11 +2188,6 @@ export async function createMusicEffect(gl, opts = {}) {
             <label for="ch-q">Resonance</label>
             <input id="ch-q" type="range" min="0.5" max="10" step="0.1" value="${tr.filterQ ?? 0.65}">
             <span>${(tr.filterQ ?? 0.65).toFixed(1)}</span>
-          </div>
-          <div class="daw-sl">
-            <label for="ch-chorus">Ch Chorus</label>
-            <input id="ch-chorus" type="range" min="0" max="1" step="0.02" value="${typeof tr.chorus === "number" ? tr.chorus : 0}">
-            <span>${typeof tr.chorus === "number" ? `${Math.round(tr.chorus * 100)}%` : "Auto"}</span>
           </div>` : `
           <div class="daw-sl">
             <label for="ch-pan">Stereo Pan</label>
@@ -2163,16 +2198,19 @@ export async function createMusicEffect(gl, opts = {}) {
 
         ${advOpen ? `
         <div class="daw-fx-mod">
-          <h4>${pl ? "Przejścia (Takt " : "Transitions (Bar "}${selectedBar + 1})</h4>
+          <h4>${pl ? "Gate, LFO i Przejścia (Takt " : "Gate, LFO & Transitions (Bar "}${selectedBar + 1})</h4>
           <div class="daw-sl">
-            <label for="fx-delayfb">Delay FB</label>
-            <input id="fx-delayfb" type="range" min="0.08" max="0.78" step="0.02" value="${snap.fx.delayFeedback ?? 0.32}" data-music-fx="delayFeedback">
-            <span>${Math.round((snap.fx.delayFeedback ?? 0.32) * 100)}%</span>
+            <label for="ch-gate">Trance Gate</label>
+            <input id="ch-gate" type="range" min="0" max="1" step="0.02" value="${tr.tranceGate ?? 0}">
+            <span>${Math.round((tr.tranceGate ?? 0) * 100)}%</span>
           </div>
           <div class="daw-sl">
-            <label for="fx-swing">Swing</label>
-            <input id="fx-swing" type="range" min="0" max="0.28" step="0.01" value="${snap.swing}" data-music-fx="swing">
-            <span>${Math.round(snap.swing * 100)}%</span>
+            <label for="ch-lfo-depth">Filter LFO</label>
+            <select id="ch-lfo-rate" style="padding:1px 4px;font-size:10px;width:54px;flex:none" aria-label="Filter LFO rate">
+              ${["off", "1/2", "1/4", "1/8", "1/16"].map((r) => `<option value="${r}" ${(tr.lfoRate || "off") === r ? "selected" : ""}>${r === "off" ? "Off" : r}</option>`).join("")}
+            </select>
+            <input id="ch-lfo-depth" type="range" min="0" max="1" step="0.02" value="${tr.lfoDepth ?? 0}">
+            <span>${Math.round((tr.lfoDepth ?? 0) * 100)}%</span>
           </div>
           <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px">
             <button type="button" class="daw-chip" data-add-tr="riser">+ Riser</button>
@@ -2222,6 +2260,9 @@ export async function createMusicEffect(gl, opts = {}) {
     $panelFx.querySelector("#ch-cut")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { cutoffHz: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-q")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { filterQ: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-drive")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { drive: parseFloat(ev.target.value) }));
+    $panelFx.querySelector("#ch-gate")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { tranceGate: parseFloat(ev.target.value) }));
+    $panelFx.querySelector("#ch-lfo-rate")?.addEventListener("change", (ev) => engine.setTrack(selectedTrack, { lfoRate: ev.target.value }));
+    $panelFx.querySelector("#ch-lfo-depth")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { lfoDepth: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-chorus")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { chorus: parseFloat(ev.target.value) }));
     $panelFx.querySelector("#ch-rev")?.addEventListener("input", (ev) => engine.setTrack(selectedTrack, { reverb: parseFloat(ev.target.value) }));
     $panelFx.querySelectorAll("[data-add-tr]").forEach((btn) => {
@@ -2415,28 +2456,34 @@ export async function createMusicEffect(gl, opts = {}) {
       : "Music Lab exposes 18 live WebMCP & DOM producer tools. Open Claude in Chrome, any WebMCP agent, or the Mascot in the bottom-right corner and try one of these prompts:";
     const prompts = [
       {
-        tag: pl ? "80s Synthwave + Saksofon (32 takty)" : "80s Synthwave + Sax Solo (32 bars)",
+        tag: pl ? "Euphoric Trance (138 BPM · Supersaw + Gate)" : "Euphoric Trance (138 BPM · Supersaw + Gate)",
         text: pl
-          ? "Rozbuduj ten kawałek do 32 taktów: dodaj riser i impact przed refrenem, mocniejszy beat w Części B oraz nową część C z solówką na Alto Saxophone i fade-outem na końcu."
-          : "Extend this song to 32 bars: add a 2-bar riser + impact into Part B, give Part B driving 6-row drums, add a Part C with an Alto Saxophone solo, and fade out the last 4 bars.",
+          ? "Skomponuj 32-taktowy euforyczny Trance 138 BPM w Am (Am-F-C-G): perkusja tr909, rolling 16th trance bass, pady na Trance Supersaw z Trance Gate 0.85 i mocnym sidechainem, arpeggio na Euphoric Trance Pluck, riser + snare_roll i otwarcie filtra przed dropem w takcie 17!"
+          : "Compose a 32-bar 138 BPM uplifting Trance track in Am (Am-F-C-G): tr909 drums, rolling 16th bass, Trance Supersaw pads with tranceGate 0.85 and heavy sidechain, Euphoric Trance Pluck 16th arp, and a 2-bar riser + snare_roll + filter sweep into the bar 17 drop!",
       },
       {
-        tag: pl ? "Akustyczny Band / Folk" : "Acoustic Guitar & Band",
+        tag: pl ? "Berlin Acid Techno (136 BPM · Rumble + TB-303)" : "Berlin Acid Techno (136 BPM · Rumble + TB-303)",
         text: pl
-          ? "Skomponuj nowy 16-taktowy kawałek akustyczny (96 BPM): Acoustic Studio Kit, Upright Acoustic Bass, akordy na Acoustic Steel Guitar, arpeggio na Nylon Guitar i melodię na Concert Flute."
-          : "Compose a brand-new 16-bar 96 BPM acoustic track using Acoustic Studio Kit, Upright Acoustic Bass, Acoustic Steel Guitar chords, Nylon Guitar arpeggio, and a Concert Flute melody.",
+          ? "Zrób mroczny Berlin Acid Techno 136 BPM (16 taktów): zestaw Berlin Techno 909 + Rumble, hipnotyczny bas na Acid TB-303 z przesterem overdrive, Filter LFO 1/8 i płynnym otwieraniem filtra przez 16 taktów oraz off-beatowe open hi-haty 909."
+          : "Create a 16-bar 136 BPM dark Berlin Acid Techno track: techno_rumble kick kit with off-beat open 909 hats, hypnotic Acid TB-303 bassline with overdrive pedal + 1/8 Filter LFO and a 16-bar filter sweep automation!",
       },
       {
-        tag: pl ? "Late-Night Jazz / Funk" : "Late-Night Funk / Jazz",
+        tag: pl ? "UK Jungle / Drum & Bass (172 BPM · Chopped Break + Reese)" : "UK Jungle / Drum & Bass (172 BPM · Chopped Break + Reese)",
         text: pl
-          ? "Zrób nowy funkowy groove 108 BPM: Roland TR-909, 80s Slap Bass, Muted Funk Guitar, Electric Piano i ekspresyjny lead na Tenor Saxophone z delikatnym Lo-Fi Tape."
-          : "Create a 108 BPM funk groove with Roland TR-909 drums, 80s Slap Bass, Muted Funk Guitar, Rhodes Electric Piano, and a Tenor Saxophone lead with subtle Lo-Fi Tape warmth.",
+          ? "Zbuduj 16-taktowy UK Jungle 172 BPM: zestaw Jungle / DnB Breakbeat z pociętym beatem i rollami 1/32 (r/R) na werblu, ciężki Jungle Reese Bass z Filter LFO 1/4, senne pady Space Choir Pad i przejście tape_stop przed drugą częścią."
+          : "Compose a 16-bar 172 BPM UK Jungle / DnB track: jungle_break drums with syncopated ghost snares and 1/32 pitched snare rolls (r/R), growling reese_bass with 1/4 Filter LFO wobble, atmospheric Space Choir pads, and a tape_stop drop into Part B!",
       },
       {
-        tag: pl ? "Rock / Filmowa Orkiestra" : "Rock / Cinematic Orchestra",
+        tag: pl ? "Rock / Metal Riff (Power Chords + Pedalboard)" : "Rock / Metal Riff (Power Chords + Pedalboard)",
         text: pl
-          ? "Stwórz 24-taktowy mroczny numer rockowo-filmowy: Distortion Rock Guitar, Picked Rock Bass, Acoustic drums, Orchestral Strings, przejście tape_stop przed refrenem i dodatkowy track z Solo Violin."
-          : "Compose a 24-bar dark cinematic rock track with Distortion Rock Guitar, Picked Rock Bass, Acoustic Studio Kit, Orchestral Strings, a tape_stop drop into the chorus, and an extra Solo Violin track.",
+          ? "Stwórz 16-taktowy ciężki numer rockowy 124 BPM: Acoustic Studio Kit, Picked Rock Bass, gitarowy riff na power chordach (E2-B2-E3, G2-D3-G3) z palm-mute na Distortion Rock Guitar z kostką Metal (drive 0.88, Cab 4x12 ON)."
+          : "Compose a 16-bar 124 BPM rock track: Acoustic Studio Kit, Picked Rock Bass, and a heavy power-chord riff (E2-B2-E3, G2-D3-G3) with palm-mute chugs on Distortion Rock Guitar using the Metal pedal (drive 0.88, cabSim true).",
+      },
+      {
+        tag: pl ? "Akustyczny Band / Folk + Saksofon" : "Acoustic Guitar Band + Saxophone",
+        text: pl
+          ? "Skomponuj 16-taktowy ciepły numer akustyczny 96 BPM: Acoustic Studio Kit, Upright Acoustic Bass, akordy na Acoustic Steel Guitar, arpeggio na Nylon Guitar i solówkę na Alto Saxophone."
+          : "Compose a warm 16-bar 96 BPM acoustic track: Acoustic Studio Kit, Upright Acoustic Bass, strummed Acoustic Steel Guitar chords, Nylon Guitar arp, and an Alto Saxophone melody.",
       },
     ];
     $aiPromptList.innerHTML = prompts.map((p, i) => `
@@ -2571,7 +2618,7 @@ export async function createMusicEffect(gl, opts = {}) {
   }
   function createNewSongFromModal() {
     const title = $newTitle.value.trim() || (getLang() === "pl" ? "Nowa piosenka" : "Untitled Song");
-    const bpm = clamp(parseInt($newBpm.value, 10) || 100, 65, 160);
+    const bpm = clamp(parseInt($newBpm.value, 10) || 100, 65, 200);
     selectedTrack = "drums";
     selectedBar = 0;
     engine.newSong({ title, bars: newSongBars, bpm });

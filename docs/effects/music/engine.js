@@ -13,7 +13,7 @@ import {
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=14";
+} from "./presets.js?v=19";
 
 const MAX_BARS = 64;
 const SECTION_LETTERS = "ABCDEFGH";
@@ -32,13 +32,17 @@ function normalizeDrums(d = {}) {
 }
 
 function drumStepVel(ch) {
-  if (ch === "x" || ch === "X") return 1.0;
+  if (ch === "x" || ch === "X" || ch === "r" || ch === "R") return 1.0;
   if (ch === "O") return 0.92;
   if (ch === "o") return 0.45;
   return 0;
 }
 
 const VALID_DRIVE_TYPES = ["auto", "clean", "crunch", "overdrive", "fuzz", "metal", "bitcrush"];
+const VALID_LFO_RATES = ["off", "1/2", "1/4", "1/8", "1/16"];
+const DEFAULT_GATE_PATTERN = "x.xx.x.xx.xx.x.x";
+const ANALOG_DRUM_KITS = new Set(["tr808", "tr909", "techno_rumble", "jungle_break"]);
+const PROCEDURAL_SYNTHS = new Set(["supersaw", "trance_pluck", "acid_303", "reese_bass", "sub_808"]);
 
 function normalizeTrackProps(id, tr = {}) {
   return {
@@ -53,6 +57,10 @@ function normalizeTrackProps(id, tr = {}) {
     driveType: "auto",
     cabSim: null,
     chorus: null,
+    tranceGate: 0,
+    gatePattern: DEFAULT_GATE_PATTERN,
+    lfoRate: "off",
+    lfoDepth: 0,
     eqLowDb: 0,
     eqHighDb: 0,
     sidechain: id === "bass" ? 0.64 : id === "pads" ? 0.32 : 0,
@@ -683,9 +691,21 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
     filter.Q.value = id === "bass" ? 1.25 : 0.65;
+    // Tempo-synced Filter LFO (modulates filter.detune in cents for wobble / techno pulse!)
+    const lfoOsc = ctx.createOscillator();
+    lfoOsc.type = "sine";
+    lfoOsc.frequency.value = 2.0;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.0;
+    lfoOsc.connect(lfoGain);
+    lfoGain.connect(filter.detune);
+    lfoOsc.start();
+
     const panner = ctx.createStereoPanner();
     const sidechain = ctx.createGain();
     sidechain.gain.value = 1.0;
+    const gateGain = ctx.createGain();
+    gateGain.gain.value = 1.0;
     const fader = ctx.createGain();
     const revSend = ctx.createGain();
     const delSend = ctx.createGain();
@@ -706,7 +726,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     driveWet.connect(filter);
     filter.connect(panner);
     panner.connect(sidechain);
-    sidechain.connect(fader);
+    sidechain.connect(gateGain);
+    gateGain.connect(fader);
     fader.connect(masterIn);
     fader.connect(revSend);
     revSend.connect(reverbBus);
@@ -718,7 +739,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     strips[id] = {
       input, hpf, eqLow, eqHigh,
       driveDry, driveTightHp, driveMid, drivePre, driveShaper, driveCabLp, driveCabBody, driveWet,
-      filter, panner, sidechain, fader, revSend, delSend, chSend,
+      filter, lfoOsc, lfoGain, panner, sidechain, gateGain, fader, revSend, delSend, chSend,
     };
     if (trackPeaks[id] === undefined) trackPeaks[id] = 0;
   }
@@ -766,6 +787,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let guitarDistCurve = null;
 
   function ensureInstrumentLoaded(instId) {
+    if (PROCEDURAL_SYNTHS.has(instId)) return Promise.resolve();
     const resolvedId = STUDIO_SAMPLE_ALIAS[instId] || instId;
     if (!ctx || !resolvedId || loadedInstIds.has(resolvedId)) return Promise.resolve();
     if (loadingInstPromises.has(resolvedId)) return loadingInstPromises.get(resolvedId);
@@ -802,7 +824,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
   function ensureDrumKitLoaded(kitIdRaw) {
     const kitId = normalizeDrumKit(kitIdRaw);
-    if (!ctx || kitId === "tr808" || kitId === "tr909" || loadedKitIds.has(kitId)) return Promise.resolve();
+    if (!ctx || ANALOG_DRUM_KITS.has(kitId) || loadedKitIds.has(kitId)) return Promise.resolve();
     if (loadingKitPromises.has(kitId)) return loadingKitPromises.get(kitId);
     const localCtx = ctx;
     const p = (async () => {
@@ -921,10 +943,22 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         st.driveCabBody.frequency.setTargetAtTime(cfg.bodyHz, now, tau);
         st.driveCabBody.gain.setTargetAtTime(cabOn ? cfg.bodyDb : 0.0, now, tau);
       }
+      // Tempo-synced Filter LFO (1/2, 1/4, 1/8, 1/16 wobble / trance filter sweep!)
+      if (st.lfoOsc && st.lfoGain) {
+        const lRate = VALID_LFO_RATES.includes(tr.lfoRate) ? tr.lfoRate : "off";
+        const lDepth = isRetro || lRate === "off" ? 0 : clamp(tr.lfoDepth ?? 0, 0, 1);
+        const bpmNow = clamp(state.bpm || 100, 65, 200);
+        const hzByRate = { "1/2": bpmNow / 120, "1/4": bpmNow / 60, "1/8": bpmNow / 30, "1/16": bpmNow / 15 };
+        st.lfoOsc.frequency.setTargetAtTime(hzByRate[lRate] || 2.0, now, tau);
+        st.lfoGain.gain.setTargetAtTime(lDepth * 2600, now, tau);
+      }
+      if (st.gateGain && (isRetro || (tr.tranceGate || 0) <= 0.01)) {
+        st.gateGain.gain.setTargetAtTime(1.0, now, tau);
+      }
       st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.08 : (tr.reverb || 0) * 0.55, now, tau);
       st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.08 : (tr.delay || 0) * 0.45, now, tau);
       // Per-track chorus: explicit 0..1 overrides automatic 80s synth-only chorus!
-      const isSynthChorusInst = /^(synth_|pad_|epiano|lead_)/.test(tr.instrument || "");
+      const isSynthChorusInst = /^(synth_|pad_|epiano|lead_|supersaw)/.test(tr.instrument || "");
       const autoChAmt = isSynthChorusInst && (id === "pads" || id === "lead" || id.startsWith("track_"))
         ? (id === "pads" ? 0.85 : 0.34)
         : 0.0;
@@ -955,7 +989,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     delayFbL.gain.setTargetAtTime(fb, now, 0.04);
     delayFbR.gain.setTargetAtTime(fb * 0.94, now, 0.04);
 
-    const beatSec = 60 / clamp(state.bpm || 100, 65, 160);
+    const beatSec = 60 / clamp(state.bpm || 100, 65, 200);
     const divMult = fx.delayDiv === "1/8" ? 0.5 : fx.delayDiv === "1/4" ? 1.0 : fx.delayDiv === "1/2" ? 1.5 : 0.75;
     const dTime = clamp(beatSec * divMult, 0.10, 1.85);
     delayL.delayTime.setTargetAtTime(dTime, now, 0.06);
@@ -1296,6 +1330,236 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       return;
     }
 
+    // 7b. CLUB & RAVE SYNTHESIS ENGINES (Trance Supersaw, Trance Pluck, Acid TB-303, Jungle Reese, 808 Sub Glide!)
+    if (inst === "supersaw") {
+      // Iconic Roland JP-8000 7-voice stereo-spread Trance Supersaw!
+      const dest = strip.input || strip;
+      const vf = ctx.createBiquadFilter();
+      vf.type = "lowpass";
+      vf.frequency.setValueAtTime(isPad ? 6800 : 9600, time);
+      vf.frequency.exponentialRampToValueAtTime(isPad ? 3200 : 5400, time + Math.max(0.14, dur));
+      vf.Q.value = 1.1;
+      const g = ctx.createGain();
+      const atk = isPad ? 0.032 : 0.008;
+      const rel = isPad ? 0.65 : 0.32;
+      const pk = clamp(vel * (isPad ? 0.17 : 0.28), 0.03, 0.38);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(pk, time + atk);
+      const holdEnd = time + Math.max(atk + 0.02, dur);
+      g.gain.setValueAtTime(pk * 0.88, holdEnd);
+      g.gain.exponentialRampToValueAtTime(0.0001, holdEnd + rel);
+      vf.connect(g);
+      g.connect(dest);
+
+      const detunes = [-44, -27, -12, 0, 12, 27, 44];
+      const pans = [-0.78, -0.52, -0.24, 0, 0.24, 0.52, 0.78];
+      detunes.forEach((dt, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, time);
+        osc.detune.setValueAtTime(dt, time);
+        const p = ctx.createStereoPanner();
+        p.pan.value = pans[idx];
+        const og = ctx.createGain();
+        og.gain.value = idx === 3 ? 0.34 : 0.20;
+        osc.connect(og); og.connect(p); p.connect(vf);
+        if (idx === 0) {
+          activeVoices++;
+          osc.onended = () => {
+            activeVoices = Math.max(0, activeVoices - 1);
+            try { vf.disconnect(); g.disconnect(); } catch {}
+          };
+        }
+        osc.start(time);
+        osc.stop(holdEnd + rel + 0.04);
+      });
+      return;
+    }
+
+    if (inst === "trance_pluck") {
+      // Snappy Euphoric Trance Pluck: 5 detuned saws + razor exponential resonant filter pluck!
+      const dest = strip.input || strip;
+      const vf = ctx.createBiquadFilter();
+      vf.type = "lowpass";
+      vf.frequency.setValueAtTime(clamp(7800 * vel + 1800, 1800, 13000), time);
+      vf.frequency.exponentialRampToValueAtTime(clamp(freq * 1.4, 260, 1100), time + 0.115);
+      vf.Q.value = 2.6;
+      const g = ctx.createGain();
+      const pk = clamp(vel * (isPad ? 0.22 : 0.36), 0.03, 0.44);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(pk, time + 0.002);
+      const decayEnd = time + Math.min(Math.max(0.14, dur), 0.48);
+      g.gain.exponentialRampToValueAtTime(0.0001, decayEnd + 0.22);
+      vf.connect(g);
+      g.connect(dest);
+
+      [-22, -9, 0, 9, 22].forEach((dt, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, time);
+        osc.detune.setValueAtTime(dt, time);
+        const og = ctx.createGain();
+        og.gain.value = idx === 2 ? 0.38 : 0.22;
+        osc.connect(og); og.connect(vf);
+        if (idx === 0) {
+          activeVoices++;
+          osc.onended = () => {
+            activeVoices = Math.max(0, activeVoices - 1);
+            try { vf.disconnect(); g.disconnect(); } catch {}
+          };
+        }
+        osc.start(time);
+        osc.stop(decayEnd + 0.25);
+      });
+      return;
+    }
+
+    if (inst === "acid_303") {
+      // Authentic Roland TB-303 Acid Squelch: dual resonant 18/24dB filter sweep + pitch glide + acid saturation!
+      const dest = strip.input || strip;
+      const prevF = strip._lastAcidFreq || freq;
+      const shouldSlide = Math.abs(prevF - freq) > 1 && (time - (strip._lastAcidTime || 0)) < 0.38;
+      strip._lastAcidFreq = freq;
+      strip._lastAcidTime = time;
+
+      const accent = vel > 0.76 ? 1.35 : 0.92;
+      const f1 = ctx.createBiquadFilter();
+      f1.type = "lowpass";
+      f1.Q.value = vel > 0.76 ? 11.5 : 8.0;
+      f1.frequency.setValueAtTime(clamp(3200 * accent + freq * 2.2, 600, 9200), time);
+      f1.frequency.exponentialRampToValueAtTime(clamp(230 + freq * 0.85, 160, 680), time + (vel > 0.76 ? 0.14 : 0.10));
+
+      const f2 = ctx.createBiquadFilter();
+      f2.type = "lowpass";
+      f2.Q.value = 3.2;
+      f2.frequency.setValueAtTime(clamp(4200 * accent, 900, 11000), time);
+      f2.frequency.exponentialRampToValueAtTime(340, time + 0.15);
+
+      const shp = ctx.createWaveShaper();
+      shp.curve = getAmpCurves().crunch;
+      const g = ctx.createGain();
+      const pk = clamp(vel * (isBass ? 0.50 : 0.42), 0.04, 0.56);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(pk, time + 0.003);
+      const holdEnd = time + Math.max(0.05, dur * 0.85);
+      g.gain.setValueAtTime(pk * 0.72, holdEnd);
+      g.gain.exponentialRampToValueAtTime(0.0001, holdEnd + 0.075);
+
+      const osc = ctx.createOscillator();
+      osc.type = vel > 0.86 ? "square" : "sawtooth";
+      if (shouldSlide) {
+        osc.frequency.setValueAtTime(prevF, time);
+        osc.frequency.exponentialRampToValueAtTime(freq, time + 0.065);
+      } else {
+        osc.frequency.setValueAtTime(freq, time);
+      }
+      osc.connect(f1); f1.connect(f2); f2.connect(shp); shp.connect(g); g.connect(dest);
+      activeVoices++;
+      osc.onended = () => {
+        activeVoices = Math.max(0, activeVoices - 1);
+        try { f1.disconnect(); f2.disconnect(); shp.disconnect(); g.disconnect(); } catch {}
+      };
+      osc.start(time);
+      osc.stop(holdEnd + 0.09);
+      return;
+    }
+
+    if (inst === "reese_bass") {
+      // Classic UK Jungle / Drum & Bass Reese Bass: heavy phasing detuned saws + deep sub-sine + smooth glide!
+      const dest = strip.input || strip;
+      const prevF = strip._lastReeseFreq || freq;
+      const shouldSlide = Math.abs(prevF - freq) > 1 && (time - (strip._lastReeseTime || 0)) < 0.75;
+      strip._lastReeseFreq = freq;
+      strip._lastReeseTime = time;
+
+      const vf = ctx.createBiquadFilter();
+      vf.type = "lowpass";
+      vf.Q.value = 2.6;
+      vf.frequency.setValueAtTime(clamp(1650 * vel + 480, 420, 3200), time);
+      vf.frequency.exponentialRampToValueAtTime(clamp(620, 260, 1200), time + Math.max(0.18, dur * 0.85));
+
+      const g = ctx.createGain();
+      const pk = clamp(vel * (isBass ? 0.56 : 0.44), 0.04, 0.62);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(pk, time + 0.014);
+      const holdEnd = time + Math.max(0.08, dur * 0.94);
+      g.gain.setValueAtTime(pk * 0.88, holdEnd);
+      g.gain.exponentialRampToValueAtTime(0.0001, holdEnd + 0.16);
+      vf.connect(g); g.connect(dest);
+
+      const specs = [
+        { type: "sawtooth", dt: -28, gain: 0.34, mult: 1.0 },
+        { type: "sawtooth", dt:  28, gain: 0.34, mult: 1.0 },
+        { type: "sine",     dt:   0, gain: 0.52, mult: 0.5 },
+      ];
+      specs.forEach((sp, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = sp.type;
+        if (shouldSlide) {
+          osc.frequency.setValueAtTime(prevF * sp.mult, time);
+          osc.frequency.exponentialRampToValueAtTime(freq * sp.mult, time + 0.085);
+        } else {
+          osc.frequency.setValueAtTime(freq * sp.mult, time);
+        }
+        osc.detune.setValueAtTime(sp.dt, time);
+        const og = ctx.createGain();
+        og.gain.value = sp.gain;
+        osc.connect(og);
+        if (sp.type === "sine") og.connect(g);
+        else og.connect(vf);
+        if (idx === 0) {
+          activeVoices++;
+          osc.onended = () => {
+            activeVoices = Math.max(0, activeVoices - 1);
+            try { vf.disconnect(); g.disconnect(); } catch {}
+          };
+        }
+        osc.start(time);
+        osc.stop(holdEnd + 0.19);
+      });
+      return;
+    }
+
+    if (inst === "sub_808") {
+      // Deep 808 Sub Glide Bass: punchy pitch-drop attack + pure warm saturated sub + portamento!
+      const dest = strip.input || strip;
+      const prevF = strip._lastSubFreq || freq;
+      const shouldSlide = Math.abs(prevF - freq) > 1 && (time - (strip._lastSubTime || 0)) < 0.70;
+      strip._lastSubFreq = freq;
+      strip._lastSubTime = time;
+
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      if (shouldSlide) {
+        osc.frequency.setValueAtTime(prevF, time);
+        osc.frequency.exponentialRampToValueAtTime(freq, time + 0.075);
+      } else {
+        osc.frequency.setValueAtTime(freq * 1.9, time);
+        osc.frequency.exponentialRampToValueAtTime(freq, time + 0.026);
+      }
+      const shp = ctx.createWaveShaper();
+      shp.curve = getAmpCurves().crunch;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass"; lp.frequency.value = 380;
+      const g = ctx.createGain();
+      const pk = clamp(vel * 0.72, 0.05, 0.78);
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(pk, time + 0.004);
+      const holdEnd = time + Math.max(0.10, dur * 0.94);
+      g.gain.setValueAtTime(pk * 0.85, holdEnd);
+      g.gain.exponentialRampToValueAtTime(0.0001, holdEnd + 0.22);
+
+      osc.connect(shp); shp.connect(lp); lp.connect(g); g.connect(dest);
+      activeVoices++;
+      osc.onended = () => {
+        activeVoices = Math.max(0, activeVoices - 1);
+        try { shp.disconnect(); lp.disconnect(); g.disconnect(); } catch {}
+      };
+      osc.start(time);
+      osc.stop(holdEnd + 0.25);
+      return;
+    }
+
     // 8. Real Studio & MIT Sampled Instruments — crisp natural transients + guitar amp/tone DSP!
     const sampleId = STUDIO_SAMPLE_ALIAS[inst] || inst;
     ensureInstrumentLoaded(inst);
@@ -1386,7 +1650,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
   function playDrumSample(slot, time, gainVal = 0.7, rate = 1.0, feedGate = 0) {
     const kit = activeDrumKit();
-    if (kit === "tr808" || kit === "tr909") return false;
+    if (ANALOG_DRUM_KITS.has(kit)) return false;
     const buf = drumBuffers.get(`${kit}:${slot}`) || drumBuffers.get(`linndrum:${slot}`) || drumBuffers.get(slot);
     if (!buf || !strips.drums) return false;
     const src = ctx.createBufferSource();
@@ -1422,30 +1686,70 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       g.connect(strip.input);
       osc.start(time);
       osc.stop(time + 0.55);
-    } else if (!isRetro && kit === "tr909") {
+    } else if (!isRetro && (kit === "tr909" || kit === "techno_rumble")) {
       // Punchy Roland TR-909 club kick (fast pitch sweep + crisp beater click!)
+      const isRumble = kit === "techno_rumble";
       const osc = ctx.createOscillator();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(240, time);
-      osc.frequency.exponentialRampToValueAtTime(52, time + 0.055);
+      osc.frequency.setValueAtTime(isRumble ? 280 : 240, time);
+      osc.frequency.exponentialRampToValueAtTime(isRumble ? 46 : 52, time + 0.052);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.linearRampToValueAtTime(vel * 0.92, time + 0.002);
-      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.28);
+      g.gain.linearRampToValueAtTime(vel * (isRumble ? 0.96 : 0.92), time + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + (isRumble ? 0.30 : 0.28));
       osc.connect(g);
       g.connect(strip.input);
       osc.start(time);
-      osc.stop(time + 0.30);
+      osc.stop(time + 0.32);
 
       const click = ctx.createBufferSource();
       click.buffer = noiseBuf;
       const cf = ctx.createBiquadFilter();
-      cf.type = "bandpass"; cf.frequency.value = 3200; cf.Q.value = 1.2;
+      cf.type = "bandpass"; cf.frequency.value = isRumble ? 3800 : 3200; cf.Q.value = 1.2;
       const cg = ctx.createGain();
-      cg.gain.setValueAtTime(vel * 0.45, time);
-      cg.gain.exponentialRampToValueAtTime(0.0001, time + 0.012);
+      cg.gain.setValueAtTime(vel * (isRumble ? 0.56 : 0.45), time);
+      cg.gain.exponentialRampToValueAtTime(0.0001, time + 0.014);
       click.connect(cf); cf.connect(cg); cg.connect(strip.input);
-      click.start(time); click.stop(time + 0.018);
+      click.start(time); click.stop(time + 0.020);
+
+      if (isRumble) {
+        // Berlin Techno Sub-Rumble: dark diffused sub-bass swell blooming right behind the 909 punch!
+        const rNoise = ctx.createBufferSource();
+        rNoise.buffer = noiseBuf;
+        const rLp = ctx.createBiquadFilter();
+        rLp.type = "lowpass"; rLp.frequency.value = 128; rLp.Q.value = 2.4;
+        const rShp = ctx.createWaveShaper();
+        rShp.curve = getAmpCurves().crunch;
+        const rg = ctx.createGain();
+        const beatSec = 60 / clamp(state.bpm || 136, 65, 200);
+        rg.gain.setValueAtTime(0.0001, time + 0.045);
+        rg.gain.linearRampToValueAtTime(vel * 0.62, time + Math.min(0.18, beatSec * 0.42));
+        rg.gain.exponentialRampToValueAtTime(0.0001, time + Math.min(0.46, beatSec * 0.96));
+        rNoise.connect(rLp); rLp.connect(rShp); rShp.connect(rg); rg.connect(strip.input);
+        rNoise.start(time + 0.04); rNoise.stop(time + Math.min(0.50, beatSec));
+      }
+    } else if (!isRetro && kit === "jungle_break") {
+      // Tight, snappy high-tuned Jungle / Amen breakbeat kick (fast transient, zero sub bloat!)
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(215, time);
+      osc.frequency.exponentialRampToValueAtTime(64, time + 0.042);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(vel * 0.88, time + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, time + 0.145);
+      osc.connect(g); g.connect(strip.input);
+      osc.start(time); osc.stop(time + 0.16);
+
+      const snap = ctx.createBufferSource();
+      snap.buffer = noiseBuf;
+      const sf = ctx.createBiquadFilter();
+      sf.type = "bandpass"; sf.frequency.value = 1900; sf.Q.value = 1.0;
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(vel * 0.36, time);
+      sg.gain.exponentialRampToValueAtTime(0.0001, time + 0.018);
+      snap.connect(sf); sf.connect(sg); sg.connect(strip.input);
+      snap.start(time); snap.stop(time + 0.025);
     } else if (!isRetro && playDrumSample("kick", time, vel * 0.88, kit === "linndrum" ? 0.94 : 1.0, 0)) {
       if (kit === "linndrum" || kit === "tr505") {
         // Warm 50Hz analog sub weight under 80s drum machine kick
@@ -1498,7 +1802,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (!strip) return;
     const isRetro = mode === "retro";
     const kit = activeDrumKit();
-    if (!isRetro && kit !== "tr808" && kit !== "tr909" && playDrumSample("clap", time, vel * 0.74, 1.0, 0.72)) {
+    if (!isRetro && !ANALOG_DRUM_KITS.has(kit) && playDrumSample("clap", time, vel * 0.74, 1.0, 0.72)) {
       return;
     }
     // Crisp 3-burst analog 808/909 handclap!
@@ -1715,19 +2019,51 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     };
   }
 
-  function triggerSnare(time, vel = 0.88) {
+  function triggerSnare(time, vel = 0.88, pitchMult = 1.0) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
     const kit = activeDrumKit();
 
-    if (!isRetro && (kit === "tr808" || kit === "tr909")) {
+    if (!isRetro && kit === "jungle_break") {
+      // Signature pitched-up UK Jungle / Amen cracking breakbeat snare!
+      const noise = ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 3200 * pitchMult;
+      bp.Q.value = 0.85;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 1400 * pitchMult;
+      const ng = ctx.createGain();
+      const tail = vel < 0.6 ? 0.085 : 0.145;
+      ng.gain.setValueAtTime(0.0001, time);
+      ng.gain.linearRampToValueAtTime(vel * 0.78, time + 0.0015);
+      ng.gain.exponentialRampToValueAtTime(0.0001, time + tail);
+      noise.connect(hp); hp.connect(bp); bp.connect(ng); ng.connect(strip.input);
+
+      const shell = ctx.createOscillator();
+      shell.type = "triangle";
+      shell.frequency.setValueAtTime(305 * pitchMult, time);
+      shell.frequency.exponentialRampToValueAtTime(195 * pitchMult, time + 0.036);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, time);
+      sg.gain.linearRampToValueAtTime(vel * 0.56, time + 0.0015);
+      sg.gain.exponentialRampToValueAtTime(0.0001, time + 0.072);
+      shell.connect(sg); sg.connect(strip.input);
+      noise.start(time); noise.stop(time + tail + 0.03);
+      shell.start(time); shell.stop(time + 0.09);
+      return;
+    }
+
+    if (!isRetro && (kit === "tr808" || kit === "tr909" || kit === "techno_rumble")) {
       const is808 = kit === "tr808";
       const noise = ctx.createBufferSource();
       noise.buffer = noiseBuf;
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass";
-      hp.frequency.value = is808 ? 1900 : 1200;
+      hp.frequency.value = (is808 ? 1900 : 1200) * pitchMult;
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.0001, time);
       ng.gain.linearRampToValueAtTime(vel * (is808 ? 0.56 : 0.64), time + 0.002);
@@ -1739,8 +2075,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       freqs.forEach((f, idx) => {
         const o = ctx.createOscillator();
         o.type = "triangle";
-        o.frequency.setValueAtTime(f, time);
-        if (!is808 && idx === 0) o.frequency.exponentialRampToValueAtTime(125, time + 0.06);
+        o.frequency.setValueAtTime(f * pitchMult, time);
+        if (!is808 && idx === 0) o.frequency.exponentialRampToValueAtTime(125 * pitchMult, time + 0.06);
         const bg = ctx.createGain();
         bg.gain.setValueAtTime(0.0001, time);
         bg.gain.linearRampToValueAtTime(vel * (idx === 0 ? 0.42 : 0.24), time + 0.002);
@@ -1796,20 +2132,20 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (!strip) return;
     const isRetro = mode === "retro";
     const kit = activeDrumKit();
-    if (!isRetro && (kit === "tr808" || kit === "tr909")) {
+    if (!isRetro && ANALOG_DRUM_KITS.has(kit)) {
       const noise = ctx.createBufferSource();
       noise.buffer = noiseBuf;
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass";
-      hp.frequency.value = kit === "tr808" ? 7200 : 6200;
+      hp.frequency.value = kit === "tr808" ? 7200 : kit === "jungle_break" ? 5600 : 6200;
       const bp = ctx.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.value = kit === "tr808" ? 9600 : 8800;
-      bp.Q.value = kit === "tr808" ? 1.8 : 0.9;
+      bp.frequency.value = kit === "tr808" ? 9600 : kit === "jungle_break" ? 8200 : 8800;
+      bp.Q.value = kit === "tr808" ? 1.8 : kit === "jungle_break" ? 0.7 : 0.9;
       const g = ctx.createGain();
-      const dur = open ? (kit === "tr909" ? 0.24 : 0.18) : (kit === "tr808" ? 0.036 : 0.048);
+      const dur = open ? (kit === "tr909" || kit === "techno_rumble" ? 0.26 : kit === "jungle_break" ? 0.20 : 0.18) : (kit === "tr808" ? 0.036 : kit === "jungle_break" ? 0.056 : 0.048);
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.linearRampToValueAtTime(vel * (open ? 0.36 : 0.42), time + 0.002);
+      g.gain.linearRampToValueAtTime(vel * (open ? 0.40 : 0.44), time + 0.002);
       g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
       noise.connect(hp); hp.connect(bp); bp.connect(g); g.connect(strip.input);
       noise.start(time); noise.stop(time + dur + 0.03);
@@ -1841,7 +2177,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (!strip) return;
     const isRetro = mode === "retro";
     const kit = activeDrumKit();
-    if (!isRetro && kit !== "tr808" && kit !== "tr909") {
+    if (!isRetro && !ANALOG_DRUM_KITS.has(kit)) {
       const tomId = pitchHz >= 200 ? "tom_hi" : (pitchHz >= 150 ? "tom_mid" : "tom_lo");
       if (playDrumSample(tomId, time, vel * 0.76, 1.0, kit === "acoustic" ? 0.35 : 0.58)) return;
     }
@@ -1872,7 +2208,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const bar = Math.floor(step128 / 16) % state.bars;
     const step = step128 % 16;
     const chord = parsedChords[bar % parsedChords.length] || parsedChords[0];
-    const stepDur = 60 / clamp(state.bpm, 65, 160) / 4;
+    const stepDur = 60 / clamp(state.bpm, 65, 200) / 4;
     const barDur = stepDur * 16;
     const isRetro = mode === "retro";
     const barPats = getPatternsForBar(bar);
@@ -1907,7 +2243,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
     // 1. 6-ROW DRUMS WITH PER-STEP VELOCITY + PER-SECTION PATTERNS!
     const dPat = barPats.drums;
-    const hasAnyDrumHits = /[xXoO]/.test(
+    const hasAnyDrumHits = /[xXoOrR]/.test(
       DRUM_ROW_KEYS.map((k) => dPat[k] || "").join("")
     );
     const isSectionEnd = (state.sections || []).some((sec, idx) => idx > 0 && bar === sec.startBar - 1);
@@ -1927,21 +2263,28 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         if (fi === 0) snareHit = true;
         trackPeaks.drums = Math.max(trackPeaks.drums, 0.90);
       } else {
-        const kv = drumStepVel(dPat.kick?.[step]);
+        const kCh = dPat.kick?.[step];
+        const kv = drumStepVel(kCh);
         if (kv > 0) {
           triggerKick(time, (step === 0 ? 0.96 : 0.88) * kv);
+          if (kCh === "r" || kCh === "R") triggerKick(time + stepDur * 0.5, 0.74);
           kickHit = true;
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.96 * kv);
         }
-        const sv = drumStepVel(dPat.snare?.[step]);
+        const sCh = dPat.snare?.[step];
+        const sv = drumStepVel(sCh);
         if (sv > 0) {
-          triggerSnare(time, 0.88 * sv);
+          triggerSnare(time, 0.88 * sv, 1.0);
+          if (sCh === "r") triggerSnare(time + stepDur * 0.5, 0.72, 1.06);
+          else if (sCh === "R") triggerSnare(time + stepDur * 0.5, 0.84, 1.28);
           snareHit = true;
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.88 * sv);
         }
-        const cv = drumStepVel(dPat.clap?.[step]);
+        const cCh = dPat.clap?.[step];
+        const cv = drumStepVel(cCh);
         if (cv > 0) {
           triggerClap(time, 0.76 * cv);
+          if (cCh === "r" || cCh === "R") triggerClap(time + stepDur * 0.5, 0.62);
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.74 * cv);
         }
         const hCh = dPat.hat?.[step];
@@ -1949,6 +2292,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         if (hv > 0) {
           const isOpen = hCh === "O" || (hCh === "x" && (step % 4) === 2);
           triggerHat(time, (isOpen ? 0.34 : 0.22) * hv, isOpen);
+          if (hCh === "r" || hCh === "R") triggerHat(time + stepDur * 0.5, 0.22, false);
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.44 * hv);
         }
         const crv = drumStepVel(dPat.crash?.[step]);
@@ -1956,10 +2300,32 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           triggerCrash(time, 0.68 * crv);
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.78 * crv);
         }
-        const tv = drumStepVel(dPat.tom?.[step]);
+        const tCh = dPat.tom?.[step];
+        const tv = drumStepVel(tCh);
         if (tv > 0) {
           triggerTom(time, 165, 0.70 * tv);
+          if (tCh === "r" || tCh === "R") triggerTom(time + stepDur * 0.5, 205, 0.62);
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.70 * tv);
+        }
+      }
+    }
+
+    // 1b. PER-TRACK TRANCE GATE (tempo-synced rhythmic 16th-note chopper!)
+    if (!isRetro) {
+      for (const [id, st] of Object.entries(strips)) {
+        const tr = state.tracks[id];
+        if (!tr || !st?.gateGain) continue;
+        const depth = clamp(tr.tranceGate || 0, 0, 1);
+        if (depth <= 0.01) continue;
+        const gPat = (typeof tr.gatePattern === "string" && tr.gatePattern.length === 16) ? tr.gatePattern : DEFAULT_GATE_PATTERN;
+        const ch = gPat[step];
+        const openLvl = ch === "x" || ch === "X" ? 1.0 : ch === "o" ? (1.0 - depth * 0.52) : (1.0 - depth * 0.94);
+        const gg = st.gateGain.gain;
+        gg.cancelScheduledValues(time);
+        gg.setTargetAtTime(openLvl, time, 0.005);
+        if (ch === "x" || ch === "X") {
+          // Crisp rhythmic decay inside the 16th slot for unmistakable trance gate bounce
+          gg.setTargetAtTime(1.0 - depth * 0.85, time + stepDur * 0.58, 0.014);
         }
       }
     }
@@ -2098,7 +2464,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function schedulerTick() {
     if (!playing || !ctx) return;
     const lookaheadSec = 0.12;
-    const stepDur = 60 / clamp(state.bpm, 65, 160) / 4;
+    const stepDur = 60 / clamp(state.bpm, 65, 200) / 4;
     const totalSteps = (state.bars || 8) * 16;
 
     // Optional Loop Section bounds!
@@ -2223,6 +2589,21 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (patch.chorus === null || (typeof patch.chorus === "number" && Number.isFinite(patch.chorus))) {
       tr.chorus = patch.chorus === null ? null : clamp(patch.chorus, 0, 1);
     }
+    if (typeof patch.tranceGate === "number" && Number.isFinite(patch.tranceGate)) {
+      tr.tranceGate = clamp(patch.tranceGate, 0, 1);
+    }
+    if (typeof patch.gatePattern === "string" && patch.gatePattern.length === 16) {
+      tr.gatePattern = patch.gatePattern;
+    }
+    if (typeof patch.lfoRate === "string" && VALID_LFO_RATES.includes(patch.lfoRate)) {
+      tr.lfoRate = patch.lfoRate;
+      if (tr.lfoRate !== "off" && (tr.lfoDepth || 0) < 0.05 && typeof patch.lfoDepth !== "number") {
+        tr.lfoDepth = 0.45;
+      }
+    }
+    if (typeof patch.lfoDepth === "number" && Number.isFinite(patch.lfoDepth)) {
+      tr.lfoDepth = clamp(patch.lfoDepth, 0, 1);
+    }
     if (typeof patch.eqLowDb === "number" && Number.isFinite(patch.eqLowDb)) tr.eqLowDb = clamp(patch.eqLowDb, -12, 12);
     if (typeof patch.eqHighDb === "number" && Number.isFinite(patch.eqHighDb)) tr.eqHighDb = clamp(patch.eqHighDb, -12, 12);
     if (typeof patch.sidechain === "number" && Number.isFinite(patch.sidechain)) tr.sidechain = clamp(patch.sidechain, 0, 1);
@@ -2268,7 +2649,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   }
 
   function setFx(patch = {}) {
-    if (typeof patch.bpm === "number" && Number.isFinite(patch.bpm)) state.bpm = Math.round(clamp(patch.bpm, 65, 160));
+    if (typeof patch.bpm === "number" && Number.isFinite(patch.bpm)) state.bpm = Math.round(clamp(patch.bpm, 65, 200));
     if (typeof patch.swing === "number" && Number.isFinite(patch.swing)) state.swing = clamp(patch.swing, 0, 0.3);
     if (typeof patch.gatedReverb === "number" && Number.isFinite(patch.gatedReverb)) state.fx.gatedReverb = clamp(patch.gatedReverb, 0, 1);
     if (typeof patch.chorus === "number" && Number.isFinite(patch.chorus)) state.fx.chorus = clamp(patch.chorus, 0, 1);
@@ -2594,7 +2975,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     state.sections = buildDefaultSections(newBars, state.sectionSplitBar);
 
     if (typeof spec.title === "string" && spec.title.trim()) state.songTitle = spec.title.trim().slice(0, 48);
-    if (typeof spec.bpm === "number" && Number.isFinite(spec.bpm)) state.bpm = Math.round(clamp(spec.bpm, 65, 160));
+    if (typeof spec.bpm === "number" && Number.isFinite(spec.bpm)) state.bpm = Math.round(clamp(spec.bpm, 65, 200));
     if (typeof spec.swing === "number" && Number.isFinite(spec.swing)) state.swing = clamp(spec.swing, 0, 0.3);
     if (typeof spec.mode === "string" && (spec.mode === "analog" || spec.mode === "retro")) mode = spec.mode;
     if (typeof spec.irId === "string") { state.irId = spec.irId; if (ctx) loadIr(spec.irId); }
@@ -2894,7 +3275,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     fillCountdown = clamp(Math.round(steps), 2, 8);
     if (!playing && ctx) {
       const now = ctx.currentTime + 0.02;
-      const stepDur = 60 / clamp(state.bpm, 65, 160) / 4;
+      const stepDur = 60 / clamp(state.bpm, 65, 200) / 4;
       const pitches = [220, 178, 142, 112];
       for (let i = 0; i < 4; i++) triggerTom(now + i * stepDur, pitches[i], 0.72);
       triggerSnare(now + 4 * stepDur, 0.82);
@@ -2919,8 +3300,24 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const prevKit = state.tracks.drums.instrument;
       state.tracks.drums.instrument = instId;
       const now = ctx.currentTime + 0.01;
-      triggerKick(now, 0.88);
-      triggerSnare(now + 0.17, 0.82);
+      if (instId === "jungle_break") {
+        // Mini 172 BPM Jungle break preview: kick -> crack snare -> ghost -> 1/32 pitched snare roll!
+        triggerKick(now, 0.90);
+        triggerHat(now, 0.34, false);
+        triggerSnare(now + 0.17, 0.88, 1.0);
+        triggerSnare(now + 0.30, 0.42, 1.04);
+        triggerKick(now + 0.43, 0.86);
+        triggerSnare(now + 0.56, 0.84, 1.0);
+        triggerSnare(now + 0.65, 0.86, 1.24);
+      } else if (instId === "techno_rumble") {
+        // Mini Berlin Techno rumble kick + crisp open 909 hat!
+        triggerKick(now, 0.94);
+        triggerHat(now + 0.22, 0.42, true);
+        triggerKick(now + 0.44, 0.94);
+      } else {
+        triggerKick(now, 0.88);
+        triggerSnare(now + 0.17, 0.82);
+      }
       state.tracks.drums.instrument = prevKit;
       return;
     }
@@ -2929,6 +3326,23 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const cleanBus = { input: masterIn };
     const now = ctx.currentTime + 0.01;
     const role = trackId === "bass" ? "bass" : trackId === "pads" ? "pads" : "lead";
+    if (instId === "supersaw") {
+      [57, 64, 69, 72].forEach((m) => playInstrumentVoice(cleanBus, "supersaw", m, now, 0.72, 0.85, "pads"));
+      return;
+    }
+    if (instId === "trance_pluck") {
+      [57, 64, 69, 72].forEach((m, i) => playInstrumentVoice(cleanBus, "trance_pluck", m, now + i * 0.11, 0.22, 0.88, "lead"));
+      return;
+    }
+    if (instId === "acid_303") {
+      [33, 33, 45, 40].forEach((m, i) => playInstrumentVoice(cleanBus, "acid_303", m, now + i * 0.12, 0.16, i === 2 ? 0.95 : 0.72, "bass"));
+      return;
+    }
+    if (instId === "reese_bass" || instId === "sub_808") {
+      playInstrumentVoice(cleanBus, instId, 38, now, 0.40, 0.90, "bass");
+      playInstrumentVoice(cleanBus, instId, 33, now + 0.36, 0.55, 0.92, "bass");
+      return;
+    }
     if (instId === "guitar_dist" || instId === "guitar_overdrive") {
       // Audition a true summed power chord (D2-A2-D3) through a tube amp + 4x12 cab so intermodulation roars!
       if (!tubeAmpCurve) tubeAmpCurve = makeTubeAmpCurve(7.2, 4096);
@@ -3118,8 +3532,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const prev = cur[i];
     let ch = "x";
     if (cycleVelocity) {
-      if (row === "hat") ch = prev === "." ? "x" : prev === "x" ? "O" : prev === "O" ? "o" : ".";
-      else ch = prev === "." ? "x" : prev === "x" ? "o" : ".";
+      if (row === "hat") ch = prev === "." ? "x" : prev === "x" ? "O" : prev === "O" ? "o" : prev === "o" ? "r" : ".";
+      else ch = prev === "." ? "x" : prev === "x" ? "o" : prev === "o" ? "r" : ".";
     } else {
       ch = prev === "." ? "x" : ".";
     }

@@ -49,12 +49,14 @@ export function parseChordSymbol(sym, rootOct = 3) {
 }
 
 export const DRUM_KITS = [
-  { id: "linndrum", label: "LinnDrum LM-2 (80s)",     kind: "sampled" },
-  { id: "tr808",    label: "Roland TR-808 (Analog)",  kind: "analog" },
-  { id: "tr909",    label: "Roland TR-909 (House)",   kind: "analog" },
-  { id: "tr505",    label: "Roland TR-505 (80s PCM)", kind: "sampled" },
-  { id: "cr78",     label: "Roland CR-78 (1978)",     kind: "sampled" },
-  { id: "acoustic", label: "Acoustic Studio Kit",     kind: "sampled" },
+  { id: "linndrum",      label: "LinnDrum LM-2 (80s)",        kind: "sampled" },
+  { id: "tr808",         label: "Roland TR-808 (Analog)",     kind: "analog" },
+  { id: "tr909",         label: "Roland TR-909 (House)",      kind: "analog" },
+  { id: "techno_rumble", label: "Berlin Techno 909 + Rumble", kind: "analog" },
+  { id: "jungle_break",  label: "Jungle / DnB Breakbeat",     kind: "analog" },
+  { id: "tr505",         label: "Roland TR-505 (80s PCM)",    kind: "sampled" },
+  { id: "cr78",          label: "Roland CR-78 (1978)",        kind: "sampled" },
+  { id: "acoustic",      label: "Acoustic Studio Kit",        kind: "sampled" },
 ];
 
 export const INSTRUMENTS = [
@@ -129,6 +131,12 @@ export const INSTRUMENTS = [
   { id: "kalimba",          label: "African Kalimba",        group: "World & Folk",      cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
   { id: "pan_flute",        label: "Andean Pan Flute",       group: "World & Folk",      cat: "orch",   anchors: ["C4", "G4", "C5", "G5"] },
   { id: "steel_drums",      label: "Caribbean Steel Drums",  group: "World & Folk",      cat: "pluck",  anchors: ["C4", "G4", "C5", "G5"] },
+  // 8. Club & Rave — Trance, Techno & Jungle / DnB (5 dedicated procedural synths!)
+  { id: "supersaw",         label: "Trance Supersaw (JP-8000)", group: "Club & Rave",      cat: "lead",   anchors: [] },
+  { id: "trance_pluck",     label: "Euphoric Trance Pluck",     group: "Club & Rave",      cat: "pluck",  anchors: [] },
+  { id: "acid_303",         label: "Acid TB-303 Squelch",       group: "Club & Rave",      cat: "bass",   anchors: [] },
+  { id: "reese_bass",       label: "Jungle / DnB Reese Bass",   group: "Club & Rave",      cat: "bass",   anchors: [] },
+  { id: "sub_808",          label: "808 Sub Glide Bass",        group: "Club & Rave",      cat: "bass",   anchors: [] },
 ];
 
 export const TRACK_META = [
@@ -146,6 +154,8 @@ export const CHORD_MOODS = {
   darker:    ["Fm9", "Dbmaj7", "Bbm9", "C7sus4", "Fm9", "Dbmaj7", "Eb6", "C7sus4"],
   uplifting: ["Cmaj9", "G6", "Am9", "Fmaj7", "Cmaj9", "Em7", "Fmaj7", "G6"],
   dorian:    ["Dm9", "G6", "Dm9", "Cmaj7", "Bbmaj7", "Am7", "Gm7", "A7sus4"],
+  trance:    ["Am", "F", "C", "G", "Am", "F", "Dm", "E"],
+  techno:    ["Fm", "Fm", "Fm", "Fm", "Db", "Db", "Cm", "Cm"],
 };
 
 export const ARP_STYLES = {
@@ -153,6 +163,8 @@ export const ARP_STYLES = {
   slow8:     { div: 2, pattern: [0, 1, 2, 4, 2, 1, 3, 2], gate: 0.72 }, // nostalgic slow 8th-note wave
   dreamy:    { div: 2, pattern: [0, 2, 4, 3, 1, 2, 4, -1], gate: 0.85 },
   driving16: { div: 1, pattern: [0, 1, 2, 3, 4, 3, 2, 1, 0, 2, 3, 4, 3, 2, 1, 2], gate: 0.42 },
+  trance16:  { div: 1, pattern: [0, 2, 4, 2, 3, 2, 4, 2, 0, 2, 4, 3, 4, 2, 1, 2], gate: 0.36 },
+  rolling16: { div: 1, pattern: [-1, 0, 0, 2, -1, 0, 3, 0, -1, 0, 0, 2, -1, 0, 1, 0], gate: 0.32 },
   sparse:    { div: 4, pattern: [0, 2, 4, 3], gate: 0.92 },
   off:       { div: 4, pattern: [-1, -1, -1, -1], gate: 0.5 },
 };
