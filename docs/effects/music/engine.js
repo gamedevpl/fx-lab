@@ -581,12 +581,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     delayReturn.connect(masterIn);
 
     // 5 Base Track Strips + helper for dynamic user-added tracks!
-    const HPF_HZ = { drums: 28, bass: 32, pads: 185, arp: 220, lead: 260 };
+    // Keep HPF gentle (78-82 Hz on melodic tracks) so guitars, sax, piano & cello retain full low-mid body!
+    const HPF_HZ = { drums: 28, bass: 28, pads: 78, arp: 82, lead: 82 };
     for (const meta of TRACK_META) {
       createStripNode(meta.id, HPF_HZ[meta.id] || 30);
     }
     for (const ct of state.customTracks || []) {
-      createStripNode(ct.id, 220);
+      createStripNode(ct.id, 82);
     }
 
     applyAllAudioParams(true);
@@ -682,15 +683,26 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return manifestsPromise;
   }
 
+  const STUDIO_SAMPLE_ALIAS = {
+    guitar_jazz: "guitar_clean",
+    guitar_overdrive: "guitar_clean",
+    guitar_dist: "guitar_clean",
+    tenor_sax: "alto_sax",
+    acoustic_bass: "contrabass",
+  };
+  let guitarOdCurve = null;
+  let guitarDistCurve = null;
+
   function ensureInstrumentLoaded(instId) {
-    if (!ctx || !instId || loadedInstIds.has(instId)) return Promise.resolve();
-    if (loadingInstPromises.has(instId)) return loadingInstPromises.get(instId);
+    const resolvedId = STUDIO_SAMPLE_ALIAS[instId] || instId;
+    if (!ctx || !resolvedId || loadedInstIds.has(resolvedId)) return Promise.resolve();
+    if (loadingInstPromises.has(resolvedId)) return loadingInstPromises.get(resolvedId);
     const localCtx = ctx;
     const p = (async () => {
       await ensureManifests();
-      const entries = instManifestMap?.get(instId) || [];
+      const entries = instManifestMap?.get(resolvedId) || [];
       if (!entries.length) {
-        loadedInstIds.add(instId);
+        loadedInstIds.add(resolvedId);
         return;
       }
       await Promise.all(entries.map(async (item) => {
@@ -699,18 +711,18 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           if (!r.ok) return;
           const audioBuf = await localCtx.decodeAudioData(await r.arrayBuffer());
           const midi = noteToMidi(item.note);
-          if (!sampleBuffers.has(instId)) sampleBuffers.set(instId, []);
-          sampleBuffers.get(instId).push({ midi, buffer: audioBuf });
+          if (!sampleBuffers.has(resolvedId)) sampleBuffers.set(resolvedId, []);
+          sampleBuffers.get(resolvedId).push({ midi, buffer: audioBuf });
           samplesLoadedCount++;
         } catch {}
       }));
-      const arr = sampleBuffers.get(instId);
+      const arr = sampleBuffers.get(resolvedId);
       if (arr) arr.sort((a, b) => a.midi - b.midi);
-      loadedInstIds.add(instId);
-      loadingInstPromises.delete(instId);
+      loadedInstIds.add(resolvedId);
+      loadingInstPromises.delete(resolvedId);
       notify();
     })();
-    loadingInstPromises.set(instId, p);
+    loadingInstPromises.set(resolvedId, p);
     return p;
   }
 
@@ -797,7 +809,11 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       st.drivePre.gain.setTargetAtTime(1.2 + drv * 3.2, now, tau);
       st.revSend.gain.setTargetAtTime(isRetro ? (tr.reverb || 0) * 0.08 : (tr.reverb || 0) * 0.55, now, tau);
       st.delSend.gain.setTargetAtTime(isRetro ? (tr.delay || 0) * 0.08 : (tr.delay || 0) * 0.45, now, tau);
-      const chAmt = (id === "pads" || id === "lead" || id.startsWith("track_")) && !isRetro ? (id === "pads" ? 0.85 : 0.36) : 0.0;
+      // Only send actual 80s synth/pad/epiano instruments to the Juno chorus (keep guitars, piano, sax, orchestra crisp & pure!)
+      const isSynthChorusInst = /^(synth_|pad_|epiano|lead_)/.test(tr.instrument || "");
+      const chAmt = isSynthChorusInst && (id === "pads" || id === "lead" || id.startsWith("track_")) && !isRetro
+        ? (id === "pads" ? 0.85 : 0.34)
+        : 0.0;
       st.chSend.gain.setTargetAtTime(chAmt, now, tau);
     }
 
@@ -859,24 +875,64 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     src.playbackRate.setValueAtTime(hit.rate, time);
 
     const g = ctx.createGain();
-    const atk = env.attack ?? 0.012;
-    const rel = env.release ?? 0.32;
-    const peak = clamp(vel, 0.02, 0.75);
-    g.gain.setValueAtTime(0.0001, time);
-    g.gain.linearRampToValueAtTime(peak, time + atk);
+    const atk = env.attack ?? 0.008;
+    const rel = env.release ?? 0.42;
+    const peak = clamp(vel, 0.02, 0.92);
+    if (atk <= 0.002) {
+      g.gain.setValueAtTime(peak, time);
+    } else {
+      g.gain.setValueAtTime(0.0001, time);
+      g.gain.linearRampToValueAtTime(peak, time + atk);
+    }
     const holdEnd = time + Math.max(atk + 0.02, dur);
-    g.gain.setValueAtTime(peak * (env.sustain ?? 0.80), holdEnd);
+    g.gain.setValueAtTime(peak * (env.sustain ?? 0.82), holdEnd);
     g.gain.exponentialRampToValueAtTime(0.0001, holdEnd + rel);
 
-    src.connect(g);
-    g.connect(strip.input);
+    const dest = strip.input || strip;
+    const cleanupNodes = [src, g];
+    if (env.ampMode === "overdrive" || env.ampMode === "dist") {
+      if (!guitarOdCurve) guitarOdCurve = makeSoftClipCurve(4.2, 2048);
+      if (!guitarDistCurve) guitarDistCurve = makeSoftClipCurve(9.5, 2048);
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = env.ampMode === "dist" ? 135 : 105;
+      const pre = ctx.createGain();
+      pre.gain.value = env.ampMode === "dist" ? 3.8 : 2.2;
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = env.ampMode === "dist" ? guitarDistCurve : guitarOdCurve;
+      shaper.oversample = "2x";
+      const cab = ctx.createBiquadFilter();
+      cab.type = "lowpass";
+      cab.frequency.value = env.ampMode === "dist" ? 4100 : 4800;
+      cab.Q.value = 1.15;
+      const post = ctx.createGain();
+      post.gain.value = env.ampMode === "dist" ? 0.48 : 0.62;
+      src.connect(hp);
+      hp.connect(pre);
+      pre.connect(shaper);
+      shaper.connect(cab);
+      cab.connect(post);
+      post.connect(g);
+      cleanupNodes.push(hp, pre, shaper, cab, post);
+    } else if (env.toneLpHz) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = env.toneLpHz;
+      lp.Q.value = 0.7;
+      src.connect(lp);
+      lp.connect(g);
+      cleanupNodes.push(lp);
+    } else {
+      src.connect(g);
+    }
+    g.connect(dest);
     activeVoices++;
     src.onended = () => {
       activeVoices = Math.max(0, activeVoices - 1);
-      try { src.disconnect(); g.disconnect(); } catch {}
+      for (const n of cleanupNodes) { try { n.disconnect(); } catch {} }
     };
     src.start(time);
-    src.stop(holdEnd + rel + 0.03);
+    src.stop(holdEnd + rel + 0.04);
     return true;
   }
 
@@ -1125,26 +1181,35 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       return;
     }
 
-    // 8. All other 27 MIT FluidR3_GM sampled instruments — pure clean sample playback with category-tailored envelopes!
+    // 8. Real Studio & MIT Sampled Instruments — crisp natural transients + guitar amp/tone DSP!
+    const sampleId = STUDIO_SAMPLE_ALIAS[inst] || inst;
     ensureInstrumentLoaded(inst);
     const meta = INST_BY_ID.get(inst);
     const cat = meta?.cat || "keys";
     const envByCat = {
-      keys:   { atk: 0.005, rel: isPad ? 0.75 : 0.46, sus: 0.78, gain: isPad ? 0.36 : 0.72 },
-      pluck:  { atk: 0.003, rel: 0.58,                sus: 0.72, gain: isPad ? 0.38 : 0.74 },
-      guitar: { atk: 0.004, rel: 0.50,                sus: 0.76, gain: isPad ? 0.36 : 0.72 },
-      bass:   { atk: 0.005, rel: 0.24,                sus: 0.82, gain: isBass ? 0.74 : 0.66 },
-      organ:  { atk: 0.012, rel: 0.28,                sus: 0.90, gain: isPad ? 0.32 : 0.66 },
-      lead:   { atk: 0.012, rel: 0.36,                sus: 0.84, gain: isPad ? 0.30 : 0.68 },
-      brass:  { atk: 0.022, rel: 0.36,                sus: 0.86, gain: isPad ? 0.32 : 0.70 },
-      orch:   { atk: 0.035, rel: 0.45,                sus: 0.86, gain: isPad ? 0.34 : 0.70 },
-      pad:    { atk: isPad ? 0.30 : 0.08, rel: isPad ? 0.88 : 0.55, sus: 0.86, gain: isPad ? 0.36 : 0.68 },
+      keys:   { atk: 0.001, rel: isPad ? 0.90 : 0.58, sus: 0.82, gain: isPad ? 0.44 : 0.82 },
+      pluck:  { atk: 0.001, rel: 0.92,                sus: 0.80, gain: isPad ? 0.46 : 0.86 },
+      guitar: { atk: 0.001, rel: isPad ? 1.05 : 0.82, sus: 0.84, gain: isPad ? 0.48 : 0.86 },
+      bass:   { atk: 0.002, rel: 0.34,                sus: 0.86, gain: isBass ? 0.86 : 0.76 },
+      organ:  { atk: 0.008, rel: 0.32,                sus: 0.92, gain: isPad ? 0.38 : 0.74 },
+      lead:   { atk: 0.010, rel: 0.38,                sus: 0.86, gain: isPad ? 0.34 : 0.74 },
+      brass:  { atk: 0.014, rel: 0.38,                sus: 0.88, gain: isPad ? 0.38 : 0.80 },
+      orch:   { atk: 0.024, rel: 0.52,                sus: 0.88, gain: isPad ? 0.40 : 0.80 },
+      pad:    { atk: isPad ? 0.30 : 0.08, rel: isPad ? 0.88 : 0.55, sus: 0.86, gain: isPad ? 0.38 : 0.72 },
     };
     const e = envByCat[cat] || envByCat.keys;
-    const ok = playSampleVoice(strip, inst, midi, time, dur, clamp(vel * e.gain, 0.04, 0.75), {
+    const extraEnv = {};
+    if (inst === "guitar_overdrive") extraEnv.ampMode = "overdrive";
+    else if (inst === "guitar_dist") extraEnv.ampMode = "dist";
+    else if (inst === "guitar_jazz") extraEnv.toneLpHz = 3100;
+    else if (inst === "tenor_sax") extraEnv.toneLpHz = 3800;
+    else if (inst === "acoustic_bass") { extraEnv.toneLpHz = 2400; extraEnv.release = 0.42; }
+
+    const ok = playSampleVoice(strip, sampleId, midi, time, dur, clamp(vel * e.gain, 0.04, 0.92), {
       attack: e.atk,
-      release: e.rel,
+      release: extraEnv.release ?? e.rel,
       sustain: e.sus,
+      ...extraEnv,
     });
     if (!ok) {
       // Smooth musical fallback only during the first ~40 ms while lazy-loaded OGG anchors decode
@@ -1815,6 +1880,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         const totalDur = barDur * spanBars;
         const padNotes = chord.pad.slice(0, 4);
         const inst = state.tracks.pads.instrument || "synth_strings";
+        const isStrumInst = /^(guitar_|harp|banjo|sitar|koto)/.test(inst);
         for (let i = 0; i < padNotes.length; i++) {
           const m = pitchForTrack("pads", padNotes[i]);
           if (isRetro) {
@@ -1828,6 +1894,11 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
                 sustain: 0.82,
               });
             }
+          } else if (isStrumInst) {
+            // Authentic low-to-high string strum (+25 ms stagger per string)
+            const strumDelay = i * 0.025;
+            const strumVel = 0.94 - i * 0.05;
+            playInstrumentVoice(strips.pads, inst, m, time + strumDelay, Math.min(totalDur * 0.92, barDur * 1.45), strumVel, "pads");
           } else {
             playInstrumentVoice(strips.pads, inst, m, time, Math.min(totalDur * 0.92, barDur * 1.4), 0.85, "pads");
           }
@@ -2052,17 +2123,17 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         if (meta) {
           tr.instrument = meta.id;
           if (ctx) ensureInstrumentLoaded(meta.id);
-          // Ensure bright instruments aren't muffled behind a dark pad/bass filter unless cutoffHz was explicitly passed
+          // Open track filter cleanly for real acoustic/guitar/brass/strings/bass instruments so 80s synth defaults never muffle them
           if (typeof patch.cutoffHz !== "number") {
             const cat = meta.cat || "keys";
-            if (["keys", "pluck", "guitar", "brass", "orch", "organ"].includes(cat) && tr.cutoffHz < 5800) {
-              tr.cutoffHz = trackId === "bass" ? 3600 : 6800;
-            } else if (cat === "lead" && tr.cutoffHz < 4200) {
-              tr.cutoffHz = 4800;
+            if (["keys", "pluck", "guitar", "brass", "orch", "organ"].includes(cat) && tr.cutoffHz < 14000) {
+              tr.cutoffHz = trackId === "bass" ? 5600 : 15500;
+            } else if (cat === "bass" && meta.id !== "synth_bass" && meta.id !== "acid_bass" && tr.cutoffHz < 4800) {
+              tr.cutoffHz = 5400;
+            } else if (cat === "lead" && tr.cutoffHz < 5600) {
+              tr.cutoffHz = 6400;
             } else if (cat === "pad" && tr.cutoffHz < 2800) {
               tr.cutoffHz = 3400;
-            } else if (cat === "bass" && trackId !== "bass" && tr.cutoffHz < 2600) {
-              tr.cutoffHz = 3200;
             }
           }
         }
@@ -2721,7 +2792,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   async function auditionInstrument(instId, trackId = "lead") {
     ensureContext();
     if (trackId === "drums") {
-      await Promise.race([ensureDrumKitLoaded(instId), new Promise((r) => setTimeout(r, 400))]);
+      await Promise.race([ensureDrumKitLoaded(instId), new Promise((r) => setTimeout(r, 700))]);
       const prevKit = state.tracks.drums.instrument;
       state.tracks.drums.instrument = instId;
       const now = ctx.currentTime + 0.01;
@@ -2730,15 +2801,24 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       state.tracks.drums.instrument = prevKit;
       return;
     }
-    await Promise.race([ensureInstrumentLoaded(instId), new Promise((r) => setTimeout(r, 450))]);
-    const strip = strips[trackId] || strips.lead;
+    await Promise.race([ensureInstrumentLoaded(instId), new Promise((r) => setTimeout(r, 1200))]);
+    // Audition through a clean full-bandwidth bus directly into masterIn so dark track filters/chorus never hide the true sample!
+    const cleanBus = { input: masterIn };
     const now = ctx.currentTime + 0.01;
     const role = trackId === "bass" ? "bass" : trackId === "pads" ? "pads" : "lead";
+    if (/^(guitar_|harp|banjo|koto)/.test(instId)) {
+      // Play an unmistakable, crisp 4-string chord strum (D3-A3-D4-F4)
+      const strumNotes = [50, 57, 62, 65];
+      strumNotes.forEach((m, idx) => {
+        playInstrumentVoice(cleanBus, instId, m, now + idx * 0.028, 0.85, 0.88 - idx * 0.05, "lead");
+      });
+      return;
+    }
     const midi = role === "bass" ? 45 : (state.scaleRoot || 50) + 12;
     if (mode === "retro") {
-      playChipVoice(strip, midi, now, 0.42, 0.72, role === "bass" ? "triangle" : "square");
+      playChipVoice(cleanBus, midi, now, 0.45, 0.72, role === "bass" ? "triangle" : "square");
     } else {
-      playInstrumentVoice(strip, instId, midi, now, role === "pads" ? 0.85 : 0.52, 0.80, role);
+      playInstrumentVoice(cleanBus, instId, midi, now, role === "pads" ? 0.90 : 0.65, 0.85, role);
     }
   }
 
@@ -3418,6 +3498,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     auditionTrack,
     auditionInstrument,
     setSongTitle,
+    getAudioTap: () => { ensureContext(); return { ctx, tapNode: masterAutoGain }; },
     ensureInstrumentLoaded,
     ensureDrumKitLoaded,
     toggleClip,

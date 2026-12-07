@@ -7,8 +7,9 @@
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=14";
-import { createMusicEngine, midiToName } from "./engine.js?v=15";
+import { createMusicEngine, midiToName } from "./engine.js?v=16";
 import { createMusicTools } from "./tools.js?v=15";
+import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=16";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -189,12 +190,12 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-title-wrap:focus-within{border-color:#38bdf8; box-shadow:0 0 0 2px rgba(56,189,248,.18)}
 .daw-title-ico{font:700 11px/1 inherit; color:#38bdf8; opacity:.85; flex:none}
 .daw-title-in{
-  width:130px; min-width:92px; max-width:190px;
+  width:116px; min-width:84px; max-width:176px;
   border:0; outline:0; background:transparent; color:#f8fafc;
   font:700 11.5px/1.1 inherit; padding:0; text-overflow:ellipsis;
   transition:width .16s;
 }
-.daw-title-in:focus{width:176px}
+.daw-title-in:focus{width:168px}
 .daw-title-in::placeholder{color:#64748b; font-weight:600}
 
 .daw-btn-new{
@@ -205,6 +206,26 @@ body.is-music-lab #c { pointer-events:none!important; }
   background:linear-gradient(135deg, rgba(16,185,129,.3), rgba(56,189,248,.26));
   border-color:#34d399; color:#fff;
 }
+.daw-btn-exp{
+  background:rgba(139,92,246,.14); border-color:rgba(167,139,250,.45); color:#ddd6fe; font-weight:700;
+}
+.daw-btn-exp:hover{background:rgba(139,92,246,.28); border-color:#c084fc; color:#fff}
+.daw-exp-cards{display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:7px}
+@media (max-width:560px){ .daw-exp-cards{grid-template-columns:1fr} }
+.daw-exp-card{
+  display:flex; flex-direction:column; gap:4px; text-align:left; min-width:0; overflow:hidden;
+  padding:10px; border-radius:10px; background:#0d1323; border:1px solid #25324f;
+  color:#cbd5e1; cursor:pointer; transition:all .14s; white-space:normal;
+}
+.daw-exp-card:hover{background:#151e34; border-color:#64748b; color:#fff}
+.daw-exp-card[aria-pressed="true"]{
+  background:linear-gradient(145deg, rgba(56,189,248,.18), rgba(168,85,247,.16));
+  border-color:#38bdf8; color:#fff; box-shadow:0 0 0 1px rgba(56,189,248,.25);
+}
+.daw-exp-card b{font:800 13px/1.15 inherit; color:#f8fafc; white-space:normal}
+.daw-exp-card span{font:600 10.5px/1.3 inherit; color:#94a3b8; white-space:normal; word-break:break-word}
+.daw-exp-bar{width:100%; height:8px; border-radius:99px; background:#090d18; overflow:hidden; border:1px solid #202b44}
+.daw-exp-bar-fill{width:0%; height:100%; background:linear-gradient(90deg,#38bdf8,#a855f7); transition:width .15s}
 
 .daw-seg{
   display:inline-flex; padding:2px; border-radius:8px;
@@ -779,6 +800,7 @@ export async function createMusicEffect(gl, opts = {}) {
         <input type="text" class="daw-title-in" id="dawTitleInput" value="Midnight Recall" maxlength="48" placeholder="Untitled Song" aria-label="Song title">
       </label>
       <button type="button" class="daw-btn-sec daw-btn-new" id="dawNewTop" data-music-new="true" title="Start a new blank song">+ New</button>
+      <button type="button" class="daw-btn-sec daw-btn-exp" id="dawExportTop" data-music-export="true" title="Download song as MP3, MP4 video, or WAV">⬇ Export</button>
       <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, Reset, Save/Load & More">Tools ▾</button>
       <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
@@ -801,6 +823,7 @@ export async function createMusicEffect(gl, opts = {}) {
       <button type="button" class="daw-menu-item" id="dawRedo" disabled><span>↷ Redo</span><span class="daw-menu-kbd">⇧⌘Z</span></button>
       <div class="daw-menu-sep"></div>
       <button type="button" class="daw-menu-item" id="dawNew" data-music-new="true"><span>+ New Blank Song</span><span class="daw-menu-kbd">8B</span></button>
+      <button type="button" class="daw-menu-item" id="dawExportMenu"><span>⬇ Export MP3 / MP4 / WAV</span><span class="daw-menu-kbd">DL</span></button>
       <button type="button" class="daw-menu-item" id="dawReset" data-music-reset="true"><span>↺ Reset Active Preset</span><span class="daw-menu-kbd"></span></button>
       <button type="button" class="daw-menu-item" id="dawSaveBtn" data-music-save="true"><span>Save / Load Project (JSON)</span><span class="daw-menu-kbd"></span></button>
       <div class="daw-menu-sep"></div>
@@ -893,6 +916,48 @@ export async function createMusicEffect(gl, opts = {}) {
       </div>
     </div>
 
+    <div class="daw-modal-backdrop" id="dawExportModal" hidden>
+      <div class="daw-modal" role="dialog" aria-modal="true" aria-label="Export MP3, MP4 Video or WAV">
+        <h3>
+          <span id="dawExpModalTitle">⬇ Export Song (MP3 / MP4 / WAV)</span>
+          <button type="button" class="daw-btn-sec" id="dawExpClose">✕</button>
+        </h3>
+        <p id="dawExpSub" style="margin:0;font-size:11.5px;line-height:1.4;color:#94a3b8"></p>
+        <div class="daw-exp-cards" id="dawExpFmtCards">
+          <button type="button" class="daw-exp-card" data-exp-fmt="mp3" aria-pressed="true">
+            <b>MP3 Audio</b>
+            <span>192 kbps Stereo · universal audio file</span>
+          </button>
+          <button type="button" class="daw-exp-card" data-exp-fmt="mp4" aria-pressed="false">
+            <b id="dawExpVidTitle">MP4 Video</b>
+            <span id="dawExpVidSub">1280×720 HD visualizer + stereo audio</span>
+          </button>
+          <button type="button" class="daw-exp-card" data-exp-fmt="wav" aria-pressed="false">
+            <b>WAV Lossless</b>
+            <span>16-bit uncompressed studio PCM</span>
+          </button>
+        </div>
+        <div class="daw-new-inline" style="justify-content:space-between">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span id="dawExpLoopsLbl" style="font:700 11px/1 inherit;color:#94a3b8;text-transform:uppercase">Duration</span>
+            <div class="daw-seg" id="dawExpLoopsSeg" role="group" aria-label="Loop count">
+              <button type="button" data-exp-loops="1" aria-pressed="true">1× Full Song</button>
+              <button type="button" data-exp-loops="2" aria-pressed="false">2× Loops</button>
+            </div>
+          </div>
+          <span id="dawExpEst" style="font:700 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:#7dd3fc">38.4s</span>
+        </div>
+        <div id="dawExpProgWrap" hidden style="display:flex;flex-direction:column;gap:5px">
+          <div class="daw-exp-bar"><div class="daw-exp-bar-fill" id="dawExpBarFill"></div></div>
+          <div id="dawExpStatus" style="font:600 11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cbd5e1"></div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:7px;border-top:1px solid #222b40;padding-top:10px">
+          <button type="button" class="daw-btn-sec" id="dawExpCancel">Close</button>
+          <button type="button" class="daw-btn-play" id="dawExpStart">⬇ Record &amp; Download</button>
+        </div>
+      </div>
+    </div>
+
     <div class="daw-modal-backdrop" id="dawAiModal" hidden>
       <div class="daw-modal" role="dialog" aria-modal="true" aria-label="AI Agent Co-Producer Guide">
         <h3>
@@ -939,6 +1004,17 @@ export async function createMusicEffect(gl, opts = {}) {
   const $stop = root.querySelector("#dawStop");
   const $titleInput = root.querySelector("#dawTitleInput");
   const $newTopBtn = root.querySelector("#dawNewTop");
+  const $exportTopBtn = root.querySelector("#dawExportTop");
+  const $exportMenuBtn = root.querySelector("#dawExportMenu");
+  const $exportModal = root.querySelector("#dawExportModal");
+  const $expFmtCards = [...root.querySelectorAll("[data-exp-fmt]")];
+  const $expLoopsBtns = [...root.querySelectorAll("[data-exp-loops]")];
+  const $expEst = root.querySelector("#dawExpEst");
+  const $expProgWrap = root.querySelector("#dawExpProgWrap");
+  const $expBarFill = root.querySelector("#dawExpBarFill");
+  const $expStatus = root.querySelector("#dawExpStatus");
+  const $expStart = root.querySelector("#dawExpStart");
+  const $expCancel = root.querySelector("#dawExpCancel");
   const $newModal = root.querySelector("#dawNewModal");
   const $newTitle = root.querySelector("#dawNewTitle");
   const $newBpm = root.querySelector("#dawNewBpm");
@@ -1050,6 +1126,9 @@ export async function createMusicEffect(gl, opts = {}) {
   let instPickerCat = "all";
   let instPickerQuery = "";
   let newSongBars = 8;
+  let exportFormat = "mp3";
+  let exportLoops = 1;
+  let activeExportJob = null;
 
   function formatInstDisplay(trackId, instId) {
     if (trackId === "drums") {
@@ -2219,6 +2298,8 @@ export async function createMusicEffect(gl, opts = {}) {
     $titleInput.placeholder = pl ? "Bez tytułu" : "Untitled Song";
     $newTopBtn.textContent = pl ? "+ Nowa" : "+ New";
     $newTopBtn.title = pl ? "Utwórz nową pustą piosenkę i nadaj tytuł" : "Start a new blank song with a custom title";
+    $exportTopBtn.textContent = pl ? "⬇ Pobierz" : "⬇ Export";
+    $exportTopBtn.title = pl ? "Pobierz utwór jako MP3, wideo MP4 albo WAV" : "Download song as MP3, MP4 video, or WAV";
 
     const trByBar = new Map();
     for (const tr of snap.transitions || []) {
@@ -2507,6 +2588,102 @@ export async function createMusicEffect(gl, opts = {}) {
     $instSearch.focus();
   });
 
+  // Client-side MP3 / MP4 / WAV Studio Export modal
+  function updateExportModalSummary() {
+    const pl = getLang() === "pl";
+    const snap = engine.getSnapshot();
+    const totalSec = (((snap.bars * 4 * 60) / snap.bpm) * exportLoops + 1.6);
+    const vidSpec = pickVideoMimeType();
+    root.querySelector("#dawExpModalTitle").textContent = pl ? "⬇ Pobierz utwór (MP3 / MP4 / WAV)" : "⬇ Export Song (MP3 / MP4 / WAV)";
+    root.querySelector("#dawExpSub").textContent = pl
+      ? `Utwór „${snap.songTitle}” (${snap.bars} taktów · ${snap.bpm} BPM). Nagrywanie odbywa się w czasie rzeczywistym bezpośrednio w przeglądarce (100% lokalnie).`
+      : `Song “${snap.songTitle}” (${snap.bars} bars · ${snap.bpm} BPM). Captured cleanly in real time straight from the Web Audio master bus (100% local).`;
+    root.querySelector("#dawExpVidTitle").textContent = vidSpec ? `${vidSpec.ext.toUpperCase()} Video` : "MP4 Video";
+    root.querySelector("#dawExpVidSub").textContent = vidSpec
+      ? `1280×720 HD visualizer · ${vidSpec.label}`
+      : (pl ? "Brak wsparcia MediaRecorder w tej przeglądarce" : "Video capture unavailable in this browser");
+    root.querySelector("#dawExpLoopsLbl").textContent = pl ? "Długość" : "Duration";
+    $expEst.textContent = `~${totalSec.toFixed(1)}s`;
+    $expFmtCards.forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.expFmt === exportFormat)));
+    $expLoopsBtns.forEach((b) => b.setAttribute("aria-pressed", String(parseInt(b.dataset.expLoops, 10) === exportLoops)));
+    if (!activeExportJob) {
+      $expStart.disabled = false;
+      $expStart.textContent = pl ? `⬇ Nagraj i pobierz .${exportFormat}` : `⬇ Record & Download .${exportFormat}`;
+      $expCancel.textContent = pl ? "Zamknij" : "Close";
+    }
+  }
+  function openExportModal() {
+    if (!activeExportJob) {
+      $expProgWrap.hidden = true;
+      $expBarFill.style.width = "0%";
+      $expStatus.textContent = "";
+    }
+    updateExportModalSummary();
+    $exportModal.hidden = false;
+  }
+  function closeExportModal() {
+    if (activeExportJob) {
+      activeExportJob.cancel();
+      activeExportJob = null;
+    }
+    $exportModal.hidden = true;
+  }
+  $exportTopBtn.addEventListener("click", openExportModal);
+  $exportMenuBtn.addEventListener("click", openExportModal);
+  root.querySelector("#dawExpClose").addEventListener("click", closeExportModal);
+  $expCancel.addEventListener("click", closeExportModal);
+  $exportModal.addEventListener("click", (ev) => { if (ev.target === $exportModal && !activeExportJob) closeExportModal(); });
+  $expFmtCards.forEach((c) => {
+    c.addEventListener("click", () => {
+      if (activeExportJob) return;
+      exportFormat = c.dataset.expFmt;
+      updateExportModalSummary();
+    });
+  });
+  $expLoopsBtns.forEach((b) => {
+    b.addEventListener("click", () => {
+      if (activeExportJob) return;
+      exportLoops = parseInt(b.dataset.expLoops, 10) || 1;
+      updateExportModalSummary();
+    });
+  });
+  $expStart.addEventListener("click", async () => {
+    if (activeExportJob) return;
+    const pl = getLang() === "pl";
+    hostAudio?.setLessonMode?.(true);
+    const labelMap = new Map([
+      ...INSTRUMENTS.map((i) => [i.id, i.label]),
+      ...DRUM_KITS.map((k) => [k.id, k.label]),
+    ]);
+    $expProgWrap.hidden = false;
+    $expBarFill.style.width = "2%";
+    $expStart.disabled = true;
+    $expStart.textContent = pl ? "Nagrywanie…" : "Recording…";
+    $expCancel.textContent = pl ? "Przerwij" : "Cancel";
+    const job = startStudioExport(engine, {
+      format: exportFormat,
+      loops: exportLoops,
+      instLabels: labelMap,
+      onProgress: ({ pct, label }) => {
+        $expBarFill.style.width = `${pct}%`;
+        $expStatus.textContent = label;
+      },
+    });
+    activeExportJob = job;
+    try {
+      await job.promise;
+    } catch (err) {
+      if (String(err?.message || "").includes("cancelled")) {
+        $expStatus.textContent = pl ? "Eksport przerwany." : "Export cancelled.";
+      } else {
+        $expStatus.textContent = `Error: ${err?.message || err}`;
+      }
+    } finally {
+      activeExportJob = null;
+      updateExportModalSummary();
+    }
+  });
+
   $saveBtn.addEventListener("click", () => {
     $slotName.value = engine.state.songTitle || "";
     renderSaveModal();
@@ -2697,11 +2874,12 @@ export async function createMusicEffect(gl, opts = {}) {
       if (ev.key === "Escape") {
         if (!$instModal.hidden) { closeInstBrowser(); return true; }
         if (!$newModal.hidden) { $newModal.hidden = true; return true; }
+        if (!$exportModal.hidden) { closeExportModal(); return true; }
         if (!$saveModal.hidden) { $saveModal.hidden = true; return true; }
         if (!$aiModal.hidden) { $aiModal.hidden = true; return true; }
         if (!$menuPop.hidden) { closeToolsMenu(); return true; }
       }
-      if (ev.target?.closest?.("input, textarea, select") || !$instModal.hidden || !$newModal.hidden || !$saveModal.hidden || !$aiModal.hidden) {
+      if (ev.target?.closest?.("input, textarea, select") || !$instModal.hidden || !$newModal.hidden || !$exportModal.hidden || !$saveModal.hidden || !$aiModal.hidden) {
         return false;
       }
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") {
