@@ -62,9 +62,9 @@ function createClothGrid({ cols, rows, pinFn, initFn, colorFn, clothWeightFn, te
   }
 
   function addLink(a, b, stiff) {
-    const dx = (restLocal[a * 3] - restLocal[b * 3]) * 1.14;
-    const dy = (restLocal[a * 3 + 1] - restLocal[b * 3 + 1]) * 1.14;
-    const dz = (restLocal[a * 3 + 2] - restLocal[b * 3 + 2]) * 1.14;
+    const dx = (restLocal[a * 3] - restLocal[b * 3]) * 1.06;
+    const dy = (restLocal[a * 3 + 1] - restLocal[b * 3 + 1]) * 1.18;
+    const dz = (restLocal[a * 3 + 2] - restLocal[b * 3 + 2]) * 1.06;
     const d = Math.hypot(dx, dy, dz);
     if (d < 1e-5) return;
     cA.push(a);
@@ -117,20 +117,20 @@ function createClothGrid({ cols, rows, pinFn, initFn, colorFn, clothWeightFn, te
 }
 
 export function createSorcererClothSim(gl) {
-  // 1. Colossal Flowing Outer Cape / Shroud (20 x 15 = 300 particles)
+  // 1. Heavy Vertical Monastic Outer Cloak (20 x 15 = 300 particles) — drapes straight down behind shoulders, NO parachute sail!
   const cape = createClothGrid({
     cols: 20,
     rows: 15,
     pinFn: (r) => r === 0,
     initFn: (u, v, r, c) => {
       const su = u * 2.0 - 1.0; // -1..+1
-      const halfAng = (66 + v * 46) * Math.PI / 180;
+      const halfAng = (58 + v * 20) * Math.PI / 180;
       const ang = Math.PI + su * halfAng;
-      const rx = 0.44 + v * 0.62;
-      const rz = 0.27 + v * 0.44;
-      const y = 1.44 - v * 1.42 + (r === 14 ? 0.045 * Math.sin(su * 17.0) * Math.cos(su * 7.0) : 0.0);
-      const zSweep = -0.09 - Math.pow(v, 1.3) * 0.36;
-      const fold = 1.0 + 0.08 * v * Math.sin(su * 12.0);
+      const rx = 0.34 + v * 0.14;
+      const rz = 0.21 + v * 0.10;
+      const y = 1.44 - v * 1.41 + (r === 14 ? 0.025 * Math.sin(su * 15.0) * Math.cos(su * 7.0) : 0.0);
+      const zSweep = -0.05 - Math.pow(v, 1.35) * 0.08;
+      const fold = 1.0 + 0.05 * v * Math.sin(su * 12.0);
       return [Math.sin(ang) * rx * fold, y, zSweep + Math.cos(ang) * rz * fold];
     },
     colorFn: (u, v) => {
@@ -140,35 +140,27 @@ export function createSorcererClothSim(gl) {
     clothWeightFn: (u, v) => Math.pow(v, 1.25),
   });
 
-  // 2 & 3. Left & Right Hanging Monastic Bell-Sleeve Cloth Drapes (pinned right along the lower rim of the massive monk sleeves!)
+  // 2 & 3. Left & Right Hanging Monastic Wool Sleeve Drapes (pinned cleanly along the lower edge of the 3D Bezier sleeves!)
   function makeSleevePanel(side) {
     const isLeft = side < 0;
-    const wx = side * (isLeft ? 0.25 : 0.30);
-    const wy = isLeft ? -0.05 : -0.14;
-    const wz = isLeft ? 0.36 : 0.34;
+    const ex = side * 0.14, ey = -0.34, ez = 0.06;
+    const wx = side * (isLeft ? 0.21 : 0.24);
+    const wy = isLeft ? -0.14 : -0.20;
+    const wz = isLeft ? 0.32 : 0.30;
     return createClothGrid({
       cols: 12,
       rows: 10,
       pinFn: (r) => r === 0,
       initFn: (u, v) => {
-        const t = 0.38 + u * 0.60;
-        let sx, sy, sz;
-        if (t < 0.48) {
-          const k = t / 0.48;
-          sx = side * (k * 0.16);
-          sy = -0.32 * k;
-          sz = 0.07 * Math.pow(k, 1.2);
-        } else {
-          const k = (t - 0.48) / 0.52;
-          sx = side * 0.16 * (1 - k) + wx * k;
-          sy = -0.32 * (1 - k) + wy * k;
-          sz = 0.07 * (1 - k) + wz * k;
-        }
-        // Attach right along the bottom edge of the wide monk bell-sleeve so flowing cloth continues seamlessly downward!
-        const sleeveBot = 0.20 + Math.sin(t * Math.PI * 0.85) * 0.22 + Math.pow(t, 1.3) * 0.12;
-        const drop = (0.14 + Math.pow(u, 1.1) * 0.24) * v;
-        const flare = (0.02 + 0.06 * v) * Math.sin(u * Math.PI);
-        return [sx + side * flare, sy - sleeveBot * 0.72 - drop, sz - flare * 0.4];
+        const t = 0.35 + u * 0.62;
+        const mt = 1.0 - t;
+        const sx = 2 * mt * t * ex + t * t * wx;
+        const sy = 2 * mt * t * ey + t * t * wy;
+        const sz = 2 * mt * t * ez + t * t * wz;
+        // Attach seamlessly along lower rim of the 3D wool sleeve and drape softly downward by gravity
+        const sleeveBot = 0.13 + Math.sin(t * Math.PI * 0.85) * 0.13 + Math.pow(t, 1.3) * 0.07;
+        const drop = (0.11 + Math.pow(u, 1.1) * 0.15) * v;
+        return [sx, sy - sleeveBot * 0.88 - drop, sz];
       },
       colorFn: (u, v) => {
         const f = 0.50 + 0.50 * (1.0 - v * 0.35);
@@ -180,20 +172,19 @@ export function createSorcererClothSim(gl) {
   const sleeveL = makeSleevePanel(-1);
   const sleeveR = makeSleevePanel(1);
 
-  // 4. Twin Front Split Robe Over-Skirt Panels (2 x 8 x 10 = 160 particles)
+  // 4. Twin Front Split Columnar Over-Robe Panels (2 x 8 x 10 = 160 particles) — hug the tall slender habit!
   function makeApronPanel(side) {
     return createClothGrid({
       cols: 8,
       rows: 10,
       pinFn: (r) => r === 0,
       initFn: (u, v) => {
-        // Pinned along front-side waist belt (y=0.91), draping over legs to dais floor (y=0.04)
-        const angDeg = side * (10 + u * 68);
+        const angDeg = side * (12 + u * 54);
         const ang = angDeg * Math.PI / 180;
-        const rx = 0.32 + v * 0.38;
-        const rz = 0.25 + v * 0.26;
-        const y = 0.91 - v * 0.87;
-        return [Math.sin(ang) * rx, y, -0.01 + Math.cos(ang) * rz];
+        const rx = 0.295 + v * 0.125;
+        const rz = 0.230 + v * 0.075;
+        const y = 0.89 - v * 0.86;
+        return [Math.sin(ang) * rx, y, -0.012 + Math.cos(ang) * rz];
       },
       colorFn: (u, v) => {
         const f = 0.55 + 0.45 * (1.0 - v * 0.4);
@@ -296,16 +287,16 @@ export function createSorcererClothSim(gl) {
       g.initialized = true;
     }
 
-    // Clamp integration step for unconditional Verlet stability
-    const h = Math.min(dt, 0.028);
+    // Clamp integration step for unconditional Verlet stability — heavy dark wool drapes straight down by gravity!
+    const h = Math.min(dt, 0.026);
     const dt2 = h * h;
-    const damping = 0.968;
-    const gravity = -9.4;
+    const damping = 0.942;
+    const gravity = -14.8;
 
-    // Turbulent storm wind gusting from front-left chasm -> sweeping cape dramatically backward-right!
-    const gust = 0.65 + 0.35 * Math.sin(timeSec * 1.15) + 0.25 * Math.sin(timeSec * 2.85 + 1.1);
-    const baseWindZ = (-3.6 - windStrength * 5.8 - blastStrength * 11.5) * gust;
-    const baseWindX = (1.2 + Math.sin(timeSec * 0.72) * 2.4) * (0.6 + windStrength * 0.8);
+    // Subtle brooding subterranean cathedral draft (heavy wool hangs vertically — billows gently only on vocal/lightning blasts!)
+    const gust = 0.55 + 0.30 * Math.sin(timeSec * 0.95) + 0.15 * Math.sin(timeSec * 2.15 + 1.1);
+    const baseWindZ = (-0.52 - windStrength * 1.05 - blastStrength * 3.6) * gust;
+    const baseWindX = (0.22 + Math.sin(timeSec * 0.65) * 0.62) * (0.4 + windStrength * 0.55);
 
     // 1. Update pinned vertices from LIVE animated sorcerer bone matrices + Verlet integration for free particles
     for (let i = 0; i < n; i++) {
@@ -327,25 +318,25 @@ export function createSorcererClothSim(gl) {
       const vz = (pz - prev[i3 + 2]) * damping;
       prev[i3] = px; prev[i3 + 1] = py; prev[i3 + 2] = pz;
 
-      // Local spatially-varying curl turbulence so folds ripple organically instead of moving as a stiff board!
-      const turb1 = Math.sin(py * 2.7 - timeSec * 4.4 + px * 2.1);
-      const turb2 = Math.cos(px * 4.3 + timeSec * 3.6 - pz * 2.9);
-      const ax = baseWindX + turb1 * (2.6 + windStrength * 3.4);
-      const ay = gravity + (0.65 + turb2 * 0.85) * (windStrength + blastStrength * 1.4);
-      const az = baseWindZ + turb2 * (2.2 + windStrength * 3.2);
+      // Subtle slow organic wool ripple (never inflates cloth into a sail!)
+      const turb1 = Math.sin(py * 2.4 - timeSec * 3.1 + px * 2.0);
+      const turb2 = Math.cos(px * 3.8 + timeSec * 2.6 - pz * 2.4);
+      const ax = baseWindX + turb1 * (0.58 + windStrength * 0.72);
+      const ay = gravity + turb2 * 0.28 * blastStrength;
+      const az = baseWindZ + turb2 * (0.52 + windStrength * 0.70);
 
       pos[i3]     = px + vx + ax * dt2;
       pos[i3 + 1] = py + vy + ay * dt2;
       pos[i3 + 2] = pz + vz + az * dt2;
     }
 
-    // 2. Iterative Constraint Relaxation + Body/Throne/Floor Collision (4 iterations = crisp heavy cloth!)
+    // 2. Iterative Constraint Relaxation + Slim Columnar Body/Throne/Floor Collision
     const bx = bodyOrigin[0], by = bodyOrigin[1], bz = bodyOrigin[2];
-    const floorY = 1.18;
+    const floorY = 1.17;
     const isCape = (g === cape);
     const isApron = (g === apronL || g === apronR);
 
-    for (let iter = 0; iter < 4; iter++) {
+    for (let iter = 0; iter < 5; iter++) {
       for (let c = 0; c < cLen; c++) {
         const a = cA[c], b = cB[c];
         const wA = invMass[a], wB = invMass[b];
@@ -369,24 +360,22 @@ export function createSorcererClothSim(gl) {
         }
       }
 
-      // Physical collision against sorcerer's tapered torso capsule, obsidian throne & dais floor
+      // Physical collision against sorcerer's slim columnar habit, obsidian throne & dais floor
       for (let i = 0; i < n; i++) {
         if (invMass[i] === 0) continue;
         const i3 = i * 3;
         let x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2];
 
-        // Dais stone floor collision (trailing cloak & robe hem sweep naturally across the stone!)
         if (y < floorY) {
           y = floorY;
-          // Gentle floor friction
-          prev[i3]     = prev[i3]     * 0.85 + x * 0.15;
-          prev[i3 + 2] = prev[i3 + 2] * 0.85 + z * 0.15;
+          prev[i3]     = prev[i3]     * 0.80 + x * 0.20;
+          prev[i3 + 2] = prev[i3 + 2] * 0.80 + z * 0.20;
         }
 
-        // Tapered sorcerer torso/skirt cylinder collision (prevents cape & front apron from clipping body!)
+        // Slim columnar habit cylinder collision (matches rx=0.43 hem -> 0.295 waist so cloth hugs cleanly!)
         if (isCape || isApron) {
-          const relY = Math.max(0, Math.min(1.6, y - by));
-          const cylR = relY < 0.85 ? (0.62 - relY * 0.24) : 0.42;
+          const relY = Math.max(0, Math.min(1.8, y - by));
+          const cylR = relY < 1.05 ? (0.43 - relY * 0.11) : 0.31;
           const dx = x - bx;
           const dz = z - bz;
           const d2 = dx * dx + dz * dz;

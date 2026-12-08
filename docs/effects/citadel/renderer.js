@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=7";
-import { createSorcererClothSim } from "./cloth-sim.js?v=6";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=8";
+import { createSorcererClothSim } from "./cloth-sim.js?v=8";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -1350,18 +1350,18 @@ export function createCitadelRenderer(canvas) {
     headEmphSmooth += (targetEmph - headEmphSmooth) * Math.min(1, dt * 6.5);
 
     const breathY = Math.sin(timeSec * 1.45) * 0.012;
-    const bodyPitch = 0.03 - armRaiseSmooth * 0.07;
-    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, Math.sin(timeSec * 0.35) * 0.04, 0.0, 1.14, 1.14, 1.14);
+    const bodyPitch = 0.03 - armRaiseSmooth * 0.06;
+    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, Math.sin(timeSec * 0.35) * 0.04, 0.0, 1.06, 1.18, 1.06);
 
     // Dignified, stern ancient human head pose nestled naturally inside the dark monastic hood!
     const headPitch = -0.10 - headEmphSmooth * 0.08 + Math.sin(timeSec * 4.8) * 0.035 * headEmphSmooth;
     const headYaw = Math.sin(timeSec * 0.85) * 0.06 + Math.sin(timeSec * 2.9) * 0.07 * headEmphSmooth;
-    const headLocal = mat4TRS(0.0, 1.66, 0.005, headPitch, headYaw, Math.sin(timeSec * 2.0) * 0.025 * headEmphSmooth, 1, 1, 1);
+    const headLocal = mat4TRS(0.0, 1.65, 0.005, headPitch, headYaw, Math.sin(timeSec * 2.0) * 0.025 * headEmphSmooth, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
 
-    // Heavy monastic arms attached seamlessly at shoulders: subtle expressive forward lift when invoking (ZERO scarecrow wings!)
-    const lArmLocal = mat4TRS(-0.26, 1.38, -0.02, -0.02 - armRaiseSmooth * 0.28,  0.04 + armRaiseSmooth * 0.08, -0.02 - armRaiseSmooth * 0.05, 1, 1, 1);
-    const rArmLocal = mat4TRS( 0.26, 1.38, -0.02, -0.01 - armRaiseSmooth * 0.32, -0.04 - armRaiseSmooth * 0.08,  0.02 + armRaiseSmooth * 0.06, 1, 1, 1);
+    // Heavy monastic arms attached seamlessly at slimmer shoulders (ZERO scarecrow wings or flat fins!)
+    const lArmLocal = mat4TRS(-0.22, 1.37, -0.01, -0.02 - armRaiseSmooth * 0.28,  0.04 + armRaiseSmooth * 0.08, -0.02 - armRaiseSmooth * 0.05, 1, 1, 1);
+    const rArmLocal = mat4TRS( 0.22, 1.37, -0.01, -0.01 - armRaiseSmooth * 0.32, -0.04 - armRaiseSmooth * 0.08,  0.02 + armRaiseSmooth * 0.06, 1, 1, 1);
     const armLWorldMat = mat4Mul(sorcBaseMat, lArmLocal);
     const armRWorldMat = mat4Mul(sorcBaseMat, rArmLocal);
     const idMat = mat4Identity();
