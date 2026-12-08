@@ -7,7 +7,7 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=6";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=7";
 import { createSorcererClothSim } from "./cloth-sim.js?v=6";
 
 function clamp(v, lo, hi) {
@@ -232,13 +232,15 @@ const SHADOW_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
 layout(location=6) in float aCloth;
+layout(location=7) in vec3 aMorph;
 uniform mat4 uLightViewProj;
 uniform mat4 uModel;
 uniform float uTime;
 uniform float uClothEnergy;
 uniform float uUseGpuWave;
+uniform float uMorphWeight;
 void main() {
-  vec3 pos = aPos;
+  vec3 pos = aPos + aMorph * uMorphWeight;
   if (uUseGpuWave > 0.5 && aCloth > 0.005) {
     float w = aCloth;
     float ph1 = pos.y * 5.2 - uTime * 4.2 + pos.x * 3.4;
@@ -260,6 +262,7 @@ layout(location=1) in vec3 aNorm;
 layout(location=2) in vec3 aCol;
 layout(location=3) in float aMat;
 layout(location=6) in float aCloth;
+layout(location=7) in vec3 aMorph;
 // Instanced cultist attributes (uInstanced > 0.5):
 layout(location=4) in vec4 aInst0; // (worldX, worldY, worldZ, scaleY)
 layout(location=5) in vec4 aInst1; // (yawRad, phase, tierNorm, activeFrac)
@@ -277,6 +280,7 @@ uniform float uWaveStrength;
 uniform float uCrowdRatio;
 uniform float uClothEnergy;
 uniform float uUseGpuWave;
+uniform float uMorphWeight;
 
 out vec3 vWorldPos;
 out vec3 vNorm;
@@ -287,7 +291,7 @@ out float vClothW;
 out vec4 vShadowPos;
 
 void main() {
-  vec3 pos = aPos;
+  vec3 pos = aPos + aMorph * uMorphWeight;
   vec3 norm = aNorm;
   vWaveGlow = 0.0;
   vClothW = aCloth;
@@ -768,12 +772,25 @@ function uploadMesh(gl, mesh) {
   gl.enableVertexAttribArray(6);
   gl.vertexAttribPointer(6, 1, gl.UNSIGNED_BYTE, true, 0, 0);
 
+  const bufs = [posBuf, normBuf, colBuf, matBuf, clothBuf];
+  if (mesh.morphs) {
+    const morphBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, morphBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.morphs, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(7);
+    gl.vertexAttribPointer(7, 3, gl.FLOAT, false, 0, 0);
+    bufs.push(morphBuf);
+  } else {
+    gl.disableVertexAttribArray(7);
+  }
+
   const idxBuf = gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+  bufs.push(idxBuf);
 
   gl.bindVertexArray(null);
-  return { vao, ic: mesh.ic, bufs: [posBuf, normBuf, colBuf, matBuf, clothBuf, idxBuf] };
+  return { vao, ic: mesh.ic, bufs };
 }
 
 // Distribute 6,000 hooded cultist instances densely across the 5 sweeping cathedral amphitheater tiers!
@@ -1107,7 +1124,6 @@ export function createCitadelRenderer(canvas) {
       throne: uploadMesh(gl, meshes.throne_spire),
       sorcBody: uploadMesh(gl, meshes.sorcerer_body),
       sorcHead: uploadMesh(gl, meshes.sorcerer_head),
-      sorcJaw: uploadMesh(gl, meshes.sorcerer_jaw),
       sorcArmL: uploadMesh(gl, meshes.sorcerer_arm_l),
       sorcArmR: uploadMesh(gl, meshes.sorcerer_arm_r),
       stadium: uploadMesh(gl, meshes.stadium_arena),
@@ -1314,7 +1330,7 @@ export function createCitadelRenderer(canvas) {
         : 0.08 + 0.06 * Math.sin(timeSec * 1.05);
     armRaiseSmooth += (targetArmRaise - armRaiseSmooth) * Math.min(1, dt * 4.2);
 
-    // LIVE VOICE-DRIVEN FACIAL ANIMATION (lip-sync hinged lower jaw + expressive ancient head declamation!)
+    // LIVE VOICE-DRIVEN BLENDSHAPE FACIAL ANIMATION (seamless CC0 human head morph target + expressive declamation!)
     let peakSyllable = tel.sorcLevel || 0;
     if (tel.sorcWave && tel.sorcWave.length) {
       let pk = 0;
@@ -1322,14 +1338,14 @@ export function createCitadelRenderer(canvas) {
         const a = Math.abs(tel.sorcWave[i]);
         if (a > pk) pk = a;
       }
-      peakSyllable = Math.max(peakSyllable, clamp(pk * 3.4, 0, 1));
+      peakSyllable = Math.max(peakSyllable, clamp(pk * 3.6, 0, 1));
     }
     const isSpeaking = (tel.phase === "call" || tel.phase === "recording");
-    // Fast attack, organic decay jaw tracking for crisp syllable-accurate speech animation!
+    // 0..1 morph weight driving the anatomical lower-jaw blendshape smoothly on the real CC0 human head!
     const targetJaw = isSpeaking
-      ? clamp(0.05 + peakSyllable * 0.30 + Math.sin(timeSec * 19.0) * 0.03 * peakSyllable, 0.02, 0.34)
-      : 0.015;
-    jawOpenSmooth += (targetJaw - jawOpenSmooth) * Math.min(1, dt * (targetJaw > jawOpenSmooth ? 24.0 : 12.0));
+      ? clamp(0.10 + peakSyllable * 0.90 + Math.sin(timeSec * 17.0) * 0.12 * peakSyllable, 0.04, 1.0)
+      : 0.0;
+    jawOpenSmooth += (targetJaw - jawOpenSmooth) * Math.min(1, dt * (targetJaw > jawOpenSmooth ? 22.0 : 11.0));
     const targetEmph = isSpeaking ? (0.35 + sorcSmooth * 0.65) : 0.0;
     headEmphSmooth += (targetEmph - headEmphSmooth) * Math.min(1, dt * 6.5);
 
@@ -1337,15 +1353,11 @@ export function createCitadelRenderer(canvas) {
     const bodyPitch = 0.03 - armRaiseSmooth * 0.07;
     const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, Math.sin(timeSec * 0.35) * 0.04, 0.0, 1.14, 1.14, 1.14);
 
-    // Articulated head tilted proudly UP (~18 deg) under the pointed Gothic hood so eyes stay pitch-black while jaw & nose declaim!
-    const headPitch = -0.28 - headEmphSmooth * 0.09 + Math.sin(timeSec * 5.2) * 0.04 * headEmphSmooth;
-    const headYaw = Math.sin(timeSec * 0.9) * 0.06 + Math.sin(timeSec * 3.1) * 0.08 * headEmphSmooth;
-    const headLocal = mat4TRS(0.0, 1.66, 0.005, headPitch, headYaw, Math.sin(timeSec * 2.2) * 0.03 * headEmphSmooth, 1, 1, 1);
+    // Dignified, stern ancient human head pose nestled naturally inside the dark monastic hood!
+    const headPitch = -0.10 - headEmphSmooth * 0.08 + Math.sin(timeSec * 4.8) * 0.035 * headEmphSmooth;
+    const headYaw = Math.sin(timeSec * 0.85) * 0.06 + Math.sin(timeSec * 2.9) * 0.07 * headEmphSmooth;
+    const headLocal = mat4TRS(0.0, 1.66, 0.005, headPitch, headYaw, Math.sin(timeSec * 2.0) * 0.025 * headEmphSmooth, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
-
-    // Hinged lower jaw pivots open around +X at anatomical TMJ (0, 0.04, -0.015) in head local space!
-    const jawLocal = mat4TRS(0.0, 0.040, -0.015, jawOpenSmooth, 0.0, 0.0, 1, 1, 1);
-    const jawWorldMat = mat4Mul(headWorldMat, jawLocal);
 
     // Heavy monastic arms attached seamlessly at shoulders: subtle expressive forward lift when invoking (ZERO scarecrow wings!)
     const lArmLocal = mat4TRS(-0.26, 1.38, -0.02, -0.02 - armRaiseSmooth * 0.28,  0.04 + armRaiseSmooth * 0.08, -0.02 - armRaiseSmooth * 0.05, 1, 1, 1);
@@ -1376,33 +1388,34 @@ export function createCitadelRenderer(canvas) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
 
       gl.useProgram(shadowProg);
+      gl.vertexAttrib3f(7, 0, 0, 0);
       gl.uniformMatrix4fv(gl.getUniformLocation(shadowProg, "uLightViewProj"), false, lightViewProj);
       gl.uniform1f(gl.getUniformLocation(shadowProg, "uTime"), timeSec);
       gl.uniform1f(gl.getUniformLocation(shadowProg, "uClothEnergy"), clothEnergy);
       const sModelLoc = gl.getUniformLocation(shadowProg, "uModel");
       const sWaveLoc = gl.getUniformLocation(shadowProg, "uUseGpuWave");
+      const sMorphLoc = gl.getUniformLocation(shadowProg, "uMorphWeight");
 
       // Throne & obsidian spikes cast shadows across dais
       gl.uniform1f(sWaveLoc, 0.0);
+      gl.uniform1f(sMorphLoc, 0.0);
       gl.uniformMatrix4fv(sModelLoc, false, idMat);
       gl.bindVertexArray(gpuMeshes.throne.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.throne.ic, gl.UNSIGNED_SHORT, 0);
 
-      // Sorcerer habit + pointed hood + articulated head & jaw cast real shadows!
+      // Sorcerer habit + hooded cowl + morphed CC0 head cast real shadows!
       gl.uniform1f(sWaveLoc, 1.0);
       gl.uniformMatrix4fv(sModelLoc, false, sorcBaseMat);
       gl.bindVertexArray(gpuMeshes.sorcBody.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(sWaveLoc, 0.0);
+      gl.uniform1f(sMorphLoc, jawOpenSmooth);
       gl.uniformMatrix4fv(sModelLoc, false, headWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcHead.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHead.ic, gl.UNSIGNED_SHORT, 0);
 
-      gl.uniformMatrix4fv(sModelLoc, false, jawWorldMat);
-      gl.bindVertexArray(gpuMeshes.sorcJaw.vao);
-      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcJaw.ic, gl.UNSIGNED_SHORT, 0);
-
+      gl.uniform1f(sMorphLoc, 0.0);
       gl.uniformMatrix4fv(sModelLoc, false, armLWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);
@@ -1469,8 +1482,11 @@ export function createCitadelRenderer(canvas) {
       const uModelLoc = gl.getUniformLocation(sceneProg, "uModel");
       const uInstLoc = gl.getUniformLocation(sceneProg, "uInstanced");
       const uWaveLoc = gl.getUniformLocation(sceneProg, "uUseGpuWave");
+      const uMorphLoc = gl.getUniformLocation(sceneProg, "uMorphWeight");
+      gl.vertexAttrib3f(7, 0, 0, 0);
+      gl.uniform1f(uMorphLoc, 0.0);
 
-      // Colossal Enclosed 70m Stone Cathedral-Cavern Dome (double-sided so inner dome vault is 100% solid from every angle!) & Obsidian Spire
+      // Colossal Enclosed 50m Stone Cathedral-Cavern Dome (double-sided so inner dome vault is 100% solid from every angle!) & Obsidian Spire
       gl.disable(gl.CULL_FACE);
       gl.uniform1f(uInstLoc, 0.0);
       gl.uniform1f(uWaveLoc, 0.0);
@@ -1482,7 +1498,7 @@ export function createCitadelRenderer(canvas) {
       gl.bindVertexArray(gpuMeshes.throne.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.throne.ic, gl.UNSIGNED_SHORT, 0);
 
-      // Articulated Ancient Monastic Sorcerer (unified habit + pointed cowl + live speaking jaw/head + real shadows!)
+      // Articulated Ancient Monastic Sorcerer (unified habit + real CC0 human head with seamless voice blendshape lip-sync + real CC0 hands!)
       gl.disable(gl.CULL_FACE);
       gl.uniform1f(uWaveLoc, 1.0);
       gl.uniformMatrix4fv(uModelLoc, false, sorcBaseMat);
@@ -1490,14 +1506,12 @@ export function createCitadelRenderer(canvas) {
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(uWaveLoc, 0.0);
+      gl.uniform1f(uMorphLoc, jawOpenSmooth);
       gl.uniformMatrix4fv(uModelLoc, false, headWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcHead.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHead.ic, gl.UNSIGNED_SHORT, 0);
 
-      gl.uniformMatrix4fv(uModelLoc, false, jawWorldMat);
-      gl.bindVertexArray(gpuMeshes.sorcJaw.vao);
-      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcJaw.ic, gl.UNSIGNED_SHORT, 0);
-
+      gl.uniform1f(uMorphLoc, 0.0);
       gl.uniformMatrix4fv(uModelLoc, false, armLWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);

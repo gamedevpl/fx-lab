@@ -31,6 +31,7 @@ import bmesh
 from mathutils import Vector, Matrix, Euler, noise
 
 OUT_PATH = "/Users/gtanczyk/src/fx-lab/docs/effects/citadel/citadel-meshes.js"
+CC0_HUMAN_BLEND = "/Users/gtanczyk/src/fx-lab/tools/cc0-human-parts.blend"  # Official Blender Studio Human Base Meshes v1.0.0 (CC0 1.0 Public Domain)
 
 # Material IDs interpreted by the WebGL2 Citadel PBR + Procedural Micro-Detail Shader:
 # 0: fractured dark obsidian monolith (sharp cold-cyan specular rim + rock micro-normal)
@@ -58,6 +59,9 @@ class MeshBuilder:
         self.col_layer = self.bm.loops.layers.color.new("Col")
         self.mat_layer = self.bm.faces.layers.int.new("MatId")
         self.cloth_layer = self.bm.verts.layers.float.new("ClothW")
+        self.mx_layer = self.bm.verts.layers.float.new("MorphX")
+        self.my_layer = self.bm.verts.layers.float.new("MorphY")
+        self.mz_layer = self.bm.verts.layers.float.new("MorphZ")
 
     def _paint_faces(self, faces, color, mat_id, smooth=False, shade_fn=None, cloth_fn=None):
         c = (color[0], color[1], color[2], 1.0)
@@ -241,7 +245,7 @@ class MeshBuilder:
 
         self.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=color, mat_id=mat_id, smooth=False, shade_fn=shade)
 
-    def export_quantized(self, scale_inv=300.0):
+    def export_quantized(self, scale_inv=300.0, include_morph=False, morph_scale_inv=1800.0):
         self.bm.normal_update()
         bmesh.ops.triangulate(self.bm, faces=list(self.bm.faces))
         self.bm.normal_update()
@@ -269,7 +273,13 @@ class MeshBuilder:
                 cr = max(0, min(255, int(round(col[0] * 255.0))))
                 cg = max(0, min(255, int(round(col[1] * 255.0))))
                 cb = max(0, min(255, int(round(col[2] * 255.0))))
-                key = (px, py, pz, nx, ny, nz, cr, cg, cb, mat_id, cw)
+                if include_morph:
+                    mx = max(-127, min(127, int(round(v[self.mx_layer] * morph_scale_inv))))
+                    my = max(-127, min(127, int(round(v[self.my_layer] * morph_scale_inv))))
+                    mz = max(-127, min(127, int(round(v[self.mz_layer] * morph_scale_inv))))
+                else:
+                    mx = my = mz = 0
+                key = (px, py, pz, nx, ny, nz, cr, cg, cb, mat_id, cw, mx, my, mz)
                 idx = vert_map.get(key)
                 if idx is None:
                     idx = len(verts_out)
@@ -287,19 +297,24 @@ class MeshBuilder:
         col_buf = bytearray(vc * 3)
         mat_buf = bytearray(vc)
         cloth_buf = bytearray(vc)
-        for i, (px, py, pz, nx, ny, nz, cr, cg, cb, m, cw) in enumerate(verts_out):
+        morph_buf = bytearray(vc * 3) if include_morph else b""
+        for i, (px, py, pz, nx, ny, nz, cr, cg, cb, m, cw, mx, my, mz) in enumerate(verts_out):
             struct.pack_into("<hhh", pos_buf, i * 6, px, py, pz)
             struct.pack_into("<bbb", norm_buf, i * 3, nx, ny, nz)
             struct.pack_into("<BBB", col_buf, i * 3, cr, cg, cb)
             mat_buf[i] = m & 0xFF
             cloth_buf[i] = cw & 0xFF
+            if include_morph:
+                struct.pack_into("<bbb", morph_buf, i * 3, mx, my, mz)
 
         idx_buf = bytearray(ic * 2)
         for i, ix in enumerate(indices_out):
             struct.pack_into("<H", idx_buf, i * 2, ix)
 
-        header = struct.pack("<IIf", vc, ic, 1.0 / scale_inv)
-        raw = bytes(header) + bytes(pos_buf) + bytes(norm_buf) + bytes(col_buf) + bytes(mat_buf) + bytes(cloth_buf) + bytes(idx_buf)
+        flags = 1 if include_morph else 0
+        mscale = (1.0 / morph_scale_inv) if include_morph else 0.0
+        header = struct.pack("<IIfIf", vc, ic, 1.0 / scale_inv, flags, mscale)
+        raw = bytes(header) + bytes(pos_buf) + bytes(norm_buf) + bytes(col_buf) + bytes(mat_buf) + bytes(cloth_buf) + bytes(morph_buf) + bytes(idx_buf)
         self.bm.free()
         return raw, vc, ic // 3
 
@@ -479,11 +494,11 @@ def build_sorcerer_body():
             lap_rings.append(ring)
         mb.add_loft(lap_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=robe_shade)
 
-    # 3. RECESSED DEEP BLOOD-CRIMSON INNER MONASTIC SURPLICE (broody wine-red glimpsed between thick black lapels!)
+    # 3. RECESSED DEEP BLOOD-CRIMSON INNER MONASTIC SURPLICE + HIGH NECK COLLAR (wraps cleanly around neck — zero floating gap!)
     chest_rings = []
     for r in range(8):
         v = r / 7.0
-        y = 0.92 + v * 0.58
+        y = 0.92 + v * 0.62
         w = 0.075 + v * 0.085
         ring = []
         for c in range(9):
@@ -493,6 +508,19 @@ def build_sorcerer_body():
             ring.append((x, y, z))
         chest_rings.append(ring)
     mb.add_loft(chest_rings, close_u=False, cap_start=False, cap_end=False, color=crimson, mat_id=7, smooth=True)
+    # High dark monastic turtleneck collar wrapping the neck base (y=1.46..1.60) so zero bare shoulder skin shows!
+    collar_rings = []
+    for r in range(5):
+        v = r / 4.0
+        cy = 1.45 + v * 0.145
+        crx = 0.18 - v * 0.068
+        crz = 0.17 - v * 0.055
+        ring = []
+        for i in range(20):
+            a = (i / 20) * math.tau
+            ring.append((math.sin(a) * crx, cy, 0.005 + math.cos(a) * crz))
+        collar_rings.append(ring)
+    mb.add_loft(collar_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.06, 0.006, 0.009), mat_id=7, smooth=True)
 
     # 4. WIDE MONASTIC BELT + ICONIC VERTICAL RIBBED SILVER-STEEL CLASP (| | | [ ] | matching photo!)
     belt_rings = []
@@ -531,20 +559,20 @@ def build_sorcerer_body():
             edge_z = -0.20 + u0 * 0.12
         elif t < 0.68:
             u0 = (t - 0.28) / 0.40
-            crown_y = 1.92 + math.sin(u0 * math.pi) * 0.025
+            crown_y = 1.94 + math.sin(u0 * math.pi) * 0.025
             crown_z = -0.11 + u0 * 0.20
-            peak_add = 0.025 + math.sin(u0 * math.pi) * 0.012  # soft heavy draped monastic peak (NO skinny steeple!)
-            mid_x = 0.215 + math.sin(u0 * math.pi) * 0.015
-            flare_x = 0.38 + math.sin(u0 * math.pi * 0.6) * 0.04
+            peak_add = 0.025 + math.sin(u0 * math.pi) * 0.012
+            mid_x = 0.190 + math.sin(u0 * math.pi) * 0.012
+            flare_x = 0.36 + math.sin(u0 * math.pi * 0.6) * 0.04
             drop_y = 1.42 - u0 * 0.02
             edge_z = -0.08 + u0 * 0.22
         else:
             u0 = (t - 0.68) / 0.32
-            crown_y = 1.92 - (u0 ** 1.35) * 0.135
-            crown_z = 0.09 + u0 * 0.175
+            crown_y = 1.94 - (u0 ** 1.35) * 0.145
+            crown_z = 0.09 + u0 * 0.180
             peak_add = 0.028 * (1.0 - u0 * 0.30)
-            mid_x = 0.210 - u0 * 0.010
-            flare_x = 0.40 - u0 * 0.02
+            mid_x = 0.185 - u0 * 0.010
+            flare_x = 0.38 - u0 * 0.02
             drop_y = 1.40 + u0 * 0.02
             edge_z = 0.14 + u0 * 0.08
 
@@ -589,175 +617,205 @@ def build_sorcerer_body():
     return mb.export_quantized(scale_inv=4000.0)
 
 
+def load_cc0_objects(names):
+    """Append clean CC0 human anatomy objects from Blender Studio's Human Base Meshes v1.0.0 (cached in bpy.data)."""
+    loaded = {}
+    missing = [n for n in names if n not in bpy.data.objects]
+    if missing:
+        with bpy.data.libraries.load(CC0_HUMAN_BLEND, link=False) as (data_from, data_to):
+            data_to.objects = [n for n in missing if n in data_from.objects]
+    for n in names:
+        if n in bpy.data.objects:
+            loaded[n] = bpy.data.objects[n]
+    return loaded
+
+
 def build_sorcerer_head():
     """
-    SEPARATE ARTICULATED ANCIENT UPPER HEAD & NECK (origin at neck pivot (0,0,0), placed at (0, 1.66, 0.0)).
-    Sculpted lean gaunt upper skull, pitch-black shadowed eye sockets (zero cartoon dots!), sharp hooked
-    aquiline nose, hollow upper cheeks, upper lip & shadowed upper teeth ridge. Pairs with hinged sorcerer_jaw!
+    REAL ANATOMICAL HUMAN HEAD & SEAMLESS BLENDSHAPE LIP-SYNC MORPH TARGET!
+    Built from Blender Studio's official CC0 'GEO-head_animation_realistic' + real eyeballs.
+    Keeps 100% genuine human anatomy (real nose, lips, eyelids, cheekbones, jaw, ears, neck) with
+    only dignified subtle aging (ZERO reptilian/Quasimodo distortion!), plus a smooth vertex-morph
+    target computed directly from the mesh's anatomical lower-jaw face set (face_set 24) so the
+    real mouth opens & speaks seamlessly in sync with live audio!
     """
     mb = MeshBuilder("sorcerer_head")
-    skin_old = rgb(0.19, 0.26, 0.33)
+    skin_old = rgb(0.24, 0.30, 0.36)
 
-    # Shadowed weathered neck & throat tendons descending cleanly into the crimson collar
-    neck_rings = []
-    for r in range(6):
-        v = r / 5.0
-        ny = -0.22 + v * 0.26
-        nr = 0.090 - v * 0.020
-        ring = []
-        for i in range(18):
-            a = (i / 18) * math.tau
-            tendon = 1.0 + 0.07 * math.cos(a * 4.0) * (1.0 if math.cos(a) > 0 else 0.0)
-            ring.append((math.sin(a) * nr * tendon, ny, -0.010 + math.cos(a) * nr * 0.92 * tendon))
-        neck_rings.append(ring)
-    mb.add_loft(neck_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(skin_old[0] * 0.26, skin_old[1] * 0.26, skin_old[2] * 0.26), mat_id=3, smooth=True)
+    objs = load_cc0_objects([
+        "GEO-head_animation_realistic",
+        "GEO-head_animation_realistic.sclera.L",
+        "GEO-head_animation_realistic.sclera.R",
+    ])
+    head_obj = objs["GEO-head_animation_realistic"]
+    src_mesh = head_obj.data
 
-    # Upper skull, brow, eye hollows, sharp aquiline nose, high cheekbones & upper lip (lower jaw is separate hinged mesh!)
-    hc = Vector((0.0, 0.080, 0.012))
-    def sculpt_upper_head(co):
-        p = co - hc
-        # Compress bottom below upper lip (y < -0.068) neatly inward to form upper palate behind hinged lower jaw!
-        if p.y < -0.062:
-            u = min(1.0, (-0.062 - p.y) / 0.075)
-            p.x *= (1.0 - u * 0.38)
-            if p.z > 0.0:
-                p.z *= (1.0 - u * 0.42)
-        if p.y > 0.01 and abs(p.x) > 0.055:
-            p.x *= 0.88
+    # Extract per-polygon face set IDs (24 = lower jaw/lip/chin, 7 = inner mouth cavity, 5/6 = eye sockets, 36 = wide chest bust)
+    fs_attr = src_mesh.attributes.get(".sculpt_face_set")
+    poly_fs = [fs_attr.data[p.index].value for p in src_mesh.polygons] if fs_attr else [0] * len(src_mesh.polygons)
 
-        if p.z > -0.01:
-            # Heavy frowning supraorbital brow ridge casting pitch shadow into eye hollows
-            brow_y = 0.036 - 0.012 * math.exp(-(p.x / 0.024) ** 2)
-            d_brow = abs(p.y - brow_y) / 0.017
-            if d_brow < 1.8 and abs(p.x) < 0.088:
-                p.z += 0.038 * math.exp(-d_brow * d_brow * 1.9) * (1.0 - abs(p.x) / 0.10)
+    n_v = len(src_mesh.vertices)
+    vert_fs = [set() for _ in range(n_v)]
+    vert_adj = [set() for _ in range(n_v)]
+    for p in src_mesh.polygons:
+        sid = poly_fs[p.index]
+        vs = list(p.vertices)
+        for vi in vs:
+            vert_fs[vi].add(sid)
+        for k in range(len(vs)):
+            a, b = vs[k], vs[(k + 1) % len(vs)]
+            vert_adj[a].add(b)
+            vert_adj[b].add(a)
 
-            # Deep cavernous orbital eye sockets (completely dark in shadow!)
-            for ex in (-0.034, 0.034):
-                d_eye = math.hypot((p.x - ex) / 0.026, (p.y - 0.008) / 0.020)
-                if d_eye < 1.4:
-                    p.z -= 0.050 * math.exp(-d_eye * d_eye * 2.2)
+    # Clean continuous lower-jaw morph weights (ZERO stray center buck-tooth vertices!):
+    # Every vertex in face_set 24 (lower jaw/lip/chin) moves cleanly; inner mouth bag (face_set 7) transitions smoothly by height!
+    jaw_w = [0.0] * n_v
+    upper_pin = [False] * n_v
+    for vi, v in enumerate(src_mesh.vertices):
+        fss = vert_fs[vi]
+        co = v.co
+        if 24 in fss:
+            jaw_w[vi] = 1.0
+        elif 7 in fss:
+            jaw_w[vi] = max(0.0, min(1.0, (0.237 - co.y) / 0.014))
+        elif (33 in fss or 11 in fss) and co.y > 0.234:
+            upper_pin[vi] = True
 
-            # Razor-distinct hooked aquiline nose (bony bridge, sharp tip, wings & dark nostrils)
-            if abs(p.x) < 0.038 and -0.050 < p.y < 0.044:
-                ny_t = (p.y + 0.030) / 0.068
-                if -0.15 <= ny_t <= 1.1:
-                    bridge_w = 0.011 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.005
-                    nose_prof = math.exp(-(p.x / bridge_w) ** 2 * 2.0)
-                    arch = math.sin(max(0.0, min(1.0, ny_t)) * math.pi * 0.80) * 0.024 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.054
-                    tip_cut = 1.0 if p.y > -0.030 else math.exp(-((p.y + 0.030) / 0.008) ** 2)
-                    p.z += nose_prof * arch * tip_cut
-                for sx in (-1.0, 1.0):
-                    d_wing = math.hypot((p.x - sx * 0.016) / 0.009, (p.y + 0.028) / 0.008)
-                    p.z += 0.016 * math.exp(-d_wing * d_wing * 2.2)
-                    d_nostril = math.hypot((p.x - sx * 0.010) / 0.005, (p.y + 0.036) / 0.004)
-                    p.z -= 0.018 * math.exp(-d_nostril * d_nostril * 2.5)
+    # Smooth 2-pass topological blur onto adjacent lower cheeks & throat (keeping upper lip pinned!) for zero-seam lip-sync!
+    for _ in range(2):
+        nxt = list(jaw_w)
+        for vi in range(n_v):
+            if upper_pin[vi] or jaw_w[vi] >= 0.99:
+                continue
+            if vert_adj[vi]:
+                avg = sum(jaw_w[nb] for nb in vert_adj[vi]) / len(vert_adj[vi])
+                if src_mesh.vertices[vi].co.y < 0.258 and src_mesh.vertices[vi].co.z > 0.015:
+                    nxt[vi] = max(jaw_w[vi], avg * 0.82)
+        jaw_w = nxt
 
-            # High gaunt zygomatic cheekbones & deep sunken cheek hollows
-            for sx in (-1.0, 1.0):
-                d_cheek = math.hypot((p.x - sx * 0.056) / 0.022, (p.y + 0.014) / 0.016)
-                p.z += 0.026 * math.exp(-d_cheek * d_cheek * 2.0)
-                d_hollow = math.hypot((p.x - sx * 0.048) / 0.022, (p.y + 0.052) / 0.022)
-                p.z -= 0.030 * math.exp(-d_hollow * d_hollow * 1.9)
+    # Real adult-scale human head filling the monastic hood cleanly (chin ~1.58, lips ~1.66, eyes ~1.75, crown ~1.91!)
+    scale = 1.24
+    y_piv = 0.235
+    tmj_hinge = Vector((0.0, 0.276, 0.032))
+    jaw_open_rad = 0.34  # Natural dignified speaking mouth opening (+19.5 deg)
+    cj, sj = math.cos(jaw_open_rad), math.sin(jaw_open_rad)
 
-            # Gaunt upper lip ridge (sits right above the hinged lower jaw!)
-            d_ul = math.hypot(p.x / 0.036, (p.y + 0.062) / 0.009)
-            p.z += 0.022 * math.exp(-d_ul * d_ul * 2.0)
+    bm_map = {}
+    for vi, v in enumerate(src_mesh.vertices):
+        fss = vert_fs[vi]
+        co = v.co.copy()
+        # Subtle, dignified, realistic old-man aging (100% genuine human proportions — NO distortion!)
+        for sx in (-1.0, 1.0):
+            d_hol = math.hypot((co.x - sx * 0.048) / 0.022, (co.y - 0.238) / 0.024)
+            if d_hol < 1.3 and co.z > 0.04:
+                co.z -= 0.0035 * math.exp(-d_hol * d_hol * 2.0)
+        d_glab = math.hypot(co.x / 0.024, (co.y - 0.326) / 0.014)
+        if d_glab < 1.4 and co.z > 0.09:
+            co.z += 0.0025 * math.exp(-d_glab * d_glab * 2.0)
+            co.y -= 0.0020 * math.exp(-d_glab * d_glab * 2.0)
 
-            p.z += noise.noise(p * 42.0) * 0.0035
-        return hc + p
+        w = jaw_w[vi]
+        if w > 0.001:
+            rel = co - tmj_hinge
+            ry = rel.y * cj - rel.z * sj
+            rz = rel.y * sj + rel.z * cj
+            co_open = tmj_hinge + Vector((rel.x, ry, rz))
+            if 24 in fss and co.z > 0.115 and co.y > 0.210:
+                co_open.y -= 0.005 * w
+            delta = (co_open - co) * (w * scale)
+        else:
+            delta = Vector((0.0, 0.0, 0.0))
+            if d_glab < 1.4 and co.z > 0.09:
+                delta.y -= 0.003 * math.exp(-d_glab * d_glab * 2.0)
 
-    def upper_face_shade(co):
-        p = co - hc
-        # Upper face & eyes buried in deep ominous cowl darkness; nose tip, cheekbones & upper lip emerge subtly!
-        shade = 0.65
-        if p.y > -0.012:
-            shade *= max(0.01, 1.0 - (p.y + 0.012) * 20.0)
-        for ex in (-0.034, 0.034):
-            if math.hypot((p.x - ex) / 0.032, (p.y - 0.008) / 0.024) < 1.3:
-                shade *= 0.02
-        if p.y < -0.072 and p.z > 0.01:
-            return rgb(0.004, 0.006, 0.009)  # Pitch-black upper oral cavity behind lips!
-        return rgb(skin_old[0] * shade, skin_old[1] * shade, skin_old[2] * shade)
+        pos_final = Vector((co.x * scale, (co.y - y_piv) * scale, co.z * scale))
+        bv = mb.bm.verts.new(pos_final)
+        bv[mb.cloth_layer] = 0.0
+        bv[mb.mx_layer] = delta.x
+        bv[mb.my_layer] = delta.y
+        bv[mb.mz_layer] = delta.z
+        bm_map[vi] = (bv, co, fss)
 
-    mb.add_sphere(
-        r=0.128, segs=40, rings=28, scale=(0.82, 1.06, 0.98), pos=hc,
-        color=skin_old, mat_id=3, smooth=True, deform_fn=sculpt_upper_head, shade_fn=upper_face_shade
-    )
-    # Subtle shadowed upper teeth ridge tucked behind upper lip (glimpsed briefly when jaw drops open mid-shout!)
-    mb.add_box(size=(0.038, 0.009, 0.012), pos=(0.0, 0.006, 0.106), color=rgb(0.18, 0.22, 0.24), mat_id=3, bevel=0.002, smooth=True)
+    mb.bm.verts.ensure_lookup_table()
+    for p in src_mesh.polygons:
+        sid = poly_fs[p.index]
+        if sid == 36:
+            continue
+        # Trim bare shoulders/collarbone below y=0.145 so neck tucks seamlessly inside the high dark monastic collar!
+        if all(src_mesh.vertices[vi].co.y < 0.145 for vi in p.vertices):
+            continue
+        bverts = [bm_map[vi][0] for vi in p.vertices]
+        try:
+            f = mb.bm.faces.new(bverts)
+        except ValueError:
+            continue
+        f.smooth = True
+        f[mb.mat_layer] = 3
+        for l in f.loops:
+            co_y = l.vert.co.y / scale + y_piv
+            co_x = l.vert.co.x / scale
+            co_z = l.vert.co.z / scale
+            if sid == 7:
+                c = rgb(0.012, 0.010, 0.014)
+            else:
+                shade = 0.86
+                if sid in (5, 6):
+                    shade *= 0.34
+                elif sid in (9, 10):
+                    shade *= 0.62
+                elif co_y > 0.34:
+                    shade *= max(0.28, 1.0 - (co_y - 0.34) * 7.5)
+                elif co_y < 0.16:
+                    shade *= 0.48
+                if sid == 11 and co_y < 0.264 and co_z > 0.125:
+                    shade *= 0.45
+                if abs(co_y - 0.236) < 0.008 and abs(co_x) < 0.032 and co_z > 0.122:
+                    shade *= 0.72
+                c = rgb(skin_old[0] * shade, skin_old[1] * shade, skin_old[2] * shade)
+            l[mb.col_layer] = (c[0], c[1], c[2], 1.0)
 
-    return mb.export_quantized(scale_inv=4000.0)
+    h_inv = head_obj.matrix_world.inverted()
+    for eye_name in ("GEO-head_animation_realistic.sclera.L", "GEO-head_animation_realistic.sclera.R"):
+        e_obj = objs[eye_name]
+        xf = h_inv @ e_obj.matrix_world
+        e_mesh = e_obj.data
+        e_verts = []
+        for v in e_mesh.vertices:
+            co = xf @ v.co
+            pos_final = Vector((co.x * scale, (co.y - y_piv) * scale, co.z * scale))
+            bv = mb.bm.verts.new(pos_final)
+            bv[mb.cloth_layer] = 0.0
+            bv[mb.mx_layer] = bv[mb.my_layer] = bv[mb.mz_layer] = 0.0
+            e_verts.append((bv, v.co))
+        for p in e_mesh.polygons:
+            try:
+                f = mb.bm.faces.new([e_verts[vi][0] for vi in p.vertices])
+            except ValueError:
+                continue
+            f.smooth = True
+            f[mb.mat_layer] = 3
+            for l in f.loops:
+                l[mb.col_layer] = (0.10, 0.13, 0.16, 1.0)
 
-
-def build_sorcerer_jaw():
-    """
-    SEPARATE ARTICULATED HINGED LOWER JAW & CHIN (origin at anatomical TMJ hinge (0,0,0), placed at (0, 0.04, -0.015) inside head space!).
-    Rotates smoothly around +X driven by real-time audio syllable RMS so his jaw & bitter lips physically move as he speaks!
-    """
-    mb = MeshBuilder("sorcerer_jaw")
-    skin_old = rgb(0.19, 0.26, 0.33)
-
-    # Sculpted angular ancient mandible + lower lip + sharp bony chin (lofted horseshoe U-profile -> zero ball shape!)
-    jaw_rings = []
-    n_u = 16
-    # 5 cross-section stations from TMJ hinge (v=0) -> angular jawbone -> forward bony chin & lower lip (v=1)
-    stations = [
-        # (y_top, y_bot, x_w, z_front, z_back)
-        (-0.012, -0.048, 0.068, 0.010, -0.010),
-        (-0.024, -0.076, 0.064, 0.052,  0.018),
-        (-0.032, -0.096, 0.054, 0.092,  0.048),
-        (-0.034, -0.106, 0.038, 0.122,  0.078),
-        (-0.042, -0.104, 0.020, 0.132,  0.102),
-    ]
-    for st_i, (yt, yb, xw, zf, zb) in enumerate(stations):
-        ring = []
-        ym = 0.5 * (yt + yb)
-        ry = 0.5 * (yt - yb)
-        zm = 0.5 * (zf + zb)
-        rz = 0.5 * (zf - zb)
-        for i in range(n_u):
-            a = (i / n_u) * math.tau
-            x = math.sin(a) * xw
-            # Flatten bottom jawline slightly, protrude lower lip slightly at top front (st_i==3)
-            lip_bump = 0.010 if (st_i == 3 and math.cos(a) > 0.4) else 0.0
-            y = ym + math.cos(a) * ry
-            z = zm + (1.0 - abs(math.sin(a)) * 0.55) * rz + lip_bump
-            ring.append((x, y, z))
-        jaw_rings.append(ring)
-
-    def jaw_shade(co):
-        # Dark recessed underside of chin & inner oral cavity; pale gaunt lower lip & bony chin ridge catch cold light!
-        if co.y > -0.035 and co.z < 0.112:
-            return rgb(0.005, 0.007, 0.010)
-        k = 0.42 + 0.36 * max(0.0, min(1.0, (co.z - 0.04) / 0.09))
-        return rgb(skin_old[0] * k, skin_old[1] * k, skin_old[2] * k)
-
-    mb.add_loft(jaw_rings, close_u=True, cap_start=True, cap_end=True, color=skin_old, mat_id=3, smooth=True, shade_fn=jaw_shade)
-    # Dark inner mouth floor tucked inside the jawbone so open shouts reveal pitch-black throat
-    mb.add_box(size=(0.056, 0.020, 0.055), pos=(0.0, -0.042, 0.075), color=rgb(0.004, 0.006, 0.008), mat_id=3, bevel=0.004, smooth=True)
-
-    return mb.export_quantized(scale_inv=4000.0)
+    return mb.export_quantized(scale_inv=4000.0, include_morph=True, morph_scale_inv=1800.0)
 
 
 def build_sorcerer_arm(side=1):
     """
-    MASSIVE CONTINUOUS MONASTIC BELL-SLEEVE & EXPRESSIVE ANCIENT HAND (modeled on media_1796760172137_0775db55.jpg!).
-    Huge sweeping dark monk sleeve merges seamlessly into the heavy pyramidal habit (ZERO thin stick arms or scarecrow T-pose!).
-    Asymmetrical Shakespearean priest hand pose: left hand slightly higher cupped inward, right hand gesturing outward!
+    MASSIVE CONTINUOUS MONASTIC BELL-SLEEVE + REAL CC0 HUMAN HAND ('Hand  - Realistic' from Blender Studio)!
+    Huge sweeping dark monk sleeve merges seamlessly into the heavy pyramidal habit, with a genuine
+    anatomical human hand posed with natural curled wizard fingers emerging from the dark bell cuff!
     """
     mb = MeshBuilder(f"sorcerer_arm_{'r' if side > 0 else 'l'}")
     robe_blk = rgb(0.015, 0.019, 0.028)
     crimson  = rgb(0.14, 0.012, 0.016)
-    skin     = rgb(0.20, 0.27, 0.34)
+    skin     = rgb(0.24, 0.30, 0.36)
 
-    # Asymmetrical natural wizard gesture matching media_1796760172137_0775db55.jpg!
     is_left = (side < 0)
     wrist_x = side * (0.25 if is_left else 0.30)
     wrist_y = -0.05 if is_left else -0.14
     wrist_z = 0.36 if is_left else 0.34
 
-    # Huge sweeping triangular monk bell-sleeve: wide shoulder merge -> deep hanging elbow fold -> wide open bell cuff!
     n_seg = 22
     n_st = 14
     sleeve_rings = []
@@ -774,7 +832,6 @@ def build_sorcerer_arm(side=1):
             sy = -0.32 * (1.0 - u) + wrist_y * u
             sz = 0.07 * (1.0 - u) + wrist_z * u
 
-        # Massive heavy monastic sleeve cross-section: fills the entire armpit-to-waist space (ZERO scarecrow gap!)
         rt = 0.155 - t * 0.030
         rb = 0.21 + math.sin(t * math.pi * 0.85) * 0.26 + (t ** 1.3) * 0.14
         rx_rad = 0.145 + t * 0.045
@@ -795,25 +852,56 @@ def build_sorcerer_arm(side=1):
 
     mb.add_loft(sleeve_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=sleeve_shade)
 
-    # Dark broody crimson inner silk sleeve lining glimpsed inside the wide dark bell cuff
-    mb.add_sphere(r=0.11, segs=14, rings=10, scale=(0.65, 1.45, 0.80), pos=(wrist_x * 0.94, wrist_y - 0.05, wrist_z - 0.03), color=crimson, mat_id=7, smooth=True)
+    mb.add_sphere(r=0.078, segs=12, rings=8, scale=(0.65, 1.15, 0.75), pos=(wrist_x * 0.92, wrist_y - 0.06, wrist_z - 0.09), color=crimson, mat_id=7, smooth=True)
 
-    # Sculpted bony pale ancient hand emerging gracefully from the wide dark monk cuff!
-    hx, hy, hz = wrist_x + side * 0.02, wrist_y + 0.04, wrist_z + 0.07
-    mb.add_sphere(r=0.046, segs=12, rings=8, scale=(0.78, 0.92, 1.15), pos=(hx, hy, hz), color=skin, mat_id=3, smooth=True)
-    # Expressive curled ancient wizard fingers (thumb upright, fingers gently beckoning/gripping like the reference photo!)
-    fingers = [
-        (-0.034, 0.025, 0.022, 0.048, 0.038,  0.42 * side, 0.35),
-        (-0.010, 0.042, 0.044, 0.060, 0.048,  0.10 * side, 0.55),
-        ( 0.012, 0.046, 0.040, 0.064, 0.052, -0.05 * side, 0.62),
-        ( 0.032, 0.038, 0.024, 0.056, 0.044, -0.20 * side, 0.68),
-        ( 0.044, 0.022, 0.005, 0.044, 0.034, -0.36 * side, 0.75),
-    ]
-    for dx, dy, dz, l1, l2, yaw, curl in fingers:
-        p1 = Vector((hx + side * dx, hy + dy, hz + dz))
-        mb.add_cone(r1=0.011, r2=0.0076, depth=l1, segs=6, pos=p1, rot=(0.40, yaw, -0.22 * side), color=skin, mat_id=3, smooth=True)
-        p2 = p1 + Vector((side * math.sin(yaw) * 0.010 - side * 0.012, l1 * 0.56, l1 * 0.42))
-        mb.add_cone(r1=0.0076, r2=0.0038, depth=l2, segs=6, pos=p2, rot=(0.40 + curl * 0.55, yaw, -0.42 * side), color=skin, mat_id=3, smooth=True)
+    objs = load_cc0_objects(["Hand  - Realistic"])
+    hand_obj = objs["Hand  - Realistic"]
+    h_mesh = hand_obj.data
+
+    # CC0 Hand has wrist at +Z (+0.078), fingertips at -Z (-0.205), palm at +Y, thumb at +X.
+    # Rx(+126 deg) sends wrist DOWN-BACK into the dark monk cuff and fingertips UP-FORWARD (+Y, +Z) with palm cupped inward!
+    h_scale = 1.05
+    rot_mat = (
+        Matrix.Translation((wrist_x + side * 0.015, wrist_y + 0.01, wrist_z + 0.02))
+        @ Euler((math.radians(126 if is_left else 118), math.radians(side * -38), math.radians(side * -14)), 'XYZ').to_matrix().to_4x4()
+    )
+
+    h_verts = []
+    for v in h_mesh.vertices:
+        p = v.co.copy()
+        if p.z < -0.095:
+            f_t = (-0.095 - p.z) / 0.11
+            curl_ang = f_t * (0.68 if is_left else 0.52)
+            dz = p.z - (-0.095)
+            dy = p.y
+            ca, sa = math.cos(curl_ang), math.sin(curl_ang)
+            p.z = -0.095 + dz * ca - dy * sa
+            p.y = dy * ca + dz * sa
+        if p.x > 0.042 and p.z > -0.115:
+            t_t = (p.x - 0.042) / 0.055
+            p.y += t_t * 0.022
+            p.z -= t_t * 0.012
+        if side > 0:
+            p.x = -p.x
+        p *= h_scale
+        wp = rot_mat @ p
+        bv = mb.bm.verts.new(wp)
+        bv[mb.cloth_layer] = 0.0
+        bv[mb.mx_layer] = bv[mb.my_layer] = bv[mb.mz_layer] = 0.0
+        h_verts.append((bv, v.co.z))
+
+    for poly in h_mesh.polygons:
+        vs = list(poly.vertices)
+        if side > 0:
+            vs.reverse()
+        try:
+            f = mb.bm.faces.new([h_verts[vi][0] for vi in vs])
+        except ValueError:
+            continue
+        f.smooth = True
+        f[mb.mat_layer] = 3
+        for l in f.loops:
+            l[mb.col_layer] = (skin[0] * 0.78, skin[1] * 0.78, skin[2] * 0.78, 1.0)
 
     return mb.export_quantized(scale_inv=4000.0)
 
@@ -1014,7 +1102,6 @@ def main():
         "throne_spire":   build_throne_spire,
         "sorcerer_body":  build_sorcerer_body,
         "sorcerer_head":  build_sorcerer_head,
-        "sorcerer_jaw":   build_sorcerer_jaw,
         "sorcerer_arm_l": lambda: build_sorcerer_arm(-1),
         "sorcerer_arm_r": lambda: build_sorcerer_arm(1),
         "cultist_lod":    build_cultist_lod,
@@ -1065,12 +1152,20 @@ def main():
         "  const vc = dv.getUint32(0, true);",
         "  const ic = dv.getUint32(4, true);",
         "  const posScale = dv.getFloat32(8, true);",
-        "  let off = 12;",
+        "  const flags = dv.getUint32(12, true);",
+        "  const morphScale = dv.getFloat32(16, true);",
+        "  let off = 20;",
         "  const posI16 = new Int16Array(dv.buffer, off, vc * 3); off += vc * 3 * 2;",
         "  const normI8 = new Int8Array(dv.buffer, off, vc * 3); off += vc * 3;",
         "  const colU8 = new Uint8Array(dv.buffer, off, vc * 3); off += vc * 3;",
         "  const matU8 = new Uint8Array(dv.buffer, off, vc); off += vc;",
         "  const clothU8 = new Uint8Array(dv.buffer, off, vc); off += vc;",
+        "  let morphs = null;",
+        "  if (flags & 1) {",
+        "    const morphI8 = new Int8Array(dv.buffer, off, vc * 3); off += vc * 3;",
+        "    morphs = new Float32Array(vc * 3);",
+        "    for (let i = 0; i < vc * 3; i++) morphs[i] = morphI8[i] * morphScale;",
+        "  }",
         "  const indices = new Uint16Array(ic);",
         "  for (let i = 0; i < ic; i++) indices[i] = dv.getUint16(off + i * 2, true);",
         "  const positions = new Float32Array(vc * 3);",
@@ -1079,7 +1174,7 @@ def main():
         "    positions[i] = posI16[i] * posScale;",
         "    normals[i] = normI8[i] / 127.0;",
         "  }",
-        "  return { vc, ic, positions, normals, colors: colU8, mats: matU8, cloth: clothU8, indices };",
+        "  return { vc, ic, positions, normals, colors: colU8, mats: matU8, cloth: clothU8, morphs, indices };",
         "}",
         "",
         "let cachedMeshes = null;",
