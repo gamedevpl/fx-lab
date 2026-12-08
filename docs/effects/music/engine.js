@@ -180,6 +180,7 @@ function normalizeTrackProps(id, tr = {}) {
     filterEnvDecayMs: 220,
     velToCutoff: 0,
     glideMs: 0,
+    legato: false,
     unison: null,
     unisonDetune: null,
     unisonSpread: null,
@@ -506,6 +507,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
   }
 
   function restoreStateObj(nextState, nextMode = mode) {
+    // Clean up any persistent mono legato voices before restoring state
+    releaseAllMonoVoices();
     // Disconnect removed custom strips
     const nextCustomIds = new Set((nextState.customTracks || []).map((t) => t.id));
     for (const ct of state.customTracks || []) {
@@ -1694,14 +1697,159 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     const glideMs = (typeof tr?.glideMs === "number" && tr.glideMs > 0)
       ? clamp(tr.glideMs, 0, 500)
       : builtInMs;
-    const prevF = strip?._lastMonoFreq || freq;
+    const prevF = strip?._lastMonoFreq || 0;
     const prevT = strip?._lastMonoTime || 0;
-    const canSlide = glideMs > 0 && Math.abs(prevF - freq) > 0.5 && (time - prevT) > 0.005 && (time - prevT) < 1.2;
+    const canSlide = glideMs > 0 && prevF > 0 && Math.abs(prevF - freq) > 0.5 && (time - prevT) > 0.005;
     if (strip) {
       strip._lastMonoFreq = freq;
       strip._lastMonoTime = time;
     }
-    return { shouldSlide: canSlide, fromFreq: prevF, glideSec: glideMs / 1000 };
+    return { shouldSlide: canSlide, fromFreq: prevF || freq, glideSec: glideMs / 1000 };
+  }
+
+  function cancelParamAt(param, time, fallbackVal) {
+    if (typeof param.cancelAndHoldAtTime === "function") {
+      try { param.cancelAndHoldAtTime(time); return; } catch {}
+    }
+    param.cancelScheduledValues(time);
+    param.setValueAtTime(fallbackVal, time);
+  }
+
+  function disposeMonoVoice(strip, atTime = null) {
+    if (!strip?._monoVoice) return;
+    const mv = strip._monoVoice;
+    strip._monoVoice = null;
+    try {
+      const t = atTime ?? (ctx ? ctx.currentTime : 0);
+      if (mv.gain && ctx) {
+        cancelParamAt(mv.gain.gain, t, 0.0001);
+        mv.gain.gain.linearRampToValueAtTime(0.0001, t + 0.012);
+      }
+      const stopT = t + 0.018;
+      for (const o of mv.oscs || []) { try { o.node.stop(stopT); } catch {} }
+      if (mv.vib) { try { mv.vib.stop(stopT); } catch {} }
+      if (!isOffline) {
+        setTimeout(() => {
+          for (const n of mv.cleanup || []) { try { n.disconnect(); } catch {} }
+        }, 60);
+      }
+    } catch {}
+  }
+
+  function disposeMonoSample(strip, atTime = null) {
+    if (!strip?._monoSample) return;
+    const ms = strip._monoSample;
+    strip._monoSample = null;
+    try {
+      const t = atTime ?? (ctx ? ctx.currentTime : 0);
+      if (ms.gain && ctx) {
+        cancelParamAt(ms.gain.gain, t, 0.0001);
+        ms.gain.gain.linearRampToValueAtTime(0.0001, t + 0.012);
+      }
+      try { ms.src.stop(t + 0.018); } catch {}
+    } catch {}
+  }
+
+  function releaseAllMonoVoices() {
+    const t = ctx ? ctx.currentTime : 0;
+    for (const s of Object.values(strips)) {
+      if (!s) continue;
+      disposeMonoVoice(s, t);
+      disposeMonoSample(s, t);
+      s._lastMonoFreq = 0;
+      s._lastMonoTime = 0;
+    }
+  }
+
+  // True mono legato persistent voice: when a new note arrives while the previous note is still
+  // sounding or within its release tail, DO NOT spawn a new voice or retrigger ADSR/filter envelopes —
+  // simply ramp oscillator frequencies over glideMs and extend the sustain hold seamlessly.
+  function triggerPersistentMonoVoice(strip, sig, freq, time, dur, vel, tr, cfg) {
+    let mv = strip._monoVoice;
+    if (!mv || mv.sig !== sig) {
+      disposeMonoVoice(strip, time);
+      mv = cfg.buildGraph(freq, time);
+      mv.sig = sig;
+      mv.freq = freq;
+      mv.lastStart = -1;
+      mv.holdEnd = -1;
+      mv.releaseEnd = -1;
+      mv.susLevel = 0.0001;
+      mv.rel = 0.2;
+      mv.hasPlayed = false;
+      strip._monoVoice = mv;
+    }
+
+    const glideMs = (typeof tr?.glideMs === "number" && tr.glideMs > 0)
+      ? clamp(tr.glideMs, 0, 500)
+      : (cfg.builtInGlideMs || 0);
+    const envDef = cfg.envDefaults || {};
+    const atk = (typeof tr?.attackMs === "number" && Number.isFinite(tr.attackMs)) ? clamp(tr.attackMs, 1, 2000) / 1000 : (envDef.attack ?? 0.008);
+    const sus = (typeof tr?.sustain === "number" && Number.isFinite(tr.sustain)) ? clamp(tr.sustain, 0.001, 1.0) : (envDef.sustain ?? 0.85);
+    const rel = (typeof tr?.releaseMs === "number" && Number.isFinite(tr.releaseMs)) ? clamp(tr.releaseMs, 20, 4000) / 1000 : (envDef.release ?? 0.34);
+    const safePeak = Math.max(0.001, cfg.peak);
+    const susLevel = Math.max(0.0005, safePeak * sus);
+
+    const isLegatoContinue = mv.hasPlayed && time >= mv.lastStart - 0.0005 && time <= mv.releaseEnd + 0.005;
+
+    if (isLegatoContinue) {
+      const glideSec = Math.max(0.004, glideMs / 1000);
+      for (const o of mv.oscs) {
+        const p = o.node.frequency;
+        cancelParamAt(p, time, Math.max(20, mv.freq * o.mult));
+        p.exponentialRampToValueAtTime(Math.max(20, freq * o.mult), time + glideSec);
+      }
+      const gp = mv.gain.gain;
+      cancelParamAt(gp, time, Math.max(0.0005, mv.susLevel));
+      const holdEnd = time + Math.max(0.02, dur);
+      gp.linearRampToValueAtTime(susLevel, Math.min(holdEnd, time + 0.012));
+      gp.setValueAtTime(susLevel, holdEnd);
+      gp.exponentialRampToValueAtTime(0.0001, holdEnd + rel);
+      mv.freq = freq;
+      mv.lastStart = time;
+      mv.holdEnd = holdEnd;
+      mv.releaseEnd = holdEnd + rel;
+      mv.susLevel = susLevel;
+      mv.rel = rel;
+      mv.legatoCount = (mv.legatoCount || 0) + 1;
+    } else {
+      const shouldSlide = glideMs > 0 && mv.hasPlayed && Math.abs(mv.freq - freq) > 0.5 && time > mv.lastStart + 0.005;
+      for (const o of mv.oscs) {
+        const p = o.node.frequency;
+        cancelParamAt(p, time, Math.max(20, (shouldSlide ? mv.freq : freq) * o.mult));
+        if (shouldSlide) {
+          p.exponentialRampToValueAtTime(Math.max(20, freq * o.mult), time + glideMs / 1000);
+        } else if (cfg.pitchDropMult && cfg.pitchDropSec) {
+          p.setValueAtTime(Math.max(20, freq * o.mult * cfg.pitchDropMult), time);
+          p.exponentialRampToValueAtTime(Math.max(20, freq * o.mult), time + cfg.pitchDropSec);
+        } else {
+          p.setValueAtTime(Math.max(20, freq * o.mult), time);
+        }
+      }
+      for (const f of mv.filters || []) {
+        cancelParamAt(f.node.frequency, time, clamp(f.baseCut || 1800, 120, 16000));
+        if (typeof f.q === "number") f.node.Q.setValueAtTime(f.q, time);
+        applyTrackFilterEnv(f.node, time, f.baseCut, vel, tr, f.defaultStart ?? null, f.defaultEnd ?? null, f.defaultDur ?? 0.22);
+      }
+      if (mv.vibG && cfg.vibratoCents) {
+        cancelParamAt(mv.vibG.gain, time, 0);
+        mv.vibG.gain.setValueAtTime(0.0, time);
+        mv.vibG.gain.linearRampToValueAtTime(cfg.vibratoCents, time + Math.min(0.45, dur * 0.6));
+      }
+      cancelParamAt(mv.gain.gain, time, 0.0001);
+      const envRes = applyTrackAmpEnv(mv.gain.gain, time, dur, safePeak, envDef, tr);
+      mv.hasPlayed = true;
+      mv.freq = freq;
+      mv.lastStart = time;
+      mv.holdEnd = envRes.holdEnd;
+      mv.releaseEnd = envRes.holdEnd + envRes.rel;
+      mv.susLevel = susLevel;
+      mv.rel = envRes.rel;
+      mv.triggerCount = (mv.triggerCount || 0) + 1;
+    }
+
+    strip._lastMonoFreq = freq;
+    strip._lastMonoTime = time;
   }
 
   function playUnisonSynthVoice(strip, waveType, midi, time, dur, vel, opts = {}) {
@@ -1712,21 +1860,80 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     const count = clamp(Math.round(tr?.unison ?? opts.defaultUnison ?? 5), 1, 7);
     const detuneMax = clamp(Number(tr?.unisonDetune ?? opts.defaultDetune ?? 28), 0, 80);
     const spread = clamp(Number(tr?.unisonSpread ?? opts.defaultSpread ?? 0.65), 0, 1);
-
-    const vf = ctx.createBiquadFilter();
-    vf.type = "lowpass";
-    vf.Q.value = opts.q ?? 1.2;
     const baseCut = tr?.cutoffHz ? Math.min(tr.cutoffHz, opts.baseCutoff ?? 5500) : (opts.baseCutoff ?? 5500);
-    applyTrackFilterEnv(vf, time, baseCut, vel, tr, opts.cutoffStart ?? 7800, opts.cutoffEnd ?? 3600, opts.filterDur ?? Math.max(0.14, dur));
-
-    const g = ctx.createGain();
     const pk = clamp(vel * (opts.gainMult ?? 0.30), 0.02, 0.46);
-    const { stopAt } = applyTrackAmpEnv(g.gain, time, dur, pk, {
+    const envDefaults = {
       attack: opts.attack ?? 0.008,
       decay: opts.decay ?? 0,
       sustain: opts.sustain ?? 0.85,
       release: opts.release ?? 0.34,
-    }, tr);
+    };
+
+    if (tr?.legato) {
+      const sig = `unison:${waveType}:${count}:${Math.round(detuneMax)}:${Math.round(spread * 100)}:${opts.subTriangle ? 1 : 0}:${opts.vibratoCents ? 1 : 0}`;
+      triggerPersistentMonoVoice(strip, sig, freq, time, dur, vel, tr, {
+        peak: pk,
+        envDefaults,
+        vibratoCents: opts.vibratoCents || 0,
+        buildGraph: (initFreq, startTime) => {
+          const vf = ctx.createBiquadFilter();
+          vf.type = "lowpass";
+          vf.Q.value = opts.q ?? 1.2;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, startTime);
+          vf.connect(g);
+          g.connect(dest);
+          let vib = null, vibG = null;
+          const cleanup = [vf, g];
+          if (opts.vibratoCents) {
+            vib = ctx.createOscillator();
+            vib.frequency.value = 5.2;
+            vibG = ctx.createGain();
+            vibG.gain.setValueAtTime(0, startTime);
+            vib.connect(vibG);
+            vib.start(startTime);
+            cleanup.push(vib, vibG);
+          }
+          const perVoiceGain = 1 / Math.sqrt(count);
+          const oscs = [];
+          for (let idx = 0; idx < count; idx++) {
+            const frac = count === 1 ? 0 : (idx / (count - 1)) * 2 - 1;
+            const dt = frac * detuneMax;
+            const panVal = frac * spread;
+            const osc = ctx.createOscillator();
+            osc.type = (idx === 0 && opts.subTriangle) ? "triangle" : waveType;
+            osc.frequency.setValueAtTime(initFreq, startTime);
+            osc.detune.setValueAtTime(dt, startTime);
+            if (vibG) vibG.connect(osc.detune);
+            const og = ctx.createGain();
+            og.gain.value = (count > 2 && Math.abs(frac) < 0.05) ? perVoiceGain * 1.15 : perVoiceGain * 0.88;
+            const p = ctx.createStereoPanner();
+            p.pan.value = panVal;
+            osc.connect(og); og.connect(p); p.connect(vf);
+            osc.start(startTime);
+            oscs.push({ node: osc, mult: 1.0 });
+            cleanup.push(osc, og, p);
+          }
+          return {
+            oscs,
+            filters: [{ node: vf, baseCut, defaultStart: opts.cutoffStart ?? 7800, defaultEnd: opts.cutoffEnd ?? 3600, defaultDur: opts.filterDur ?? Math.max(0.14, dur), q: opts.q ?? 1.2 }],
+            gain: g,
+            vib,
+            vibG,
+            cleanup,
+          };
+        },
+      });
+      return;
+    }
+
+    const vf = ctx.createBiquadFilter();
+    vf.type = "lowpass";
+    vf.Q.value = opts.q ?? 1.2;
+    applyTrackFilterEnv(vf, time, baseCut, vel, tr, opts.cutoffStart ?? 7800, opts.cutoffEnd ?? 3600, opts.filterDur ?? Math.max(0.14, dur));
+
+    const g = ctx.createGain();
+    const { stopAt } = applyTrackAmpEnv(g.gain, time, dur, pk, envDefaults, tr);
     vf.connect(g);
     g.connect(dest);
 
@@ -1789,6 +1996,41 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     if (!hit) return false;
     const tr = getStripTrack(strip);
     const freq = midiToFreq(midi);
+    const peak = clamp(vel, 0.02, 0.92);
+    const envDefaults = {
+      attack: env.attack ?? 0.008,
+      decay: env.decay ?? 0,
+      sustain: env.sustain ?? 0.82,
+      release: env.release ?? 0.42,
+    };
+
+    if (tr?.legato) {
+      const prev = strip._monoSample;
+      const sus = (typeof tr?.sustain === "number" && Number.isFinite(tr.sustain)) ? clamp(tr.sustain, 0.001, 1.0) : envDefaults.sustain;
+      const rel = (typeof tr?.releaseMs === "number" && Number.isFinite(tr.releaseMs)) ? clamp(tr.releaseMs, 20, 4000) / 1000 : envDefaults.release;
+      const susLevel = Math.max(0.0005, peak * sus);
+      const glideMs = (typeof tr?.glideMs === "number" && tr.glideMs > 0) ? clamp(tr.glideMs, 0, 500) : 0;
+      if (prev && prev.inst === instrumentId && time >= prev.lastStart - 0.0005 && time <= prev.releaseEnd + 0.005 && time + dur < prev.bufferEnd - 0.05) {
+        const glideSec = Math.max(0.004, glideMs / 1000);
+        const nextRate = clamp(prev.baseRate * (freq / prev.baseFreq), 0.125, 8);
+        cancelParamAt(prev.src.playbackRate, time, prev.rate);
+        prev.src.playbackRate.exponentialRampToValueAtTime(nextRate, time + glideSec);
+        cancelParamAt(prev.gain.gain, time, Math.max(0.0005, prev.susLevel));
+        const holdEnd = time + Math.max(0.02, dur);
+        prev.gain.gain.linearRampToValueAtTime(susLevel, Math.min(holdEnd, time + 0.012));
+        prev.gain.gain.setValueAtTime(susLevel, holdEnd);
+        prev.gain.gain.exponentialRampToValueAtTime(0.0001, holdEnd + rel);
+        prev.rate = nextRate;
+        prev.lastStart = time;
+        prev.holdEnd = holdEnd;
+        prev.releaseEnd = holdEnd + rel;
+        prev.susLevel = susLevel;
+        strip._lastMonoFreq = freq;
+        strip._lastMonoTime = time;
+        return true;
+      }
+      disposeMonoSample(strip, time);
+    }
 
     const src = ctx.createBufferSource();
     src.buffer = hit.buffer;
@@ -1801,13 +2043,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     }
 
     const g = ctx.createGain();
-    const peak = clamp(vel, 0.02, 0.92);
-    const { stopAt } = applyTrackAmpEnv(g.gain, time, dur, peak, {
-      attack: env.attack ?? 0.008,
-      decay: env.decay ?? 0,
-      sustain: env.sustain ?? 0.82,
-      release: env.release ?? 0.42,
-    }, tr);
+    const { holdEnd, rel, stopAt } = applyTrackAmpEnv(g.gain, time, dur, peak, envDefaults, tr);
 
     const dest = strip.input || strip;
     const cleanupNodes = [src, g];
@@ -1863,10 +2099,29 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     activeVoices++;
     src.onended = () => {
       activeVoices = Math.max(0, activeVoices - 1);
+      if (strip._monoSample?.src === src) strip._monoSample = null;
       for (const n of cleanupNodes) { try { n.disconnect(); } catch {} }
     };
     src.start(time);
-    src.stop(stopAt);
+    if (tr?.legato) {
+      const sus = (typeof tr?.sustain === "number" && Number.isFinite(tr.sustain)) ? clamp(tr.sustain, 0.001, 1.0) : envDefaults.sustain;
+      const bufDur = (hit.buffer?.duration || 2.0) / Math.max(0.125, hit.rate);
+      strip._monoSample = {
+        inst: instrumentId,
+        src,
+        gain: g,
+        baseRate: hit.rate,
+        baseFreq: freq,
+        rate: hit.rate,
+        lastStart: time,
+        holdEnd,
+        releaseEnd: holdEnd + rel,
+        susLevel: Math.max(0.0005, peak * sus),
+        bufferEnd: time + bufDur,
+      };
+    } else {
+      src.stop(stopAt);
+    }
     return true;
   }
 
@@ -1877,22 +2132,60 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     const freq = midiToFreq(midi);
     const detuneList = opts.detune || [-6, 6];
     const oscType = opts.type || "sawtooth";
-
-    const voiceFilter = ctx.createBiquadFilter();
-    voiceFilter.type = "lowpass";
     const fStart = clamp(opts.cutoffStart ?? Math.min(2600, freq * 5), 180, 9000);
     const fEnd = clamp(opts.cutoffEnd ?? Math.min(1100, freq * 2.5), 140, fStart);
-    applyTrackFilterEnv(voiceFilter, time, fEnd, vel, tr, fStart, fEnd, Math.max(0.06, dur * 0.85));
-    voiceFilter.Q.value = opts.q ?? 0.9;
-
-    const g = ctx.createGain();
     const peak = clamp(vel / Math.sqrt(detuneList.length), 0.015, 0.45);
-    const { stopAt } = applyTrackAmpEnv(g.gain, time, dur, peak, {
+    const envDefaults = {
       attack: opts.attack ?? 0.016,
       decay: opts.decay ?? 0,
       sustain: opts.sustain ?? 0.82,
       release: opts.release ?? 0.28,
-    }, tr);
+    };
+
+    if (tr?.legato) {
+      const sig = `analog:${oscType}:${detuneList.join(",")}:${opts.subTriangle ? 1 : 0}:${opts.subSine ? 1 : 0}:${opts.subOctave ? 1 : 0}`;
+      triggerPersistentMonoVoice(strip, sig, freq, time, dur, vel, tr, {
+        peak,
+        envDefaults,
+        buildGraph: (initFreq, startTime) => {
+          const vf = ctx.createBiquadFilter();
+          vf.type = "lowpass";
+          vf.Q.value = opts.q ?? 0.9;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, startTime);
+          vf.connect(g);
+          g.connect(strip.input);
+          const oscs = [];
+          const cleanup = [vf, g];
+          detuneList.forEach((dtCents, idx) => {
+            const osc = ctx.createOscillator();
+            osc.type = idx === 0 && opts.subTriangle ? "triangle" : (idx === 0 && opts.subSine ? "sine" : oscType);
+            const mult = idx === 0 && opts.subOctave ? 0.5 : 1.0;
+            osc.frequency.setValueAtTime(initFreq * mult, startTime);
+            osc.detune.setValueAtTime(dtCents, startTime);
+            osc.connect(vf);
+            osc.start(startTime);
+            oscs.push({ node: osc, mult });
+            cleanup.push(osc);
+          });
+          return {
+            oscs,
+            filters: [{ node: vf, baseCut: fEnd, defaultStart: fStart, defaultEnd: fEnd, defaultDur: Math.max(0.06, dur * 0.85), q: opts.q ?? 0.9 }],
+            gain: g,
+            cleanup,
+          };
+        },
+      });
+      return;
+    }
+
+    const voiceFilter = ctx.createBiquadFilter();
+    voiceFilter.type = "lowpass";
+    applyTrackFilterEnv(voiceFilter, time, fEnd, vel, tr, fStart, fEnd, Math.max(0.06, dur * 0.85));
+    voiceFilter.Q.value = opts.q ?? 0.9;
+
+    const g = ctx.createGain();
+    const { stopAt } = applyTrackAmpEnv(g.gain, time, dur, peak, envDefaults, tr);
 
     voiceFilter.connect(g);
     g.connect(strip.input);
@@ -1980,6 +2273,33 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     // 4. Analog Synth Bass — chewy 24 dB/oct dual-filter Moog/Prophet pluck with ADSR, Filter Env & Glide!
     if (inst === "synth_bass") {
       const tr = getStripTrack(strip);
+      const pk = clamp(vel * (isPad ? 0.24 : isBass ? 0.54 : 0.44), 0.03, 0.60);
+      if (tr?.legato) {
+        triggerPersistentMonoVoice(strip, "synth_bass", freq, time, dur, vel, tr, {
+          peak: pk,
+          envDefaults: { attack: 0.005, sustain: 0.78, release: 0.06 },
+          buildGraph: (initFreq, startTime) => {
+            const f1 = ctx.createBiquadFilter(); f1.type = "lowpass"; f1.Q.value = 1.6;
+            const f2 = ctx.createBiquadFilter(); f2.type = "lowpass"; f2.Q.value = 2.1;
+            const bg = ctx.createGain(); bg.gain.setValueAtTime(0.0001, startTime);
+            f1.connect(f2); f2.connect(bg); bg.connect(strip.input);
+            const o1 = ctx.createOscillator(); o1.type = "sawtooth"; o1.detune.setValueAtTime(-5, startTime);
+            const o2 = ctx.createOscillator(); o2.type = "sawtooth"; o2.detune.setValueAtTime(5, startTime);
+            const o3 = ctx.createOscillator(); o3.type = "sine";
+            [o1, o2, o3].forEach((o) => { o.frequency.setValueAtTime(initFreq, startTime); o.connect(f1); o.start(startTime); });
+            return {
+              oscs: [{ node: o1, mult: 1 }, { node: o2, mult: 1 }, { node: o3, mult: 1 }],
+              filters: [
+                { node: f1, baseCut: isBass ? 240 : 380, defaultStart: isBass ? 980 * vel + 220 : 1650 * vel + 320, defaultEnd: isBass ? 210 : 340, defaultDur: 0.095, q: 1.6 },
+                { node: f2, baseCut: isBass ? 280 : 420, defaultStart: isBass ? 1100 * vel + 260 : 1850 * vel + 360, defaultEnd: isBass ? 250 : 380, defaultDur: 0.11, q: 2.1 },
+              ],
+              gain: bg,
+              cleanup: [f1, f2, bg, o1, o2, o3],
+            };
+          },
+        });
+        return;
+      }
       const glide = resolveMonoGlide(strip, freq, time, tr, 0);
       const f1 = ctx.createBiquadFilter();
       f1.type = "lowpass";
@@ -1991,7 +2311,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       applyTrackFilterEnv(f2, time, isBass ? 280 : 420, vel, tr, isBass ? 1100 * vel + 260 : 1850 * vel + 360, isBass ? 250 : 380, 0.11);
 
       const bg = ctx.createGain();
-      const pk = clamp(vel * (isPad ? 0.24 : isBass ? 0.54 : 0.44), 0.03, 0.60);
       const { stopAt } = applyTrackAmpEnv(bg.gain, time, dur * 0.85, pk, { attack: 0.005, sustain: 0.78, release: 0.06 }, tr);
 
       f1.connect(f2);
@@ -2157,9 +2476,35 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       // Authentic Roland TB-303 Acid Squelch: dual resonant 18/24dB filter sweep + configurable glide + ADSR + acid saturation!
       const tr = getStripTrack(strip);
       const dest = strip.input || strip;
-      const glide = resolveMonoGlide(strip, freq, time, tr, 65);
-
       const accent = vel > 0.76 ? 1.35 : 0.92;
+      const pk = clamp(vel * (isBass ? 0.50 : 0.42), 0.04, 0.56);
+      if (tr?.legato) {
+        triggerPersistentMonoVoice(strip, "acid_303", freq, time, Math.max(0.05, dur), vel, tr, {
+          peak: pk,
+          builtInGlideMs: 65,
+          envDefaults: { attack: 0.003, sustain: 0.72, release: 0.075 },
+          buildGraph: (initFreq, startTime) => {
+            const f1 = ctx.createBiquadFilter(); f1.type = "lowpass"; f1.Q.value = vel > 0.76 ? 11.5 : 8.0;
+            const f2 = ctx.createBiquadFilter(); f2.type = "lowpass"; f2.Q.value = 3.2;
+            const shp = ctx.createWaveShaper(); shp.curve = getAmpCurves().crunch;
+            const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, startTime);
+            const osc = ctx.createOscillator(); osc.type = "sawtooth"; osc.frequency.setValueAtTime(initFreq, startTime);
+            osc.connect(f1); f1.connect(f2); f2.connect(shp); shp.connect(g); g.connect(dest);
+            osc.start(startTime);
+            return {
+              oscs: [{ node: osc, mult: 1 }],
+              filters: [
+                { node: f1, baseCut: clamp(230 + freq * 0.85, 160, 680), defaultStart: clamp(3200 * accent + freq * 2.2, 600, 9200), defaultEnd: clamp(230 + freq * 0.85, 160, 680), defaultDur: vel > 0.76 ? 0.14 : 0.10, q: vel > 0.76 ? 11.5 : 8.0 },
+                { node: f2, baseCut: 340, defaultStart: clamp(4200 * accent, 900, 11000), defaultEnd: 340, defaultDur: 0.15, q: 3.2 },
+              ],
+              gain: g,
+              cleanup: [osc, f1, f2, shp, g],
+            };
+          },
+        });
+        return;
+      }
+      const glide = resolveMonoGlide(strip, freq, time, tr, 65);
       const f1 = ctx.createBiquadFilter();
       f1.type = "lowpass";
       f1.Q.value = vel > 0.76 ? 11.5 : 8.0;
@@ -2173,7 +2518,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       const shp = ctx.createWaveShaper();
       shp.curve = getAmpCurves().crunch;
       const g = ctx.createGain();
-      const pk = clamp(vel * (isBass ? 0.50 : 0.42), 0.04, 0.56);
       const { stopAt } = applyTrackAmpEnv(g.gain, time, Math.max(0.05, dur * 0.85), pk, { attack: 0.003, sustain: 0.72, release: 0.075 }, tr);
 
       const osc = ctx.createOscillator();
@@ -2199,6 +2543,46 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       // Classic UK Jungle / Drum & Bass Reese Bass: heavy phasing detuned saws + deep sub-sine + configurable glide & ADSR!
       const tr = getStripTrack(strip);
       const dest = strip.input || strip;
+      const pk = clamp(vel * (isBass ? 0.56 : 0.44), 0.04, 0.62);
+      if (tr?.legato) {
+        triggerPersistentMonoVoice(strip, "reese_bass", freq, time, Math.max(0.08, dur), vel, tr, {
+          peak: pk,
+          builtInGlideMs: 85,
+          envDefaults: { attack: 0.014, sustain: 0.88, release: 0.16 },
+          buildGraph: (initFreq, startTime) => {
+            const vf = ctx.createBiquadFilter(); vf.type = "lowpass"; vf.Q.value = 2.6;
+            const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, startTime);
+            vf.connect(g); g.connect(dest);
+            const specs = [
+              { type: "sawtooth", dt: -28, gain: 0.34, mult: 1.0 },
+              { type: "sawtooth", dt:  28, gain: 0.34, mult: 1.0 },
+              { type: "sine",     dt:   0, gain: 0.52, mult: 0.5 },
+            ];
+            const oscs = [];
+            const cleanup = [vf, g];
+            for (const sp of specs) {
+              const osc = ctx.createOscillator();
+              osc.type = sp.type;
+              osc.frequency.setValueAtTime(initFreq * sp.mult, startTime);
+              osc.detune.setValueAtTime(sp.dt, startTime);
+              const og = ctx.createGain(); og.gain.value = sp.gain;
+              osc.connect(og);
+              if (sp.type === "sine") og.connect(g);
+              else og.connect(vf);
+              osc.start(startTime);
+              oscs.push({ node: osc, mult: sp.mult });
+              cleanup.push(osc, og);
+            }
+            return {
+              oscs,
+              filters: [{ node: vf, baseCut: 620, defaultStart: clamp(1650 * vel + 480, 420, 3200), defaultEnd: 620, defaultDur: Math.max(0.18, dur * 0.85), q: 2.6 }],
+              gain: g,
+              cleanup,
+            };
+          },
+        });
+        return;
+      }
       const glide = resolveMonoGlide(strip, freq, time, tr, 85);
 
       const vf = ctx.createBiquadFilter();
@@ -2207,7 +2591,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       applyTrackFilterEnv(vf, time, 620, vel, tr, clamp(1650 * vel + 480, 420, 3200), 620, Math.max(0.18, dur * 0.85));
 
       const g = ctx.createGain();
-      const pk = clamp(vel * (isBass ? 0.56 : 0.44), 0.04, 0.62);
       const { stopAt } = applyTrackAmpEnv(g.gain, time, Math.max(0.08, dur * 0.94), pk, { attack: 0.014, sustain: 0.88, release: 0.16 }, tr);
       vf.connect(g); g.connect(dest);
 
@@ -2248,6 +2631,26 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       // Deep 808 Sub Glide Bass: punchy pitch-drop attack + pure warm saturated sub + configurable glide & ADSR!
       const tr = getStripTrack(strip);
       const dest = strip.input || strip;
+      const pk = clamp(vel * 0.72, 0.05, 0.78);
+      if (tr?.legato) {
+        triggerPersistentMonoVoice(strip, "sub_808", freq, time, Math.max(0.10, dur), vel, tr, {
+          peak: pk,
+          builtInGlideMs: 75,
+          pitchDropMult: 1.9,
+          pitchDropSec: 0.026,
+          envDefaults: { attack: 0.004, sustain: 0.85, release: 0.22 },
+          buildGraph: (initFreq, startTime) => {
+            const osc = ctx.createOscillator(); osc.type = "sine"; osc.frequency.setValueAtTime(initFreq, startTime);
+            const shp = ctx.createWaveShaper(); shp.curve = getAmpCurves().crunch;
+            const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 380;
+            const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, startTime);
+            osc.connect(shp); shp.connect(lp); lp.connect(g); g.connect(dest);
+            osc.start(startTime);
+            return { oscs: [{ node: osc, mult: 1 }], filters: [], gain: g, cleanup: [osc, shp, lp, g] };
+          },
+        });
+        return;
+      }
       const glide = resolveMonoGlide(strip, freq, time, tr, 75);
 
       const osc = ctx.createOscillator();
@@ -2264,7 +2667,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       const lp = ctx.createBiquadFilter();
       lp.type = "lowpass"; lp.frequency.value = 380;
       const g = ctx.createGain();
-      const pk = clamp(vel * 0.72, 0.05, 0.78);
       const { stopAt } = applyTrackAmpEnv(g.gain, time, Math.max(0.10, dur * 0.94), pk, { attack: 0.004, sustain: 0.85, release: 0.22 }, tr);
 
       osc.connect(shp); shp.connect(lp); lp.connect(g); g.connect(dest);
@@ -2387,12 +2789,34 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
 
   function playChipVoice(strip, midi, time, dur, vel, wave = "square") {
     if (activeVoices >= MAX_VOICES) return;
+    const tr = getStripTrack(strip);
+    const freq = midiToFreq(midi);
+    const peak = clamp(vel * 0.24, 0.015, 0.30);
+    if (tr?.legato) {
+      triggerPersistentMonoVoice(strip, `chip:${wave}`, freq, time, dur, vel, tr, {
+        peak,
+        envDefaults: { attack: 0.004, sustain: 0.72, release: 0.03 },
+        buildGraph: (initFreq, startTime) => {
+          const osc = ctx.createOscillator(); osc.type = wave; osc.frequency.setValueAtTime(initFreq, startTime);
+          const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, startTime);
+          osc.connect(g); g.connect(strip.input);
+          osc.start(startTime);
+          return { oscs: [{ node: osc, mult: 1 }], filters: [], gain: g, cleanup: [osc, g] };
+        },
+      });
+      return;
+    }
     const osc = ctx.createOscillator();
     osc.type = wave;
-    osc.frequency.setValueAtTime(midiToFreq(midi), time);
+    const glide = resolveMonoGlide(strip, freq, time, tr, 0);
+    if (glide.shouldSlide) {
+      osc.frequency.setValueAtTime(glide.fromFreq, time);
+      osc.frequency.exponentialRampToValueAtTime(freq, time + glide.glideSec);
+    } else {
+      osc.frequency.setValueAtTime(freq, time);
+    }
 
     const g = ctx.createGain();
-    const peak = clamp(vel * 0.24, 0.015, 0.30);
     g.gain.setValueAtTime(0.0001, time);
     g.gain.linearRampToValueAtTime(peak, time + 0.004);
     g.gain.setValueAtTime(peak * 0.72, time + Math.max(0.02, dur * 0.82));
@@ -3465,7 +3889,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       for (const note of state.leadPhrase) {
         if (note.bar === bar && Math.floor(note.step) === step) {
           const subOff = (note.step - step) * stepDur;
-          const dur = computeStepsSeconds(bar * spb + note.step, note.dur || 4) * 0.90;
+          const leadGate = state.tracks.lead?.legato ? 1.0 : 0.90;
+          const dur = computeStepsSeconds(bar * spb + note.step, note.dur || 4) * leadGate;
           const hl = humanizeEvent("lead", time + subOff, note.vel ?? 0.74);
           const midi = pitchForTrack("lead", note.midi);
           if (isRetro) {
@@ -3491,7 +3916,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       for (const note of ct.notes) {
         if (note.bar === bar && Math.floor(note.step) === step) {
           const subOff = (note.step - step) * stepDur;
-          const dur = computeStepsSeconds(bar * spb + note.step, note.dur || 4) * 0.90;
+          const ctGate = state.tracks[ct.id]?.legato ? 1.0 : 0.90;
+          const dur = computeStepsSeconds(bar * spb + note.step, note.dur || 4) * ctGate;
           const hc = humanizeEvent(ct.id, time + subOff, note.vel ?? 0.74);
           const midi = pitchForTrack(ct.id, note.midi);
           if (isRetro) {
@@ -3573,6 +3999,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       clearInterval(schedulerTimer);
       schedulerTimer = null;
     }
+    releaseAllMonoVoices();
     if (resetPosition) {
       currentStep128 = 0;
       displayStep128 = 0;
@@ -3586,6 +4013,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     currentStep128 = b * getStepsPerBar();
     displayStep128 = currentStep128;
+    releaseAllMonoVoices();
     if (ctx) {
       syncTempoAudioParams(getBpmAt(b), ctx.currentTime, 0.02);
       if (playing) nextNoteTime = ctx.currentTime + 0.03;
@@ -3737,6 +4165,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     if (typeof patch.filterEnvDecayMs === "number" && Number.isFinite(patch.filterEnvDecayMs)) tr.filterEnvDecayMs = clamp(patch.filterEnvDecayMs, 20, 3000);
     if (typeof patch.velToCutoff === "number" && Number.isFinite(patch.velToCutoff)) tr.velToCutoff = clamp(patch.velToCutoff, 0, 1);
     if (typeof patch.glideMs === "number" && Number.isFinite(patch.glideMs)) tr.glideMs = clamp(patch.glideMs, 0, 500);
+    if (typeof patch.legato === "boolean") {
+      tr.legato = patch.legato;
+      if (!patch.legato && strips[trackId]) {
+        disposeMonoVoice(strips[trackId]);
+        disposeMonoSample(strips[trackId]);
+      }
+    }
     if (patch.unison === null || (typeof patch.unison === "number" && Number.isFinite(patch.unison))) {
       tr.unison = patch.unison === null ? null : clamp(Math.round(patch.unison), 1, 7);
     }
@@ -3952,7 +4387,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       const midi = typeof raw.note === "string"
         ? clamp(noteToMidi(raw.note), 28, 96)
         : clamp(Math.round(raw.midi ?? 69), 28, 96);
-      const dur = Number(clamp(Number(raw.dur ?? 4), 0.25, 16).toFixed(3));
+      const dur = Number(clamp(Number(raw.dur ?? 4), 0.25, 256).toFixed(3));
       const vel = clamp(Number(raw.vel ?? 0.78), 0.15, 1.0);
       out.push({ bar, step, midi, dur, vel });
     }
@@ -4050,7 +4485,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       ct.notes.splice(existIdx, 1);
     } else {
       // Polyphonic! Keep other pitches on the same step so chords & harmonies work!
-      ct.notes.push({ bar: b, step: s, midi: m, dur: clamp(Math.round(dur), 1, 16), vel: clamp(vel, 0.15, 1.0) });
+      ct.notes.push({ bar: b, step: s, midi: m, dur: clamp(Number(dur), 0.25, 256), vel: clamp(vel, 0.15, 1.0) });
       ct.notes.sort((a, c) => (a.bar - c.bar) || (a.step - c.step) || (a.midi - c.midi));
       playPreviewNote(m, trackId, 0.70);
     }
@@ -4891,7 +5326,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       state.leadPhrase.splice(existIdx, 1);
     } else {
       // Polyphonic! Allow stacking multiple pitches on the same step for chords & harmonies!
-      state.leadPhrase.push({ bar: b, step: s, midi: m, dur: clamp(Math.round(dur), 1, 16), vel: clamp(vel, 0.15, 1.0) });
+      state.leadPhrase.push({ bar: b, step: s, midi: m, dur: clamp(Number(dur), 0.25, 256), vel: clamp(vel, 0.15, 1.0) });
       state.leadPhrase.sort((a, c) => (a.bar - c.bar) || (a.step - c.step) || (a.midi - c.midi));
       playPreviewNote(m, "lead", 0.68);
     }
