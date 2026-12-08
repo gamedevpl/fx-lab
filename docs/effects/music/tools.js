@@ -824,7 +824,7 @@ export function createMusicTools({ engine, variantQuiz = null, onPresetSelect, o
     },
     {
       name: "music_present_variants",
-      description: "Present an interactive swipeable / A-B-C live-audition musical quiz popup to the user (2..8 variants). Each variant has a title, subtitle, tags, and a non-destructive `patch` (any combination of fx, tracks, drumRows, drums, bassSteps, bassBars, chords, mood, padRhythm, arpStyle, leadPhrase, sectionPattern, automations, or full compose). Music Lab auditions each variant live while the user swipes/rates (Nope=1, Maybe=3, Like=4, Love=5) or compares A/B/C and adds optional comments, then returns structured ratings + winnerId and optionally applies the winning variant!",
+      description: "Present an interactive swipeable / A-B-C live-audition musical quiz popup to the user (2..8 variants). Each variant has a title, subtitle, tags, and a non-destructive `patch` (any combination of fx, bpm, tracks, drumRows, drums, bassSteps, bassBars, chords, mood, padRhythm, arpStyle, leadPhrase, sectionPattern, sectionPatterns, automations, or full compose). Music Lab auditions each variant live while the user swipes/rates (Nope=1, Maybe=3, Like=4, Love=5) or compares A/B/C and adds comments, then returns structured ratings + winnerId + listenMs and optionally applies the winner! By default waits up to `timeoutMs` (default 15000ms) so browser script tools never time out: if the user is still listening it keeps the quiz open and returns `{ status: 'pending', quizId, progress }` — immediately call `music_get_variant_result({ quizId, waitMs: 20000 })` in a loop until `status !== 'pending'` so the user does NOT have to manually type 'done' in chat! Pass `wait: false` for immediate non-blocking launch, or `timeoutMs: 0` to wait indefinitely. Also dispatches `window` CustomEvent `fxlab:music-variant-result` on completion.",
       inputSchema: {
         type: "object",
         properties: {
@@ -833,6 +833,8 @@ export function createMusicTools({ engine, variantQuiz = null, onPresetSelect, o
           mode: { type: "string", enum: ["swipe", "compare"], description: "Initial UI mode: 'swipe' (card deck, default) or 'compare' (A/B/C grid)." },
           previewBar: { type: "integer", minimum: 0, maximum: 127, description: "0-indexed bar to jump to when auditioning each variant." },
           autoApplyWinner: { type: "boolean", description: "Automatically apply the user's chosen/top-rated variant on confirm (default true)." },
+          wait: { type: "boolean", description: "If false, open the quiz and return immediately with `{ status: 'pending', quizId }`; poll or long-poll with `music_get_variant_result`. Default true." },
+          timeoutMs: { type: "integer", minimum: 0, maximum: 120000, description: "Max ms to wait before returning `{ status: 'pending', quizId }` (default 15000; pass 0 to wait indefinitely)." },
           variants: {
             type: "array",
             minItems: 2,
@@ -847,7 +849,7 @@ export function createMusicTools({ engine, variantQuiz = null, onPresetSelect, o
                 accent: { type: "string", description: "Optional hex accent color like '#38bdf8'." },
                 patch: {
                   type: "object",
-                  description: "Non-destructive DAW patch applied while auditioning: { fx, tracks, drumRows, drums, bassSteps, bassBars, chords, mood, padRhythm, padInversion, padVoicing, arpStyle, arpPattern, arpGate, arpOctaves, arpDirection, leadPhrase, melody, melodyTrack, sectionPattern, automations, compose }.",
+                  description: "Non-destructive DAW patch applied while auditioning: { fx, bpm, tracks, drumRows, drums, bassSteps, bassBars, chords, mood, padRhythm, padInversion, padVoicing, arpStyle, arpPattern, arpGate, arpOctaves, arpDirection, leadPhrase, melody, melodyTrack, sectionPattern, sectionPatterns, automations, compose }.",
                 },
               },
               required: ["title", "patch"],
@@ -864,6 +866,24 @@ export function createMusicTools({ engine, variantQuiz = null, onPresetSelect, o
         if (!variantQuiz) throw new Error("Variant quiz UI is not mounted.");
         emitActivity("music_present_variants", { title: args.title, count: args.variants?.length }, `quiz: ${args.title || "variants"}`);
         return await variantQuiz.presentVariants(args);
+      },
+    },
+    {
+      name: "music_get_variant_result",
+      description: "Poll or event-wait for the result of an active or completed `music_present_variants` quiz. With `waitMs: 0` (default) returns immediately (`status: 'completed' | 'cancelled' | 'pending' | 'idle'`). With `waitMs > 0` (e.g. `20000`) awaits completion via event listener and resolves the instant the user confirms/cancels (or returns `status: 'pending'` after `waitMs` so you can call again without timing out). Always use this loop to wait for the user automatically instead of asking them to type 'done'.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          quizId: { type: "string", description: "Optional quizId returned by `music_present_variants` (omit for latest/active quiz)." },
+          waitMs: { type: "integer", minimum: 0, maximum: 120000, description: "Optional long-poll wait duration in ms (0 = instant poll, e.g. 20000 = wait up to 20s and resolve immediately on completion)." },
+        },
+        additionalProperties: false,
+      },
+      write: false,
+      summary: (a) => `quiz result${a.waitMs ? ` (wait ${a.waitMs}ms)` : ""}`,
+      run: async (args = {}) => {
+        if (!variantQuiz) throw new Error("Variant quiz UI is not mounted.");
+        return await variantQuiz.getVariantResult(args);
       },
     },
   ];
@@ -941,7 +961,11 @@ export function createMusicTools({ engine, variantQuiz = null, onPresetSelect, o
     exportAudio: (spec = {}) => callTool("music_export_audio", spec),
     importSample: (spec = {}) => callTool("music_import_sample", spec),
     presentVariants: (spec = {}) => callTool("music_present_variants", spec),
+    getVariantResult: (opts = {}) => callTool("music_get_variant_result", opts),
+    waitForVariantQuiz: (opts = {}) => callTool("music_get_variant_result", { waitMs: 20000, ...opts }),
     getActiveVariantQuiz: () => variantQuiz?.getActiveQuiz() || null,
+    getLastVariantQuizResult: () => variantQuiz?.getLastResult() || null,
+    onVariantQuizComplete: (cb) => variantQuiz?.onQuizComplete(cb) || (() => {}),
     submitVariantQuiz: (decision = {}) => variantQuiz?.submitActive(decision) || null,
     listCustomSamples: () => engine.listCustomSamples(),
     toggleClip: (track, bar) => engine.toggleClip(track, bar),

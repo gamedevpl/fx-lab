@@ -6,11 +6,11 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=24";
-import { createMusicEngine, midiToName } from "./engine.js?v=24";
-import { createMusicTools } from "./tools.js?v=24";
-import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=24";
-import { createVariantQuizController } from "./variants.js?v=24";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=26";
+import { createMusicEngine, midiToName } from "./engine.js?v=26";
+import { createMusicTools } from "./tools.js?v=26";
+import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=26";
+import { createVariantQuizController } from "./variants.js?v=26";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -849,7 +849,7 @@ export async function createMusicEffect(gl, opts = {}) {
       <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, Reset, Save/Load & More">Tools ▾</button>
       <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
-        <span id="dawMcpTxt">✦ AI Agent · 23 tools</span>
+        <span id="dawMcpTxt">✦ AI Agent · 24 tools</span>
       </button>
     </div>
 
@@ -2611,11 +2611,11 @@ export async function createMusicEffect(gl, opts = {}) {
   function openAiGuide() {
     const pl = getLang() === "pl";
     $aiModalTitle.textContent = pl
-      ? "✦ Najlepiej działa z agentem AI (23 narzędzia na żywo)"
-      : "✦ Best Experienced With an AI Agent (23 Live Tools)";
+      ? "✦ Najlepiej działa z agentem AI (24 narzędzia na żywo)"
+      : "✦ Best Experienced With an AI Agent (24 Live Tools)";
     $aiModalSub.textContent = pl
-      ? "Music Lab wystawia 23 narzędzia WebMCP / DOM (w tym quiz wariantów do swipowania, offline music_analyze, sub-mikser 8 bębnów, automatyzacja tempa, stereo LUFS i szybki render WAV/MP3). Otwórz Claude in Chrome, agenta WebMCP lub Maskotkę:"
-      : "Music Lab exposes 23 live WebMCP & DOM producer tools (swipeable variant quizzes, offline music_analyze, 8-row drum sub-mixer, tempo map, stereo LUFS & offline WAV/MP3). Open Claude in Chrome, any WebMCP agent, or the Mascot:";
+      ? "Music Lab wystawia 24 narzędzia WebMCP / DOM (w tym quiz wariantów z automatycznym oczekiwaniem music_get_variant_result, offline music_analyze, sub-mikser 8 bębnów, automatyzacja tempa, stereo LUFS i szybki render WAV/MP3). Otwórz Claude in Chrome, agenta WebMCP lub Maskotkę:"
+      : "Music Lab exposes 24 live WebMCP & DOM producer tools (swipeable & A/B variant quizzes with auto-wait music_get_variant_result, offline music_analyze, 8-row drum sub-mixer, tempo map, stereo LUFS & offline WAV/MP3). Open Claude in Chrome, any WebMCP agent, or the Mascot:";
     const prompts = [
       {
         tag: pl ? "Euphoric Trance (138 BPM · Supersaw + Gate)" : "Euphoric Trance (138 BPM · Supersaw + Gate)",
