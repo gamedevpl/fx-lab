@@ -7,7 +7,7 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=9";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=10";
 import { createSorcererClothSim } from "./cloth-sim.js?v=9";
 
 function clamp(v, lo, hi) {
@@ -239,6 +239,7 @@ uniform float uTime;
 uniform float uClothEnergy;
 uniform float uUseGpuWave;
 uniform float uMorphWeight;
+uniform vec4 uRitualState; // (callBow 0..1, chantRaise 0..1, zealotYaw rad, chantPulse 0..1)
 void main() {
   vec3 pos = aPos + aMorph * uMorphWeight;
   if (uUseGpuWave > 0.5 && aCloth > 0.005) {
@@ -281,6 +282,7 @@ uniform float uCrowdRatio;
 uniform float uClothEnergy;
 uniform float uUseGpuWave;
 uniform float uMorphWeight;
+uniform vec4 uRitualState; // (callBow 0..1, chantRaise 0..1, zealotYaw rad, chantPulse 0..1)
 
 out vec3 vWorldPos;
 out vec3 vNorm;
@@ -300,19 +302,70 @@ void main() {
     float vis = step(aInst1.w, max(0.015, uCrowdRatio));
     float phase = aInst1.y;
     float yaw = aInst1.x;
+    float tierNorm = aInst1.z;
 
     float dist = length(aInst0.xz);
     float ringDist = abs(dist - uWaveRadius);
-    float waveHit = exp(-ringDist * ringDist * 0.022) * uWaveStrength;
-    vWaveGlow = waveHit + uCrowdLevel * (0.32 + 0.68 * aInst1.z);
+    float waveHit = exp(-ringDist * ringDist * 0.020) * uWaveStrength;
+    // Rolling tier-by-tier stadium activation front as the chant sweeps from Tier 1 -> Tier 5!
+    float waveFront = smoothstep(dist - 9.0, dist + 3.0, uWaveRadius + 4.0);
+    float callBow = uRitualState.x;
+    float chantRaise = uRitualState.y;
+    float zealotYaw = uRitualState.z;
+    float chantPulse = uRitualState.w;
 
-    // Subtle organic swaying + cultists surge & lean as the stadium chant wave hits their tier!
-    float sway = sin(uTime * 1.35 + phase) * 0.075;
-    float chantRise = (waveHit * 0.18 + uCrowdLevel * 0.09) * smoothstep(0.4, 1.8, pos.y);
-    pos.x += sway * smoothstep(0.0, 1.8, pos.y);
-    pos.y = pos.y * (aInst0.w + chantRise) * vis;
+    // Cultists in the sector where the zealot sorcerer is glaring bow even deeper in reverent awe!
+    float sectorAng = atan(aInst0.x, aInst0.z);
+    float underGaze = exp(-pow(sectorAng - zealotYaw * 1.45, 2.0) * 3.2);
+
+    // 1. ARM ANIMATION (aCloth > 0.70): hurl BOTH hooded arms skyward in fanatical V-salute during stadium chant!
+    float isArm = smoothstep(0.65, 0.85, aCloth);
+    float armLift = clamp(chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.85, 0.0, 1.0);
+    if (isArm > 0.01) {
+      float sideSign = (pos.x >= 0.0) ? 1.0 : -1.0;
+      vec3 shPivot = vec3(sideSign * 0.26, 1.32, 0.02);
+      vec3 rel = pos - shPivot;
+      // Local forward is +Z (facing throne): negative liftAng swings arms FORWARD (+Z) and UPWARD (+Y) into a dramatic skyward cultist salute!
+      float pump = sin(uTime * 6.8 + phase * 0.35) * 0.14 * chantPulse;
+      float liftAng = -(armLift * 2.45 + pump * armLift) * isArm;
+      float cl = cos(liftAng), sl = sin(liftAng);
+      // Local forward is +Z (facing throne), so raising arm forward-upward rotates (y, z) by -liftAng
+      float ry = rel.y * cl - rel.z * sl;
+      float rz = rel.y * sl + rel.z * cl;
+      float splay = sideSign * armLift * 0.14 * smoothstep(0.0, 0.55, length(rel));
+      pos = shPivot + vec3(rel.x + splay, ry, rz);
+      float nry = norm.y * cl - norm.z * sl;
+      float nrz = norm.y * sl + norm.z * cl;
+      norm = vec3(norm.x, nry, nrz);
+    }
+
+    // 2. BODY BOWING (when sorcerer speaks) vs FANATICAL SURGE (when 10,000 cultists chant back!)
+    float bowAmt = callBow * (0.48 + 0.30 * underGaze) * (1.0 - armLift * 0.85);
+    float surgeArch = -armLift * (0.14 + 0.10 * chantPulse);
+    float idleNod = sin(uTime * (0.75 + tierNorm * 0.25) + phase * 1.7) * 0.06;
+    float bendAng = (bowAmt + surgeArch + idleNod) * smoothstep(0.55, 1.45, pos.y);
+    if (abs(bendAng) > 0.002) {
+      vec3 wPivot = vec3(0.0, 0.72, 0.0);
+      vec3 rel = pos - wPivot;
+      float cb = cos(bendAng), sb = sin(bendAng);
+      // Positive bendAng pitches upper body FORWARD (+Z, down toward throne!)
+      pos = wPivot + vec3(rel.x, rel.y * cb - rel.z * sb, rel.y * sb + rel.z * cb);
+      norm = vec3(norm.x, norm.y * cb - norm.z * sb, norm.y * sb + norm.z * cb);
+    }
+
+    // 3. Eerie hypnotic side-to-side sway + chanting body heave + subtle reverent crouch!
+    float swayFreq = mix(1.05, 2.8, armLift);
+    float sway = sin(uTime * swayFreq + phase) * (0.065 + 0.045 * armLift);
+    float tremble = sin(uTime * 15.0 + phase * 3.1) * 0.015 * underGaze * callBow;
+    float chantRise = (waveHit * 0.16 + armLift * (0.08 + 0.10 * chantPulse)) * smoothstep(0.35, 1.85, pos.y);
+    float crouchDrop = -bowAmt * 0.14 * smoothstep(0.2, 1.5, pos.y);
+
+    pos.x += (sway + tremble) * smoothstep(0.0, 1.75, pos.y);
+    pos.y = pos.y * (aInst0.w + chantRise + crouchDrop) * vis;
     pos.z *= vis;
     pos.x *= vis;
+
+    vWaveGlow = waveHit + armLift * (0.38 + 0.55 * isArm) + uCrowdLevel * (0.28 + 0.55 * tierNorm);
 
     float cy = cos(yaw), sy = sin(yaw);
     vec3 rPos = vec3(cy * pos.x + sy * pos.z, pos.y, -sy * pos.x + cy * pos.z);
@@ -618,8 +671,9 @@ void main() {
   float ringBand = exp(-pow(distFromThrone - uWaveRadius, 2.0) * 0.045) * uWaveStrength;
   if (uInstanced > 0.5) {
     col *= 0.32;
-    col += vec3(0.12, 0.44, 0.70) * (vWaveGlow * 0.34 + fresnel * (0.13 + uLightning * 1.60));
-    col += vec3(0.22, 0.70, 0.94) * ringBand * 0.80;
+    // Moody cold cinema rim catching rising hoods & raised arms as the stadium wave sweeps past (ZERO neon glow!)
+    col += vec3(0.055, 0.175, 0.285) * (vWaveGlow * 0.16 * (0.25 + 0.75 * fresnel) + fresnel * (0.10 + uLightning * 0.65));
+    col += vec3(0.075, 0.240, 0.380) * ringBand * (0.12 + 0.28 * fresnel);
   } else {
     col += vec3(0.07, 0.34, 0.60) * ringBand * 0.24;
   }
@@ -640,6 +694,8 @@ void main() {
   vec3 hazeGlow = vec3(0.036, 0.130, 0.205);
   vec3 fogCol = mix(hazeBase, hazeGlow, clamp((mie * 0.70 + hazeNoise * 0.22) * domeShaft + uLightning * 0.85 + uCrowdLevel * 0.18, 0.0, 1.0));
   col = mix(col, fogCol, fogAmt);
+  // Fade out deep chasm floor mesh below -8.5m so ONLY the raymarched 3D volumetric chasm fog occupies the abyss!
+  col *= smoothstep(-20.5, -8.5, vWorldPos.y);
 
   fragColor = vec4(col, 1.0);
 }`;
@@ -702,12 +758,139 @@ void main() {
   }
 }`;
 
-// --- SHADER 4: Filmic Post-Process (ACES Tone Mapping + Electric Cyan Bloom + Vignette + Grain) ---
+// --- SHADER 4A: Half-Res Depth-Aware 3D Raymarched Volumetric Chasm Fog (16x faster, silky 60 FPS!) ---
+const VOLFOG_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uDepth;
+uniform float uTime;
+uniform float uLightning;
+uniform float uCrowd;
+uniform float uSorc;
+uniform float uWaveRadius;
+uniform float uWaveStrength;
+uniform vec3 uCamPos;
+uniform vec3 uCamFwd;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uAspect;
+uniform float uTanHalfFov;
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float vnoise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
+        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+    f.z
+  );
+}
+
+void main() {
+  float depthRaw = texture(uDepth, vUv).r;
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 rayVec = uCamFwd + uCamRight * (ndc.x * uAspect * uTanHalfFov) + uCamUp * (ndc.y * uTanHalfFov);
+  float rayLen = length(rayVec);
+  vec3 rd = rayVec / rayLen;
+
+  const float NEAR = 0.25;
+  const float FAR  = 280.0;
+  float ndcZ = depthRaw * 2.0 - 1.0;
+  float linearZ = (2.0 * NEAR * FAR) / (FAR + NEAR - ndcZ * (FAR - NEAR));
+  float sceneDist = (depthRaw >= 0.9999) ? 110.0 : (linearZ * rayLen);
+
+  const float FOG_TOP = 3.2;
+  const float FOG_BOT = -22.5;
+  float tEnter = 0.0;
+  float tExit  = -1.0;
+  if (abs(rd.y) < 1e-4) {
+    if (uCamPos.y < FOG_TOP && uCamPos.y > FOG_BOT) {
+      tEnter = 0.25;
+      tExit  = min(sceneDist, 92.0);
+    }
+  } else {
+    float t0 = (FOG_TOP - uCamPos.y) / rd.y;
+    float t1 = (FOG_BOT - uCamPos.y) / rd.y;
+    tEnter = max(0.25, min(t0, t1));
+    tExit  = min(min(sceneDist, 92.0), max(t0, t1));
+  }
+
+  vec3 fogAccum = vec3(0.0);
+  float fogTrans = 1.0;
+
+  if (tExit > tEnter + 0.05) {
+    const int STEPS = 12;
+    float marchLen = min(tExit - tEnter, 76.0);
+    float ds = marchLen / float(STEPS);
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float tCur = tEnter + ds * (0.20 + 0.80 * ign);
+    float phaseUp = 0.58 + 0.42 * pow(clamp(dot(rd, normalize(vec3(0.0, 0.72, -0.68))), 0.0, 1.0), 2.0);
+    vec3 drift1 = vec3(uTime * 0.075, -uTime * 0.025, -uTime * 0.045);
+    vec3 drift2 = vec3(-uTime * 0.13, uTime * 0.035, uTime * 0.09);
+
+    for (int i = 0; i < STEPS; i++) {
+      if (tCur >= tExit || fogTrans < 0.02) break;
+      vec3 p = uCamPos + rd * tCur;
+      float hTop = smoothstep(3.2, -1.6, p.y);
+      if (hTop > 0.002) {
+        float hDeep = smoothstep(-2.0, -11.5, p.y);
+        vec2 rel = p.xz - vec2(0.0, -1.5);
+        float rad = length(rel);
+        float swirlAng = uTime * 0.042 / (1.0 + rad * 0.04);
+        float cs = cos(swirlAng), sn = sin(swirlAng);
+        vec3 q = vec3(rel.x * cs - rel.y * sn, p.y * 1.45, rel.x * sn + rel.y * cs);
+
+        // Fast 2-octave swirling storm billows + 1 cheap upward self-shadow probe (rich cloud puff definition!)
+        float f1 = vnoise3(q * 0.078 + drift1);
+        float f2 = vnoise3((q + vec3(f1 - 0.5) * 4.2) * 0.22 + drift2);
+        float fbm = f1 * 0.62 + f2 * 0.38;
+        float puffs = smoothstep(0.30 - hDeep * 0.14, 0.72 - hDeep * 0.12, fbm);
+        float daisClear = clamp(smoothstep(2.6, 7.2, rad) + smoothstep(1.2, -2.5, p.y), 0.16, 1.0);
+        float dens = (puffs * (0.34 + hDeep * 0.68) + hDeep * 0.30) * hTop * daisClear;
+
+        if (dens > 0.002) {
+          float roof = vnoise3(q * 0.078 + vec3(0.0, 0.28, 0.0) + drift1);
+          float skyLight = exp(-roof * 2.35 * hTop) * smoothstep(-14.5, 0.8, p.y);
+          vec2 domeOff = (p.xz - vec2(0.0, 4.0)) / vec2(28.0, 38.0);
+          float domeShaft = clamp(1.25 - dot(domeOff, domeOff) * 0.58, 0.14, 1.0);
+
+          float radThrone = length(p.xz);
+          float waveRing = exp(-pow(radThrone - uWaveRadius, 2.0) * 0.035) * uWaveStrength;
+          float boltDist = length(p - vec3(0.0, 6.0, -3.6));
+          float boltFlash = uLightning * (1.85 / (1.0 + boltDist * 0.045));
+
+          vec3 shadowTint = vec3(0.003, 0.011, 0.022);
+          vec3 litTint    = vec3(0.062, 0.205, 0.320) * phaseUp;
+          vec3 scatterCol = mix(shadowTint, litTint, clamp(skyLight * domeShaft * 1.22 + 0.07, 0.0, 1.0));
+          scatterCol += vec3(0.14, 0.44, 0.68) * (waveRing * 0.55 + uCrowd * 0.08 * skyLight + uSorc * 0.05 * exp(-radThrone * 0.12));
+          scatterCol += vec3(0.34, 0.74, 1.0) * boltFlash * (0.35 + 0.65 * skyLight);
+
+          float stepTrans = exp(-dens * ds * 0.22);
+          fogAccum += fogTrans * scatterCol * (1.0 - stepTrans);
+          fogTrans *= stepTrans;
+        }
+      }
+      tCur += ds;
+    }
+  }
+  fragColor = vec4(fogAccum, fogTrans);
+}`;
+
+// --- SHADER 4B: Filmic Post-Process (Bilinear Volumetric Fog Composite + ACES Bloom + Cold Grade + Grain) ---
 const POST_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 fragColor;
 uniform sampler2D uScene;
+uniform sampler2D uVolFog;
 uniform vec2 uTexel;
 uniform float uTime;
 uniform float uLightning;
@@ -720,6 +903,10 @@ vec3 aces(vec3 x) {
 
 void main() {
   vec3 base = texture(uScene, vUv).rgb;
+  // Hardware-bilinear upsample of half-res 3D raymarched volumetric chasm fog!
+  vec4 vf = texture(uVolFog, vUv);
+  vec3 sceneVol = base * vf.a + vf.rgb;
+
   // Fast anamorphic + soft atmospheric haze bloom (5 horizontal + 4 diagonal taps = 60 FPS!)
   vec3 bloom = vec3(0.0);
   vec3 anam = vec3(0.0);
@@ -735,21 +922,18 @@ void main() {
   bloom += max(vec3(0.0), texture(uScene, vUv + vec2( r,  r) * uTexel).rgb - vec3(0.24));
   bloom *= 0.25;
 
-  // Soft wide atmospheric screen haze veil (gives that dense Exegol cinema fog halation!)
-  vec3 col = base + bloom * (0.62 + uLightning * 0.55) + anam * vec3(0.32, 0.55, 0.72) * (0.34 + uLightning * 0.45);
+  vec3 col = sceneVol + bloom * (0.62 + uLightning * 0.55) + anam * vec3(0.32, 0.55, 0.72) * (0.34 + uLightning * 0.45);
 
   // Filmic half-darkness (półmrok) exposure & teal-obsidian cinema grade
   col = aces(col * 0.90);
   col = pow(col, vec3(1.0 / 2.04));
-  // Subtle S-curve contrast crushing blacks into rich cinema velvet while keeping glowing cold mist luminous
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.26);
-  // Cold Exegol teal-slate shadow tint
   col *= vec3(0.86, 0.98, 1.08);
 
   vec2 q = vUv * 2.0 - 1.0;
   float vig = 1.0 - dot(q * vec2(0.86, 1.02), q * vec2(0.86, 1.02)) * 0.58;
   col *= clamp(vig, 0.10, 1.0);
-  float grain = (fract(sin(dot(vUv * 980.0 + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.026;
+  float grain = (fract(sin(dot(vUv * 980.0 + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.024;
   col = clamp(col + grain, 0.0, 1.0);
   fragColor = vec4(col, 1.0);
 }`;
@@ -961,24 +1145,17 @@ function buildCathedralGodRays(camRight, t, lightning, crowdLevel) {
 
 function buildMistBillboards(camRight, camUp, t, lightning, crowdLevel) {
   const plumes = [
-    // Foreground / dais creeping low mist hugging the steps & sorcerer's cloak hem
-    { pos: [-2.4,  1.2,  1.4], sz:  4.6, a: 0.24 },
-    { pos: [ 2.6,  1.3,  1.2], sz:  4.8, a: 0.22 },
-    { pos: [ 0.0,  0.9,  2.2], sz:  5.4, a: 0.20 },
-    // Dense luminous backlit haze right behind the sorcerer & wrapping the curved obsidian throne spikes!
-    { pos: [-2.2,  3.2, -2.6], sz:  5.6, a: 0.30 },
-    { pos: [ 2.4,  3.4, -2.8], sz:  5.8, a: 0.28 },
-    { pos: [ 0.0,  3.8, -4.2], sz:  7.8, a: 0.34 },
-    { pos: [-4.5,  5.2, -6.2], sz: 12.0, a: 0.28 },
-    { pos: [ 4.8,  5.6, -6.5], sz: 12.5, a: 0.26 },
-    { pos: [ 0.0,  7.4, -8.5], sz: 16.5, a: 0.30 },
-    // Colossal cathedral chasm & amphitheater drift clouds
-    { pos: [-14.0, 0.5, 16.0], sz: 20.0, a: 0.22 },
-    { pos: [ 14.0, 1.0, 16.5], sz: 20.0, a: 0.22 },
-    { pos: [  0.0,-3.5, 18.0], sz: 24.0, a: 0.25 },
-    { pos: [-26.0,10.0, 36.0], sz: 28.0, a: 0.16 },
-    { pos: [ 26.0,11.0, 36.0], sz: 28.0, a: 0.16 },
-    { pos: [  0.0,22.0, 52.0], sz: 36.0, a: 0.15 },
+    // Luminous backlit haze behind the sorcerer & wrapping the curved obsidian throne spikes (chasm floor is now true 3D raymarched volumetric fog!)
+    { pos: [-2.2,  3.4, -2.8], sz:  5.6, a: 0.28 },
+    { pos: [ 2.4,  3.6, -2.9], sz:  5.8, a: 0.26 },
+    { pos: [ 0.0,  4.0, -4.4], sz:  7.8, a: 0.32 },
+    { pos: [-4.5,  5.4, -6.2], sz: 12.0, a: 0.26 },
+    { pos: [ 4.8,  5.8, -6.5], sz: 12.5, a: 0.24 },
+    { pos: [ 0.0,  7.6, -8.5], sz: 16.5, a: 0.28 },
+    // High upper-stadium atmospheric veil
+    { pos: [-26.0,12.0, 36.0], sz: 28.0, a: 0.14 },
+    { pos: [ 26.0,13.0, 36.0], sz: 28.0, a: 0.14 },
+    { pos: [  0.0,22.0, 52.0], sz: 36.0, a: 0.14 },
   ];
   const verts = [];
   const boost = 1.0 + lightning * 1.50 + crowdLevel * 0.45;
@@ -1048,6 +1225,7 @@ export function createCitadelRenderer(canvas) {
   const shadowProg = createProgram(gl, SHADOW_VS, SHADOW_FS);
   const sceneProg = createProgram(gl, SCENE_VS, SCENE_FS);
   const fxProg = createProgram(gl, FX_VS, FX_FS);
+  const volFogProg = createProgram(gl, BG_VS, VOLFOG_FS);
   const postProg = createProgram(gl, BG_VS, POST_FS);
 
   // Real-Time World-Space Verlet Cloth Physics Engine (trailing cape, twin wizard sleeves & front split drapes!)
@@ -1101,13 +1279,15 @@ export function createCitadelRenderer(canvas) {
   gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 36, 20);
   gl.bindVertexArray(null);
 
-  let fbo = null, fboTex = null, fboDepth = null, fboW = 0, fboH = 0;
+  let fbo = null, fboTex = null, fboDepthTex = null, fogFbo = null, fogTex = null, fboW = 0, fboH = 0, fogW = 0, fogH = 0;
   function ensureFbo(w, h) {
     if (fbo && fboW === w && fboH === h) return;
     if (fbo) {
       gl.deleteFramebuffer(fbo);
       gl.deleteTexture(fboTex);
-      gl.deleteRenderbuffer(fboDepth);
+      gl.deleteTexture(fboDepthTex);
+      gl.deleteFramebuffer(fogFbo);
+      gl.deleteTexture(fogTex);
     }
     fboW = Math.max(1, w);
     fboH = Math.max(1, h);
@@ -1123,10 +1303,29 @@ export function createCitadelRenderer(canvas) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
 
-    fboDepth = gl.createRenderbuffer();
-    gl.bindRenderbuffer(gl.RENDERBUFFER, fboDepth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, fboW, fboH);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, fboDepth);
+    // Sampleable 24-bit hardware depth texture for exact 3D depth-aware raymarched volumetric chasm fog!
+    fboDepthTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, fboDepthTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, fboW, fboH, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, fboDepthTex, 0);
+
+    // Half-resolution Volumetric Chasm Fog FBO (4x fewer pixels + hardware bilinear smoothing -> locked 60 FPS!)
+    fogW = Math.max(1, fboW >> 1);
+    fogH = Math.max(1, fboH >> 1);
+    fogFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fogFbo);
+    fogTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, fogTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, fogW, fogH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fogTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -1187,6 +1386,16 @@ export function createCitadelRenderer(canvas) {
   let crowdSmooth = 0;
   let jawOpenSmooth = 0;
   let headEmphSmooth = 0;
+  // Zealot / Fanatic Preacher gaze & torso state machine (periodically snaps left/right surveying the 10,000 cultists!)
+  let zealotHeadYaw = 0;
+  let zealotBodyYaw = 0;
+  let zealotTargetYaw = 0;
+  let zealotTargetPitch = -0.10;
+  let zealotHeadPitch = -0.10;
+  let zealotNextSwitch = 1.6;
+  let zealotStepIdx = 0;
+  let cultistBowSmooth = 0;
+  let cultistChantSmooth = 0;
 
   function setCameraMode(mode) {
     cameraMode = mode;
@@ -1365,23 +1574,70 @@ export function createCitadelRenderer(canvas) {
     const targetEmph = isSpeaking ? (0.35 + sorcSmooth * 0.65) : 0.0;
     headEmphSmooth += (targetEmph - headEmphSmooth) * Math.min(1, dt * 6.5);
 
-    const breathY = Math.sin(timeSec * 1.45) * 0.012;
-    const bodyPitch = 0.03 - armRaiseSmooth * 0.06;
-    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, Math.sin(timeSec * 0.35) * 0.04, 0.0, 1.06, 1.18, 1.06);
+    // ZEALOT / FANATIC PREACHER BEHAVIOR: periodically snaps gaze & torso left/right surveying the stadium wings!
+    if (timeSec >= zealotNextSwitch) {
+      zealotStepIdx++;
+      // Deterministic dramatic zealot cadence: left wing -> center glare -> right wing -> sharp left -> high center
+      const pat = zealotStepIdx % 6;
+      const jitter = Math.sin(timeSec * 3.7 + zealotStepIdx * 1.9) * 0.08;
+      if (pat === 1) {
+        zealotTargetYaw = -0.52 + jitter;   // sharp gaze to LEFT stadium tiers
+        zealotTargetPitch = -0.04;
+        zealotNextSwitch = timeSec + (isSpeaking ? 1.55 : 2.9);
+      } else if (pat === 2) {
+        zealotTargetYaw = 0.04 + jitter * 0.4;
+        zealotTargetPitch = -0.14;          // intense upward zealot stare
+        zealotNextSwitch = timeSec + (isSpeaking ? 1.35 : 2.3);
+      } else if (pat === 3) {
+        zealotTargetYaw = 0.54 + jitter;    // sharp gaze to RIGHT stadium tiers
+        zealotTargetPitch = -0.05;
+        zealotNextSwitch = timeSec + (isSpeaking ? 1.55 : 3.0);
+      } else if (pat === 4) {
+        zealotTargetYaw = -0.36 + jitter;   // quick paranoid glance left
+        zealotTargetPitch = -0.16;
+        zealotNextSwitch = timeSec + (isSpeaking ? 1.20 : 2.1);
+      } else if (pat === 5) {
+        zealotTargetYaw = 0.38 + jitter;    // quick fervent glance right
+        zealotTargetPitch = -0.12;
+        zealotNextSwitch = timeSec + (isSpeaking ? 1.30 : 2.2);
+      } else {
+        zealotTargetYaw = 0.0;
+        zealotTargetPitch = -0.10;
+        zealotNextSwitch = timeSec + (isSpeaking ? 1.65 : 3.4);
+      }
+    }
+    const headTurnSpeed = isSpeaking ? 5.6 : 4.2;
+    const bodyTurnSpeed = isSpeaking ? 2.8 : 2.0;
+    zealotHeadYaw   += (zealotTargetYaw - zealotHeadYaw) * Math.min(1, dt * headTurnSpeed);
+    zealotBodyYaw   += (zealotTargetYaw * 0.48 - zealotBodyYaw) * Math.min(1, dt * bodyTurnSpeed);
+    zealotHeadPitch += (zealotTargetPitch - zealotHeadPitch) * Math.min(1, dt * 3.8);
 
-    // Dignified, stern ancient human head pose nestled naturally inside the dark monastic hood!
-    const headPitch = -0.10 - headEmphSmooth * 0.08 + Math.sin(timeSec * 4.8) * 0.035 * headEmphSmooth;
-    const headYaw = Math.sin(timeSec * 0.85) * 0.06 + Math.sin(timeSec * 2.9) * 0.07 * headEmphSmooth;
-    const headLocal = mat4TRS(0.0, 1.65, 0.005, headPitch, headYaw, Math.sin(timeSec * 2.0) * 0.025 * headEmphSmooth, 1, 1, 1);
+    const breathY = Math.sin(timeSec * 1.65) * 0.014;
+    const zealLean = Math.abs(zealotBodyYaw) * 0.08 + Math.sin(timeSec * 2.3) * 0.015;
+    const bodyPitch = 0.04 + zealLean - armRaiseSmooth * 0.06;
+    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, zealotBodyYaw, -zealotBodyYaw * 0.08, 1.06, 1.18, 1.06);
+
+    // Head leads the torso turn like a real fanatic surveying the crowd, with fervent emphasis during incantation!
+    const headPitch = zealotHeadPitch - headEmphSmooth * 0.11 + Math.sin(timeSec * 5.2) * 0.042 * headEmphSmooth;
+    const headYaw = (zealotHeadYaw - zealotBodyYaw) + Math.sin(timeSec * 3.1) * 0.06 * headEmphSmooth;
+    const headRoll = -zealotBodyYaw * 0.14 + Math.sin(timeSec * 2.4) * 0.032 * (0.4 + headEmphSmooth);
+    const headLocal = mat4TRS(0.0, 1.65, 0.005, headPitch, headYaw, headRoll, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
 
-    // Heavy monastic arms attached seamlessly at slimmer shoulders (ZERO scarecrow wings or flat fins!)
-    const lArmLocal = mat4TRS(-0.22, 1.37, -0.01, -0.02 - armRaiseSmooth * 0.28,  0.04 + armRaiseSmooth * 0.08, -0.02 - armRaiseSmooth * 0.05, 1, 1, 1);
-    const rArmLocal = mat4TRS( 0.22, 1.37, -0.01, -0.01 - armRaiseSmooth * 0.32, -0.04 - armRaiseSmooth * 0.08,  0.02 + armRaiseSmooth * 0.06, 1, 1, 1);
+    // Asymmetric zealous preaching gestures: arm on the side he surveys thrusts slightly wider & higher!
+    const lEmphasis = Math.max(0, -zealotHeadYaw) * 0.34;
+    const rEmphasis = Math.max(0,  zealotHeadYaw) * 0.34;
+    const lArmLocal = mat4TRS(-0.22, 1.37, -0.01, -0.02 - (armRaiseSmooth + lEmphasis) * 0.30,  0.04 + (armRaiseSmooth + lEmphasis) * 0.14, -0.02 - (armRaiseSmooth + lEmphasis) * 0.07, 1, 1, 1);
+    const rArmLocal = mat4TRS( 0.22, 1.37, -0.01, -0.01 - (armRaiseSmooth + rEmphasis) * 0.34, -0.04 - (armRaiseSmooth + rEmphasis) * 0.14,  0.02 + (armRaiseSmooth + rEmphasis) * 0.08, 1, 1, 1);
     const armLWorldMat = mat4Mul(sorcBaseMat, lArmLocal);
     const armRWorldMat = mat4Mul(sorcBaseMat, rArmLocal);
     const idMat = mat4Identity();
     const clothEnergy = 0.35 + storm * 0.45 + sorcSmooth * 0.55;
+
+    const targetCallBow = (tel.phase === "call" || tel.phase === "recording") ? (0.68 + sorcSmooth * 0.32) : 0.0;
+    const targetChantRaise = (tel.phase === "wave" || tel.phase === "response") ? (0.72 + crowdSmooth * 0.28) : (tel.phase === "decay" ? crowdSmooth * 0.45 : 0.0);
+    cultistBowSmooth += (targetCallBow - cultistBowSmooth) * Math.min(1, dt * 3.4);
+    cultistChantSmooth += (targetChantRaise - cultistChantSmooth) * Math.min(1, dt * (targetChantRaise > cultistChantSmooth ? 5.2 : 2.1));
 
     // Step full-habit aerodynamic Verlet cloth physics (360° skirt + cloak + 360° tubular sleeves + draped hood!)
     clothSim.update(
@@ -1490,6 +1746,7 @@ export function createCitadelRenderer(canvas) {
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uWaveStrength"), waveStrength);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uCrowdRatio"), crowdRatio);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uClothEnergy"), clothEnergy);
+      gl.uniform4f(gl.getUniformLocation(sceneProg, "uRitualState"), cultistBowSmooth, cultistChantSmooth, zealotHeadYaw, clamp(crowdSmooth * 1.4, 0, 1));
 
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, shadowTex);
@@ -1582,7 +1839,30 @@ export function createCitadelRenderer(canvas) {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
 
-    // --- PASS 2: ACES Filmic Bloom + Cold Grade + Grain Composite ---
+    // --- PASS 2A: Half-Res Depth-Aware 3D Raymarched Volumetric Chasm Fog ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fogFbo);
+    gl.viewport(0, 0, fogW, fogH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(volFogProg);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, fboDepthTex);
+    gl.uniform1i(gl.getUniformLocation(volFogProg, "uDepth"), 1);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uTime"), timeSec);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uLightning"), lightning);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uCrowd"), crowdSmooth);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uSorc"), sorcSmooth);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uWaveRadius"), waveRadius);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uWaveStrength"), waveStrength);
+    gl.uniform3fv(gl.getUniformLocation(volFogProg, "uCamPos"), eye);
+    gl.uniform3fv(gl.getUniformLocation(volFogProg, "uCamFwd"), camFwd);
+    gl.uniform3fv(gl.getUniformLocation(volFogProg, "uCamRight"), camRight);
+    gl.uniform3fv(gl.getUniformLocation(volFogProg, "uCamUp"), camUp);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uAspect"), aspect);
+    gl.uniform1f(gl.getUniformLocation(volFogProg, "uTanHalfFov"), Math.tan(fovRad * 0.5));
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // --- PASS 2B: Bilinear Volumetric Fog Composite + ACES Filmic Bloom + Cold Grade ---
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.disable(gl.DEPTH_TEST);
@@ -1590,6 +1870,9 @@ export function createCitadelRenderer(canvas) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, fboTex);
     gl.uniform1i(gl.getUniformLocation(postProg, "uScene"), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, fogTex);
+    gl.uniform1i(gl.getUniformLocation(postProg, "uVolFog"), 1);
     gl.uniform2f(gl.getUniformLocation(postProg, "uTexel"), 1.0 / w, 1.0 / h);
     gl.uniform1f(gl.getUniformLocation(postProg, "uTime"), timeSec);
     gl.uniform1f(gl.getUniformLocation(postProg, "uLightning"), lightning);
@@ -1602,7 +1885,9 @@ export function createCitadelRenderer(canvas) {
     if (fbo) {
       gl.deleteFramebuffer(fbo);
       gl.deleteTexture(fboTex);
-      gl.deleteRenderbuffer(fboDepth);
+      gl.deleteTexture(fboDepthTex);
+      gl.deleteFramebuffer(fogFbo);
+      gl.deleteTexture(fogTex);
     }
     gl.deleteFramebuffer(shadowFbo);
     gl.deleteTexture(shadowTex);
@@ -1610,6 +1895,7 @@ export function createCitadelRenderer(canvas) {
     gl.deleteProgram(shadowProg);
     gl.deleteProgram(sceneProg);
     gl.deleteProgram(fxProg);
+    gl.deleteProgram(volFogProg);
     gl.deleteProgram(postProg);
     clothSim.dispose();
     gl.deleteVertexArray(emptyVao);

@@ -352,37 +352,155 @@ def build_throne_spire():
         ring1.append((math.cos(a) * 1.56, 1.154, -0.45 + math.sin(a) * 1.56))
     mb.add_loft([ring0, ring1], close_u=True, cap_start=False, cap_end=False, color=rgb(0.032, 0.048, 0.068), mat_id=0, smooth=True)
 
-    # 2. Fractured monolithic obsidian throne seat (z = -2.3)
-    mb.add_box(size=(2.6, 1.25, 1.9), pos=(0, 1.75, -2.35), color=obs_dark, mat_id=0, bevel=0.08, displace=0.07, disp_scale=0.9)
-    mb.add_box(size=(2.1, 4.6, 0.68), pos=(0, 4.0, -3.1), rot=(-0.14, 0, 0), color=obs_dark, mat_id=0, bevel=0.09, displace=0.10, disp_scale=0.6)
-    for s in (-1, 1):
-        mb.add_box(size=(0.48, 1.9, 2.2), pos=(s * 1.32, 2.35, -2.25), rot=(0.0, s * 0.16, s * -0.10), color=obs_mid, mat_id=0, bevel=0.06, displace=0.06, disp_scale=0.8)
+    # 2. HUMAN-SCALE BLACK FORGED-SWORDS THRONE (Iron-Throne style welded obsidian-iron blades, pitch-black!)
+    # Proportioned for a ~2.15m tall sorcerer: seat at y=1.70 (0.56m above dais), fan crown rising to y=3.72m!
+    iron_blk  = rgb(0.015, 0.018, 0.024)
+    iron_edge = rgb(0.026, 0.032, 0.040)
+    iron_hilt = rgb(0.034, 0.030, 0.028)
+    obs_spire = rgb(0.024, 0.034, 0.048)
 
-    # 3. Towering Jagged Obsidian Spire Crown sweeping up 16 meters behind the throne (images #6, #7, #8, #13!)
+    def add_forged_sword(base_pt, dir_v, length, blade_w=0.044, has_hilt=True, hilt_frac=0.14, roll=0.0, col=iron_blk):
+        d = Vector(dir_v).normalized()
+        up_ref = Vector((0.0, 0.0, 1.0)) if abs(d.z) < 0.85 else Vector((1.0, 0.0, 0.0))
+        s1 = d.cross(up_ref).normalized()
+        s2 = s1.cross(d).normalized()
+        cr, sr = math.cos(roll), math.sin(roll)
+        sx = s1 * cr + s2 * sr
+        sz = -s1 * sr + s2 * cr
+        bp = Vector(base_pt)
+
+        # Sharp 4-sided diamond forged sword blade tapering to a needle point
+        b_rings = []
+        for k, (frac, wm, tm) in enumerate(((0.0, 1.0, 1.0), (0.35, 0.94, 0.92), (0.76, 0.68, 0.72), (0.94, 0.28, 0.36), (1.0, 0.04, 0.04))):
+            c = bp + d * (length * frac)
+            w = blade_w * wm
+            th = blade_w * 0.28 * tm
+            b_rings.append([c + sx * w, c + sz * th, c - sx * w, c - sz * th])
+        mb.add_loft(b_rings, close_u=True, cap_start=True, cap_end=True, color=col, mat_id=4, smooth=False)
+
+        if has_hilt:
+            hc = bp + d * (length * hilt_frac)
+            # Forged crossguard bar perpendicular to blade
+            gw = blade_w * 3.1
+            gt = blade_w * 0.38
+            g_rings = [
+                [hc - sx * gw + d * gt + sz * gt, hc - sx * gw - d * gt + sz * gt, hc - sx * gw - d * gt - sz * gt, hc - sx * gw + d * gt - sz * gt],
+                [hc + sx * gw + d * gt + sz * gt, hc + sx * gw - d * gt + sz * gt, hc + sx * gw - d * gt - sz * gt, hc + sx * gw + d * gt - sz * gt],
+            ]
+            mb.add_loft(g_rings, close_u=True, cap_start=True, cap_end=True, color=iron_hilt, mat_id=4, smooth=False)
+            # Grip & faceted pommel extending back along -d
+            p_end = hc - d * (blade_w * 4.2)
+            p_mid = hc - d * (blade_w * 3.1)
+            gr = blade_w * 0.36
+            pr = blade_w * 0.74
+            mb.add_loft([
+                [hc + sx * gr, hc + sz * gr, hc - sx * gr, hc - sz * gr],
+                [p_mid + sx * gr, p_mid + sz * gr, p_mid - sx * gr, p_mid - sz * gr],
+                [p_end + sx * pr, p_end + sz * pr, p_end - sx * pr, p_end - sz * pr],
+            ], close_u=True, cap_start=True, cap_end=True, color=iron_hilt, mat_id=4, smooth=False)
+
+    tz = -2.05
+    ty = 1.14
+    t_rng = random.Random(4242)
+
+    # 2A. Charred forged-slag seat pedestal & fused iron core (human chair height: seat top y=1.70, width 0.92m!)
+    mb.add_box(size=(0.96, 0.56, 0.84), pos=(0.0, ty + 0.28, tz), color=iron_blk, mat_id=0, bevel=0.04, displace=0.06, disp_scale=2.2)
+    mb.add_box(size=(1.18, 0.14, 1.06), pos=(0.0, ty + 0.07, tz + 0.04), color=iron_blk, mat_id=0, bevel=0.03, displace=0.05, disp_scale=2.5)
+    # Dark fused backrest spine core behind the welded swords (hides gaps without looking like a concrete slab!)
+    mb.add_cone(r1=0.62, r2=0.18, depth=2.10, segs=8, pos=(0.0, ty + 1.38, tz - 0.38), rot=(-0.10, 0.0, 0.0), color=iron_blk, mat_id=0, smooth=False, displace=0.08, disp_scale=2.0)
+
+    # 2B. Melted iron blade ribs cascading down the front of the seat onto the dais
+    for i in range(11):
+        u = (i / 10.0) * 2.0 - 1.0
+        bx = u * 0.44 + t_rng.uniform(-0.02, 0.02)
+        add_forged_sword(
+            (bx, ty + 0.58, tz + 0.34),
+            (u * 0.12 + t_rng.uniform(-0.06, 0.06), -0.88, 0.44 + t_rng.uniform(-0.06, 0.08)),
+            length=0.68 + t_rng.uniform(-0.06, 0.08),
+            blade_w=0.038, has_hilt=(i % 3 == 0), hilt_frac=0.82, roll=t_rng.uniform(-0.35, 0.35),
+            col=iron_edge if i % 2 == 0 else iron_blk
+        )
+
+    # 2C. Iconic Fan Crown of 25 Tall Radiating Forged Swords forming the spiky Iron-Throne backrest!
+    for i in range(25):
+        u = (i / 24.0) * 2.0 - 1.0  # -1..+1 across backrest fan
+        ang = u * 0.56 + t_rng.uniform(-0.025, 0.025)
+        arch = 1.0 - (u * u) * 0.42
+        slen = (1.55 + arch * 1.15) + t_rng.uniform(-0.14, 0.16)
+        bx = u * 0.54
+        by = ty + 0.52 + (1.0 - abs(u)) * 0.18
+        bz = tz - 0.36 + (u * u) * 0.14 + t_rng.uniform(-0.05, 0.05)
+        dx = math.sin(ang) * 0.62
+        dy = math.cos(ang)
+        dz = -0.10 + (1.0 - abs(u)) * 0.06 + t_rng.uniform(-0.04, 0.04)
+        add_forged_sword(
+            (bx, by, bz), (dx, dy, dz), length=slen,
+            blade_w=0.040 + t_rng.uniform(-0.005, 0.008),
+            has_hilt=(i % 2 == 0), hilt_frac=t_rng.uniform(0.18, 0.46),
+            roll=t_rng.uniform(-0.4, 0.4),
+            col=iron_edge if i % 3 == 0 else iron_blk
+        )
+
+    # 2D. 18 Criss-Crossed Welded Swords with prominent Crossguards & Pommels woven across the backrest face!
+    for i in range(18):
+        side_dir = -1.0 if i % 2 == 0 else 1.0
+        row_t = i / 17.0
+        bx = -side_dir * t_rng.uniform(0.10, 0.48)
+        by = ty + 0.62 + row_t * 1.25
+        bz = tz - 0.24 + t_rng.uniform(-0.05, 0.06)
+        d_vec = (side_dir * t_rng.uniform(0.45, 0.85), t_rng.uniform(0.55, 0.95), t_rng.uniform(-0.08, 0.16))
+        add_forged_sword(
+            (bx, by, bz), d_vec, length=t_rng.uniform(0.75, 1.28),
+            blade_w=0.036, has_hilt=True, hilt_frac=t_rng.uniform(0.12, 0.28),
+            roll=t_rng.uniform(-0.5, 0.5),
+            col=iron_edge if i % 2 == 0 else iron_blk
+        )
+
+    # 2E. Wicked Forged-Blade Armrests & Flanking Buttresses (14 clustered swords per side jutting outward/forward!)
+    for s in (-1, 1):
+        mb.add_box(size=(0.24, 0.68, 0.86), pos=(s * 0.56, ty + 0.40, tz + 0.06), rot=(0.0, s * 0.14, s * -0.12), color=iron_blk, mat_id=0, bevel=0.03, displace=0.05, disp_scale=2.4)
+        for j in range(14):
+            f = j / 13.0
+            bx = s * (0.48 + f * 0.22 + t_rng.uniform(-0.04, 0.04))
+            by = ty + 0.18 + (1.0 - f) * 0.55 + t_rng.uniform(-0.06, 0.08)
+            bz = tz - 0.26 + f * 0.72 + t_rng.uniform(-0.05, 0.05)
+            d_vec = (
+                s * (0.28 + f * 0.45 + t_rng.uniform(-0.10, 0.14)),
+                0.78 - f * 0.25 + t_rng.uniform(-0.12, 0.16),
+                0.28 + f * 0.32 + t_rng.uniform(-0.14, 0.16),
+            )
+            add_forged_sword(
+                (bx, by, bz), d_vec, length=0.62 + (1.0 - f) * 0.52 + t_rng.uniform(-0.08, 0.10),
+                blade_w=0.035, has_hilt=(j % 2 == 0), hilt_frac=t_rng.uniform(0.14, 0.34),
+                roll=t_rng.uniform(-0.6, 0.6),
+                col=iron_edge if j % 3 == 0 else iron_blk
+            )
+
+    # 3. Towering Dark Obsidian Monolith Spire Crown framing the cavern behind the dais (pushed cleanly back to z=-4.5 so it frames the black sword throne!)
     mb.add_curved_spike(
-        base_pos=(0, 3.0, -3.6), dir_vec=(0, 1.0, -0.07), length=15.5,
-        base_rx=0.78, base_rz=0.68, curve_vec=(0, 0, -0.85), segs_len=11, segs_rad=7, color=obs_dark, mat_id=0, crag=0.10
+        base_pos=(0, 2.2, -4.7), dir_vec=(0, 1.0, -0.07), length=15.8,
+        base_rx=0.72, base_rz=0.62, curve_vec=(0, 0, -0.85), segs_len=11, segs_rad=7, color=obs_spire, mat_id=0, crag=0.10
     )
     spike_specs = [
-        ( 1, 14, 13.5, 0.64, 1.8, -3.7),
-        (-1, 14, 13.5, 0.64, 1.8, -3.7),
-        ( 1, 30, 12.2, 0.58, 2.8, -3.5),
-        (-1, 30, 12.2, 0.58, 2.8, -3.5),
-        ( 1, 47, 10.6, 0.52, 3.2, -3.2),
-        (-1, 47, 10.6, 0.52, 3.2, -3.2),
-        ( 1, 64,  9.0, 0.46, 3.0, -2.8),
-        (-1, 64,  9.0, 0.46, 3.0, -2.8),
-        ( 1, 80,  7.2, 0.40, 2.2, -2.4),
-        (-1, 80,  7.2, 0.40, 2.2, -2.4),
+        ( 1, 16, 13.8, 0.60, 1.8, -4.6),
+        (-1, 16, 13.8, 0.60, 1.8, -4.6),
+        ( 1, 32, 12.4, 0.54, 2.8, -4.4),
+        (-1, 32, 12.4, 0.54, 2.8, -4.4),
+        ( 1, 49, 10.8, 0.48, 3.2, -4.0),
+        (-1, 49, 10.8, 0.48, 3.2, -4.0),
+        ( 1, 66,  9.2, 0.42, 3.0, -3.6),
+        (-1, 66,  9.2, 0.42, 3.0, -3.6),
+        ( 1, 82,  7.4, 0.36, 2.2, -3.2),
+        (-1, 82,  7.4, 0.36, 2.2, -3.2),
     ]
     for s, deg, length, br, cout, zoff in spike_specs:
         rad = math.radians(deg)
         mb.add_curved_spike(
-            base_pos=(s * 0.72, 2.35, zoff),
-            dir_vec=(s * math.sin(rad), math.cos(rad), 0.06),
+            base_pos=(s * 1.05, 1.9, zoff),
+            dir_vec=(s * math.sin(rad), math.cos(rad), 0.05),
             length=length, base_rx=br, base_rz=br * 0.72,
             curve_vec=(s * cout * 0.48, cout * 0.52, 0.72),
-            segs_len=10, segs_rad=7, color=obs_dark, mat_id=0, crag=0.09
+            segs_len=10, segs_rad=7, color=obs_spire, mat_id=0, crag=0.09
         )
 
     # 4. Natural fractured obsidian basalt boulders along dais edge
@@ -829,32 +947,57 @@ def build_sorcerer_arm(side=1):
 
 
 def build_cultist_lod():
-    """Crisp 84-tri hooded cultist silhouette for 6,000 GPU instances across the grand stadium."""
+    """
+    Articulated hooded cultist silhouette (~116 tris) for 6,000 GPU-instanced cultists across 5 stadium tiers!
+    Per-vertex `cloth_layer` encodes body part for 100% GPU-driven 4-phase ritual animation at 60 FPS:
+      - 0.00..0.40: robe body & hood (bends forward for reverent bowing & sways hypnotically)
+      - 1.00: articulated left & right hooded arms (hinge around shoulder y=1.32 -> hurl skyward during stadium chant!)
+    """
     mb = MeshBuilder("cultist_lod")
     n_seg = 6
     levels = [
-        (0.00, 0.34, 0.25, 0.00),
-        (0.68, 0.27, 0.21, 0.00),
-        (1.28, 0.36, 0.23, 0.00),
-        (1.46, 0.25, 0.19, 0.00),
-        (1.58, 0.16, 0.17, 0.01),
-        (1.76, 0.17, 0.20, 0.03),
-        (1.94, 0.05, 0.09, 0.06),
+        (0.00, 0.34, 0.25, 0.00, 0.00),
+        (0.68, 0.27, 0.21, 0.00, 0.05),
+        (1.28, 0.36, 0.23, 0.00, 0.25),
+        (1.46, 0.25, 0.19, 0.00, 0.32),
+        (1.58, 0.16, 0.17, 0.01, 0.36),
+        (1.76, 0.17, 0.20, 0.03, 0.40),
+        (1.94, 0.05, 0.09, 0.06, 0.42),
     ]
     rings = []
-    for y, rx, rz, zoff in levels:
+    body_cw = []
+    for y, rx, rz, zoff, cw in levels:
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
             ring.append((math.sin(a) * rx, y, zoff + math.cos(a) * rz))
         rings.append(ring)
+        body_cw.append(cw)
 
     def cultist_shade(co):
         h = max(0.0, min(1.0, co.y / 1.94))
-        v = 0.035 + (h ** 1.9) * 0.135
-        return rgb(v * 0.78, v * 0.96, v * 1.20)
+        v = 0.038 + (h ** 1.85) * 0.145
+        return rgb(v * 0.78, v * 0.96, v * 1.22)
 
-    mb.add_loft(rings, close_u=True, cap_start=False, cap_end=True, color=rgb(0.06, 0.09, 0.12), mat_id=2, smooth=True, shade_fn=cultist_shade)
+    mb.add_loft(rings, close_u=True, cap_start=False, cap_end=True, color=rgb(0.06, 0.09, 0.12), mat_id=2, smooth=True, shade_fn=cultist_shade, cloth_ring_weights=body_cw)
+
+    # Articulated left & right hooded cultist arms (lowered at rest y=1.32 -> 0.76, tagged cloth=1.0 so GPU throws them skyward!)
+    for side in (-1, 1):
+        arm_levels = [
+            (side * 0.27, 1.32, 0.02, 0.085),
+            (side * 0.34, 1.04, 0.07, 0.075),
+            (side * 0.31, 0.74, 0.13, 0.052),
+        ]
+        arm_rings = []
+        arm_cw = [0.85, 1.0, 1.0]
+        for ax, ay, az, ar in arm_levels:
+            ring = []
+            for k in range(4):
+                a = (k / 4.0) * math.tau
+                ring.append((ax + math.cos(a) * ar, ay, az + math.sin(a) * ar))
+            arm_rings.append(ring)
+        mb.add_loft(arm_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.08, 0.12, 0.16), mat_id=2, smooth=True, shade_fn=cultist_shade, cloth_ring_weights=arm_cw)
+
     return mb.export_quantized(scale_inv=4000.0)
 
 
