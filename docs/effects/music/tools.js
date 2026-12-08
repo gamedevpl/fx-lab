@@ -1,11 +1,12 @@
-// FX Lab #39 (Music Lab) — Unified 18-Tool AI Producer, Arranger & Sound-Designer Suite.
+// FX Lab #39 (Music Lab) — Unified 21-Tool AI Producer, Arranger & Sound-Designer Suite.
 // Powers THREE control paths with one canonical JSON Schema definition:
 //   1. WebMCP (document.modelContext / navigator.modelContext via genaicode-browser.js exposeWebMcp)
 //   2. In-Browser FX Lab Mascot (docs/src/assistant.js)
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=19";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=22";
+import { exportOfflineAudio } from "./exporter.js?v=22";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
@@ -15,6 +16,8 @@ const PRESET_IDS = MUSIC_PRESETS.map((p) => p.id);
 const MOOD_IDS = Object.keys(CHORD_MOODS);
 const ARP_IDS = Object.keys(ARP_STYLES);
 const IR_IDS = ["synth_city", "synth_hall", "synth_small_room", "synth_cave", "synth_canyon", "synth_open_field"];
+const TRACK_REVERB_IRS = ["global", "small", "hall", "cave", ...IR_IDS];
+const GROOVE_TEMPLATES = ["straight", "mpc16", "shuffle", "dilla", "pushed", "laidback"];
 const TRANSITION_TYPES = ["riser", "impact", "downlifter", "snare_roll", "reverse_crash", "tape_stop"];
 const FILTER_TYPES = ["lowpass", "highpass", "bandpass", "notch"];
 const DRIVE_TYPES = ["auto", "clean", "crunch", "overdrive", "fuzz", "metal", "bitcrush"];
@@ -26,7 +29,7 @@ const LEAD_NOTE_SCHEMA = {
   properties: {
     bar:  { type: "integer", minimum: 0, maximum: 63, description: "0-indexed bar number (0..63)." },
     step: { type: "integer", minimum: 0, maximum: 15, description: "0-indexed 16th-note step inside the bar (0..15)." },
-    note: { type: "string", description: "Readable pitch name like 'E2', 'A2', 'D3', 'A4', 'D5', 'Bb4' (supports low power chords E2..C7)." },
+    note: { type: "string", description: "Readable pitch name supporting sharps (#) and flats (b), e.g. 'E2', 'G#4', 'C#5', 'Ab4', 'F#3', 'Bb4' (range E1..C7)." },
     midi: { type: "integer", minimum: 28, maximum: 96, description: "Optional MIDI note number (28..96, E1..C7) if 'note' is omitted." },
     dur:  { type: "integer", minimum: 1, maximum: 16, description: "Duration in 16th-note steps (default 4 = quarter note)." },
     vel:  { type: "number", minimum: 0.15, maximum: 1.0, description: "Note velocity 0.15..1.0 (default 0.78)." },
@@ -52,7 +55,7 @@ const DRUMS_SCHEMA = {
 const AUTOMATION_ITEM_SCHEMA = {
   type: "object",
   properties: {
-    target: { type: "string", description: "Whitelisted param path: 'master.bpm' (65..200), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', or '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth>'. Unknown targets throw an error." },
+    target: { type: "string", description: "Whitelisted param path: 'master.bpm' (65..200), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', or '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth|stereoWidth>'. Unknown targets throw an error." },
     startBar: { type: "number", minimum: 0, maximum: 64 },
     endBar: { type: "number", minimum: 0, maximum: 64 },
     from: { type: "number" },
@@ -99,7 +102,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_get_meter",
-      description: "Measure real-time master output loudness, clipping, and 5-band FFT spectrum (after the master chain & soft limiter, before destination): returns peakDb, rmsDb, clipCount (samples >= 0.99), and band levels (sub 20-60 Hz, bass 60-250 Hz, lowmid 250-1000 Hz, mid 1-4 kHz, high 4-12 kHz) as avgDb/maxDb. Pass optional {fromBar, toBar} (0-indexed, inclusive) to play & collect per-bar stats across a section, or {durationMs} for a windowed average.",
+      description: "Measure real-time stereo L/R master output loudness, ITU-R BS.1770 short-term LUFS, stereo correlation (-1..+1), clipping, and 5-band FFT spectrum (after the master chain & soft limiter, before destination): returns peakDb, peakDbL, peakDbR, rmsDb, rmsDbL, rmsDbR, lufs, stereoCorrelation, clipCount/L/R (samples >= 0.99), limiterOn, limiterThresholdDb, and band levels (sub 20-60 Hz, bass 60-250 Hz, lowmid 250-1000 Hz, mid 1-4 kHz, high 4-12 kHz) as avgDb/maxDb. Pass optional {fromBar, toBar} (0-indexed, inclusive) to play & collect per-bar stats across a section, or {durationMs} for a windowed average.",
       inputSchema: {
         type: "object",
         properties: {
@@ -113,8 +116,8 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
       run: async (args = {}) => {
         const res = await engine.getMeter(args);
         const tag = res.mode === "perBar"
-          ? `meter B${res.fromBar + 1}-${res.toBar + 1} · pk ${res.peakDb} dB`
-          : `meter pk ${res.peakDb} / rms ${res.rmsDb} dB`;
+          ? `meter B${res.fromBar + 1}-${res.toBar + 1} · ${res.lufs} LUFS`
+          : `meter ${res.lufs} LUFS · pk ${res.peakDb} dB`;
         emitActivity("music_get_meter", args, tag);
         return res;
       },
@@ -153,15 +156,16 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_track",
-      description: `Sculpt, amp, modulate & mix ANY track (drums, bass, pads, arp, lead, or custom track_1..4): swap sound (69 studio, club & MIT instruments incl. Trance Supersaw, Trance Pluck, Acid TB-303, Jungle Reese Bass, 808 Sub Glide, guitars, basses, sax, orchestra + 8 drum kits incl. techno_rumble & jungle_break), volume (0..1.2), mute, solo, pan (-1..1), filterType (lowpass/highpass/bandpass/notch), cutoffHz (120..18000), filterQ (0.5..12), Pedalboard (driveType: auto/clean/crunch/overdrive/fuzz/metal/bitcrush, drive 0..1, cabSim boolean, chorus 0..1), Rhythmic Modulation (tranceGate 0..1, gatePattern 16-char string, lfoRate off/1/2/1/4/1/8/1/16, lfoDepth 0..1), eqLowDb / eqHighDb (-12..12), sidechain (0..1), octave (-2..2), detuneCents (-50..50), reverb & delay sends (0..1).`,
+      description: `Sculpt, compress, widen, amp, modulate & sound-design ANY track (drums, bass, pads, arp, lead, or custom track_1..12): swap sound (69 studio, club & MIT instruments + 8 drum kits + custom imported samples), volume (0..1.2), mute, solo, pan (-1..1), stereoWidth (Mid/Side 0=mono..1=normal..2=wide), filterType, cutoffHz (120..18000), filterQ (0.5..12), Per-Track Compressor (compThreshold -50..0, compRatio 1..20, compAttackMs 1..100, compReleaseMs 20..1000, compMakeupDb 0..18), Pedalboard (driveType, drive, cabSim, chorus), Modulation (tranceGate, gatePattern, lfoRate, lfoDepth), EQ (eqLowDb, eqHighDb), Sidechain (sidechain 0..1, sidechainSource: 'kick'|'snare'|'drums'|any track id), Pitch (octave, detuneCents), Amp ADSR (attackMs 1..2000, decayMs 10..3000, sustain 0..1, releaseMs 20..4000), Filter Env (filterEnvAmt -8000..12000, filterEnvAttackMs, filterEnvDecayMs, velToCutoff 0..1), Glide/Portamento (glideMs 0..500), Unison Synth (unison 1..7, unisonDetune 0..80, unisonSpread 0..1 for supersaw/lead_saw/lead_square/trance_pluck), Humanize & Groove (humanizeTimeMs 0..30, humanizeVel 0..0.4, grooveTemplate: straight|mpc16|shuffle|dilla|pushed|laidback), Reverb Send (reverb 0..1, reverbPreDelayMs 0..150, reverbIr: global|small|hall|cave|synth_*), and delay (0..1).`,
       inputSchema: {
         type: "object",
         properties: {
-          track: { type: "string", description: "Track id: drums, bass, pads, arp, lead, or a custom track id like track_1." },
+          track: { type: "string", description: "Track id: drums, bass, pads, arp, lead, or a custom track id like track_1..track_12." },
           volume: { type: "number", minimum: 0, maximum: 1.2 },
           mute: { type: "boolean" },
           solo: { type: "boolean" },
           pan: { type: "number", minimum: -1, maximum: 1 },
+          stereoWidth: { type: "number", minimum: 0, maximum: 2, description: "Per-track Mid/Side stereo width (0 = pure mono, 1 = normal, 2 = extra wide)." },
           filterType: { type: "string", enum: FILTER_TYPES },
           cutoffHz: { type: "number", minimum: 120, maximum: 18000 },
           filterQ: { type: "number", minimum: 0.5, maximum: 12 },
@@ -175,12 +179,35 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           lfoDepth: { type: "number", minimum: 0, maximum: 1, description: "Filter LFO modulation depth (0..1)." },
           eqLowDb: { type: "number", minimum: -12, maximum: 12 },
           eqHighDb: { type: "number", minimum: -12, maximum: 12 },
-          sidechain: { type: "number", minimum: 0, maximum: 1 },
+          compThreshold: { type: "number", minimum: -50, maximum: 0, description: "Per-track compressor threshold in dB (-50..0; 0 = off)." },
+          compRatio: { type: "number", minimum: 1, maximum: 20, description: "Per-track compressor ratio (1..20; 1 = off)." },
+          compAttackMs: { type: "number", minimum: 1, maximum: 100, description: "Per-track compressor attack in ms (1..100)." },
+          compReleaseMs: { type: "number", minimum: 20, maximum: 1000, description: "Per-track compressor release in ms (20..1000)." },
+          compMakeupDb: { type: "number", minimum: 0, maximum: 18, description: "Per-track compressor makeup gain in dB (0..18)." },
+          sidechain: { type: "number", minimum: 0, maximum: 1, description: "Sidechain ducking depth (0..1)." },
+          sidechainSource: { type: "string", description: "Sidechain trigger source: 'kick' (default), 'snare', 'drums', or any track id ('bass', 'pads', 'arp', 'lead', 'track_1'...)." },
           octave: { type: "integer", minimum: -2, maximum: 2 },
           detuneCents: { type: "number", minimum: -50, maximum: 50 },
+          attackMs: { type: "number", minimum: 1, maximum: 2000, description: "Per-track amp envelope attack in ms (1..2000)." },
+          decayMs: { type: "number", minimum: 10, maximum: 3000, description: "Per-track amp envelope decay in ms (10..3000)." },
+          sustain: { type: "number", minimum: 0, maximum: 1, description: "Per-track amp envelope sustain level (0..1)." },
+          releaseMs: { type: "number", minimum: 20, maximum: 4000, description: "Per-track amp envelope release in ms (20..4000)." },
+          filterEnvAmt: { type: "number", minimum: -8000, maximum: 12000, description: "Per-voice filter envelope modulation amount in Hz (-8000..12000)." },
+          filterEnvAttackMs: { type: "number", minimum: 1, maximum: 1500, description: "Filter envelope attack time in ms (1..1500)." },
+          filterEnvDecayMs: { type: "number", minimum: 20, maximum: 3000, description: "Filter envelope decay time in ms (20..3000)." },
+          velToCutoff: { type: "number", minimum: 0, maximum: 1, description: "Velocity-to-filter-cutoff sensitivity (0..1)." },
+          glideMs: { type: "number", minimum: 0, maximum: 500, description: "Portamento / pitch glide time in ms (0..500) for mono bass/lead/acid synths and sampled mono lines." },
+          unison: { type: "integer", minimum: 1, maximum: 7, description: "Real unison oscillator count (1..7) for supersaw, lead_saw, lead_square, and trance_pluck." },
+          unisonDetune: { type: "number", minimum: 0, maximum: 80, description: "Unison detune spread in cents (0..80)." },
+          unisonSpread: { type: "number", minimum: 0, maximum: 1, description: "Unison stereo pan spread (0=mono..1=full L/R)." },
+          humanizeTimeMs: { type: "number", minimum: 0, maximum: 30, description: "Micro-timing humanize jitter in ms (0..30)." },
+          humanizeVel: { type: "number", minimum: 0, maximum: 0.4, description: "Velocity humanize jitter fraction (0..0.4)." },
+          grooveTemplate: { type: "string", enum: GROOVE_TEMPLATES, description: "Per-track rhythmic groove feel: straight, mpc16, shuffle, dilla, pushed, or laidback." },
           reverb: { type: "number", minimum: 0, maximum: 1 },
+          reverbPreDelayMs: { type: "number", minimum: 0, maximum: 150, description: "Per-track reverb send pre-delay in ms (0..150) for front/back depth." },
+          reverbIr: { type: "string", enum: TRACK_REVERB_IRS, description: "Per-track reverb room/IR send: 'global' (default), 'small' (front/tight), 'hall' (mid), 'cave' (far/wash), or synth_*." },
           delay: { type: "number", minimum: 0, maximum: 1 },
-          instrument: { type: "string", enum: ALL_SOUND_IDS },
+          instrument: { type: "string", description: `Instrument or drum kit id (69 instruments, 8 drum kits, or custom sample id imported via music_import_sample). Built-in: ${ALL_SOUND_IDS.join(", ")}.` },
         },
         required: ["track"],
         additionalProperties: false,
@@ -204,7 +231,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_fx",
-      description: "Tune the Master Studio FX Rack, tempo & room IR live: bpm (65..200 — supports Trance 138, Techno 136-148, Jungle/DnB 170-176!), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), lofi (0..1 cassette flutter & warmth), delayMix (0..1), delayFeedback (0.08..0.78), delayDiv ('1/8'|'3/16'|'1/4'|'1/2'), reverbMix (0..1), masterCutoffHz (180..18000), sidechainAmount (0..1), irId, or mode ('analog'|'retro').",
+      description: "Tune the Master Studio FX Rack, master soft limiter, tempo & room IR live: bpm (65..200), swing (0..0.3), gatedReverb (0..1), chorus (0..1), tapeWarmth (0..1), lofi (0..1), delayMix (0..1), delayFeedback (0.08..0.78), delayDiv ('1/8'|'3/16'|'1/4'|'1/2'), reverbMix (0..1), masterCutoffHz (180..18000), sidechainAmount (0..1), limiterOn (boolean), limiterThresholdDb (-12..0 dBFS ceiling, default -1), irId, or mode ('analog'|'retro').",
       inputSchema: {
         type: "object",
         properties: {
@@ -220,6 +247,8 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           reverbMix: { type: "number", minimum: 0, maximum: 1 },
           masterCutoffHz: { type: "number", minimum: 180, maximum: 18000 },
           sidechainAmount: { type: "number", minimum: 0, maximum: 1 },
+          limiterOn: { type: "boolean", description: "Enable/bypass the master soft limiter & peak compressor (default true)." },
+          limiterThresholdDb: { type: "number", minimum: -12, maximum: 0, description: "Master soft limiter ceiling threshold in dBFS (-12..0, default -1.0)." },
           irId: { type: "string", enum: IR_IDS },
           mode: { type: "string", enum: ["analog", "retro"] },
         },
@@ -286,7 +315,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           arpStyle: { type: "string", enum: ARP_IDS },
           arpPattern: { type: "array", items: { type: "integer", minimum: -1, maximum: 4 }, minItems: 4, maxItems: 16 },
           arpDiv: { type: "integer", minimum: 1, maximum: 4 },
-          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 256 },
+          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 1024 },
           clearLead: { type: "boolean" },
           clips: {
             type: "object",
@@ -303,10 +332,10 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
             type: "object",
             properties: {
               drums: { type: "string", enum: DRUM_KIT_IDS },
-              bass:  { type: "string", enum: INSTRUMENT_IDS },
-              pads:  { type: "string", enum: INSTRUMENT_IDS },
-              arp:   { type: "string", enum: INSTRUMENT_IDS },
-              lead:  { type: "string", enum: INSTRUMENT_IDS },
+              bass:  { type: "string" },
+              pads:  { type: "string" },
+              arp:   { type: "string" },
+              lead:  { type: "string" },
             },
             additionalProperties: false,
           },
@@ -323,6 +352,8 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
               reverbMix: { type: "number", minimum: 0, maximum: 1 },
               masterCutoffHz: { type: "number", minimum: 180, maximum: 18000 },
               sidechainAmount: { type: "number", minimum: 0, maximum: 1 },
+              limiterOn: { type: "boolean" },
+              limiterThresholdDb: { type: "number", minimum: -12, maximum: 0 },
             },
             additionalProperties: false,
           },
@@ -362,11 +393,11 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
           arpStyle: { type: "string", enum: ARP_IDS },
           arpPattern: { type: "array", items: { type: "integer", minimum: -1, maximum: 4 }, minItems: 4, maxItems: 16 },
           arpDiv: { type: "integer", minimum: 1, maximum: 4 },
-          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 128 },
+          leadPhrase: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 1024 },
           customNotes: {
             type: "object",
-            description: "Optional map of custom track id -> note array (e.g. { track_1: [{ bar: 0, step: 0, note: 'B4', dur: 4 }] }).",
-            additionalProperties: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 128 },
+            description: "Optional map of custom track id -> note array (e.g. { track_1: [{ bar: 0, step: 0, note: 'G#4', dur: 4 }] }).",
+            additionalProperties: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 1024 },
           },
           clips: {
             type: "object",
@@ -427,18 +458,18 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_automation",
-      description: "Create, replace, or clear parameter automation sweeps or step changes over bar ranges! Supports tempo automation via 'master.bpm' (65..200, holds 'to' BPM after endBar; supports 'linear'|'exp'|'smooth'|'step'), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', and '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth>'. Unknown targets return an error.",
+      description: "Create (single or batch via automations[]), replace, or clear parameter automation sweeps or step changes over bar ranges! Supports tempo automation via 'master.bpm' (65..200, holds 'to' BPM after endBar; supports 'linear'|'exp'|'smooth'|'step'), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', and '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth|stereoWidth>'. Unknown targets return an error.",
       inputSchema: {
         type: "object",
         properties: {
           mode: { type: "string", enum: ["add", "replace", "clear"] },
-          target: { type: "string", description: "Whitelisted param path: 'master.bpm' (65..200), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', or '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth>'." },
+          target: { type: "string", description: "Whitelisted param path: 'master.bpm' (65..200), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', or '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth|stereoWidth>'." },
           startBar: { type: "number", minimum: 0, maximum: 64 },
           endBar: { type: "number", minimum: 0, maximum: 64 },
           from: { type: "number" },
           to: { type: "number" },
           curve: { type: "string", enum: ["linear", "exp", "smooth", "step"] },
-          automations: { type: "array", items: AUTOMATION_ITEM_SCHEMA, maxItems: 32 },
+          automations: { type: "array", items: AUTOMATION_ITEM_SCHEMA, maxItems: 64 },
         },
         required: ["mode"],
         additionalProperties: false,
@@ -513,14 +544,14 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_melody",
-      description: "Write, append, replace (for the whole song or a single bar 0..63), or clear the melody on 'lead' or any custom track (e.g. 'track_1') using readable note names like 'A4', 'D5', 'F5', 'Bb4' (or MIDI 48..96).",
+      description: "Write, append, replace (for the whole song or a single bar 0..63), or clear the melody on 'lead' or any custom track (e.g. 'track_1'..'track_12') using readable note names supporting sharps (#) and flats (b) like 'G#4', 'C#5', 'A4', 'Bb4' (or MIDI 28..96). Supports up to 1024 notes per call.",
       inputSchema: {
         type: "object",
         properties: {
           mode: { type: "string", enum: ["replace", "append", "clear"] },
           track: { type: "string", description: "Target track id: 'lead' (default) or a custom track id like 'track_1'." },
           bar: { type: "integer", minimum: 0, maximum: 63, description: "Optional 0-indexed bar (0..63) to replace or clear exclusively." },
-          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 256 },
+          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 1024 },
         },
         required: ["mode"],
         additionalProperties: false,
@@ -559,13 +590,13 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_add_track",
-      description: "Add a new custom editable melodic track (up to 4 extra tracks, 9 total) with its own WebAudio strip, MIT sampled instrument (piano, harp, synth_strings, epiano, pad_warm, synth_bass, lead_saw), Mute/Solo, clip toggles, and Piano Roll notes.",
+      description: "Add a new custom editable melodic track (up to 12 extra tracks, 17 total!) with its own WebAudio strip (compressor, M/S width, pedalboard, reverb pre-delay/IR, ADSR, filter env, unison), any of the 69 instruments or custom imported samples, Mute/Solo, clip toggles, and up to 1024 Piano Roll notes.",
       inputSchema: {
         type: "object",
         properties: {
-          name: { type: "string", description: "Short display name for the new track (e.g. 'Piano', 'Counter', 'Harp')." },
-          instrument: { type: "string", enum: INSTRUMENT_IDS },
-          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 96 },
+          name: { type: "string", description: "Short display name for the new track (e.g. 'Piano', 'Counter', 'Harp', 'Strings')." },
+          instrument: { type: "string", description: "Instrument id (any of the 69 built-in instruments or a custom sample id imported via music_import_sample)." },
+          notes: { type: "array", items: LEAD_NOTE_SCHEMA, maxItems: 1024 },
         },
         additionalProperties: false,
       },
@@ -659,6 +690,66 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         return res;
       },
     },
+    {
+      name: "music_export_audio",
+      description: "Render the entire song offline (fast non-realtime OfflineAudioContext render with full tempo map, synths, samples, track DSP & master chain) to lossless 16-bit Stereo WAV or 192 kbps MP3, and optionally trigger browser download.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          format: { type: "string", enum: ["wav", "mp3"], description: "Audio export format: 'wav' (lossless 16-bit stereo) or 'mp3' (192 kbps)." },
+          loops: { type: "integer", minimum: 1, maximum: 4, description: "Number of full song loops to render (default 1)." },
+          tailSeconds: { type: "number", minimum: 0.5, maximum: 6, description: "Reverb/delay tail seconds at end of render (default 2.0)." },
+          sampleRate: { type: "integer", minimum: 22050, maximum: 48000, description: "Render sample rate in Hz (default 44100)." },
+          download: { type: "boolean", description: "Trigger file download in browser (default true; set false for headless/metering checks)." },
+        },
+        additionalProperties: false,
+      },
+      write: false,
+      summary: (a) => `export offline ${(a.format || "wav").toUpperCase()}`,
+      run: async (args = {}) => {
+        const res = await exportOfflineAudio(engine, {
+          format: args.format || "wav",
+          loops: args.loops ?? 1,
+          tailSeconds: args.tailSeconds ?? 2.0,
+          sampleRate: args.sampleRate ?? 44100,
+          download: args.download !== false,
+        });
+        emitActivity("music_export_audio", args, `rendered ${res.filename} (${Math.round(res.bytes / 1024)} KB)`);
+        return {
+          format: res.format,
+          filename: res.filename,
+          bytes: res.bytes,
+          durationSeconds: res.durationSeconds,
+          musicSeconds: res.musicSeconds,
+          sampleRate: res.sampleRate,
+          peakDb: res.peakDb,
+          rmsDb: res.rmsDb,
+          downloaded: res.downloaded,
+        };
+      },
+    },
+    {
+      name: "music_import_sample",
+      description: "Import a custom audio sample (WAV/OGG/MP3 via url or base64 dataUrl) as a chromatically playable instrument that can be assigned to any track via music_set_track or music_add_track.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "Short snake_case instrument id (e.g. 'vocal_chop', 'my_synth')." },
+          name: { type: "string", description: "Display name for the imported sample." },
+          url: { type: "string", description: "Audio file URL (same-origin or CORS-enabled WAV/OGG/MP3)." },
+          dataUrl: { type: "string", description: "Base64 data URL (e.g. 'data:audio/wav;base64,...')." },
+          baseNote: { type: "string", description: "Root pitch of the sample (default 'C4', supports sharps & flats like 'G#3')." },
+        },
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `import sample ${a.name || a.id || "custom"}`,
+      run: async (args = {}) => {
+        const meta = await engine.importSample(args);
+        emitActivity("music_import_sample", { id: meta.id, name: meta.label }, `imported sample ${meta.id}`);
+        return meta;
+      },
+    },
   ];
 
   function registerWebMcp() {
@@ -729,6 +820,9 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     newSong: (spec = {}) => callTool("music_new_song", spec),
     loadPreset: (preset, autoplay) => callTool("music_load_preset", { preset, ...(autoplay !== undefined ? { autoplay } : {}) }),
     triggerFill: (steps = 4) => callTool("music_trigger_fill", { steps }),
+    exportAudio: (spec = {}) => callTool("music_export_audio", spec),
+    importSample: (spec = {}) => callTool("music_import_sample", spec),
+    listCustomSamples: () => engine.listCustomSamples(),
     toggleClip: (track, bar) => engine.toggleClip(track, bar),
     jam: (normX = 0.5, normY = 0.5) => engine.playJamNote(normX, normY),
     listTools,

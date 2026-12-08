@@ -64,7 +64,7 @@ const LOADERS = {
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
-  music: () => import("../effects/music/index.js?v=21").then(m => m.createMusicEffect),
+  music: () => import("../effects/music/index.js?v=22").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),
   compositor: () => import("../effects/compositor/index.js?v=1").then(m => m.createCompositorEffect),
   texgraph: () => import("../effects/texgraph/index.js?v=1").then(m => m.createTexgraphEffect),

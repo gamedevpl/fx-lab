@@ -67,7 +67,7 @@ function concatFloat32(chunks) {
   return out;
 }
 
-function encodeWavBlob(leftF32, rightF32, sampleRate) {
+export function encodeWavBlob(leftF32, rightF32, sampleRate) {
   const numFrames = leftF32.length;
   const dataBytes = numFrames * 4;
   const buf = new ArrayBuffer(44 + dataBytes);
@@ -96,7 +96,7 @@ function encodeWavBlob(leftF32, rightF32, sampleRate) {
   return new Blob([buf], { type: "audio/wav" });
 }
 
-async function encodeMp3Blob(leftF32, rightF32, sampleRate, bitrateKbps = 192) {
+export async function encodeMp3Blob(leftF32, rightF32, sampleRate, bitrateKbps = 192) {
   const lame = await loadLameJs();
   const enc = new lame.Mp3Encoder(2, sampleRate, bitrateKbps);
   const leftI16 = floatToInt16(leftF32);
@@ -283,8 +283,47 @@ function drawVisualizerFrame(vctx, W, H, snap, tel, elapsedSec, musicSec, totalS
   vctx.textAlign = "left";
 }
 
+export async function exportOfflineAudio(engine, {
+  format = "wav",
+  loops = 1,
+  tailSeconds = 2.0,
+  bitrateKbps = 192,
+  sampleRate = 44100,
+  download = true,
+  onProgress = () => {},
+} = {}) {
+  const fmt = format === "mp3" ? "mp3" : "wav";
+  const snap0 = engine.getSnapshot();
+  const slug = slugifyTitle(snap0.songTitle);
+  onProgress({ phase: "rendering", pct: 18, label: "OfflineAudioContext rendering…" });
+  const [rendered] = await Promise.all([
+    engine.renderOfflineAudio({ loops, tailSeconds, sampleRate }),
+    fmt === "mp3" ? loadLameJs() : Promise.resolve(),
+  ]);
+  onProgress({ phase: "encoding", pct: 78, label: fmt === "mp3" ? "Encoding MP3 (192 kbps)…" : "Encoding 16-bit WAV…" });
+  const blob = fmt === "mp3"
+    ? await encodeMp3Blob(rendered.left, rendered.right, rendered.sampleRate, bitrateKbps)
+    : encodeWavBlob(rendered.left, rendered.right, rendered.sampleRate);
+  const filename = `${slug}.${fmt}`;
+  if (download) triggerDownload(blob, filename);
+  onProgress({ phase: "done", pct: 100, label: `Saved ${filename}` });
+  return {
+    format: fmt,
+    filename,
+    bytes: blob.size,
+    durationSeconds: rendered.durationSeconds,
+    musicSeconds: rendered.musicSeconds,
+    sampleRate: rendered.sampleRate,
+    peakDb: rendered.peakDb,
+    rmsDb: rendered.rmsDb,
+    downloaded: !!download,
+    blob,
+  };
+}
+
 /**
  * Bounce the current Music Lab song to MP3, MP4 (720p visualizer), or WAV.
+ * WAV & MP3 use fast non-realtime OfflineAudioContext rendering; MP4 uses 720p MediaRecorder.
  * Returns a controller with `{ cancel(), promise }`.
  */
 export function startStudioExport(engine, {
@@ -297,6 +336,12 @@ export function startStudioExport(engine, {
   let cleanupFn = null;
 
   const promise = (async () => {
+    if ((format === "wav" || format === "mp3") && typeof engine.renderOfflineAudio === "function") {
+      const res = await exportOfflineAudio(engine, { format, loops, tailSeconds: 2.0, download: true, onProgress });
+      if (cancelled) throw new Error("Export cancelled");
+      return res;
+    }
+
     const { ctx, tapNode } = engine.getAudioTap();
     if (ctx.state === "suspended") await ctx.resume();
 

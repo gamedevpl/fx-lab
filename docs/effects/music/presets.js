@@ -3,45 +3,54 @@
 // gated reverb drums, slow dreamy arpeggio, nostalgic & dreamy, instrumental.
 
 export const NOTE_TO_SEMI = {
-  C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4,
-  F: 5, "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11,
+  C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, "E#": 5, Fb: 4,
+  F: 5, "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11, "B#": 12, Cb: -1,
 };
 
 export function noteToMidi(name) {
-  if (typeof name === "number") return name;
-  const m = String(name || "").trim().match(/^([A-Ga-g])([#b]?)(-?\d)$/);
+  if (typeof name === "number" && Number.isFinite(name)) return Math.round(name);
+  const cleaned = String(name || "").trim().replace(/♯/g, "#").replace(/♭/g, "b");
+  const m = cleaned.match(/^([A-Ga-g])([#b]?)(-?\d+)$/);
   if (!m) return 60;
-  const key = m[1].toUpperCase() + (m[2] || "");
+  const key = m[1].toUpperCase() + (m[2] || "").toLowerCase();
   const oct = parseInt(m[3], 10);
-  return (oct + 1) * 12 + (NOTE_TO_SEMI[key] ?? 0);
+  const semi = NOTE_TO_SEMI[key];
+  if (typeof semi !== "number") return 60;
+  return (oct + 1) * 12 + semi;
 }
 
 export function midiToFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// Parse chord symbols like "Am9", "Fmaj7", "Cmaj7", "G6", "Dm9", "E7sus4", "Fm7", "Dbmaj7" -> MIDI voicings!
+// Parse chord symbols like "Am9", "C#m7", "G#m", "F#maj7", "Dbmaj7", "E5" -> MIDI voicings!
 export function parseChordSymbol(sym, rootOct = 3) {
-  const s = String(sym || "Am9").trim();
-  const m = s.match(/^([A-G][#b]?)(.*)$/i);
+  const s = String(sym || "Am9").trim().replace(/♯/g, "#").replace(/♭/g, "b");
+  const m = s.match(/^([A-Ga-g])([#b]?)(.*)$/);
   if (!m) return { symbol: "Am9", bass: 45, pad: [57, 60, 64, 67, 71], arp: [69, 72, 76, 79, 83] };
-  const rootName = m[1][0].toUpperCase() + (m[1][1] || "");
-  const qual = (m[2] || "").toLowerCase();
-  const semi = NOTE_TO_SEMI[rootName] ?? 9;
+  const rootName = m[1].toUpperCase() + (m[2] || "").toLowerCase();
+  const qual = (m[3] || "").toLowerCase();
+  const rawSemi = NOTE_TO_SEMI[rootName];
+  const semi = (((typeof rawSemi === "number" ? rawSemi : 9) % 12) + 12) % 12;
   const bass = 36 + ((semi >= 7) ? semi - 12 : semi); // keep bass warm in C2..G2 range
   const r = (rootOct + 1) * 12 + semi;
 
   let intervals;
-  if (qual.includes("sus4")) intervals = [0, 5, 7, 10, 14];
-  else if (qual.includes("sus2")) intervals = [0, 2, 7, 12, 14];
-  else if (qual.includes("maj9")) intervals = [0, 4, 7, 11, 14];
-  else if (qual.includes("maj7")) intervals = [0, 4, 7, 11, 12];
-  else if (qual.includes("m9"))   intervals = [0, 3, 7, 10, 14];
-  else if (qual.includes("m7"))   intervals = [0, 3, 7, 10, 12];
-  else if (qual.startsWith("m"))  intervals = [0, 3, 7, 12, 15];
-  else if (qual.includes("6"))    intervals = [0, 4, 7, 9, 12];
-  else if (qual.includes("7"))    intervals = [0, 4, 7, 10, 14];
-  else                            intervals = [0, 4, 7, 12, 16];
+  if (qual === "5")                intervals = [0, 7, 12, 19, 24];
+  else if (qual.includes("dim"))   intervals = [0, 3, 6, 9, 12];
+  else if (qual.includes("aug"))   intervals = [0, 4, 8, 12, 16];
+  else if (qual.includes("sus4"))  intervals = [0, 5, 7, 10, 14];
+  else if (qual.includes("sus2"))  intervals = [0, 2, 7, 12, 14];
+  else if (qual.includes("maj9"))  intervals = [0, 4, 7, 11, 14];
+  else if (qual.includes("maj7"))  intervals = [0, 4, 7, 11, 12];
+  else if (qual.includes("add9"))  intervals = [0, 4, 7, 12, 14];
+  else if (qual.includes("m7b5"))  intervals = [0, 3, 6, 10, 12];
+  else if (qual.includes("m9"))    intervals = [0, 3, 7, 10, 14];
+  else if (qual.includes("m7"))    intervals = [0, 3, 7, 10, 12];
+  else if (qual.startsWith("m"))   intervals = [0, 3, 7, 12, 15];
+  else if (qual.includes("6"))     intervals = [0, 4, 7, 9, 12];
+  else if (qual.includes("7"))     intervals = [0, 4, 7, 10, 14];
+  else                             intervals = [0, 4, 7, 12, 16];
 
   const pad = intervals.map((iv) => r + iv);
   const arp = intervals.map((iv) => r + 12 + iv);

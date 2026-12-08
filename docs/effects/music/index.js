@@ -6,10 +6,10 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=19";
-import { createMusicEngine, midiToName } from "./engine.js?v=21";
-import { createMusicTools } from "./tools.js?v=21";
-import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=20";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=22";
+import { createMusicEngine, midiToName } from "./engine.js?v=22";
+import { createMusicTools } from "./tools.js?v=22";
+import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=22";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -35,15 +35,19 @@ const MOOD_LABELS = {
   darker:    ["Darker Outrun",   "Mroczny"],
   uplifting: ["Uplifting",       "Jasny"],
   dorian:    ["Dorian",          "Dorycki"],
+  trance:    ["Euphoric Trance", "Trance"],
+  techno:    ["Dark Techno",     "Techno"],
 };
 
 const ARP_LABELS = {
-  midnight8: ["Midnight 8th", "Midnight 8-mki"],
-  slow8:     ["Slow 8th",     "Wolne 8-mki"],
-  dreamy:    ["Dreamy Wave",  "Senna fala"],
-  driving16: ["16th Outrun",  "16-tki Outrun"],
-  sparse:    ["Sparse",       "Rzadkie"],
-  off:       ["Off",          "Wył."],
+  midnight8: ["Midnight 8th",  "Midnight 8-mki"],
+  slow8:     ["Slow 8th",      "Wolne 8-mki"],
+  dreamy:    ["Dreamy Wave",   "Senna fala"],
+  driving16: ["16th Outrun",   "16-tki Outrun"],
+  trance16:  ["Trance 16th",   "Trance 16-tki"],
+  rolling16: ["Rolling 16th",  "Rolling 16-tki"],
+  sparse:    ["Sparse",        "Rzadkie"],
+  off:       ["Off",           "Wył."],
 };
 
 const DRUM_ROWS = [
@@ -808,7 +812,7 @@ export async function createMusicEffect(gl, opts = {}) {
       <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, Reset, Save/Load & More">Tools ▾</button>
       <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
-        <span id="dawMcpTxt">✦ AI Agent · 19 tools</span>
+        <span id="dawMcpTxt">✦ AI Agent · 21 tools</span>
       </button>
     </div>
 
@@ -1140,10 +1144,10 @@ export async function createMusicEffect(gl, opts = {}) {
       const k = DRUM_BY_ID.get(instId) || DRUM_KITS[0];
       return { label: k?.label || instId, color: GROUP_COLORS.Drums };
     }
-    const inst = INST_BY_ID.get(instId);
+    const inst = INST_BY_ID.get(instId) || engine.listCustomSamples().find((s) => s.id === instId);
     return {
       label: inst?.label || instId,
-      color: GROUP_COLORS[inst?.group] || "#38bdf8",
+      color: GROUP_COLORS[inst?.group] || "#a78bfa",
     };
   }
 
@@ -1187,7 +1191,9 @@ export async function createMusicEffect(gl, opts = {}) {
       $instCats.hidden = false;
       $instSearchClear.hidden = !instPickerQuery;
       const q = instPickerQuery.trim().toLowerCase();
-      const filtered = INSTRUMENTS.filter((i) => {
+      const customList = engine.listCustomSamples();
+      const allInsts = [...customList, ...INSTRUMENTS];
+      const filtered = allInsts.filter((i) => {
         if (instPickerCat !== "all" && (i.group || "Instruments") !== instPickerCat) return false;
         if (q) {
           const hay = `${i.label} ${i.id} ${i.group || ""}`.toLowerCase();
@@ -1911,7 +1917,7 @@ export async function createMusicEffect(gl, opts = {}) {
           <span>${pl ? "Szybki nastrój harmonii:" : "Quick Chord Mood:"}</span>
           ${Object.keys(CHORD_MOODS).map((m) => {
             const active = CHORD_MOODS[m].join("|") === curStr;
-            return `<button type="button" class="daw-chip" data-mood="${m}" aria-pressed="${active}">${pl ? MOOD_LABELS[m][1] : MOOD_LABELS[m][0]}</button>`;
+            return `<button type="button" class="daw-chip" data-mood="${m}" aria-pressed="${active}">${pl ? (MOOD_LABELS[m]?.[1] || m) : (MOOD_LABELS[m]?.[0] || m)}</button>`;
           }).join("")}
         </div>
         <div class="daw-chord-grid">
@@ -1962,7 +1968,7 @@ export async function createMusicEffect(gl, opts = {}) {
         <div class="daw-drum-bar">
           <span style="color:#c084fc;font-weight:700">${multiSec ? `Part ${sec.name}` : "Global"}</span>
           ${Object.keys(ARP_STYLES).map((id) => `
-            <button type="button" class="daw-chip" data-arp-id="${id}" aria-pressed="${style === id}">${pl ? ARP_LABELS[id][1] : ARP_LABELS[id][0]}</button>
+            <button type="button" class="daw-chip" data-arp-id="${id}" aria-pressed="${style === id}">${pl ? (ARP_LABELS[id]?.[1] || id) : (ARP_LABELS[id]?.[0] || id)}</button>
           `).join("")}
           ${multiSec && sec.arpPattern ? `<button type="button" class="daw-chip" data-sec-reset="1" style="margin-left:auto">${pl ? "Wspólny wzór" : "Use Global"}</button>` : ""}
         </div>
@@ -2349,7 +2355,7 @@ export async function createMusicEffect(gl, opts = {}) {
     $trackCount.textContent = `${allMetas.length} TRK · ${bars}B`;
     $sampleBadge.textContent = `${snap.instrumentsTotal || 64} INST`;
     $sampleBadge.title = `${snap.instrumentsTotal || 64} MIT Instruments + ${snap.drumKitsTotal || 6} Drum Kits (${snap.samplesLoaded}/${snap.samplesTotal} decoded on demand)`;
-    $addTrackBtn.disabled = (snap.customTracks?.length || 0) >= 4;
+    $addTrackBtn.disabled = (snap.customTracks?.length || 0) >= 12;
     $addTrackBtn.textContent = pl ? "+ Ścieżka" : "+ Track";
     $menuBtn.textContent = (snap.recording ? "● " : "") + (pl ? "Narzędzia ▾" : "Tools ▾");
     $aiBanner.hidden = aiHintDismissed;
@@ -2454,11 +2460,11 @@ export async function createMusicEffect(gl, opts = {}) {
   function openAiGuide() {
     const pl = getLang() === "pl";
     $aiModalTitle.textContent = pl
-      ? "✦ Najlepiej działa z agentem AI (19 narzędzi na żywo)"
-      : "✦ Best Experienced With an AI Agent (19 Live Tools)";
+      ? "✦ Najlepiej działa z agentem AI (21 narzędzi na żywo)"
+      : "✦ Best Experienced With an AI Agent (21 Live Tools)";
     $aiModalSub.textContent = pl
-      ? "Music Lab wystawia 18 narzędzi WebMCP / DOM. Otwórz Claude in Chrome, dowolnego agenta WebMCP lub kliknij Maskotkę w prawym dolnym rogu i wklej jedno z poniższych poleceń:"
-      : "Music Lab exposes 18 live WebMCP & DOM producer tools. Open Claude in Chrome, any WebMCP agent, or the Mascot in the bottom-right corner and try one of these prompts:";
+      ? "Music Lab wystawia 21 narzędzi WebMCP / DOM (w tym automatyzacja tempa, pomiar stereo LUFS, kompresory, ADSR/unison i szybki render WAV/MP3). Otwórz Claude in Chrome, dowolnego agenta WebMCP lub Maskotkę:"
+      : "Music Lab exposes 21 live WebMCP & DOM producer tools (tempo map, stereo LUFS meter, track compressors, ADSR/unison, offline WAV/MP3 render & sample import). Open Claude in Chrome, any WebMCP agent, or the Mascot:";
     const prompts = [
       {
         tag: pl ? "Euphoric Trance (138 BPM · Supersaw + Gate)" : "Euphoric Trance (138 BPM · Supersaw + Gate)",
