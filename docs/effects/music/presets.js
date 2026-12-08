@@ -23,16 +23,29 @@ export function midiToFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// Parse chord symbols like "Am9", "C#m7", "G#m", "F#maj7", "Dbmaj7", "E5" -> MIDI voicings!
+// Parse chord symbols like "Am9", "C#m7", "G#m", "F#maj7", "Am/E", "C/G", "E5" -> MIDI voicings!
 export function parseChordSymbol(sym, rootOct = 3) {
-  const s = String(sym || "Am9").trim().replace(/♯/g, "#").replace(/♭/g, "b");
+  const fullStr = String(sym || "Am9").trim().replace(/♯/g, "#").replace(/♭/g, "b");
+  const slashParts = fullStr.split("/");
+  const s = (slashParts[0] || "Am9").trim();
+  const slashBassStr = slashParts.length > 1 ? slashParts[1].trim() : "";
+
   const m = s.match(/^([A-Ga-g])([#b]?)(.*)$/);
   if (!m) return { symbol: "Am9", bass: 45, pad: [57, 60, 64, 67, 71], arp: [69, 72, 76, 79, 83] };
   const rootName = m[1].toUpperCase() + (m[2] || "").toLowerCase();
   const qual = (m[3] || "").toLowerCase();
   const rawSemi = NOTE_TO_SEMI[rootName];
   const semi = (((typeof rawSemi === "number" ? rawSemi : 9) % 12) + 12) % 12;
-  const bass = 36 + ((semi >= 7) ? semi - 12 : semi); // keep bass warm in C2..G2 range
+  let bassSemi = semi;
+  if (slashBassStr) {
+    const bm = slashBassStr.match(/^([A-Ga-g])([#b]?)/);
+    if (bm) {
+      const bKey = bm[1].toUpperCase() + (bm[2] || "").toLowerCase();
+      const bRaw = NOTE_TO_SEMI[bKey];
+      if (typeof bRaw === "number") bassSemi = ((bRaw % 12) + 12) % 12;
+    }
+  }
+  const bass = 36 + ((bassSemi >= 7) ? bassSemi - 12 : bassSemi); // keep bass warm in C2..G2 range
   const r = (rootOct + 1) * 12 + semi;
 
   let intervals;
@@ -53,9 +66,16 @@ export function parseChordSymbol(sym, rootOct = 3) {
   else                             intervals = [0, 4, 7, 12, 16];
 
   const pad = intervals.map((iv) => r + iv);
+  if (slashBassStr && bassSemi !== semi) {
+    const slashPadBass = bass + 12;
+    pad.unshift(slashPadBass);
+    pad.length = 5;
+  }
   const arp = intervals.map((iv) => r + 12 + iv);
-  return { symbol: s, bass, pad, arp };
+  return { symbol: fullStr, bass, pad, arp };
 }
+
+export const DRUM_ROW_KEYS = ["kick", "snare", "clap", "hat", "crash", "tom", "ride", "shaker"];
 
 export const DRUM_KITS = [
   { id: "linndrum",      label: "LinnDrum LM-2 (80s)",        kind: "sampled" },
@@ -140,12 +160,13 @@ export const INSTRUMENTS = [
   { id: "kalimba",          label: "African Kalimba",        group: "World & Folk",      cat: "pluck",  anchors: ["C3", "G3", "C4", "G4", "C5"] },
   { id: "pan_flute",        label: "Andean Pan Flute",       group: "World & Folk",      cat: "orch",   anchors: ["C4", "G4", "C5", "G5"] },
   { id: "steel_drums",      label: "Caribbean Steel Drums",  group: "World & Folk",      cat: "pluck",  anchors: ["C4", "G4", "C5", "G5"] },
-  // 8. Club & Rave — Trance, Techno & Jungle / DnB (5 dedicated procedural synths!)
+  // 8. Club & Rave — Trance, Techno, Jungle & Sound FX (6 dedicated procedural synths!)
   { id: "supersaw",         label: "Trance Supersaw (JP-8000)", group: "Club & Rave",      cat: "lead",   anchors: [] },
   { id: "trance_pluck",     label: "Euphoric Trance Pluck",     group: "Club & Rave",      cat: "pluck",  anchors: [] },
   { id: "acid_303",         label: "Acid TB-303 Squelch",       group: "Club & Rave",      cat: "bass",   anchors: [] },
   { id: "reese_bass",       label: "Jungle / DnB Reese Bass",   group: "Club & Rave",      cat: "bass",   anchors: [] },
   { id: "sub_808",          label: "808 Sub Glide Bass",        group: "Club & Rave",      cat: "bass",   anchors: [] },
+  { id: "fx_noise",         label: "Noise & FX (Riser/Drop)",   group: "Club & Rave",      cat: "lead",   anchors: [] },
 ];
 
 export const TRACK_META = [

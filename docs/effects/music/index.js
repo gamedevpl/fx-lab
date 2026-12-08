@@ -6,10 +6,10 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=22";
-import { createMusicEngine, midiToName } from "./engine.js?v=22";
-import { createMusicTools } from "./tools.js?v=22";
-import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=22";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=23";
+import { createMusicEngine, midiToName } from "./engine.js?v=23";
+import { createMusicTools } from "./tools.js?v=23";
+import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=23";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -51,12 +51,14 @@ const ARP_LABELS = {
 };
 
 const DRUM_ROWS = [
-  { key: "kick",  label: "Kick",          color: "#fb7185" },
-  { key: "snare", label: "Snare (Gated)", color: "#f43f5e" },
-  { key: "clap",  label: "Clap",          color: "#e879f9" },
-  { key: "hat",   label: "Hi-Hat",        color: "#fda4af" },
-  { key: "crash", label: "Crash",         color: "#38bdf8" },
-  { key: "tom",   label: "Tom",           color: "#fb923c" },
+  { key: "kick",   label: "Kick",          color: "#fb7185" },
+  { key: "snare",  label: "Snare (Gated)", color: "#f43f5e" },
+  { key: "clap",   label: "Clap",          color: "#e879f9" },
+  { key: "hat",    label: "Hi-Hat",        color: "#fda4af" },
+  { key: "crash",  label: "Crash",         color: "#38bdf8" },
+  { key: "tom",    label: "Tom",           color: "#fb923c" },
+  { key: "ride",   label: "Ride",          color: "#22d3ee" },
+  { key: "shaker", label: "Shaker",        color: "#a3e635" },
 ];
 
 const TRANS_BADGE = {
@@ -812,7 +814,7 @@ export async function createMusicEffect(gl, opts = {}) {
       <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, Reset, Save/Load & More">Tools ▾</button>
       <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
-        <span id="dawMcpTxt">✦ AI Agent · 21 tools</span>
+        <span id="dawMcpTxt">✦ AI Agent · 22 tools</span>
       </button>
     </div>
 
@@ -2460,11 +2462,11 @@ export async function createMusicEffect(gl, opts = {}) {
   function openAiGuide() {
     const pl = getLang() === "pl";
     $aiModalTitle.textContent = pl
-      ? "✦ Najlepiej działa z agentem AI (21 narzędzi na żywo)"
-      : "✦ Best Experienced With an AI Agent (21 Live Tools)";
+      ? "✦ Najlepiej działa z agentem AI (22 narzędzia na żywo)"
+      : "✦ Best Experienced With an AI Agent (22 Live Tools)";
     $aiModalSub.textContent = pl
-      ? "Music Lab wystawia 21 narzędzi WebMCP / DOM (w tym automatyzacja tempa, pomiar stereo LUFS, kompresory, ADSR/unison i szybki render WAV/MP3). Otwórz Claude in Chrome, dowolnego agenta WebMCP lub Maskotkę:"
-      : "Music Lab exposes 21 live WebMCP & DOM producer tools (tempo map, stereo LUFS meter, track compressors, ADSR/unison, offline WAV/MP3 render & sample import). Open Claude in Chrome, any WebMCP agent, or the Mascot:";
+      ? "Music Lab wystawia 22 narzędzia WebMCP / DOM (w tym offline music_analyze, sub-mikser 8 bębnów, automatyzacja tempa, stereo LUFS, ADSR/unison i szybki render WAV/MP3). Otwórz Claude in Chrome, agenta WebMCP lub Maskotkę:"
+      : "Music Lab exposes 22 live WebMCP & DOM producer tools (offline music_analyze, 8-row drum sub-mixer, tempo map, stereo LUFS, ADSR/unison, offline WAV/MP3 & sample import). Open Claude in Chrome, any WebMCP agent, or the Mascot:";
     const prompts = [
       {
         tag: pl ? "Euphoric Trance (138 BPM · Supersaw + Gate)" : "Euphoric Trance (138 BPM · Supersaw + Gate)",
