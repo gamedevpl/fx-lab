@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=11";
-import { createSorcererClothSim } from "./cloth-sim.js?v=11";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=12";
+import { createSorcererClothSim } from "./cloth-sim.js?v=12";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }
@@ -725,10 +725,19 @@ void main() {
   col += (albedo * 1.18 + vec3(0.015, 0.065, 0.125)) * vec3(0.42, 0.80, 1.0) * ndlBolt * boltAtt * uLightning * 1.65;
 
   if (mid == 3) {
-    // Deeply shrouded gaunt ancient face & gnarled hands: pitch-black in cowl shadow, cold moonlight grazing ONLY nose, cheekbones, grimace & fingers!
+    // Deeply shrouded ancient face & hands: forehead buried in pitch-black cowl shadow (y > 3.12),
+    // soft cold Exegol moonlight grazing ONLY nose, lower cheekbones, speaking lips & hands (matching reference!)
+    float cowlDark = smoothstep(3.26, 3.06, vWorldPos.y);
     float keyHit = smoothstep(0.0, 0.88, ndlKey) * shadow;
-    float fillHit = smoothstep(0.05, 0.90, ndlChasm) * 0.22;
-    col = col * 0.45 + albedo * vec3(0.15, 0.36, 0.54) * (keyHit * 0.56 + fillHit + uSorcLevel * 0.14 + uLightning * 0.45);
+    float fillHit = smoothstep(0.05, 0.90, ndlChasm) * 0.18;
+    col = (col * 0.35 + albedo * vec3(0.14, 0.34, 0.52) * (keyHit * 0.48 + fillHit + uSorcLevel * 0.10 + uLightning * 0.38)) * (0.06 + 0.94 * cowlDark);
+  } else if (mid == 10) {
+    // Wet shadowed cornea inside pitch-black hooded eye sockets: near-black eye with subtle haunting cold catchlight glint!
+    vec3 H_eye1 = normalize(normalize(vec3(-0.22, 0.45, 0.86)) + V);
+    vec3 H_eye2 = normalize(L_chasm + V);
+    float glint1 = pow(max(0.0, dot(N, H_eye1)), 110.0) * (0.48 + uLightning * 0.65);
+    float glint2 = pow(max(0.0, dot(N, H_eye2)), 75.0) * (0.24 + uSorcLevel * 0.18 + uCrowdLevel * 0.16);
+    col = albedo * 0.10 + vec3(0.55, 0.82, 0.98) * (glint1 + glint2);
   } else if (mid == 7) {
     col += vec3(0.042, 0.002, 0.004) * (0.24 + uSorcLevel * 0.26) * (0.25 + 0.75 * shadow);
   } else if (mid == 4) {
@@ -1481,8 +1490,8 @@ export function createCitadelRenderer(canvas) {
     headYaw: makeSpring(0), headPitch: makeSpring(-0.10), headRoll: makeSpring(0),
     lHandX: makeSpring(-0.34), lHandY: makeSpring(1.06), lHandZ: makeSpring(0.24),
     rHandX: makeSpring( 0.34), rHandY: makeSpring(1.02), rHandZ: makeSpring(0.22),
-    lWristPitch: makeSpring(0.15), lWristRoll: makeSpring( 1.2),
-    rWristPitch: makeSpring(0.12), rWristRoll: makeSpring(-1.2),
+    lWristPitch: makeSpring(-0.12), lWristRoll: makeSpring(-1.25),
+    rWristPitch: makeSpring(-0.12), rWristRoll: makeSpring( 1.25),
   };
 
   function setCameraMode(mode) {
@@ -1736,10 +1745,10 @@ export function createCitadelRenderer(canvas) {
       tRX =  0.36 + surge * 0.18 + lookR * 0.14 - waveB * 0.06;
       tRY =  1.18 + surge * 0.28 + lookR * 0.14 + waveA * 0.08;
       tRZ =  0.32 + surge * 0.18 + lookR * 0.10;
-      tLWP =  0.22 - surge * 0.45;
-      tLWR =  1.25 - surge * 0.55; // palms open upward/forward as he cries out!
-      tRWP =  0.20 - surge * 0.48;
-      tRWR = -1.25 + surge * 0.55;
+      tLWP = -0.15 - surge * 0.25;
+      tLWR = -1.15 + surge * 0.45; // character's right hand: negative Z-roll keeps thumb UP & palm INWARD/OPEN!
+      tRWP = -0.15 - surge * 0.25;
+      tRWR =  1.15 - surge * 0.45; // character's left hand: positive Z-roll keeps thumb UP & palm INWARD/OPEN!
     } else if (isRoaring) {
       // Triumphant dominion: arms flung WIDE & HIGH welcoming the 10,000-voice stadium roar!
       const swell = 0.45 + crowdSmooth * 0.55;
@@ -1749,10 +1758,10 @@ export function createCitadelRenderer(canvas) {
       tRX =  0.54 + swell * 0.14;
       tRY =  1.42 + swell * 0.22 + Math.cos(timeSec * 1.6) * 0.04;
       tRZ =  0.28 + swell * 0.08;
-      tLWP = -0.25;
-      tLWR =  0.65;  // palms turned skyward/open!
-      tRWP = -0.25;
-      tRWR = -0.65;
+      tLWP = -0.22;
+      tLWR = -0.55;  // palms turned skyward & inward, thumbs naturally up/out!
+      tRWP = -0.22;
+      tRWR =  0.55;
     } else {
       // Brooding dark monk vigil: arms hang LOW & natural near waist/chest, with one hand sweeping out when surveying left/right!
       const drift1 = Math.sin(timeSec * 0.95);
@@ -1763,10 +1772,10 @@ export function createCitadelRenderer(canvas) {
       tRX =  0.30 + lookR * 0.22 - drift2 * 0.04;
       tRY =  0.94 + lookR * 0.28 + drift1 * 0.04;
       tRZ =  0.19 + lookR * 0.22 - drift2 * 0.03;
-      tLWP =  0.30 - lookL * 0.38;
-      tLWR =  1.45 - lookL * 0.65;
-      tRWP =  0.28 - lookR * 0.38;
-      tRWR = -1.45 + lookR * 0.65;
+      tLWP = -0.10 - lookL * 0.22;
+      tLWR = -1.32 + lookL * 0.55; // anatomical palm-inward, thumb-up resting monk hands!
+      tRWP = -0.10 - lookR * 0.22;
+      tRWR =  1.32 - lookR * 0.55;
     }
 
     // Step Euphoria springs on both IK hand targets + wrists (smooth inertial arcs + lightning/syllable recoil!)
@@ -1796,13 +1805,16 @@ export function createCitadelRenderer(canvas) {
     const solL = solveTwoBoneIK(shL, lTarget, poleL, L1, L2);
     const solR = solveTwoBoneIK(shR, rTarget, poleR, L1, L2);
 
+    const aimForeL = mat4AimBone(solL.elbow, solL.wrist, [0, 1, 0]);
+    const aimForeR = mat4AimBone(solR.elbow, solR.wrist, [0, 1, 0]);
     const upperLWorld   = mat4Mul(sorcBaseMat, mat4AimBone(shL, solL.elbow, [0, 1, 0]));
-    const forearmLWorld = mat4Mul(sorcBaseMat, mat4AimBone(solL.elbow, solL.wrist, [0, 1, 0]));
-    const handLWorld    = mat4Mul(sorcBaseMat, mat4Mul(mat4AimBone(solL.elbow, solL.wrist, [0, 1, 0]), mat4TRS(0, 0, L2 - 0.02, lWP, 0, lWR, 1, 1, 1)));
+    const forearmLWorld = mat4Mul(sorcBaseMat, aimForeL);
+    // Apply anatomical forearm pronation/supination roll FIRST around +Z, then flexion/extension pitch around local palm X!
+    const handLWorld    = mat4Mul(sorcBaseMat, mat4Mul(aimForeL, mat4Mul(mat4TRS(0, 0, L2 - 0.02, 0, 0, lWR, 1, 1, 1), mat4TRS(0, 0, 0, lWP, 0, 0, 1, 1, 1))));
 
     const upperRWorld   = mat4Mul(sorcBaseMat, mat4AimBone(shR, solR.elbow, [0, 1, 0]));
-    const forearmRWorld = mat4Mul(sorcBaseMat, mat4AimBone(solR.elbow, solR.wrist, [0, 1, 0]));
-    const handRWorld    = mat4Mul(sorcBaseMat, mat4Mul(mat4AimBone(solR.elbow, solR.wrist, [0, 1, 0]), mat4TRS(0, 0, L2 - 0.02, rWP, 0, rWR, 1, 1, 1)));
+    const forearmRWorld = mat4Mul(sorcBaseMat, aimForeR);
+    const handRWorld    = mat4Mul(sorcBaseMat, mat4Mul(aimForeR, mat4Mul(mat4TRS(0, 0, L2 - 0.02, 0, 0, rWR, 1, 1, 1), mat4TRS(0, 0, 0, rWP, 0, 0, 1, 1, 1))));
 
     const ikL = {
       upperMat: upperLWorld,

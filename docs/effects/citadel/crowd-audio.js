@@ -1389,14 +1389,14 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       triggerLightningThunder(0.65 + params.storm * 0.35, responseStart + boltDelay);
     }
 
-    // Dramatic stadium hush while sorcerer speaks, then swell back as the 10,000-voice crowd erupts!
+    // Gentle, natural murmur hush (stays continuously audible — NEVER cuts out or vanishes!)
     if (ambientNodes && ambActive && !params.soloCompare) {
       const mNorm = params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7);
       for (const md of ambientNodes.murmurDucks) {
         md.gain.cancelScheduledValues(now);
-        md.gain.setTargetAtTime(Math.max(0.0001, mNorm * 0.22), now, 0.14);
-        md.gain.setTargetAtTime(Math.max(0.0001, mNorm * 1.25), responseStart, 0.22);
-        md.gain.setTargetAtTime(Math.max(0.0001, mNorm), responseStart + responseDur + 1.2, 0.65);
+        md.gain.setTargetAtTime(Math.max(0.0001, mNorm * 0.72), now, 0.45);
+        md.gain.setTargetAtTime(Math.max(0.0001, mNorm * 1.15), responseStart, 0.35);
+        md.gain.setTargetAtTime(Math.max(0.0001, mNorm), responseStart + responseDur + 1.4, 0.85);
       }
     }
 

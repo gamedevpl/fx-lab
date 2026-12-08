@@ -654,6 +654,42 @@ def build_sorcerer_body():
     mb.add_box(size=(0.040, 0.066, 0.022), pos=(0.007, 0.918, 0.251), color=rgb(0.28, 0.055, 0.042), mat_id=7, bevel=0.004, smooth=False)
     mb.add_box(size=(0.052, 0.074, 0.014), pos=(0.007, 0.918, 0.244), color=steel, mat_id=4, bevel=0.003, smooth=False)
 
+    # 5. SCULPTED DARK MONASTIC LEATHER BOOTS & SHINS (peeking subtly from beneath the parted front hem — NO floating haystack!)
+    boot_col = rgb(0.016, 0.020, 0.026)
+    sole_col = rgb(0.010, 0.013, 0.017)
+    shin_col = rgb(0.008, 0.010, 0.014)
+    for side in (-1, 1):
+        # Grounded commanding stance: feet slightly angled outward, toes peeking cleanly at z=+0.28..+0.33
+        yaw = side * 0.16
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        bx0 = side * 0.135
+        bz0 = 0.045
+        # Dark cloth shin column tucked inside front robe split
+        mb.add_cone(r1=0.068, r2=0.078, depth=0.44, segs=12, pos=(bx0, 0.28, bz0), color=shin_col, mat_id=2, smooth=True)
+        # Sculpted leather boot upper (heel -> instep -> rounded pointed toe!)
+        boot_profile = [
+            (-0.07, 0.055, 0.058, 0.095),
+            ( 0.02, 0.062, 0.064, 0.088),
+            ( 0.11, 0.060, 0.056, 0.066),
+            ( 0.19, 0.050, 0.044, 0.046),
+            ( 0.26, 0.030, 0.028, 0.028),
+            ( 0.285, 0.014, 0.016, 0.018),
+        ]
+        b_rings = []
+        for lz, rx, ry_top, y_mid in boot_profile:
+            ring = []
+            for k in range(12):
+                a = (k / 12.0) * math.tau
+                lx = math.cos(a) * rx
+                ly = max(0.012, y_mid + math.sin(a) * (ry_top if math.sin(a) >= 0 else y_mid * 0.72))
+                wx = bx0 + lx * cy + lz * sy
+                wz = bz0 - lx * sy + lz * cy
+                ring.append((wx, ly, wz))
+            b_rings.append(ring)
+        mb.add_loft(b_rings, close_u=True, cap_start=True, cap_end=True, color=boot_col, mat_id=0, smooth=True)
+        # Thick beveled dark boot sole grounded cleanly on y=0.0
+        mb.add_box(size=(0.115, 0.022, 0.34), pos=(bx0 + 0.10 * sy, 0.011, bz0 + 0.10 * cy), rot=(0.0, yaw, 0.0), color=sole_col, mat_id=0, bevel=0.006, smooth=False)
+
     # Hood/cowl is now simulated live in real-time Verlet cloth (cloth-sim.js) for living cheek/shoulder drape!
     return mb.export_quantized(scale_inv=4000.0)
 
@@ -782,8 +818,10 @@ def build_sorcerer_head():
         sid = poly_fs[p.index]
         if sid == 36:
             continue
-        # Trim bare shoulders/collarbone below y=0.145 so neck tucks seamlessly inside the high dark monastic collar!
+        # Trim bare shoulders/collarbone below y=0.145 AND upper-back hidden scalp above y=0.352 so ZERO scalp ever pokes through the hood!
         if all(src_mesh.vertices[vi].co.y < 0.145 for vi in p.vertices):
+            continue
+        if all(src_mesh.vertices[vi].co.y > 0.350 for vi in p.vertices):
             continue
         bverts = [bm_map[vi][0] for vi in p.vertices]
         try:
@@ -797,21 +835,23 @@ def build_sorcerer_head():
             co_x = l.vert.co.x / scale
             co_z = l.vert.co.z / scale
             if sid == 7:
-                c = rgb(0.012, 0.010, 0.014)
+                c = rgb(0.010, 0.008, 0.012)
             else:
-                shade = 0.86
+                shade = 0.78
+                # Deep dramatic Exegol cowl shadow shrouding forehead, brow & eye sockets (matching reference image!)
+                if co_y > 0.288:
+                    cowl_t = min(1.0, (co_y - 0.288) / 0.052)
+                    shade *= (1.0 - cowl_t * 0.96)  # plunges to pitch-black (0.03) across forehead under the hood!
                 if sid in (5, 6):
-                    shade *= 0.34
+                    shade *= 0.18  # pitch-black deep sunken eye sockets so only wet eye catchlights glint!
                 elif sid in (9, 10):
-                    shade *= 0.62
-                elif co_y > 0.34:
-                    shade *= max(0.28, 1.0 - (co_y - 0.34) * 7.5)
-                elif co_y < 0.16:
-                    shade *= 0.48
-                if sid == 11 and co_y < 0.264 and co_z > 0.125:
                     shade *= 0.45
+                elif co_y < 0.16:
+                    shade *= 0.42
+                if sid == 11 and co_y < 0.264 and co_z > 0.125:
+                    shade *= 0.42
                 if abs(co_y - 0.236) < 0.008 and abs(co_x) < 0.032 and co_z > 0.122:
-                    shade *= 0.72
+                    shade *= 0.68
                 c = rgb(skin_old[0] * shade, skin_old[1] * shade, skin_old[2] * shade)
             l[mb.col_layer] = (c[0], c[1], c[2], 1.0)
 
@@ -834,9 +874,9 @@ def build_sorcerer_head():
             except ValueError:
                 continue
             f.smooth = True
-            f[mb.mat_layer] = 3
+            f[mb.mat_layer] = 10  # Wet Cornea material: near-black in shadow with subtle realistic cold specular catchlight!
             for l in f.loops:
-                l[mb.col_layer] = (0.10, 0.13, 0.16, 1.0)
+                l[mb.col_layer] = (0.04, 0.055, 0.07, 1.0)
 
     return mb.export_quantized(scale_inv=4000.0, include_morph=True, morph_scale_inv=1800.0)
 
