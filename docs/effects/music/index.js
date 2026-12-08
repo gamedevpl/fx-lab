@@ -6,10 +6,11 @@
 // - 3-Way AI Live Mixing: WebMCP (exposeWebMcp), FX Lab Mascot, and Claude in Chrome / DOM / window.FXLAB.music.
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=23";
-import { createMusicEngine, midiToName } from "./engine.js?v=23";
-import { createMusicTools } from "./tools.js?v=23";
-import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=23";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=24";
+import { createMusicEngine, midiToName } from "./engine.js?v=24";
+import { createMusicTools } from "./tools.js?v=24";
+import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=24";
+import { createVariantQuizController } from "./variants.js?v=24";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -308,16 +309,49 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-prompt-card .daw-pr-head{display:flex; align-items:center; justify-content:space-between; font-size:11px; font-weight:700; color:#7dd3fc}
 .daw-prompt-card p{margin:0; font-size:11.5px; line-height:1.4; color:#cbd5e1; user-select:text}
 
-/* 2. Multi-Track Arrangement Timeline (horizontal + vertical scroll for up to 64 bars!) */
+/* 1b. Interactive Full-Song Minimap & Follow Playhead Bar */
+.daw-minimap-bar{
+  flex:none;
+  display:flex; align-items:center; gap:8px;
+  padding:4px 8px; border-radius:10px;
+  background:#0d1322; border:1px solid #222c44;
+  height:40px; box-sizing:border-box;
+}
+.daw-mm-ctrls{display:flex; align-items:center; gap:5px; flex:none}
+.daw-mm-btn{
+  appearance:none; border:1px solid #2b3856; background:#141d32; color:#94a3b8;
+  border-radius:7px; padding:5px 8px; font:700 10.5px/1 inherit; cursor:pointer;
+  display:inline-flex; align-items:center; gap:4px; white-space:nowrap;
+}
+.daw-mm-btn:hover{background:#1c2946; color:#fff; border-color:#475569}
+.daw-mm-btn[aria-pressed="true"]{background:#12304d; border-color:#38bdf8; color:#bae6fd}
+.daw-mm-btn.is-quiz{border-color:#a855f766; color:#e9d5ff; background:#1c1433}
+.daw-mm-btn.is-quiz:hover{background:#2d1c52; border-color:#c084fc; color:#fff}
+.daw-mm-wrap{
+  position:relative; flex:1; min-width:0; height:30px;
+  border-radius:7px; overflow:hidden;
+  background:#070b14; border:1px solid #1e2840;
+  cursor:pointer; touch-action:none;
+}
+.daw-mm-canvas{width:100%; height:100%; display:block}
+
+/* 2. Multi-Track Arrangement Timeline (smooth horizontal + vertical scroll for up to 17 tracks & 128 bars!) */
 .daw-arrange{
-  flex:1 1 0; min-height:170px;
+  flex:1 1 0; min-height:175px;
   display:flex; flex-direction:column;
   background:#0f1421;
   border:1px solid #232c42;
   border-radius:12px;
   overflow:auto;
   position:relative;
+  scrollbar-width:thin;
+  scrollbar-color:#334155 #0a0f1c;
 }
+.daw-arrange::-webkit-scrollbar{width:9px; height:9px}
+.daw-arrange::-webkit-scrollbar-track{background:#0a0f1c; border-radius:6px}
+.daw-arrange::-webkit-scrollbar-thumb{background:#2a3854; border-radius:6px; border:2px solid #0a0f1c}
+.daw-arrange::-webkit-scrollbar-thumb:hover{background:#38bdf8}
+.daw-arrange::-webkit-scrollbar-corner{background:#0a0f1c}
 .daw-arrange-inner{
   display:flex; flex-direction:column;
   min-width:100%;
@@ -365,13 +399,13 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-bar-ch{overflow:hidden; text-overflow:ellipsis}
 
 .daw-lanes-wrap{
-  position:relative; flex:1 1 0; min-height:0;
-  display:grid; grid-template-rows:repeat(5, minmax(42px,1fr));
+  position:relative; flex:1 0 auto; min-height:0;
+  display:grid; grid-template-rows:repeat(5, minmax(54px,1fr));
 }
 .daw-track-row{
   display:grid; grid-template-columns:268px minmax(0,1fr);
   border-bottom:1px solid #1b2234;
-  min-height:0;
+  min-height:54px;
 }
 .daw-track-row:last-child{border-bottom:0}
 .daw-track-row.is-selected .daw-thdr{background:#172036}
@@ -780,6 +814,7 @@ export async function createMusicEffect(gl, opts = {}) {
   let lastRenderedBar = -1;
   let lastRenderedStep16 = -1;
   let userScrollLockUntil = 0;
+  let followPlayhead = true;
 
   const getLang = () => (document.documentElement.lang === "pl" ? "pl" : "en");
 
@@ -814,7 +849,7 @@ export async function createMusicEffect(gl, opts = {}) {
       <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, Reset, Save/Load & More">Tools ▾</button>
       <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
-        <span id="dawMcpTxt">✦ AI Agent · 22 tools</span>
+        <span id="dawMcpTxt">✦ AI Agent · 23 tools</span>
       </button>
     </div>
 
@@ -839,6 +874,16 @@ export async function createMusicEffect(gl, opts = {}) {
       <div class="daw-menu-sep"></div>
       <button type="button" class="daw-menu-item" id="dawCopyLink"><span>Copy Share Link</span><span class="daw-menu-kbd">URL</span></button>
       <a class="daw-menu-item" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/music" target="_blank" rel="noopener"><span>Source Code on GitHub</span><span class="daw-menu-kbd">↗</span></a>
+    </div>
+
+    <div class="daw-minimap-bar" id="dawMinimapBar" role="region" aria-label="Song Minimap and Playhead Follow">
+      <div class="daw-mm-ctrls">
+        <button type="button" class="daw-mm-btn" id="dawFollowBtn" aria-pressed="true" title="Auto-scroll timeline horizontally to follow playback">⇄ Follow</button>
+        <button type="button" class="daw-mm-btn is-quiz" id="dawQuizBtn" title="Swipe & rate live musical variants (A/B/C quiz)">✦ Quiz</button>
+      </div>
+      <div class="daw-mm-wrap" id="dawMinimapWrap" title="Click to jump to bar · Drag to scroll song">
+        <canvas class="daw-mm-canvas" id="dawMinimap"></canvas>
+      </div>
     </div>
 
     <div class="daw-arrange" id="dawArrange" role="region" aria-label="Multi-Track Arrangement Timeline">
@@ -1074,6 +1119,10 @@ export async function createMusicEffect(gl, opts = {}) {
   const $newSongBtn = root.querySelector("#dawNew");
   const $secSeg = root.querySelector("#dawSecSeg");
   const $arrange = root.querySelector("#dawArrange");
+  const $minimapWrap = root.querySelector("#dawMinimapWrap");
+  const $minimap = root.querySelector("#dawMinimap");
+  const $followBtn = root.querySelector("#dawFollowBtn");
+  const $quizBtn = root.querySelector("#dawQuizBtn");
   const $ruler = root.querySelector("#dawRuler");
   let $barHdrs = [];
   let renderedBarCount = 0;
@@ -1409,8 +1458,21 @@ export async function createMusicEffect(gl, opts = {}) {
     }, 2400);
   }
 
+  const variantQuiz = createVariantQuizController({
+    root,
+    engine,
+    onComplete: (res) => {
+      syncAllUi();
+      syncAppUrl();
+      if (res.status === "completed" && res.winnerTitle) {
+        flashMcpBadge(`✓ ${res.winnerTitle}`);
+      }
+    },
+  });
+
   const toolsCtrl = createMusicTools({
     engine,
+    variantQuiz,
     onPresetSelect: (idx) => {
       presetIdx = idx;
       engine.loadPreset(idx, { keepTransport: true });
@@ -1540,7 +1602,7 @@ export async function createMusicEffect(gl, opts = {}) {
     for (const meta of allMetas) {
       if (!rowEls[meta.id]) buildTrackRow(meta);
     }
-    $lanesWrap.style.gridTemplateRows = `repeat(${allMetas.length}, minmax(42px, 1fr))`;
+    $lanesWrap.style.gridTemplateRows = `repeat(${allMetas.length}, minmax(54px, 1fr))`;
 
     // 2. Rebuild top bar ruler if bar count or section boundaries changed
     if (renderedBarCount !== bars || renderedSecSig !== secSig) {
@@ -1759,6 +1821,91 @@ export async function createMusicEffect(gl, opts = {}) {
         c.stroke();
       }
     }
+    drawSongMinimap();
+  }
+
+  function drawSongMinimap(playFracOverride = null) {
+    if (!$minimap || !$minimapWrap) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = $minimapWrap.clientWidth || 320;
+    const h = $minimapWrap.clientHeight || 30;
+    if (w < 16 || h < 8) return;
+    const pw = Math.floor(w * dpr);
+    const ph = Math.floor(h * dpr);
+    if ($minimap.width !== pw || $minimap.height !== ph) {
+      $minimap.width = pw;
+      $minimap.height = ph;
+    }
+    const c = $minimap.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = "#070b14";
+    c.fillRect(0, 0, w, h);
+
+    const snap = engine.getSnapshot();
+    const bars = Math.max(1, snap.bars || 8);
+    const barW = w / bars;
+    const secs = snap.sections || [{ name: "A", startBar: 0, bars }];
+
+    secs.forEach((sec, idx) => {
+      const sx = sec.startBar * barW;
+      const sw = sec.bars * barW;
+      c.fillStyle = idx % 2 === 0 ? "rgba(30,41,59,0.28)" : "rgba(88,28,135,0.22)";
+      c.fillRect(sx, 0, sw, h);
+      if (idx > 0) {
+        c.fillStyle = "rgba(168,85,247,0.65)";
+        c.fillRect(sx, 0, 1, h);
+      }
+      if (sw >= 22) {
+        c.fillStyle = "#94a3b8";
+        c.font = "700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const lbl = typeof sec.bpm === "number" ? `${sec.name}·${Math.round(sec.bpm)}` : sec.name;
+        c.fillText(lbl, sx + 3, 8.5);
+      }
+    });
+
+    const allMetas = getAllTrackMetas(snap);
+    const laneTop = 10;
+    const laneAreaH = Math.max(8, h - laneTop - 2);
+    const rowH = Math.max(1.5, laneAreaH / Math.max(1, allMetas.length));
+    allMetas.forEach((meta, idx) => {
+      const tr = snap.tracks[meta.id];
+      if (!tr || tr.mute) return;
+      const y = laneTop + idx * rowH;
+      c.fillStyle = meta.color || "#38bdf8";
+      c.globalAlpha = 0.72;
+      const clips = snap.clips?.[meta.id];
+      for (let b = 0; b < bars; b++) {
+        if (clips && clips[b] === false) continue;
+        c.fillRect(b * barW + 0.4, y, Math.max(1, barW - 0.8), Math.max(1.2, rowH - 0.8));
+      }
+    });
+    c.globalAlpha = 1;
+
+    for (const tr of snap.transitions || []) {
+      const tx = clamp((tr.bar ?? 0) * barW, 1, w - 2);
+      c.fillStyle = "#fbbf24";
+      c.fillRect(tx, 0, 1.5, h);
+    }
+
+    const totalTimelineW = Math.max(1, cachedTimelineW || ($arrange.scrollWidth - 268));
+    const visTimelineW = Math.max(40, $arrange.clientWidth - 268);
+    if (totalTimelineW > visTimelineW + 4) {
+      const vx = clamp(($arrange.scrollLeft / totalTimelineW) * w, 0, w);
+      const vw = clamp((visTimelineW / totalTimelineW) * w, 12, w - vx);
+      c.fillStyle = "rgba(56,189,248,0.13)";
+      c.fillRect(vx, 0.5, vw, h - 1);
+      c.strokeStyle = "rgba(125,211,252,0.85)";
+      c.lineWidth = 1.25;
+      c.strokeRect(vx + 0.6, 0.6, Math.max(4, vw - 1.2), h - 1.2);
+    }
+
+    const spb = snap.stepsPerBar || 16;
+    const frac = playFracOverride !== null
+      ? playFracOverride
+      : ((Math.max(0, (snap.currentBar || 1) - 1) * spb + Math.max(0, (snap.currentStep || 1) - 1)) / Math.max(1, bars * spb));
+    const px = clamp(frac * w, 0, w - 1);
+    c.fillStyle = engine.isPlaying ? "#38bdf8" : "rgba(148,163,184,0.65)";
+    c.fillRect(px, 0, 2, h);
   }
 
   // --- Lower Panel 1: Dynamic Track Editor (Drums / Bass / Pads / Arp / Lead / Custom Tracks) ---
@@ -2462,11 +2609,11 @@ export async function createMusicEffect(gl, opts = {}) {
   function openAiGuide() {
     const pl = getLang() === "pl";
     $aiModalTitle.textContent = pl
-      ? "✦ Najlepiej działa z agentem AI (22 narzędzia na żywo)"
-      : "✦ Best Experienced With an AI Agent (22 Live Tools)";
+      ? "✦ Najlepiej działa z agentem AI (23 narzędzia na żywo)"
+      : "✦ Best Experienced With an AI Agent (23 Live Tools)";
     $aiModalSub.textContent = pl
-      ? "Music Lab wystawia 22 narzędzia WebMCP / DOM (w tym offline music_analyze, sub-mikser 8 bębnów, automatyzacja tempa, stereo LUFS, ADSR/unison i szybki render WAV/MP3). Otwórz Claude in Chrome, agenta WebMCP lub Maskotkę:"
-      : "Music Lab exposes 22 live WebMCP & DOM producer tools (offline music_analyze, 8-row drum sub-mixer, tempo map, stereo LUFS, ADSR/unison, offline WAV/MP3 & sample import). Open Claude in Chrome, any WebMCP agent, or the Mascot:";
+      ? "Music Lab wystawia 23 narzędzia WebMCP / DOM (w tym quiz wariantów do swipowania, offline music_analyze, sub-mikser 8 bębnów, automatyzacja tempa, stereo LUFS i szybki render WAV/MP3). Otwórz Claude in Chrome, agenta WebMCP lub Maskotkę:"
+      : "Music Lab exposes 23 live WebMCP & DOM producer tools (swipeable variant quizzes, offline music_analyze, 8-row drum sub-mixer, tempo map, stereo LUFS & offline WAV/MP3). Open Claude in Chrome, any WebMCP agent, or the Mascot:";
     const prompts = [
       {
         tag: pl ? "Euphoric Trance (138 BPM · Supersaw + Gate)" : "Euphoric Trance (138 BPM · Supersaw + Gate)",
@@ -2807,8 +2954,64 @@ export async function createMusicEffect(gl, opts = {}) {
       flashMcpBadge(`JSON error: ${err.message}`);
     }
   });
-  $arrange.addEventListener("wheel", () => { userScrollLockUntil = Date.now() + 3000; }, { passive: true });
+  $arrange.addEventListener("wheel", (ev) => {
+    if (Math.abs(ev.deltaX) > 2 || ev.shiftKey) userScrollLockUntil = Date.now() + 3500;
+    drawSongMinimap();
+  }, { passive: true });
+  $arrange.addEventListener("scroll", () => { drawSongMinimap(); }, { passive: true });
   $arrange.addEventListener("pointerdown", () => { userScrollLockUntil = Date.now() + 2000; }, { passive: true });
+
+  $followBtn?.addEventListener("click", () => {
+    followPlayhead = !followPlayhead;
+    $followBtn.setAttribute("aria-pressed", String(followPlayhead));
+    if (followPlayhead) userScrollLockUntil = 0;
+  });
+  $quizBtn?.addEventListener("click", () => {
+    variantQuiz.openDemo();
+  });
+
+  (() => {
+    if (!$minimapWrap) return;
+    let draggingMm = false;
+    let movedMm = false;
+    let startClientX = 0;
+    const panToClientX = (clientX, shouldSeek = false) => {
+      const rect = $minimapWrap.getBoundingClientRect();
+      const frac = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+      const totalTimelineW = Math.max(1, cachedTimelineW || ($arrange.scrollWidth - 268));
+      const visW = Math.max(80, $arrange.clientWidth - 268);
+      const maxScroll = Math.max(0, totalTimelineW - visW);
+      $arrange.scrollLeft = clamp(frac * totalTimelineW - visW * 0.35, 0, maxScroll);
+      userScrollLockUntil = Date.now() + 3200;
+      if (shouldSeek) {
+        const bars = Math.max(1, engine.state.bars || 8);
+        const barIdx = clamp(Math.floor(frac * bars), 0, bars - 1);
+        selectedBar = barIdx;
+        engine.seekBar(barIdx);
+        userScrollLockUntil = 0;
+      }
+      drawSongMinimap(shouldSeek ? frac : null);
+    };
+    $minimapWrap.addEventListener("pointerdown", (ev) => {
+      draggingMm = true;
+      movedMm = false;
+      startClientX = ev.clientX;
+      $minimapWrap.setPointerCapture(ev.pointerId);
+      panToClientX(ev.clientX, false);
+    });
+    $minimapWrap.addEventListener("pointermove", (ev) => {
+      if (!draggingMm) return;
+      if (Math.abs(ev.clientX - startClientX) > 4) movedMm = true;
+      panToClientX(ev.clientX, false);
+    });
+    const endMm = (ev) => {
+      if (!draggingMm) return;
+      draggingMm = false;
+      if (!movedMm) panToClientX(ev.clientX, true);
+    };
+    $minimapWrap.addEventListener("pointerup", endMm);
+    $minimapWrap.addEventListener("pointercancel", () => { draggingMm = false; });
+  })();
   root.querySelector("#dawBpmDn").addEventListener("click", () => {
     engine.setFx({ bpm: engine.state.bpm - 5 });
     syncAppUrl();
@@ -3053,14 +3256,30 @@ export async function createMusicEffect(gl, opts = {}) {
         r.vu.style.transform = `scaleX(${clamp(tel.peaks[id] || 0, 0, 1).toFixed(3)})`;
       }
 
-      // Update continuous vertical timeline playhead (pure GPU transform!)
+      // Update continuous vertical timeline playhead (pure GPU transform!) + Smart Horizontal Auto-Follow!
+      const playFrac = tel.step128 / Math.max(1, tel.totalSteps);
+      const playheadX = playFrac * cachedTimelineW;
       if (tel.playing) {
-        const frac = ((tel.bar - 1) * 16 + (tel.step - 1)) / Math.max(1, tel.totalSteps);
-        $playhead.style.transform = `translate3d(${(frac * cachedTimelineW).toFixed(1)}px, 0, 0)`;
+        $playhead.style.transform = `translate3d(${playheadX.toFixed(1)}px, 0, 0)`;
         $playhead.style.opacity = "0.95";
+        if (followPlayhead && Date.now() > userScrollLockUntil && $arrange.scrollWidth > $arrange.clientWidth + 8) {
+          const visW = Math.max(120, $arrange.clientWidth - 268);
+          const maxScroll = Math.max(0, cachedTimelineW - visW);
+          const curL = $arrange.scrollLeft;
+          const outLeft = playheadX < curL + visW * 0.06;
+          const outRight = playheadX > curL + visW * 0.72;
+          if (outLeft || outRight) {
+            const targetL = clamp(playheadX - visW * 0.20, 0, maxScroll);
+            if (Math.abs(targetL - curL) > 6) {
+              const isLoopWrap = playheadX < curL - visW * 0.5;
+              $arrange.scrollTo({ left: targetL, behavior: isLoopWrap ? "auto" : "smooth" });
+            }
+          }
+        }
       } else {
         $playhead.style.opacity = "0.28";
       }
+      drawSongMinimap(playFrac);
 
       // Live LCD bar/beat + step sequencer playhead highlight (only when step changes)
       const step0 = tel.step - 1;
@@ -3077,18 +3296,6 @@ export async function createMusicEffect(gl, opts = {}) {
         renderSectionPills(snap);
         for (let i = 0; i < $barHdrs.length; i++) {
           $barHdrs[i].classList.toggle("is-now", i === bar0);
-        }
-        // Smooth auto-scroll timeline to follow playhead on long songs (>16 bars) unless user just scrolled!
-        if (step0 === 0 && $arrange.scrollWidth > $arrange.clientWidth + 20 && Date.now() > userScrollLockUntil) {
-          const curHdr = $barHdrs[bar0];
-          if (curHdr) {
-            const left = curHdr.offsetLeft - 268;
-            const visL = $arrange.scrollLeft;
-            const visR = visL + ($arrange.clientWidth - 268) - 90;
-            if (left < visL || left > visR) {
-              $arrange.scrollTo({ left: Math.max(0, left - 24), behavior: "smooth" });
-            }
-          }
         }
         // Highlight live step column in active step sequencer / piano roll
         if (activeTab === "editor") {

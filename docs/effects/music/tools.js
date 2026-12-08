@@ -1,12 +1,12 @@
-// FX Lab #39 (Music Lab) — Unified 22-Tool AI Producer, Arranger, Analyzer & Sound-Designer Suite.
+// FX Lab #39 (Music Lab) — Unified 23-Tool AI Producer, Arranger, Analyzer & Quiz Suite.
 // Powers THREE control paths with one canonical JSON Schema definition:
 //   1. WebMCP (document.modelContext / navigator.modelContext via genaicode-browser.js exposeWebMcp)
 //   2. In-Browser FX Lab Mascot (docs/src/assistant.js)
 //   3. Claude in Chrome & scripts via window.FXLAB.music + accessible data-music-* DOM controls.
 
 import { exposeWebMcp, webMcpSupported, argumentProblems } from "../../vendor/genaicode-browser.js";
-import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, DRUM_ROW_KEYS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=23";
-import { exportOfflineAudio } from "./exporter.js?v=23";
+import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, DRUM_ROW_KEYS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=24";
+import { exportOfflineAudio } from "./exporter.js?v=24";
 
 const TRACK_IDS = TRACK_META.map((t) => t.id);
 const INSTRUMENT_IDS = INSTRUMENTS.map((i) => i.id);
@@ -99,7 +99,7 @@ const TRANSITION_ITEM_SCHEMA = {
   additionalProperties: false,
 };
 
-export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
+export function createMusicTools({ engine, variantQuiz = null, onPresetSelect, onVisualAction }) {
   let unregisterWebMcp = null;
   let webMcpRegistered = false;
   let lastCall = null;
@@ -822,6 +822,50 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
         return meta;
       },
     },
+    {
+      name: "music_present_variants",
+      description: "Present an interactive swipeable / A-B-C live-audition musical quiz popup to the user (2..8 variants). Each variant has a title, subtitle, tags, and a non-destructive `patch` (any combination of fx, tracks, drumRows, drums, bassSteps, bassBars, chords, mood, padRhythm, arpStyle, leadPhrase, sectionPattern, automations, or full compose). Music Lab auditions each variant live while the user swipes/rates (Nope=1, Maybe=3, Like=4, Love=5) or compares A/B/C and adds optional comments, then returns structured ratings + winnerId and optionally applies the winning variant!",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string", maxLength: 64, description: "Short modal title, e.g. 'Pick Chorus Vibe' or 'Choose Bassline'." },
+          prompt: { type: "string", maxLength: 180, description: "Short question shown above the swipe cards." },
+          mode: { type: "string", enum: ["swipe", "compare"], description: "Initial UI mode: 'swipe' (card deck, default) or 'compare' (A/B/C grid)." },
+          previewBar: { type: "integer", minimum: 0, maximum: 127, description: "0-indexed bar to jump to when auditioning each variant." },
+          autoApplyWinner: { type: "boolean", description: "Automatically apply the user's chosen/top-rated variant on confirm (default true)." },
+          variants: {
+            type: "array",
+            minItems: 2,
+            maxItems: 8,
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", description: "Unique variant id (e.g. 'v_dark', 'v_euphoric')." },
+                title: { type: "string", description: "Short catchy variant name." },
+                subtitle: { type: "string", description: "1-line description of what changed musically." },
+                tags: { type: "array", items: { type: "string" }, maxItems: 5 },
+                accent: { type: "string", description: "Optional hex accent color like '#38bdf8'." },
+                patch: {
+                  type: "object",
+                  description: "Non-destructive DAW patch applied while auditioning: { fx, tracks, drumRows, drums, bassSteps, bassBars, chords, mood, padRhythm, padInversion, padVoicing, arpStyle, arpPattern, arpGate, arpOctaves, arpDirection, leadPhrase, melody, melodyTrack, sectionPattern, automations, compose }.",
+                },
+              },
+              required: ["title", "patch"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["variants"],
+        additionalProperties: false,
+      },
+      write: true,
+      summary: (a) => `variant quiz (${a.variants?.length || 0} options)`,
+      run: async (args = {}) => {
+        if (!variantQuiz) throw new Error("Variant quiz UI is not mounted.");
+        emitActivity("music_present_variants", { title: args.title, count: args.variants?.length }, `quiz: ${args.title || "variants"}`);
+        return await variantQuiz.presentVariants(args);
+      },
+    },
   ];
 
   function registerWebMcp() {
@@ -896,6 +940,9 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     triggerFill: (steps = 4) => callTool("music_trigger_fill", { steps }),
     exportAudio: (spec = {}) => callTool("music_export_audio", spec),
     importSample: (spec = {}) => callTool("music_import_sample", spec),
+    presentVariants: (spec = {}) => callTool("music_present_variants", spec),
+    getActiveVariantQuiz: () => variantQuiz?.getActiveQuiz() || null,
+    submitVariantQuiz: (decision = {}) => variantQuiz?.submitActive(decision) || null,
     listCustomSamples: () => engine.listCustomSamples(),
     toggleClip: (track, bar) => engine.toggleClip(track, bar),
     jam: (normX = 0.5, normY = 0.5) => engine.playJamNote(normX, normY),

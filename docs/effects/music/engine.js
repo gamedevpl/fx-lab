@@ -14,7 +14,7 @@ import {
   noteToMidi,
   midiToFreq,
   parseChordSymbol,
-} from "./presets.js?v=23";
+} from "./presets.js?v=24";
 
 const MAX_BARS = 128;
 const SECTION_LETTERS = "ABCDEFGHIJKLMNOP";
