@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=17";
-import { createCitadelRenderer } from "./renderer.js?v=16";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=18";
+import { createCitadelRenderer } from "./renderer.js?v=17";
 
 const CITADEL_CSS = `
 body.is-citadel-lab:not(.is-citadel-card-open) #card,
@@ -44,7 +44,7 @@ body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12
 }
 .cit-topbar > *{ pointer-events:auto; }
 .cit-pill-group{
-  display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap;
+  display:inline-flex; align-items:center; gap:3px; flex-wrap:nowrap;
   background:rgba(4,12,24,.72); backdrop-filter:blur(10px);
   border:1px solid rgba(56,189,248,.22); border-radius:999px;
   padding:4px 6px; box-shadow:0 10px 28px rgba(0,0,0,.55);
@@ -90,7 +90,7 @@ body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12
 
 /* Cinematic Subtitle Banner */
 .cit-sub{
-  position:absolute; left:50%; top:112px; transform:translateX(-50%);
+  position:absolute; left:50%; top:122px; transform:translateX(-50%);
   z-index:11; pointer-events:none; text-align:center;
   transition:opacity .35s ease, transform .35s ease;
   opacity:0;
@@ -222,6 +222,22 @@ body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12
   border-color:rgba(56,189,248,.7);
   box-shadow:0 0 14px rgba(56,189,248,.22);
 }
+.cit-phrase.is-queued{
+  color:#fde68a; border-color:rgba(251,191,36,.85); border-style:dashed;
+  box-shadow:0 0 14px rgba(251,191,36,.32);
+}
+.cit-phrase.is-sealed::after{
+  content:" ✦"; color:#38bdf8; font-size:9.5px; opacity:.88;
+}
+.cit-btn.is-finale{
+  color:#c4b5fd; border-color:rgba(139,92,246,.35);
+}
+.cit-root .cit-btn.is-finale:hover,
+.cit-root .cit-btn.is-finale[aria-pressed="true"]{
+  color:#f5f3ff; background:rgba(109,40,217,.58);
+  border-color:rgba(167,139,250,.85);
+  box-shadow:0 0 18px rgba(139,92,246,.45);
+}
 .cit-hint-bar{
   font:500 11px/1.2 inherit; color:#64748b;
   text-shadow:0 1px 4px rgba(0,0,0,.9);
@@ -288,6 +304,11 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   let visible = false;
   let stepIdx = 0;
   let activePhraseId = RITUAL_PHRASES[0].id;
+  let queuedPhraseId = null;
+  const completedSeals = new Set();
+  let lastPhase = "idle";
+  let finaleQueued = false;
+  const heldKeys = new Set();
   let autoLoop = false;
   let autoLoopTimer = 0;
   let elapsed = 0;
@@ -308,11 +329,12 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         <button type="button" class="cit-btn" data-cit-cam="overlook" aria-pressed="false">Stadium</button>
         <button type="button" class="cit-btn" data-cit-cam="wide" aria-pressed="false">Cathedral</button>
       </div>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <span class="cit-badge" id="citPhaseBadge"><span class="cit-dot" id="citDot"></span><span id="citPhaseTxt">IDLE · 10,000 CULTISTS</span></span>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap">
+        <span class="cit-badge" id="citPhaseBadge" style="white-space:nowrap"><span class="cit-dot" id="citDot"></span><span id="citPhaseTxt">IDLE · 10,000 CULTISTS</span></span>
         <div class="cit-pill-group">
           <button type="button" class="cit-btn is-warn" id="citSoloBtn" aria-pressed="false">A|B Solo 1 Voice</button>
           <button type="button" class="cit-btn" id="citBoltBtn" title="Strike Lightning (L)">⚡ Bolt</button>
+          <button type="button" class="cit-btn is-finale" id="citFinaleBtn" aria-pressed="false" title="Unleash Force Lightning Finale (F)">✦ Finale</button>
           <button type="button" class="cit-btn" id="citDrawerBtn" aria-pressed="${drawerOpen}">🎛 Dissector</button>
           <button type="button" class="cit-btn" id="citInfoBtn" aria-pressed="false" title="Toggle Info & Links">ℹ Info</button>
           <a class="cit-btn cit-src-link" id="citSourceLink" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/citadel" target="_blank" rel="noopener" title="Source code on GitHub">&lt;/&gt; Source</a>
@@ -367,6 +389,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   const $phaseTxt = hud.querySelector("#citPhaseTxt");
   const $soloBtn = hud.querySelector("#citSoloBtn");
   const $boltBtn = hud.querySelector("#citBoltBtn");
+  const $finaleBtn = hud.querySelector("#citFinaleBtn");
   const $drawerBtn = hud.querySelector("#citDrawerBtn");
   const $infoBtn = hud.querySelector("#citInfoBtn");
   const $sourceLink = hud.querySelector("#citSourceLink");
@@ -398,6 +421,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       : (pl ? "A|B: 10 000 Okultystów" : "A|B: 10,000 Cultists");
     $soloBtn.setAttribute("aria-pressed", String(p.soloCompare));
     $boltBtn.textContent = pl ? "⚡ Piorun" : "⚡ Bolt";
+    $finaleBtn.textContent = pl
+      ? `✦ Finał (${completedSeals.size}/5)`
+      : `✦ Finale (${completedSeals.size}/5)`;
     $drawerBtn.textContent = pl ? "🎛 Warstwy Audio" : "🎛 Dissector";
     $drawerBtn.setAttribute("aria-pressed", String(drawerOpen));
     $infoBtn.textContent = pl ? "ℹ Opis" : "ℹ Info";
@@ -419,23 +445,30 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     hud.querySelector("#citLayersTitle").textContent = pl ? "6 WARSTW DŹWIĘKU (KLIKNIJ)" : "6 ACOUSTIC LAYERS (TOGGLE)";
     hud.querySelector("#citSlidersTitle").textContent = pl ? "SYNTEZA CHÓRU STADIONU" : "STADIUM VOICE SYNTHESIS";
     $hint.textContent = micErrorMsg || (pl
-      ? "Spacja: Wypowiedz zaklęcie · Przeciągnij: Obrót kamery · L: Błyskawica · A|B: 1 głos vs 10 000 okultystów"
-      : "Space: Invoke Ritual · Drag: Orbit Stadium · L: Lightning · A|B: 1 Voice vs 10,000 Cultists");
+      ? "Spacja: Zaklęcie · WASD / Strzałki: Obrót kamery · Q/E: Zoom · 1–4: Kamery · L: Piorun · F: Finał · R: Reset"
+      : "Space: Invoke · WASD / Arrows: Orbit · Q/E: Zoom · 1–4: Cameras · L: Lightning · F: Finale · R: Reset");
 
-    // Phrase pills (first 5 ritual incantations)
-    $phrases.innerHTML = RITUAL_PHRASES.slice(0, 5).map((ph) => `
-      <button type="button" class="cit-phrase" data-cit-phrase="${ph.id}" aria-pressed="${activePhraseId === ph.id}">
+    // Phrase pills (first 5 ritual incantations — highlight active, queued next, and completed ✦ seals!)
+    $phrases.innerHTML = RITUAL_PHRASES.slice(0, 5).map((ph) => {
+      const cls = [
+        "cit-phrase",
+        queuedPhraseId === ph.id ? "is-queued" : "",
+        completedSeals.has(ph.id) ? "is-sealed" : "",
+      ].filter(Boolean).join(" ");
+      return `
+      <button type="button" class="${cls}" data-cit-phrase="${ph.id}" aria-pressed="${activePhraseId === ph.id}">
         ${pl ? ph.tabPl : ph.tabEn}
-      </button>
-    `).join("");
+      </button>`;
+    }).join("");
     $phrases.querySelectorAll("[data-cit-phrase]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.citPhrase;
         const idx = RITUAL_PHRASES.findIndex((x) => x.id === id);
         if (idx >= 0) {
           stepIdx = idx;
+          const busy = isRitualBusy();
           selectAndInvoke(id);
-          if (window.FXLAB?.setStep) window.FXLAB.setStep(idx);
+          if (!busy && window.FXLAB?.setStep) window.FXLAB.setStep(idx);
         }
       });
     });
@@ -478,16 +511,44 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     });
   }
 
-  async function selectAndInvoke(phraseId) {
+  function isRitualBusy() {
+    const ph = audioEngine.getTelemetry().phase;
+    return ph === "call" || ph === "wave" || ph === "response" || ph === "finale";
+  }
+
+  async function selectAndInvoke(phraseId, { allowInterrupt = false } = {}) {
+    hostAudio?.setLessonMode?.(true);
+    audioEngine.setAmbienceActive(true);
+    // NEVER chop off ongoing sorcerer speech or 10,000-voice stadium roar! Queue next phrase seamlessly instead!
+    if (!allowInterrupt && isRitualBusy()) {
+      queuedPhraseId = phraseId;
+      if (phraseId !== "mic") audioEngine.preloadPhrase(phraseId).catch(() => {});
+      renderControls();
+      return { queued: true, phraseId };
+    }
+    queuedPhraseId = null;
     activePhraseId = phraseId;
     const ph = RITUAL_PHRASES.find((x) => x.id === phraseId);
     if (ph?.defaults) audioEngine.setParams(ph.defaults);
     renderControls();
+    const timing = await audioEngine.invokeRitual(phraseId, { allowInterrupt });
+    if (timing && !timing.busy) scheduleAutoLoop(timing.totalDur);
+    return timing;
+  }
+
+  async function launchFinale() {
     hostAudio?.setLessonMode?.(true);
     audioEngine.setAmbienceActive(true);
-    const timing = await audioEngine.invokeRitual(phraseId);
-    scheduleAutoLoop(timing.totalDur);
-    return timing;
+    if (isRitualBusy()) {
+      finaleQueued = true;
+      renderControls();
+      return;
+    }
+    finaleQueued = false;
+    queuedPhraseId = null;
+    completedSeals.clear();
+    renderControls();
+    await audioEngine.triggerFinale();
   }
 
   function scheduleAutoLoop(waitSec) {
@@ -515,7 +576,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     const p = audioEngine.getParams();
     audioEngine.setParams({ soloCompare: !p.soloCompare });
     renderControls();
-    audioEngine.invokeRitual(activePhraseId);
+    selectAndInvoke(activePhraseId, { allowInterrupt: true });
   });
 
   $boltBtn.addEventListener("click", () => {
@@ -523,6 +584,29 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     const boltPos = renderer.triggerVisualBolt(elapsed);
     audioEngine.triggerLightningThunder(1.05, null, boltPos);
   });
+
+  $finaleBtn.addEventListener("click", () => {
+    launchFinale();
+  });
+
+  // Track continuous held keys (WASD / Arrow keys / Q / E) for smooth 60 FPS keyboard camera flight!
+  const onWinKeyDown = (ev) => {
+    if (!visible) return;
+    if (ev.target?.closest?.("input, textarea, select")) return;
+    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    if (["w", "a", "s", "d", "q", "e", "-", "=", "+", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) {
+      ev.preventDefault();
+      heldKeys.add(k);
+    }
+  };
+  const onWinKeyUp = (ev) => {
+    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    heldKeys.delete(k);
+  };
+  const onWinBlur = () => heldKeys.clear();
+  window.addEventListener("keydown", onWinKeyDown);
+  window.addEventListener("keyup", onWinKeyUp);
+  window.addEventListener("blur", onWinBlur);
 
   function setInfoCardOpen(open, { autoHideMs = 0 } = {}) {
     if (infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
@@ -680,21 +764,29 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       : `${tel.cultistCount.toLocaleString()} ${pl ? "OKULTYSTÓW" : "CULTISTS"}`;
 
     let phaseLbl = pl ? "GOTOWY" : "READY";
-    if (tel.phase === "recording") phaseLbl = pl ? "NAGRYWANIE MIKROFONU…" : "RECORDING MIC…";
+    if (tel.phase === "recording") phaseLbl = pl ? "NAGRYWANIE…" : "RECORDING…";
+    else if (tel.phase === "finale") phaseLbl = pl ? "FINAŁ!" : "ASCENSION!";
     else if (tel.phase === "call") phaseLbl = pl ? "WEZWANIE Z TRONU" : "SORCERER CALL";
     else if (tel.phase === "wave") phaseLbl = pl ? "FALA NAD OTCHŁANIĄ" : "ACOUSTIC WAVE";
-    else if (tel.phase === "response") phaseLbl = pl ? "STADION POWTARZA!" : "STADIUM RESPONSE!";
+    else if (tel.phase === "response") phaseLbl = pl ? "STADION ODPOWIADA!" : "STADIUM ANSWERS!";
     else if (tel.phase === "decay") phaseLbl = pl ? "POGŁOS OTCHŁANI" : "CAVERN DECAY";
-    $phaseTxt.textContent = `${phaseLbl} · ${crowdLabel}`;
+    const qNote = queuedPhraseId
+      ? ` · ${pl ? "NASTĘPNE" : "NEXT"}: ${(RITUAL_PHRASES.find((x) => x.id === queuedPhraseId)?.[pl ? "tabPl" : "tabEn"] || "")}`
+      : (finaleQueued ? ` · ${pl ? "NASTĘPNY: FINAŁ" : "NEXT: FINALE"}` : "");
+    $phaseTxt.textContent = `${phaseLbl} · ${crowdLabel}${qNote}`;
+    $finaleBtn.setAttribute("aria-pressed", String(tel.phase === "finale" || finaleQueued));
     $crowdNum.textContent = p.soloCompare ? "1 (Solo)" : tel.cultistCount.toLocaleString();
 
     // Cinematic subtitle overlay
     const showSub = tel.phase !== "idle";
     $sub.classList.toggle("is-show", showSub);
-    $sub.classList.toggle("is-crowd", tel.phase === "response" || tel.phase === "decay");
+    $sub.classList.toggle("is-crowd", tel.phase === "response" || tel.phase === "decay" || tel.phase === "finale");
     if (tel.phase === "recording") {
       $subKicker.textContent = pl ? "MÓW DO MIKROFONU — STADION POWTÓRZY TWOJE SŁOWA" : "SPEAK INTO MIC — THE STADIUM WILL REPEAT YOU";
       $subWords.textContent = pl ? "● NAGRYWANIE…" : "● LISTENING…";
+    } else if (tel.phase === "finale") {
+      $subKicker.textContent = pl ? "PEŁNA SEKWENCJA UKOŃCZONA · STADION W EKSTAZIE" : "ALL FIVE SEALS UNLOCKED · THE STADIUM ERUPTS IN ECSTASY";
+      $subWords.textContent = pl ? "POTĘGA OTCHŁANI" : "UNLIMITED POWER OF THE ABYSS";
     } else if (tel.phase === "call") {
       $subKicker.textContent = pl ? "CZARNOKSIĘŻNIK WZYWA Z TRONU" : "THE SORCERER SPEAKS";
       $subWords.textContent = tel.phraseId === "mic" ? (pl ? "TWOJE ZAKLĘCIE" : "YOUR DECREE") : ph.latin;
@@ -723,6 +815,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
 
   const publicApi = {
     invoke: (id = activePhraseId) => selectAndInvoke(id),
+    triggerFinale: () => launchFinale(),
     strikeLightning: () => {
       const boltPos = renderer.triggerVisualBolt(elapsed);
       audioEngine.triggerLightningThunder(1.05, null, boltPos);
@@ -763,6 +856,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         renderControls();
       } else {
         setInfoCardOpen(false);
+        heldKeys.clear();
+        queuedPhraseId = null;
+        finaleQueued = false;
         autoLoop = false;
         if (autoLoopTimer) clearTimeout(autoLoopTimer);
         audioEngine.stopScheduledRitual();
@@ -773,8 +869,10 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     enterStep(idx) {
       stepIdx = Math.max(0, Math.min(RITUAL_PHRASES.length - 1, idx));
       const ph = RITUAL_PHRASES[stepIdx];
-      activePhraseId = ph.id;
-      if (ph.defaults) audioEngine.setParams(ph.defaults);
+      if (!isRitualBusy()) {
+        activePhraseId = ph.id;
+        if (ph.defaults) audioEngine.setParams(ph.defaults);
+      }
       renderControls();
       if (visible && ph.id !== "mic") {
         audioEngine.preloadPhrase(ph.id).catch(() => {});
@@ -801,14 +899,34 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     onKeyDown(ev) {
       if (!visible) return false;
       if (ev.target?.closest?.("input, textarea, select")) return false;
-      if (ev.key === " ") {
+      const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+      if (k === " ") {
         ev.preventDefault();
         selectAndInvoke(activePhraseId === "mic" && !audioEngine.getTelemetry().hasMicBuffer ? "umbra" : activePhraseId);
         return true;
       }
-      if (ev.key === "l" || ev.key === "L") {
+      if (k === "l") {
         const boltPos = renderer.triggerVisualBolt(elapsed);
         audioEngine.triggerLightningThunder(1.05, null, boltPos);
+        return true;
+      }
+      if (k === "f") {
+        launchFinale();
+        return true;
+      }
+      if (k === "r") {
+        renderer.setCameraMode(renderer.getCameraMode());
+        return true;
+      }
+      const camKeys = { "1": "director", "2": "throne", "3": "overlook", "4": "wide" };
+      if (camKeys[k]) {
+        const m = camKeys[k];
+        renderer.setCameraMode(m);
+        hud.querySelectorAll("[data-cit-cam]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.citCam === m)));
+        return true;
+      }
+      if (["w", "a", "s", "d", "q", "e", "-", "=", "+", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) {
+        ev.preventDefault();
         return true;
       }
       return false;
@@ -847,9 +965,47 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
 
     update(dt) {
       if (!visible) return;
-      elapsed += Math.min(dt, 0.05);
+      const clampedDt = Math.min(dt, 0.05);
+      elapsed += clampedDt;
+
+      // Smooth 60 FPS continuous keyboard orbit/tilt/zoom (WASD / Arrow Keys / Q-E)!
+      if (heldKeys.size) {
+        let dyaw = 0, dpitch = 0, dzoom = 0;
+        if (heldKeys.has("a") || heldKeys.has("ArrowLeft"))  dyaw -= 1.45 * clampedDt;
+        if (heldKeys.has("d") || heldKeys.has("ArrowRight")) dyaw += 1.45 * clampedDt;
+        if (heldKeys.has("w") || heldKeys.has("ArrowUp"))    dpitch -= 0.95 * clampedDt;
+        if (heldKeys.has("s") || heldKeys.has("ArrowDown"))  dpitch += 0.95 * clampedDt;
+        if (heldKeys.has("e") || heldKeys.has("=") || heldKeys.has("+")) dzoom -= 0.72 * clampedDt;
+        if (heldKeys.has("q") || heldKeys.has("-"))          dzoom += 0.72 * clampedDt;
+        if (dyaw || dpitch || dzoom) renderer.nudgeCamera(dyaw, dpitch, dzoom);
+      }
+
       const tel = audioEngine.getTelemetry();
-      renderer.render(elapsed, Math.min(dt, 0.05), tel, audioEngine.getParams());
+
+      // Detect completion of a stadium response -> stamp ✦ seal, auto-launch Grand Finale at 5/5, OR drain queued decree!
+      if (lastPhase === "response" && (tel.phase === "decay" || tel.phase === "idle")) {
+        if (tel.phraseId && tel.phraseId !== "mic") {
+          completedSeals.add(tel.phraseId);
+          renderControls();
+          if (completedSeals.size >= 5) {
+            finaleQueued = true;
+          }
+        }
+      }
+      lastPhase = tel.phase;
+
+      if (tel.phase === "decay" || tel.phase === "idle") {
+        if (finaleQueued) {
+          finaleQueued = false;
+          launchFinale();
+        } else if (queuedPhraseId) {
+          const nextId = queuedPhraseId;
+          queuedPhraseId = null;
+          selectAndInvoke(nextId);
+        }
+      }
+
+      renderer.render(elapsed, clampedDt, tel, audioEngine.getParams());
       audioEngine.setListenerPose(renderer.getCameraPose());
       updateHudFromTelemetry(tel);
     },

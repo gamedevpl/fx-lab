@@ -979,6 +979,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     "bolt_strike_1", "bolt_strike_2", "bolt_strike_3",
     "electric_arc_1", "electric_arc_2",
     "haka_crowd_sfx", "stadium_roar_bed",
+    "finale_ecstasy", "finale_force_lightning",
   ];
   const PHRASE_STADIUM_SFX = {
     umbra:   ["umbra_stadium"],
@@ -1705,12 +1706,22 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     return totalCrowdDur;
   }
 
-  // Main Ritual Trigger: Sorcerer Speaks (Call) -> Acoustic Wave -> 10,000-Cultist Stadium Repeats (Response)!
-  async function invokeRitual(phraseId = ritualState.activePhraseId) {
+  // Main Ritual Trigger: Sorcerer Speaks (Call) -> Acoustic Wave -> 10,000-Cultist Stadium Answers (Response)!
+  // Non-interrupting by default so clicking buttons while speech/crowd is active queues cleanly instead of chopping audio!
+  async function invokeRitual(phraseId = ritualState.activePhraseId, { allowInterrupt = false } = {}) {
     const c = ensureContext();
-    stopScheduledRitual();
+    const tCheck = c.currentTime;
+    const isBusy =
+      (ritualState.finaleEnd > 0 && tCheck < ritualState.finaleEnd - 0.15) ||
+      (ritualState.responseEnd > 0 && tCheck < ritualState.responseEnd - 0.05);
+    if (isBusy && !allowInterrupt) {
+      return { busy: true, phraseId };
+    }
+    if (allowInterrupt) stopScheduledRitual();
     ritualState.activePhraseId = phraseId;
     ritualState.invokeCount++;
+    ritualState.finaleStart = 0;
+    ritualState.finaleEnd = 0;
 
     let sorcererBuf = null;
     let crowdBufs = [];
@@ -1782,6 +1793,111 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       responseDur,
       totalDur: ritualState.decayEnd - now,
     };
+  }
+
+  // GRAND FINALE CLIMAX: Twin-Hand Force Lightning surging into the 65m dome + 50,000 Cultists erupting in ecstasy!
+  async function triggerFinale() {
+    const c = ensureContext();
+    preloadSfx();
+    const [ecstasyBuf, lightningBuf] = await Promise.all([
+      loadSfxStem("finale_ecstasy"),
+      loadSfxStem("finale_force_lightning"),
+    ]);
+
+    const now = c.currentTime + 0.06;
+    const dur = 8.4;
+    const crowdScale = 0.35 + params.crowdSize * 0.65;
+
+    // 1. 50,000-Cultist Ecstatic Roar & Frenzied Cheering in wide 360° stadium surround + cathedral reverb!
+    if (ecstasyBuf && params.layers.crowd && !params.soloCompare) {
+      const waves = [
+        { dt: 0.00, rate: 1.00, pan: -0.35, gain: 1.05, rev: 0.68 },
+        { dt: 0.12, rate: 0.96, pan:  0.48, gain: 0.78, rev: 0.95 },
+      ];
+      for (const wv of waves) {
+        const src = trackNode(c.createBufferSource());
+        src.buffer = ecstasyBuf;
+        src.playbackRate.value = wv.rate;
+        const hp = c.createBiquadFilter();
+        hp.type = "highpass";
+        hp.frequency.value = 95;
+        const pan = c.createStereoPanner();
+        pan.pan.value = wv.pan;
+        const g = c.createGain();
+        const ts = now + wv.dt;
+        const playDur = Math.min(ecstasyBuf.duration / wv.rate, dur);
+        g.gain.setValueAtTime(0.0001, ts);
+        g.gain.linearRampToValueAtTime(wv.gain * crowdScale, ts + 0.45);
+        g.gain.setValueAtTime(wv.gain * crowdScale * 0.95, ts + Math.max(0.6, playDur - 1.35));
+        g.gain.exponentialRampToValueAtTime(0.0001, ts + playDur);
+        src.connect(hp);
+        hp.connect(pan);
+        pan.connect(g);
+        g.connect(crowdStadiumIn);
+        if (params.layers.reverb) {
+          const rs = c.createGain();
+          rs.gain.value = wv.rev;
+          g.connect(rs);
+          rs.connect(reverbSend);
+        }
+        src.start(ts, 0, playDur + 0.08);
+      }
+    }
+
+    // 2. Sustained Twin-Hand Force Lightning Plasma Surge shooting skyward into the dome!
+    if (lightningBuf) {
+      const lSrc = trackNode(c.createBufferSource());
+      lSrc.buffer = lightningBuf;
+      const lp = c.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 4600;
+      const lg = c.createGain();
+      const playDur = Math.min(lightningBuf.duration, dur);
+      lg.gain.setValueAtTime(0.0001, now);
+      lg.gain.linearRampToValueAtTime(0.88, now + 0.35);
+      lg.gain.setValueAtTime(0.84, now + Math.max(0.5, playDur - 1.2));
+      lg.gain.exponentialRampToValueAtTime(0.0001, now + playDur);
+      lSrc.connect(lp);
+      lp.connect(lg);
+      lg.connect(thunderBus || crowdBus);
+      if (params.layers.reverb && !params.soloCompare) {
+        const lr = c.createGain();
+        lr.gain.value = 0.65;
+        lg.connect(lr);
+        lr.connect(reverbSend);
+      }
+      lSrc.start(now, 0, playDur + 0.08);
+    }
+
+    // 3. Seismic Stone Throne Sub-Bass Power Drone (51.9 Hz + 77.8 Hz rising harmonic power!)
+    if (params.layers.rumble) {
+      for (const [freq, amp] of [[51.91, 0.36], [77.78, 0.22]]) {
+        const osc = trackNode(c.createOscillator());
+        osc.type = freq < 60 ? "sine" : "triangle";
+        osc.frequency.setValueAtTime(freq * 0.92, now);
+        osc.frequency.linearRampToValueAtTime(freq * 1.04, now + dur * 0.7);
+        const lp = c.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 160;
+        const sg = c.createGain();
+        sg.gain.setValueAtTime(0.0001, now);
+        sg.gain.linearRampToValueAtTime(amp * (0.4 + params.subWeight * 0.6), now + 0.6);
+        sg.gain.setValueAtTime(amp * (0.4 + params.subWeight * 0.6), now + dur - 1.3);
+        sg.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(lp);
+        lp.connect(sg);
+        sg.connect(crowdBus);
+        osc.start(now);
+        osc.stop(now + dur + 0.1);
+      }
+    }
+
+    ritualState.invokeAt = now;
+    ritualState.finaleStart = now;
+    ritualState.finaleEnd = now + dur;
+    ritualState.decayEnd = now + dur + 2.4;
+    ritualState.phase = "finale";
+    return { dur };
   }
 
   // Live Microphone Recording ("Mów jako Czarnoksiężnik")
@@ -1858,10 +1974,18 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
 
   function getTelemetry() {
     const now = ctx ? ctx.currentTime : 0;
+    let finaleStrength = 0;
     if (isRecordingMic) {
       ritualState.phase = "recording";
+    } else if (ritualState.finaleEnd > 0 && now < ritualState.finaleEnd) {
+      ritualState.phase = "finale";
+      const age = now - ritualState.finaleStart;
+      const rem = ritualState.finaleEnd - now;
+      finaleStrength = clamp(Math.min(age / 0.55, rem / 1.25), 0, 1);
     } else if (ritualState.invokeAt > 0) {
-      if (now < ritualState.callEnd) ritualState.phase = "call";
+      if (ritualState.finaleEnd > 0 && now >= ritualState.finaleEnd) {
+        ritualState.phase = now < ritualState.decayEnd ? "decay" : "idle";
+      } else if (now < ritualState.callEnd) ritualState.phase = "call";
       else if (now < ritualState.responseStart) ritualState.phase = "wave";
       else if (now < ritualState.responseEnd) ritualState.phase = "response";
       else if (now < ritualState.decayEnd) ritualState.phase = "decay";
@@ -1912,6 +2036,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       waveProgress,
       totalProgress,
       lightningFlash: clamp(lightningFlash, 0, 1.3),
+      finaleStrength,
       sorcWave: sorcTimeBuf,
       crowdWave: crowdTimeBuf,
       masterWave: masterTimeBuf,
@@ -1963,6 +2088,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     isAudioRunning,
     preloadPhrase,
     invokeRitual,
+    triggerFinale,
     triggerLightningThunder,
     startMicRecording,
     stopMicRecordingAndInvoke,

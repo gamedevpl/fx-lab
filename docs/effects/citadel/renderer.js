@@ -263,17 +263,26 @@ float fbm(vec2 p) {
   return v;
 }
 
-// Crisp world-locked 3D night sky starfield visible through the parted stone cathedral dome!
-float starLayer(vec2 p, float density, float sizePow) {
+// Razor-pinpoint world-locked 3D night sky starfield (authentic astronomical pinpoints + rare diffraction glints!)
+float starPinpoint(vec2 p, float density, float sharp) {
   vec2 gv = fract(p) - 0.5;
   vec2 id = floor(p);
   float r = hash21(id);
   if (r < density) return 0.0;
-  vec2 offs = vec2(hash21(id + 17.3), hash21(id + 91.7)) - 0.5;
-  float d = length(gv - offs * 0.68);
-  float tw = 0.62 + 0.38 * sin(uTime * (1.8 + r * 4.5) + r * 62.8);
-  float bright = pow((r - density) / (1.0 - density), 1.6);
-  return exp(-d * d * sizePow) * bright * tw;
+  vec2 offs = (vec2(hash21(id + 17.3), hash21(id + 91.7)) - 0.5) * 0.72;
+  vec2 dv = gv - offs;
+  float d2 = dot(dv, dv);
+  float mag = pow((r - density) / (1.0 - density), 2.4);
+  float tw = 0.72 + 0.28 * sin(uTime * (1.2 + r * 3.6) + r * 62.8);
+  float core = exp(-d2 * sharp);
+  // Delicate 4-point optical diffraction glint on only the rarest brightest 1.5% stars
+  float spike = 0.0;
+  if (mag > 0.42) {
+    float sx = exp(-abs(dv.y) * 58.0 - abs(dv.x) * 9.5);
+    float sy = exp(-abs(dv.x) * 58.0 - abs(dv.y) * 9.5);
+    spike = (sx + sy) * (mag - 0.42) * 0.55;
+  }
+  return (core + spike) * mag * tw;
 }
 
 void main() {
@@ -281,27 +290,36 @@ void main() {
   vec2 ndc = vUv * 2.0 - 1.0;
   vec3 rd = normalize(uCamFwd + uCamRight * (ndc.x * uAspect * uTanHalfFov) + uCamUp * (ndc.y * uTanHalfFov));
 
-  // Pitch-black nocturnal zenith sky with subtle deep-space cold indigo nebula
-  float skyMask = smoothstep(-0.08, 0.35, rd.y);
-  vec2 skyUv = rd.xz / (max(0.18, rd.y + 0.32));
-  vec3 col = mix(vec3(0.0008, 0.0022, 0.0045), vec3(0.004, 0.012, 0.025), skyMask);
+  float skyMask = smoothstep(-0.08, 0.32, rd.y);
+  // Stereographic-like dome projection avoids pole stretching straight overhead!
+  vec2 skyUv = rd.xz / (1.0 + max(0.05, rd.y));
+  vec3 col = mix(vec3(0.0005, 0.0014, 0.0032), vec3(0.0022, 0.0065, 0.015), skyMask);
 
-  // Subtle high-altitude nocturnal storm veil & cold starlight nebula
-  float neb = fbm(skyUv * 1.4 + vec2(uTime * 0.008, -uTime * 0.005));
-  float clouds = fbm(skyUv * 2.8 - vec2(uTime * 0.022, uTime * 0.010));
-  float cloudGap = smoothstep(0.32, 0.78, 1.0 - clouds * 0.62);
-  col += vec3(0.014, 0.044, 0.078) * neb * skyMask * 0.55;
+  // Diagonal cosmic dust / Milky Way band + slow swirling Exegol storm clouds
+  float bandAxis = skyUv.x * 0.65 + skyUv.y * 0.76;
+  float mwBand = exp(-bandAxis * bandAxis * 4.5);
+  float neb = fbm(skyUv * 3.2 + vec2(uTime * 0.004, -uTime * 0.003));
+  float clouds = fbm(skyUv * 4.6 - vec2(uTime * 0.018, uTime * 0.009));
+  float cloudWisp = fbm(skyUv * 9.2 + vec2(clouds * 1.4 - uTime * 0.025, uTime * 0.012));
+  float cloudMask = smoothstep(0.38, 0.78, clouds * 0.65 + cloudWisp * 0.35);
+  float clearSky = 0.42 + 0.58 * (1.0 - cloudMask * 0.72);
 
-  // Multi-scale crisp glittering stars shining clearly through the parted stone dome roof!
-  float s1 = starLayer(skyUv * 22.0, 0.87, 170.0) * 2.40;
-  float s2 = starLayer(skyUv * 48.0 + 31.7, 0.90, 220.0) * 1.55;
-  float s3 = starLayer(skyUv * 96.0 - 14.2, 0.92, 280.0) * 0.95;
-  vec3 starTint = mix(vec3(0.78, 0.90, 1.0), vec3(1.0, 0.96, 0.88), hash21(floor(skyUv * 22.0) + 5.1));
-  col += starTint * (s1 + s2 + s3) * skyMask * (0.60 + 0.40 * cloudGap);
+  col += vec3(0.011, 0.030, 0.062) * mwBand * neb * skyMask * clearSky * 1.15;
+  col += vec3(0.005, 0.014, 0.026) * cloudMask * skyMask;
 
-  // Lightning illuminates high storm clouds right outside the parted dome opening!
-  float flash = uLightning * (0.35 + 0.65 * clouds) * skyMask;
-  col += vec3(0.24, 0.58, 0.88) * flash * 1.35;
+  // 3-tier razor-sharp astronomical pinpoint starfield (crisp sparkling stars — ZERO blurry soap bubbles!)
+  float s1 = starPinpoint(skyUv * 62.0,         0.89, 1250.0) * 3.80;
+  float s2 = starPinpoint(skyUv * 124.0 + 23.1, 0.88, 1700.0) * 2.40;
+  float s3 = starPinpoint(skyUv * 225.0 - 11.7, 0.87, 2200.0) * 1.35;
+  float temp = hash21(floor(skyUv * 68.0) + 5.1);
+  vec3 starTint = mix(vec3(0.70, 0.86, 1.0), mix(vec3(1.0, 0.98, 0.94), vec3(1.0, 0.86, 0.68), smoothstep(0.65, 1.0, temp)), smoothstep(0.25, 0.75, temp));
+  col += starTint * (s1 + s2 + s3) * skyMask * clearSky;
+
+  // Dramatic backlit storm-cloud edges & electric rift glow when lightning or Force Finale surges!
+  float stormEdge = cloudMask * (0.45 + 0.55 * cloudWisp);
+  float flash = uLightning * (0.28 + 0.92 * stormEdge) * skyMask;
+  col += vec3(0.22, 0.56, 0.94) * flash * 1.45;
+  col += vec3(0.42, 0.50, 1.0) * uLightning * mwBand * 0.28 * skyMask;
 
   fragColor = vec4(col, 1.0);
 }`;
@@ -600,15 +618,18 @@ void main() {
   // Filmic close-up procedural surface micro-relief (tactile volcanic obsidian, carved stone & heavy matte wool — 60 FPS!)
   if (uInstanced < 0.5) {
     if (mid == 0) {
-      // Matte-satin carved volcanic obsidian: subtle conchoidal cleavage & fine rock grain (NO wet cow-spots!)
-      float n1 = vnoise3(vWorldPos * 0.95);
-      float r1 = 1.0 - abs(vnoise3(vWorldPos * 2.4 + vec3(3.1, 1.7, 5.2)) * 2.0 - 1.0);
-      float n2 = vnoise3(vWorldPos * 7.5 - vec3(2.4, 6.1, 1.3));
-      float h = r1 * 0.45 + n1 * 0.35 + n2 * 0.20;
-      N = perturbNormal(N, vWorldPos, h, 0.032 * closeFade, 0.22);
-      float dust = smoothstep(0.28, 0.76, n1 * 0.65 + n2 * 0.35);
-      rough = mix(0.48, 0.84, dust);
-      albedo *= (0.78 + h * 0.18);
+      // Chiseled glossy black volcanic obsidian glass: sharp conchoidal cleavage facets, dark mineral strata & cold sky gleam!
+      float strata = vnoise3(vWorldPos * vec3(1.35, 0.48, 1.35));
+      float ridge1 = pow(1.0 - abs(vnoise3(vWorldPos * vec3(2.2, 0.95, 2.2) + vec3(3.1, 1.7, 5.2)) * 2.0 - 1.0), 1.65);
+      float ridge2 = 1.0 - abs(vnoise3(vWorldPos * 5.8 - vec3(2.4, 6.1, 1.3)) * 2.0 - 1.0);
+      float micro  = vnoise3(vWorldPos * 16.5);
+      float h = ridge1 * 0.48 + ridge2 * 0.30 + strata * 0.14 + micro * 0.08;
+      N = perturbNormal(N, vWorldPos, h, 0.058 * closeFade, 0.42);
+      float glossyFacet = smoothstep(0.32, 0.78, ridge1 * 0.65 + ridge2 * 0.35);
+      rough = mix(0.46, 0.15, glossyFacet);
+      metallic = mix(0.10, 0.34, glossyFacet);
+      // Deep ink-black volcanic obsidian body (kills flat pale cardboard look!) with crisp facet contrast
+      albedo *= mix(0.30, 0.56, h) * vec3(0.76, 0.90, 1.08);
     } else if (mid == 1) {
       // Weathered dark cathedral basalt stone: broad horizontal strata + carved rock grain + subtle damp sheen
       vec3 sp = vWorldPos * vec3(0.42, 1.35, 0.42);
@@ -717,9 +738,15 @@ void main() {
     col += rimCol * rimAmt * 0.56;
   }
 
-  // Specular highlights on obsidian cleavage, damp stone & forged gunmetal
+  // Specular highlights on obsidian cleavage, damp stone & forged gunmetal + cold obsidian glass sky-reflection!
   vec3 specTint = mix(vec3(0.22, 0.52, 0.76), albedo * 2.1 + vec3(0.10, 0.18, 0.26), metallic);
   col += specTint * spec * (0.72 * domeShaft + uLightning * 0.85);
+  if (mid == 0 && uInstanced < 0.5) {
+    vec3 R = reflect(-V, N);
+    float skyRef = smoothstep(0.05, 0.85, R.y) * (0.40 + 0.60 * vnoise3(R * 6.0 + vec3(0.0, uTime * 0.05, 0.0)));
+    float obsGlint = fresnel * (1.0 - rough) * (0.42 + uLightning * 1.65) * domeShaft;
+    col += vec3(0.14, 0.38, 0.62) * skyRef * obsGlint * 1.15;
+  }
 
   // Light 4: Dynamic 3D Storm Lightning Point Light ripping through the pitch-black cavern
   col += (albedo * 1.18 + vec3(0.015, 0.065, 0.125)) * vec3(0.42, 0.80, 1.0) * ndlBolt * boltAtt * uLightning * 1.65;
@@ -1259,6 +1286,119 @@ function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 14.5, -5
   return new Float32Array(verts);
 }
 
+// GRAND FINALE FX: Continuous Dual-Hand Force Lightning surging skyward from BOTH sorcerer palms into the 65m parted dome!
+function buildHandForceLightning(timeSec, palmL, palmR, intensity, camPos) {
+  let s = (Math.floor(timeSec * 22) * 2654435761) >>> 0;
+  const rng = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  const verts = [];
+
+  function emitRibbon(pts, wStart, wEnd, alpha, r, g, b) {
+    const n = pts.length;
+    if (n < 2) return;
+    const sides = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const pPrev = pts[Math.max(0, i - 1)];
+      const pNext = pts[Math.min(n - 1, i + 1)];
+      const dx = pNext[0] - pPrev[0], dy = pNext[1] - pPrev[1], dz = pNext[2] - pPrev[2];
+      const vx = camPos[0] - pts[i][0], vy = camPos[1] - pts[i][1], vz = camPos[2] - pts[i][2];
+      let sx = dy * vz - dz * vy, sy = dz * vx - dx * vz, sz = dx * vy - dy * vx;
+      const sl = Math.hypot(sx, sy, sz) || 1e-5;
+      sides[i] = [sx / sl, sy / sl, sz / sl];
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const t0 = i / (n - 1), t1 = (i + 1) / (n - 1);
+      const p0 = pts[i], p1 = pts[i + 1];
+      const dCam = Math.hypot(camPos[0] - p0[0], camPos[1] - p0[1], camPos[2] - p0[2]);
+      const minW = dCam * 0.0024;
+      const rawW0 = mix(wStart, wEnd, t0), rawW1 = mix(wStart, wEnd, t1);
+      const w0 = Math.max(rawW0, minW), w1 = Math.max(rawW1, minW);
+      const aa = alpha * Math.min(1.0, ((rawW0 + rawW1) * 0.5) / minW);
+      const s0 = sides[i], s1 = sides[i + 1];
+      const a  = [p0[0] - s0[0] * w0, p0[1] - s0[1] * w0, p0[2] - s0[2] * w0];
+      const b0 = [p0[0] + s0[0] * w0, p0[1] + s0[1] * w0, p0[2] + s0[2] * w0];
+      const c  = [p1[0] + s1[0] * w1, p1[1] + s1[1] * w1, p1[2] + s1[2] * w1];
+      const d  = [p1[0] - s1[0] * w1, p1[1] - s1[1] * w1, p1[2] - s1[2] * w1];
+      const quad = [[a, 0, t0], [b0, 1, t0], [c, 1, t1], [a, 0, t0], [c, 1, t1], [d, 0, t1]];
+      for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, aa);
+    }
+  }
+
+  function makeArc(p0, p1, depth, dispAmt, swirlPhase) {
+    let pts = [p0, p1];
+    let disp = dispAmt;
+    for (let d = 0; d < depth; d++) {
+      const next = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const frac = (i + 0.5) / (pts.length - 1);
+        const taper = Math.sin(frac * Math.PI);
+        const swirl = Math.sin(frac * 9.0 - timeSec * 14.0 + swirlPhase) * disp * 0.22 * taper;
+        const mid = [
+          (a[0] + b[0]) * 0.5 + ((rng() - 0.5) * disp * 0.75 + swirl) * (0.20 + 0.80 * taper),
+          (a[1] + b[1]) * 0.5 + (rng() - 0.5) * disp * 0.20,
+          (a[2] + b[2]) * 0.5 + ((rng() - 0.5) * disp * 0.65 - swirl * 0.7) * (0.20 + 0.80 * taper),
+        ];
+        next.push(mid, b);
+      }
+      pts = next;
+      disp *= 0.56;
+    }
+    return pts;
+  }
+
+  function emitForceBolt(pts, w0, w1, alpha, violet = 0.0) {
+    emitRibbon(pts, w0 * 4.2, w1 * 4.8, alpha * 0.20, mix(0.24, 0.56, violet), mix(0.58, 0.34, violet), 1.0);
+    emitRibbon(pts, w0, w1, alpha * 1.25, 0.76, 0.94, 1.0);
+  }
+
+  const palms = [
+    { pos: palmL, side: -1 },
+    { pos: palmR, side:  1 },
+  ];
+
+  for (const pm of palms) {
+    // 3 gnarled jagged Palpatine Force-Lightning arcs tearing from EACH upturned hand into the 65m dome!
+    for (let b = 0; b < 3; b++) {
+      const skyX = pm.side * (5.5 + b * 8.5 + (rng() - 0.5) * 9.0);
+      const skyZ = -2.0 + (rng() - 0.5) * 18.0;
+      const skyEnd = [skyX, 64.0, skyZ];
+      const pts = makeArc(pm.pos, skyEnd, 6, 10.5 + b * 3.8, pm.side * 1.7 + b * 3.1);
+      emitForceBolt(pts, 0.028, 0.088, intensity * (b === 0 ? 1.15 : 0.76), b * 0.45);
+
+      for (let i = 6; i < pts.length - 6; i += 6) {
+        if (rng() < 0.28) continue;
+        const orig = pts[i];
+        const forkEnd = [
+          orig[0] + pm.side * (6.0 + rng() * 15.0) + (rng() - 0.5) * 7.0,
+          Math.min(65.0, orig[1] + 5.0 + rng() * 14.0),
+          orig[2] + (rng() - 0.5) * 14.0,
+        ];
+        const fPts = makeArc(orig, forkEnd, 4, 5.2, i);
+        emitForceBolt(fPts, 0.036, 0.010, intensity * 0.74, 0.45);
+      }
+    }
+    for (let f = 0; f < 3; f++) {
+      const tip = [
+        pm.pos[0] + pm.side * (0.45 + rng() * 1.1),
+        pm.pos[1] + 0.65 + rng() * 1.4,
+        pm.pos[2] + (rng() - 0.5) * 0.85,
+      ];
+      const fPts = makeArc(pm.pos, tip, 3, 0.62, f * 2.2);
+      emitRibbon(fPts, 0.018, 0.007, intensity * 0.92, 0.72, 0.95, 1.0);
+    }
+  }
+
+  if (rng() > 0.25) {
+    const bridgePts = makeArc(palmL, palmR, 3, 0.48, 4.1);
+    emitRibbon(bridgePts, 0.026, 0.026, intensity * 0.82, 0.66, 0.92, 1.0);
+  }
+
+  return new Float32Array(verts);
+}
+
 function buildWaveRing(radius, y, halfWidth, alpha, r, g, b, segs = 56) {
   const verts = [];
   const r0 = Math.max(0.5, radius - halfWidth);
@@ -1375,6 +1515,8 @@ const CAMERA_PRESETS = {
   wide:     { yaw: 0.14,  pitch: -0.36, dist: 23.0, target: [0.0, 21.5, 0.0] },
   // Atmospheric low three-quarter hero shot showing monastic habit, billowing Verlet cloak & cavern depth
   ritual:   { yaw: -0.34, pitch: -0.08, dist: 7.4,  target: [0.0, 2.95, -0.45] },
+  // Epic low-angle upward Grand Finale shot framing BOTH the sorcerer's raised hands AND the lightning erupting into the dome!
+  finale:   { yaw: 0.08,  pitch: -0.18, dist: 8.6,  target: [0.0, 3.55, -0.45] },
 };
 
 export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
@@ -1623,6 +1765,12 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     cam.userDistMult = clamp(cam.userDistMult * (1 + delta * 0.0012), 0.90, 1.58);
   }
 
+  function nudgeCamera(dYaw, dPitch, dZoom = 0) {
+    cam.userYawOffset += dYaw;
+    cam.userPitchOffset = clamp(cam.userPitchOffset + dPitch, -0.78, 0.68);
+    if (dZoom !== 0) cam.userDistMult = clamp(cam.userDistMult * (1 + dZoom), 0.90, 1.58);
+  }
+
   function pickBoltPos(seed) {
     const base = BOLT_TARGETS[Math.abs(seed) % BOLT_TARGETS.length];
     return [
@@ -1694,10 +1842,14 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       const glow = 0.34 * Math.exp(-manualAge * 3.8);
       manualFlash = Math.max(0.45, storm) * 1.25 * Math.min(1.45, Math.max(s1, s2, s3) + glow);
     }
-    const lightning = clamp(Math.max(telFlash, manualFlash), 0, 1.45);
+    const isFinale = (tel.phase === "finale");
+    const finaleAmt = isFinale ? clamp(tel.finaleStrength ?? 1.0, 0, 1) : 0;
+    const lightning = clamp(Math.max(telFlash, manualFlash, finaleAmt * (0.85 + 0.35 * Math.sin(timeSec * 29.0))), 0, 1.48);
 
     let targetPreset = CAMERA_PRESETS[cameraMode] || CAMERA_PRESETS.throne;
-    if (cameraMode === "director") {
+    if (isFinale && cameraMode === "director") {
+      targetPreset = CAMERA_PRESETS.finale;
+    } else if (cameraMode === "director") {
       if (tel.phase === "response" || tel.phase === "decay") {
         targetPreset = CAMERA_PRESETS.overlook;
       } else if (tel.phase === "wave") {
@@ -1809,55 +1961,49 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     const targetEmph = isSpeaking ? (0.35 + sorcSmooth * 0.65) : 0.0;
     headEmphSmooth += (targetEmph - headEmphSmooth) * Math.min(1, dt * 6.5);
 
-    // ZEALOT / FANATIC PREACHER + EUPHORIA SPRING-DAMPER + 2-BONE ANALYTICAL ARM IK!
+    // CALM, REGAL IMPERIAL SORCERER POISE (glacial commanding gaze, critically damped — ZERO nervous trembling!)
     if (timeSec >= zealotNextSwitch) {
       zealotStepIdx++;
-      const pat = zealotStepIdx % 6;
-      const jitter = Math.sin(timeSec * 3.7 + zealotStepIdx * 1.9) * 0.08;
+      const pat = zealotStepIdx % 5;
       if (pat === 1) {
-        zealotTargetYaw = -0.52 + jitter;
-        zealotTargetPitch = -0.04;
-        zealotNextSwitch = timeSec + (isSpeaking ? 1.55 : 2.9);
+        zealotTargetYaw = -0.36;
+        zealotTargetPitch = -0.06;
+        zealotNextSwitch = timeSec + (isSpeaking ? 3.2 : 5.6);
       } else if (pat === 2) {
-        zealotTargetYaw = 0.04 + jitter * 0.4;
-        zealotTargetPitch = -0.14;
-        zealotNextSwitch = timeSec + (isSpeaking ? 1.35 : 2.3);
-      } else if (pat === 3) {
-        zealotTargetYaw = 0.54 + jitter;
-        zealotTargetPitch = -0.05;
-        zealotNextSwitch = timeSec + (isSpeaking ? 1.55 : 3.0);
-      } else if (pat === 4) {
-        zealotTargetYaw = -0.36 + jitter;
-        zealotTargetPitch = -0.16;
-        zealotNextSwitch = timeSec + (isSpeaking ? 1.20 : 2.1);
-      } else if (pat === 5) {
-        zealotTargetYaw = 0.38 + jitter;
-        zealotTargetPitch = -0.12;
-        zealotNextSwitch = timeSec + (isSpeaking ? 1.30 : 2.2);
-      } else {
         zealotTargetYaw = 0.0;
         zealotTargetPitch = -0.10;
-        zealotNextSwitch = timeSec + (isSpeaking ? 1.65 : 3.4);
+        zealotNextSwitch = timeSec + (isSpeaking ? 2.8 : 4.8);
+      } else if (pat === 3) {
+        zealotTargetYaw = 0.38;
+        zealotTargetPitch = -0.06;
+        zealotNextSwitch = timeSec + (isSpeaking ? 3.2 : 5.8);
+      } else if (pat === 4) {
+        zealotTargetYaw = -0.22;
+        zealotTargetPitch = -0.11;
+        zealotNextSwitch = timeSec + (isSpeaking ? 2.6 : 5.2);
+      } else {
+        zealotTargetYaw = 0.0;
+        zealotTargetPitch = -0.08;
+        zealotNextSwitch = timeSec + (isSpeaking ? 3.0 : 6.4);
       }
     }
 
-    // Physical Euphoria shockwave impulses when a lightning bolt cracks or loud vocal peak hits!
-    const boltEdge = Math.max(0, lightning - prevLightning) * 16.0;
-    prevLightning = lightning;
     const isRoaring = (tel.phase === "wave" || tel.phase === "response");
 
-    // Second-order spring-damper torso & head (natural inertia, slight overshoot & balance sway!)
-    const bodyYawT = zealotTargetYaw * 0.56;
-    const bodyPitchT = 0.04 + Math.abs(bodyYawT) * 0.08 + (isSpeaking ? 0.06 : 0.0) - (isRoaring ? 0.09 : 0.0);
-    const bodyRollT = -bodyYawT * 0.14 + Math.sin(timeSec * 1.1) * 0.025;
+    // Critically damped heavy imperial springs (smooth, authoritative weight — ZERO twitching or overshoot!)
+    const bodyYawT = isFinale ? 0.0 : zealotTargetYaw * 0.50;
+    const bodyPitchT = isFinale ? -0.12 : (0.025 + (isSpeaking ? 0.035 : 0.0) - (isRoaring ? 0.055 : 0.0));
+    const bodyRollT = -bodyYawT * 0.08;
 
-    zealotBodyYaw = stepSpring(rigSprings.bodyYaw, bodyYawT, 18.0, 5.8, dt);
-    const bodyPitch = stepSpring(rigSprings.bodyPitch, bodyPitchT, 22.0, 6.2, dt, -boltEdge * 0.25 - crowdSmooth * 0.08);
-    const bodyRoll  = stepSpring(rigSprings.bodyRoll,  bodyRollT,  16.0, 5.4, dt, (Math.sin(timeSec * 9.0) * boltEdge) * 0.18);
+    zealotBodyYaw = stepSpring(rigSprings.bodyYaw, bodyYawT, 6.8, 5.4, dt);
+    const bodyPitch = stepSpring(rigSprings.bodyPitch, bodyPitchT, 8.2, 5.8, dt);
+    const bodyRoll  = stepSpring(rigSprings.bodyRoll,  bodyRollT,  7.0, 5.4, dt);
 
-    zealotHeadYaw   = stepSpring(rigSprings.headYaw,   zealotTargetYaw, 38.0, 7.6, dt);
-    zealotHeadPitch = stepSpring(rigSprings.headPitch, zealotTargetPitch - headEmphSmooth * 0.12, 34.0, 7.0, dt, -boltEdge * 0.45);
-    const headRoll  = stepSpring(rigSprings.headRoll,  -zealotBodyYaw * 0.18 + Math.sin(timeSec * 2.1) * 0.04, 24.0, 6.0, dt);
+    const headYawGoal = isFinale ? 0.0 : zealotTargetYaw;
+    const headPitchGoal = isFinale ? -0.34 : (zealotTargetPitch - headEmphSmooth * 0.05);
+    zealotHeadYaw   = stepSpring(rigSprings.headYaw,   headYawGoal, 11.5, 6.8, dt);
+    zealotHeadPitch = stepSpring(rigSprings.headPitch, headPitchGoal, 10.5, 6.5, dt);
+    const headRoll  = stepSpring(rigSprings.headRoll,  -zealotBodyYaw * 0.10, 9.0, 6.0, dt);
 
     // --- PLANTED-FOOT TURN-IN-PLACE STEPPER (boots stay bolted flat on obsidian dais, step alternately when turning!) ---
     let stepShiftX = 0;
@@ -1919,80 +2065,89 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     const bootLWorld = mat4TRS(sorcFeet[0].x, 1.15 + sorcFeet[0].liftY, sorcFeet[0].z, sorcFeet[0].pitch, sorcFeet[0].yaw, 0, 1.06, 1.18, 1.06);
     const bootRWorld = mat4TRS(sorcFeet[1].x, 1.15 + sorcFeet[1].liftY, sorcFeet[1].z, sorcFeet[1].pitch, sorcFeet[1].yaw, 0, 1.06, 1.18, 1.06);
 
-    const breathY = Math.sin(timeSec * 1.55) * 0.015;
+    const breathY = Math.sin(timeSec * 0.72) * 0.007;
     const sorcBaseMat = mat4TRS(stepShiftX, 1.15 + breathY + stepBobY, -0.45, bodyPitch, zealotBodyYaw, bodyRoll, 1.06, 1.18, 1.06);
 
-    const headLocal = mat4TRS(0.0, 1.65, 0.005, zealotHeadPitch + Math.sin(timeSec * 4.8) * 0.03 * headEmphSmooth, zealotHeadYaw - zealotBodyYaw, headRoll, 1, 1, 1);
+    const headLocal = mat4TRS(0.0, 1.65, 0.005, zealotHeadPitch, zealotHeadYaw - zealotBodyYaw, headRoll, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
 
-    // --- EXPRESSIVE 2-BONE IK HAND TARGET CHOREOGRAPHY (Local Sorcerer Space) ---
-    // Shoulders at (-0.23, 1.38, -0.01) & (+0.23, 1.38, -0.01); upper L1 = 0.36m, forearm L2 = 0.32m (max reach 0.67m)
-    const lookL = clamp(-zealotHeadYaw * 1.6, 0, 1);
-    const lookR = clamp( zealotHeadYaw * 1.6, 0, 1);
+    // --- COMPOSED IMPERIAL 2-BONE IK HAND CHOREOGRAPHY (relaxed, steady, dramatic — ZERO shaking!) ---
+    const lookL = clamp(-zealotHeadYaw * 1.3, 0, 1);
+    const lookR = clamp( zealotHeadYaw * 1.3, 0, 1);
     let tLX, tLY, tLZ, tRX, tRY, tRZ;
     let tLWP, tLWR, tRWP, tRWR;
 
-    if (isSpeaking) {
-      // Fervent zealot declamation: gathers energy inward, then thrusts hands forward & wide on syllables!
-      const surge = clamp(peakSyllable * 0.85 + sorcSmooth * 0.55, 0, 1);
-      const waveA = Math.sin(timeSec * 2.8);
-      const waveB = Math.cos(timeSec * 2.3 + 0.7);
-      tLX = -0.36 - surge * 0.18 - lookL * 0.14 + waveA * 0.06;
-      tLY =  1.22 + surge * 0.30 + lookL * 0.12 + waveB * 0.07;
-      tLZ =  0.34 + surge * 0.16 + lookL * 0.10;
-      tRX =  0.36 + surge * 0.18 + lookR * 0.14 - waveB * 0.06;
-      tRY =  1.18 + surge * 0.28 + lookR * 0.14 + waveA * 0.08;
-      tRZ =  0.32 + surge * 0.18 + lookR * 0.10;
-      tLWP = -0.15 - surge * 0.25;
-      tLWR = -1.15 + surge * 0.45; // character's right hand: negative Z-roll keeps thumb UP & palm INWARD/OPEN!
-      tRWP = -0.15 - surge * 0.25;
-      tRWR =  1.15 - surge * 0.45; // character's left hand: positive Z-roll keeps thumb UP & palm INWARD/OPEN!
+    if (isFinale) {
+      // GRAND FINALE: BOTH ARMS THROWN HIGH ABOVE HEAD TO THE SKY BLASTING FORCE LIGHTNING INTO THE DOME!
+      const surge = 0.6 + finaleAmt * 0.4;
+      tLX = -0.38 - surge * 0.06;
+      tLY =  1.96 + surge * 0.06 + Math.sin(timeSec * 2.2) * 0.02;
+      tLZ =  0.20;
+      tRX =  0.38 + surge * 0.06;
+      tRY =  1.96 + surge * 0.06 + Math.cos(timeSec * 2.0) * 0.02;
+      tRZ =  0.20;
+      tLWP = -0.68;
+      tLWR = -0.25;
+      tRWP = -0.68;
+      tRWR =  0.25;
+    } else if (isSpeaking) {
+      // Slow, commanding oratorical sweep — smooth vocal gravity, ZERO rapid twitching!
+      const surge = clamp(sorcSmooth * 0.85, 0, 1);
+      tLX = -0.35 - surge * 0.14 - lookL * 0.10;
+      tLY =  1.16 + surge * 0.22 + lookL * 0.08;
+      tLZ =  0.30 + surge * 0.12 + lookL * 0.08;
+      tRX =  0.35 + surge * 0.14 + lookR * 0.10;
+      tRY =  1.14 + surge * 0.20 + lookR * 0.08;
+      tRZ =  0.28 + surge * 0.12 + lookR * 0.08;
+      tLWP = -0.14 - surge * 0.16;
+      tLWR = -1.12 + surge * 0.35;
+      tRWP = -0.14 - surge * 0.16;
+      tRWR =  1.12 - surge * 0.35;
     } else if (isRoaring) {
-      // Triumphant dominion: arms flung WIDE & HIGH welcoming the 10,000-voice stadium roar!
+      // Calm triumphant dominion: arms raised steadily welcoming the 10,000-voice stadium roar!
       const swell = 0.45 + crowdSmooth * 0.55;
-      tLX = -0.54 - swell * 0.14;
-      tLY =  1.40 + swell * 0.22 + Math.sin(timeSec * 1.7) * 0.04;
-      tLZ =  0.28 + swell * 0.08;
-      tRX =  0.54 + swell * 0.14;
-      tRY =  1.42 + swell * 0.22 + Math.cos(timeSec * 1.6) * 0.04;
-      tRZ =  0.28 + swell * 0.08;
-      tLWP = -0.22;
-      tLWR = -0.55;  // palms turned skyward & inward, thumbs naturally up/out!
-      tRWP = -0.22;
-      tRWR =  0.55;
+      tLX = -0.52 - swell * 0.10;
+      tLY =  1.38 + swell * 0.18;
+      tLZ =  0.26 + swell * 0.06;
+      tRX =  0.52 + swell * 0.10;
+      tRY =  1.38 + swell * 0.18;
+      tRZ =  0.26 + swell * 0.06;
+      tLWP = -0.20;
+      tLWR = -0.58;
+      tRWP = -0.20;
+      tRWR =  0.58;
     } else {
-      // Brooding dark monk vigil: arms hang LOW & natural near waist/chest, with one hand sweeping out when surveying left/right!
-      const drift1 = Math.sin(timeSec * 0.95);
-      const drift2 = Math.cos(timeSec * 0.78 + 1.2);
-      tLX = -0.30 - lookL * 0.22 + drift1 * 0.04;
-      tLY =  0.96 + lookL * 0.30 + drift2 * 0.04;
-      tLZ =  0.20 + lookL * 0.22 + drift1 * 0.03;
-      tRX =  0.30 + lookR * 0.22 - drift2 * 0.04;
-      tRY =  0.94 + lookR * 0.28 + drift1 * 0.04;
-      tRZ =  0.19 + lookR * 0.22 - drift2 * 0.03;
-      tLWP = -0.10 - lookL * 0.22;
-      tLWR = -1.32 + lookL * 0.55; // anatomical palm-inward, thumb-up resting monk hands!
-      tRWP = -0.10 - lookR * 0.22;
-      tRWR =  1.32 - lookR * 0.55;
+      // Relaxed, composed ancient monastic stance (calm slow breathing, steady poised hands!)
+      const slowSway = Math.sin(timeSec * 0.55) * 0.014;
+      tLX = -0.29 - lookL * 0.12 + slowSway;
+      tLY =  0.96 + lookL * 0.14;
+      tLZ =  0.19 + lookL * 0.12;
+      tRX =  0.29 + lookR * 0.12 - slowSway;
+      tRY =  0.95 + lookR * 0.14;
+      tRZ =  0.19 + lookR * 0.12;
+      tLWP = -0.10 - lookL * 0.10;
+      tLWR = -1.32 + lookL * 0.30;
+      tRWP = -0.10 - lookR * 0.10;
+      tRWR =  1.32 - lookR * 0.30;
     }
 
-    // Step Euphoria springs on both IK hand targets + wrists (smooth inertial arcs + lightning/syllable recoil!)
-    const hK = isSpeaking ? 36.0 : 20.0;
-    const hC = isSpeaking ? 7.4  : 6.2;
+    // Critically damped heavy springs on IK targets (silky smooth regal motion, ZERO tremor!)
+    const hK = isFinale ? 14.0 : 9.5;
+    const hC = isFinale ? 6.8  : 6.2;
     const lTarget = [
-      stepSpring(rigSprings.lHandX, tLX, hK, hC, dt, -boltEdge * 0.35),
-      stepSpring(rigSprings.lHandY, tLY, hK, hC, dt,  boltEdge * 0.50),
-      stepSpring(rigSprings.lHandZ, tLZ, hK, hC, dt,  peakSyllable * (isSpeaking ? 0.65 : 0)),
+      stepSpring(rigSprings.lHandX, tLX, hK, hC, dt),
+      stepSpring(rigSprings.lHandY, tLY, hK, hC, dt),
+      stepSpring(rigSprings.lHandZ, tLZ, hK, hC, dt),
     ];
     const rTarget = [
-      stepSpring(rigSprings.rHandX, tRX, hK, hC, dt,  boltEdge * 0.35),
-      stepSpring(rigSprings.rHandY, tRY, hK, hC, dt,  boltEdge * 0.50),
-      stepSpring(rigSprings.rHandZ, tRZ, hK, hC, dt,  peakSyllable * (isSpeaking ? 0.65 : 0)),
+      stepSpring(rigSprings.rHandX, tRX, hK, hC, dt),
+      stepSpring(rigSprings.rHandY, tRY, hK, hC, dt),
+      stepSpring(rigSprings.rHandZ, tRZ, hK, hC, dt),
     ];
-    const lWP = stepSpring(rigSprings.lWristPitch, tLWP, 28.0, 6.4, dt);
-    const lWR = stepSpring(rigSprings.lWristRoll,  tLWR, 24.0, 6.0, dt);
-    const rWP = stepSpring(rigSprings.rWristPitch, tRWP, 28.0, 6.4, dt);
-    const rWR = stepSpring(rigSprings.rWristRoll,  tRWR, 24.0, 6.0, dt);
+    const lWP = stepSpring(rigSprings.lWristPitch, tLWP, 12.0, 6.4, dt);
+    const lWR = stepSpring(rigSprings.lWristRoll,  tLWR, 12.0, 6.4, dt);
+    const rWP = stepSpring(rigSprings.rWristPitch, tRWP, 12.0, 6.4, dt);
+    const rWR = stepSpring(rigSprings.rWristRoll,  tRWR, 12.0, 6.4, dt);
 
     const L1 = 0.36, L2 = 0.32;
     const shL = [-0.23, 1.38, -0.01];
@@ -2032,20 +2187,20 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     const idMat = mat4Identity();
     const clothEnergy = 0.35 + storm * 0.45 + sorcSmooth * 0.55;
 
-    // Heavily smoothed cultist stadium wave envelopes (monumental slow heave — ZERO trembling/seizures!)
+    // Heavily smoothed cultist stadium wave envelopes (ecstatic skyward arms during Finale, dignified heave during chants!)
     const targetCallBow = (tel.phase === "call" || tel.phase === "recording") ? 0.85 : 0.0;
-    const targetChantRaise = (tel.phase === "wave" || tel.phase === "response") ? 1.0 : (tel.phase === "decay" ? 0.25 : 0.0);
+    const targetChantRaise = isFinale ? 1.0 : ((tel.phase === "wave" || tel.phase === "response") ? 1.0 : (tel.phase === "decay" ? 0.25 : 0.0));
     cultistBowSmooth   += (targetCallBow - cultistBowSmooth) * Math.min(1, dt * 2.4);
     cultistChantSmooth += (targetChantRaise - cultistChantSmooth) * Math.min(1, dt * (targetChantRaise > cultistChantSmooth ? 2.6 : 1.4));
-    cultistSwellSmooth += (crowdSmooth - cultistSwellSmooth) * Math.min(1, dt * 1.9);
+    cultistSwellSmooth += (Math.max(crowdSmooth, finaleAmt) - cultistSwellSmooth) * Math.min(1, dt * 1.9);
 
     // Step full-habit aerodynamic Verlet cloth physics bound LIVE to the 2-bone IK arms + head + torso!
     clothSim.update(
       { body: sorcBaseMat, head: headWorldMat, ikL, ikR },
       timeSec,
       Math.max(0.004, dt),
-      storm,
-      crowdSmooth * 1.15 + sorcSmooth * 0.65 + lightning * 0.55
+      storm + finaleAmt * 0.9,
+      crowdSmooth * 1.15 + sorcSmooth * 0.65 + lightning * 0.55 + finaleAmt * 1.45
     );
 
     // --- PASS 0: 1024x1024 Hardware PCF Shadow Depth Pass (casts real hood, arm, Verlet cloth & spire shadows!) ---
@@ -2255,8 +2410,31 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     // Rolling cold-blue volumetric mist curtains
     drawFxBuffer(buildMistBillboards(camRight, camUp, timeSec, lightning, crowdSmooth), 0.0, viewProj);
 
+    // GRAND FINALE: Twin Blazing Force-Lightning Streams erupting straight from BOTH sorcerer palms into the 65m dome!
+    if (isFinale && finaleAmt > 0.04) {
+      const palmLW = mat4TransformPt(handLWorld, [0.0, 0.02, 0.14]);
+      const palmRW = mat4TransformPt(handRWorld, [0.0, 0.02, 0.14]);
+      drawFxBuffer(buildHandForceLightning(timeSec, palmLW, palmRW, clamp(finaleAmt * 1.25, 0, 1.4), eye), 1.0, viewProj);
+
+      // Crisp twin electric plasma sparks sizzling directly at BOTH upturned fingertips (never obscuring chest/hands!)
+      const orbSz = 0.16 + finaleAmt * 0.14 + Math.sin(timeSec * 36.0) * 0.03;
+      const rxO = [camRight[0] * orbSz, camRight[1] * orbSz, camRight[2] * orbSz];
+      const uxO = [camUp[0] * orbSz, camUp[1] * orbSz, camUp[2] * orbSz];
+      const orbVerts = [];
+      for (const pm of [palmLW, palmRW]) {
+        const p00 = [pm[0] - rxO[0] - uxO[0], pm[1] - rxO[1] - uxO[1], pm[2] - rxO[2] - uxO[2]];
+        const p10 = [pm[0] + rxO[0] - uxO[0], pm[1] + rxO[1] - uxO[1], pm[2] + rxO[2] - uxO[2]];
+        const p11 = [pm[0] + rxO[0] + uxO[0], pm[1] + rxO[1] + uxO[1], pm[2] + rxO[2] + uxO[2]];
+        const p01 = [pm[0] - rxO[0] + uxO[0], pm[1] - rxO[1] + uxO[1], pm[2] - rxO[2] + uxO[2]];
+        const oa = clamp(finaleAmt * 0.95, 0, 1.0);
+        const q = [[p00, 0, 0], [p10, 1, 0], [p11, 1, 1], [p00, 0, 0], [p11, 1, 1], [p01, 0, 1]];
+        for (const [pt, u, v] of q) orbVerts.push(pt[0], pt[1], pt[2], u, v, 0.58, 0.86, 1.0, oa);
+      }
+      drawFxBuffer(new Float32Array(orbVerts), 2.0, viewProj);
+    }
+
     // 66m recursive fractal camera-facing lightning bolt + forks + overhead dome arcs (consistent ionized channel per strike!)
-    if (lightning > 0.08) {
+    if (!isFinale && lightning > 0.08) {
       drawFxBuffer(buildLightningRibbons(manualBoltSeed, clamp(lightning * 1.15, 0, 1.45), eye, activeBoltPos), 1.0, viewProj);
       // Blinding white-cyan plasma impact flare where the bolt strikes the obsidian spire!
       const fSz = 3.2 + lightning * 4.8;
@@ -2372,6 +2550,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     getCameraPose: () => liveCameraPose,
     orbitBy,
     zoomBy,
+    nudgeCamera,
     triggerVisualBolt,
     dispose,
   };
