@@ -1347,16 +1347,52 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     const targetDur = durs.reduce((a, b) => a + b, 0) / durs.length;
     let maxEnd = responseStart + targetDur;
 
-    // 0. PRIMARY 10,000-VOICE REAL STADIUM CROWD WALL (3 staggered multi-tier waves of genuine 50,000-person stadium recordings!)
-    //    This carries the unmistakable massive crowd density so your brain hears TEN THOUSAND THROATS, never 6 booth actors!
+    // Extract the exact syllable RMS envelope averaged across all 6 time-locked shouting actors so the
+    // 10,000-person stadium roar breathes, attacks & chants IN LOCKSTEP with every spoken Latin syllable!
+    function buildSyllableGateCurve(nPts = 64, floor = 0.18) {
+      const env = new Float32Array(nPts);
+      let peak = 1e-4;
+      for (const buf of buffers) {
+        const ch = buf.getChannelData(0);
+        const len = ch.length;
+        for (let k = 0; k < nPts; k++) {
+          const i0 = Math.floor((k / nPts) * len);
+          const i1 = Math.max(i0 + 1, Math.floor(((k + 1) / nPts) * len));
+          let sum = 0;
+          for (let j = i0; j < i1; j += 4) sum += ch[j] * ch[j];
+          const rms = Math.sqrt(sum / Math.max(1, (i1 - i0) / 4));
+          env[k] += rms / buffers.length;
+        }
+      }
+      for (let k = 0; k < nPts; k++) if (env[k] > peak) peak = env[k];
+      let sm = 0;
+      for (let k = 0; k < nPts; k++) {
+        const norm = Math.pow(clamp(env[k] / peak, 0, 1), 0.72);
+        sm = norm > sm ? (sm * 0.35 + norm * 0.65) : (sm * 0.62 + norm * 0.38);
+        env[k] = floor + (1.0 - floor) * sm;
+      }
+      // Smooth clean fade-in & fade-out edges
+      env[0] = 0.001;
+      env[1] *= 0.65;
+      env[nPts - 2] *= 0.45;
+      env[nPts - 1] = 0.001;
+      return env;
+    }
+
+    // 0. PRIMARY 10,000-VOICE REAL STADIUM CROWD WALL:
+    //    - On Sanguis Noctis: full untamed primal rugby-Haka stadium roar!
+    //    - On spoken Latin decrees (Umbra / Ignis / Dominus / Mors): SYLLABLE-GATED by the spoken words + -6 dB vocal
+    //      intelligibility pocket @ 1.85 kHz so 10,000 throats literally ROAR THE EXACT WORDS instead of drowning them out!
+    const isHakaRoar = (phraseId === "sanguis");
     if (params.layers.crowd && phraseId !== "mic") {
       const crowdScale = 0.30 + params.crowdSize * 0.70;
-      const mainKey = phraseId === "sanguis" ? "sfx_sanguis_stadium_a" : `sfx_${phraseId}_stadium`;
+      const mainKey = isHakaRoar ? "sfx_sanguis_stadium_a" : `sfx_${phraseId}_stadium`;
       const mainBuf = stemCache.get(mainKey) || stemCache.get("sfx_stadium_roar_bed");
-      const secBuf = phraseId === "sanguis"
+      const secBuf = isHakaRoar
         ? (stemCache.get("sfx_sanguis_stadium_b") || stemCache.get("sfx_haka_crowd_sfx"))
         : stemCache.get("sfx_stadium_roar_bed");
-      const hakaExtra = phraseId === "sanguis" ? stemCache.get("sfx_haka_crowd_sfx") : null;
+      const hakaExtra = isHakaRoar ? stemCache.get("sfx_haka_crowd_sfx") : null;
+      const sylCurve = isHakaRoar ? null : buildSyllableGateCurve(64, 0.16);
 
       // Subtle pre-roar stadium crowd swell (-180ms) so you feel 10,000 people inhale & rise right before the wall hits!
       const swellBuf = stemCache.get("sfx_stadium_roar_bed") || mainBuf;
@@ -1365,23 +1401,27 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         sw.buffer = swellBuf;
         const swLp = c.createBiquadFilter();
         swLp.type = "lowpass";
-        swLp.frequency.value = 580;
+        swLp.frequency.value = 540;
         const swG = c.createGain();
         const tSw = Math.max(c.currentTime, responseStart - 0.22);
         swG.gain.setValueAtTime(0.0001, tSw);
-        swG.gain.linearRampToValueAtTime(0.28 * crowdScale, responseStart + 0.04);
-        swG.gain.exponentialRampToValueAtTime(0.0001, responseStart + 0.45);
+        swG.gain.linearRampToValueAtTime(0.24 * crowdScale, responseStart + 0.04);
+        swG.gain.exponentialRampToValueAtTime(0.0001, responseStart + 0.42);
         sw.connect(swLp);
         swLp.connect(swG);
         swG.connect(crowdStadiumIn);
-        sw.start(tSw, 0.15, 0.72);
+        sw.start(tSw, 0.15, 0.68);
       }
 
       // 3 Multi-Tier Stadium Crowd Waves (Lower Pit -> Mid Balconies -> Far Cathedral Rim!)
-      const crowdWaves = [
-        { buf: mainBuf, dt: 0.000, rate: 1.00, lpf: 4200, pan: -0.18, gain: 1.18, rev: 0.58 },
-        { buf: secBuf || mainBuf, dt: params.layers.tiers ? 0.088 : 0.015, rate: 0.965, lpf: 2650, pan:  0.62, gain: 0.86, rev: 0.82 },
-        { buf: hakaExtra || mainBuf, dt: params.layers.tiers ? 0.195 : 0.032, rate: 1.032, lpf: 1650, pan: -0.68, gain: 0.68, rev: 1.12 },
+      const crowdWaves = isHakaRoar ? [
+        { buf: mainBuf,           dt: 0.000,                              rate: 1.00,  lpf: 4200, pan: -0.18, gain: 1.08, rev: 0.58 },
+        { buf: secBuf || mainBuf, dt: params.layers.tiers ? 0.088 : 0.015, rate: 0.965, lpf: 2650, pan:  0.62, gain: 0.80, rev: 0.82 },
+        { buf: hakaExtra || mainBuf, dt: params.layers.tiers ? 0.195 : 0.032, rate: 1.032, lpf: 1650, pan: -0.68, gain: 0.62, rev: 1.12 },
+      ] : [
+        { buf: mainBuf,           dt: 0.000,                              rate: 1.00,  lpf: 2400, pan: -0.22, gain: 0.72, rev: 0.62 },
+        { buf: secBuf || mainBuf, dt: params.layers.tiers ? 0.082 : 0.015, rate: 0.965, lpf: 1750, pan:  0.64, gain: 0.52, rev: 0.86 },
+        { buf: mainBuf,           dt: params.layers.tiers ? 0.185 : 0.030, rate: 1.032, lpf: 1200, pan: -0.68, gain: 0.40, rev: 1.15 },
       ];
       for (const cw of crowdWaves) {
         if (!cw.buf) continue;
@@ -1393,24 +1433,40 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         hp.frequency.value = 95;
         const chest = c.createBiquadFilter();
         chest.type = "peaking";
-        chest.frequency.value = 265;
+        chest.frequency.value = 260;
         chest.Q.value = 0.85;
-        chest.gain.value = 3.8;
+        chest.gain.value = 4.0;
+        // Spectral vocal pocket (-6 dB @ 1.85 kHz) on spoken Latin phrases so the shouted words slice right through!
+        const pocket = c.createBiquadFilter();
+        pocket.type = "peaking";
+        pocket.frequency.value = 1850;
+        pocket.Q.value = 0.85;
+        pocket.gain.value = isHakaRoar ? 0.0 : -6.2;
         const lp = c.createBiquadFilter();
         lp.type = "lowpass";
         lp.frequency.value = cw.lpf;
         const pan = c.createStereoPanner();
         pan.pan.value = cw.pan;
         const g = c.createGain();
-        const dur = Math.min(cw.buf.duration / cw.rate, Math.max(targetDur + 0.85, 3.35));
         const ts = responseStart + cw.dt;
-        g.gain.setValueAtTime(0.0001, ts);
-        g.gain.linearRampToValueAtTime(cw.gain * crowdScale, ts + 0.09);
-        g.gain.setValueAtTime(cw.gain * crowdScale * 0.92, ts + Math.max(0.25, dur - 0.55));
-        g.gain.exponentialRampToValueAtTime(0.0001, ts + dur);
+        const dur = isHakaRoar
+          ? Math.min(cw.buf.duration / cw.rate, Math.max(targetDur + 0.85, 3.35))
+          : Math.min(cw.buf.duration / cw.rate, targetDur + 0.30);
+        if (sylCurve) {
+          const scaled = new Float32Array(sylCurve.length);
+          const mul = cw.gain * crowdScale;
+          for (let k = 0; k < sylCurve.length; k++) scaled[k] = sylCurve[k] * mul;
+          g.gain.setValueCurveAtTime(scaled, ts, dur);
+        } else {
+          g.gain.setValueAtTime(0.0001, ts);
+          g.gain.linearRampToValueAtTime(cw.gain * crowdScale, ts + 0.09);
+          g.gain.setValueAtTime(cw.gain * crowdScale * 0.92, ts + Math.max(0.25, dur - 0.55));
+          g.gain.exponentialRampToValueAtTime(0.0001, ts + dur);
+        }
         src.connect(hp);
         hp.connect(chest);
-        chest.connect(lp);
+        chest.connect(pocket);
+        pocket.connect(lp);
         lp.connect(pan);
         pan.connect(g);
         g.connect(crowdStadiumIn);
@@ -1425,8 +1481,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       }
     }
 
-    // 1. DIFFUSED MULTI-ACTOR ARTICULATION LAYER (dissolved via distance air-absorption LPF so ZERO close-mic booth actor pokes out,
-    //    while reinforcing crisp Latin syllables & live-mic words inside the 10,000-throat stadium roar!)
+    // 1. UNISON 40-CLUSTER SHOUTING CHOIR SPEAKING THE EXACT WORDS INSIDE THE 10,000-PERSON STADIUM WALL!
     const clusterCount = params.layers.crowd
       ? Math.max(4, Math.round(6 + params.crowdSize * 34))
       : 0;
@@ -1435,21 +1490,27 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     const isMic = (phraseId === "mic");
 
     const rings = [
-      { delayBase: 0.012, delayJitter: 0.056, lpfHz: isMic ? 3400 : 2150, revSend: 0.72, gainW: 1.05 },
-      { delayBase: 0.105, delayJitter: 0.095, lpfHz: isMic ? 2200 : 1450, revSend: 0.96, gainW: 0.88 },
-      { delayBase: 0.210, delayJitter: 0.145, lpfHz: 960,                 revSend: 1.24, gainW: 0.74 },
+      { delayBase: 0.000, delayJitter: 0.042, lpfHz: isMic ? 4200 : 3750, revSend: 0.58, gainW: 1.24 },
+      { delayBase: 0.088, delayJitter: 0.082, lpfHz: isMic ? 2600 : 2350, revSend: 0.86, gainW: 0.96 },
+      { delayBase: 0.188, delayJitter: 0.130, lpfHz: 1450,                 revSend: 1.15, gainW: 0.78 },
     ];
 
-    // On preset phrases, actors blend UNDER & INSIDE the 10,000-person stadium recordings; on Live Mic they lead full power!
-    const actorMixScale = isMic ? 1.65 : (phraseId === "sanguis" ? 0.78 : 0.96);
+    // Strong intelligible choir sitting right inside the -6 dB vocal pocket of the syllable-gated 10,000-voice stadium roar!
+    const actorMixScale = isMic ? 1.85 : (isHakaRoar ? 1.10 : 1.78);
     const perClusterGain = actorMixScale / Math.sqrt(Math.max(1, clusterCount));
 
-    // Wide 360° surround bus feeding crowdStadiumIn directly (wraps the stadium around the listener's head!)
-    const surroundPanL = c.createStereoPanner(); surroundPanL.pan.value = -0.88;
-    const surroundPanR = c.createStereoPanner(); surroundPanR.pan.value =  0.88;
-    const surroundG = c.createGain(); surroundG.gain.value = 0.52;
-    surroundPanL.connect(surroundG);
-    surroundPanR.connect(surroundG);
+    // Wide 360° surround bus with vocal clarity lift (+3.8 dB @ 1.9 kHz) so EVERY spoken Latin word cuts cleanly across the arena!
+    const surroundPanL = c.createStereoPanner(); surroundPanL.pan.value = -0.86;
+    const surroundPanR = c.createStereoPanner(); surroundPanR.pan.value =  0.86;
+    const surroundClarity = c.createBiquadFilter();
+    surroundClarity.type = "peaking";
+    surroundClarity.frequency.value = 1900;
+    surroundClarity.Q.value = 0.9;
+    surroundClarity.gain.value = isHakaRoar ? 1.2 : 3.8;
+    const surroundG = c.createGain(); surroundG.gain.value = 0.62;
+    surroundPanL.connect(surroundClarity);
+    surroundPanR.connect(surroundClarity);
+    surroundClarity.connect(surroundG);
     surroundG.connect(crowdStadiumIn);
 
     for (let i = 0; i < clusterCount; i++) {

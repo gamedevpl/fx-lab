@@ -1,7 +1,7 @@
 // Bilingual (EN / PL) catalog for all effects and stages in FX Lab.
 import { STYLES as ART_STYLES } from "../effects/styles/presets.js";
 import { MUSIC_PRESETS } from "../effects/music/presets.js";
-import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=16";
+import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=17";
 
 export const REPO_TREE_BASE = "https://github.com/gamedevpl/fx-lab/tree/main/";
 
