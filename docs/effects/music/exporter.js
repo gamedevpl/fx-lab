@@ -311,7 +311,9 @@ export function startStudioExport(engine, {
     await Promise.all(loads);
     if (cancelled) throw new Error("Export cancelled");
 
-    const loopSec = (snap0.bars * 4 * 60) / snap0.bpm;
+    const loopSec = typeof snap0.loopSeconds === "number" && snap0.loopSeconds > 0
+      ? snap0.loopSeconds
+      : (snap0.bars * 4 * 60) / snap0.bpm;
     const musicSec = loopSec * Math.max(1, Math.min(4, Math.round(loops)));
     const tailSec = 1.6;
     const totalSec = musicSec + tailSec;

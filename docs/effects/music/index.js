@@ -7,9 +7,9 @@
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=19";
-import { createMusicEngine, midiToName } from "./engine.js?v=19";
-import { createMusicTools } from "./tools.js?v=19";
-import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=16";
+import { createMusicEngine, midiToName } from "./engine.js?v=20";
+import { createMusicTools } from "./tools.js?v=20";
+import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=20";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [
@@ -2340,7 +2340,12 @@ export async function createMusicEffect(gl, opts = {}) {
     $loopSecBtn.setAttribute("aria-pressed", String(snap.loopSection !== null && snap.loopSection !== undefined));
     $undoBtn.disabled = !snap.canUndo;
     $redoBtn.disabled = !snap.canRedo;
-    $bpmVal.textContent = `${snap.bpm} BPM`;
+    const liveBpm = Math.round(snap.currentBpm || snap.bpm);
+    const hasTempoMap = (snap.tempoMap?.length || 0) > 1;
+    $bpmVal.textContent = hasTempoMap ? `${liveBpm} BPM*` : `${liveBpm} BPM`;
+    $bpmVal.title = hasTempoMap
+      ? `Dynamic tempo map active (base ${snap.bpm} BPM, current ${snap.currentBpm} BPM)`
+      : `Song tempo (${snap.bpm} BPM)`;
     $trackCount.textContent = `${allMetas.length} TRK · ${bars}B`;
     $sampleBadge.textContent = `${snap.instrumentsTotal || 64} INST`;
     $sampleBadge.title = `${snap.instrumentsTotal || 64} MIT Instruments + ${snap.drumKitsTotal || 6} Drum Kits (${snap.samplesLoaded}/${snap.samplesTotal} decoded on demand)`;
@@ -2669,7 +2674,7 @@ export async function createMusicEffect(gl, opts = {}) {
   function updateExportModalSummary() {
     const pl = getLang() === "pl";
     const snap = engine.getSnapshot();
-    const totalSec = (((snap.bars * 4 * 60) / snap.bpm) * exportLoops + 1.6);
+    const totalSec = (snap.loopSeconds || ((snap.bars * 4 * 60) / snap.bpm)) * exportLoops + 1.6;
     const vidSpec = pickVideoMimeType();
     root.querySelector("#dawExpModalTitle").textContent = pl ? "⬇ Pobierz utwór (MP3 / MP4 / WAV)" : "⬇ Export Song (MP3 / MP4 / WAV)";
     root.querySelector("#dawExpSub").textContent = pl
@@ -3059,6 +3064,8 @@ export async function createMusicEffect(gl, opts = {}) {
         const pl = getLang() === "pl";
         const beat = Math.floor(step0 / 4) + 1;
         $lcd.innerHTML = `${pl ? "TAKT" : "BAR"} <b>${String(tel.bar).padStart(2, "0")}.${beat}</b> · <span class="daw-chord-lcd">${snap.currentChord}</span> · ${snap.loopSeconds}s`;
+        const liveBpm = Math.round(snap.currentBpm || snap.bpm);
+        $bpmVal.textContent = (snap.tempoMap?.length || 0) > 1 ? `${liveBpm} BPM*` : `${liveBpm} BPM`;
         renderSectionPills(snap);
         for (let i = 0; i < $barHdrs.length; i++) {
           $barHdrs[i].classList.toggle("is-now", i === bar0);

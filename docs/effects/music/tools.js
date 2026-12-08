@@ -52,12 +52,12 @@ const DRUMS_SCHEMA = {
 const AUTOMATION_ITEM_SCHEMA = {
   type: "object",
   properties: {
-    target: { type: "string", description: "Target param: 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.lofi', or '<track>.cutoffHz' / '<track>.volume' / '<track>.pan'." },
+    target: { type: "string", description: "Whitelisted param path: 'master.bpm' (65..200), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', or '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth>'. Unknown targets throw an error." },
     startBar: { type: "number", minimum: 0, maximum: 64 },
-    endBar: { type: "number", minimum: 0.25, maximum: 64 },
+    endBar: { type: "number", minimum: 0, maximum: 64 },
     from: { type: "number" },
     to: { type: "number" },
-    curve: { type: "string", enum: ["linear", "exp", "smooth"] },
+    curve: { type: "string", enum: ["linear", "exp", "smooth", "step"] },
   },
   required: ["target", "startBar", "endBar", "from", "to"],
   additionalProperties: false,
@@ -88,7 +88,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
   const tools = [
     {
       name: "music_get_mix",
-      description: "Read the complete live DAW state: active preset, play/pause, BPM, bars (8 or 16), sectionSplitBar, current bar & chord, full chord list, drum 16-step patterns, bassSteps, arpPattern, readable leadPhrase melody notes, clip arrangement, all 5 track strips, and 80s FX rack.",
+      description: "Read the complete live DAW state: active preset, play/pause, base bpm, live currentBpm, tempoMap segments, tempo-mapped loopSeconds, bars (4..64), sections (with optional per-section bpm), current bar & chord, full chord list, drum 16-step patterns, bassSteps, arpPattern, readable leadPhrase melody notes, automations, transitions, clip arrangement, all track strips, and FX rack.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       write: false,
       run: () => {
@@ -376,11 +376,12 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_section_pattern",
-      description: "Give any specific song section (e.g. 'A', 'B', 'C', 'Bridge', or 0-based index) its OWN independent 6-row drum beat (with velocity x/o/O), bassline (bassSteps), arpeggio (arpStyle/arpPattern), or chords — so verses, choruses, and bridges feel genuinely distinct!",
+      description: "Give any specific song section (e.g. 'A', 'B', 'C', 'D', or 0-based index) its OWN independent tempo (bpm 65..200, or null to inherit), 6-row drum beat (with velocity x/o/O/r/R), bassline (bassSteps), arpeggio (arpStyle/arpPattern), or chords — so verses, choruses, and bridges feel genuinely distinct!",
       inputSchema: {
         type: "object",
         properties: {
           section: { description: "Section name (e.g. 'A', 'B', 'Bridge') or 0-based section index." },
+          bpm: { type: "number", minimum: 65, maximum: 200, description: "Optional per-section tempo override (65..200 BPM). Use resetToGlobal: true to clear." },
           drums: DRUMS_SCHEMA,
           drumIntensity: { type: "string", enum: ["minimal", "standard", "driving"] },
           bassSteps: { type: "array", items: { type: "integer", minimum: -1, maximum: 24 }, minItems: 4, maxItems: 16 },
@@ -404,17 +405,17 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
     },
     {
       name: "music_set_automation",
-      description: "Create, replace, or clear smooth parameter automation sweeps over bar ranges! E.g. sweep 'master.cutoffHz' from 400 to 15000 over bars 6..8 before a chorus, fade out 'master.volume' from 1.0 to 0.0 over bars 28..32, or automate 'pads.cutoffHz', 'bass.cutoffHz', 'lead.pan', 'fx.reverbMix', 'fx.delayMix', 'fx.lofi'.",
+      description: "Create, replace, or clear parameter automation sweeps or step changes over bar ranges! Supports tempo automation via 'master.bpm' (65..200, holds 'to' BPM after endBar; supports 'linear'|'exp'|'smooth'|'step'), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', and '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth>'. Unknown targets return an error.",
       inputSchema: {
         type: "object",
         properties: {
           mode: { type: "string", enum: ["add", "replace", "clear"] },
-          target: { type: "string", description: "Param path: 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.lofi', or '<track>.cutoffHz' / '<track>.volume' / '<track>.pan'." },
+          target: { type: "string", description: "Whitelisted param path: 'master.bpm' (65..200), 'master.cutoffHz', 'master.volume', 'fx.reverbMix', 'fx.delayMix', 'fx.chorus', 'fx.gatedReverb', 'fx.lofi', or '<track>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth>'." },
           startBar: { type: "number", minimum: 0, maximum: 64 },
-          endBar: { type: "number", minimum: 0.25, maximum: 64 },
+          endBar: { type: "number", minimum: 0, maximum: 64 },
           from: { type: "number" },
           to: { type: "number" },
-          curve: { type: "string", enum: ["linear", "exp", "smooth"] },
+          curve: { type: "string", enum: ["linear", "exp", "smooth", "step"] },
           automations: { type: "array", items: AUTOMATION_ITEM_SCHEMA, maxItems: 32 },
         },
         required: ["mode"],
@@ -424,8 +425,9 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
       summary: (a) => `automate ${a.target || a.mode}`,
       run: (args) => {
         const res = engine.setAutomation(args);
+        const snap = engine.getSnapshot();
         emitActivity("music_set_automation", args, `auto ${args.target || args.mode} (${res.length})`);
-        return { count: res.length, automations: res };
+        return { count: res.length, automations: res, tempoMap: snap.tempoMap, loopSeconds: snap.loopSeconds };
       },
     },
     {

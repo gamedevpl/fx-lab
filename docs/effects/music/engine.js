@@ -40,6 +40,10 @@ function drumStepVel(ch) {
 
 const VALID_DRIVE_TYPES = ["auto", "clean", "crunch", "overdrive", "fuzz", "metal", "bitcrush"];
 const VALID_LFO_RATES = ["off", "1/2", "1/4", "1/8", "1/16"];
+const VALID_AUTOMATION_MASTER = new Set(["master.cutoffHz", "master.volume", "master.bpm"]);
+const VALID_AUTOMATION_FX = new Set(["fx.reverbMix", "fx.delayMix", "fx.chorus", "fx.gatedReverb", "fx.lofi"]);
+const VALID_AUTOMATION_TRACK_PROPS = new Set(["cutoffHz", "volume", "pan", "reverb", "delay", "drive", "tranceGate", "lfoDepth"]);
+const VALID_AUTOMATION_CURVES = new Set(["linear", "exp", "smooth", "step"]);
 const DEFAULT_GATE_PATTERN = "x.xx.x.xx.xx.x.x";
 const ANALOG_DRUM_KITS = new Set(["tr808", "tr909", "techno_rumble", "jungle_break"]);
 const PROCEDURAL_SYNTHS = new Set(["supersaw", "trance_pluck", "acid_303", "reese_bass", "sub_808"]);
@@ -871,6 +875,129 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (reverbConv) reverbConv.buffer = irBuffers.get(kind);
   }
 
+  let lastSyncedBpm = 0;
+
+  function validateAutomationTarget(target) {
+    const t = String(target || "").trim();
+    if (!t) throw new Error("Automation target is required.");
+    if (VALID_AUTOMATION_MASTER.has(t) || VALID_AUTOMATION_FX.has(t)) return t;
+    const parts = t.split(".");
+    if (parts.length === 2) {
+      const [trId, prop] = parts;
+      if (state.tracks?.[trId] && VALID_AUTOMATION_TRACK_PROPS.has(prop)) return t;
+    }
+    const validTracks = Object.keys(state.tracks || {}).join("|");
+    throw new Error(
+      `Invalid automation target "${t}". Valid targets: master.bpm, master.cutoffHz, master.volume, fx.reverbMix, fx.delayMix, fx.chorus, fx.gatedReverb, fx.lofi, or <${validTracks}>.<cutoffHz|volume|pan|reverb|delay|drive|tranceGate|lfoDepth>.`
+    );
+  }
+
+  function getBpmAt(barFloat = 0) {
+    const bars = Math.max(1, state.bars || 8);
+    const bf = clamp(Number(barFloat) || 0, 0, bars);
+    const barIdx = Math.min(bars - 1, Math.max(0, Math.floor(bf)));
+    const sec = getSectionForBar(barIdx);
+    const bpmAutos = (state.automations || [])
+      .filter((a) => a && a.target === "master.bpm")
+      .sort((a, b) => a.startBar - b.startBar);
+    let activeAuto = null;
+    for (const a of bpmAutos) {
+      if (a.startBar <= bf + 1e-6) activeAuto = a;
+    }
+    if (sec && typeof sec.bpm === "number" && Number.isFinite(sec.bpm)) {
+      if (!activeAuto || sec.startBar >= activeAuto.endBar - 1e-6) {
+        return clamp(sec.bpm, 65, 200);
+      }
+    }
+    if (activeAuto) {
+      const fromB = clamp(Number(activeAuto.from ?? state.bpm ?? 100), 65, 200);
+      const toB = clamp(Number(activeAuto.to ?? fromB), 65, 200);
+      const span = activeAuto.endBar - activeAuto.startBar;
+      if (activeAuto.curve === "step" || span <= 1e-6 || bf >= activeAuto.endBar - 1e-6) {
+        return toB;
+      }
+      let u = clamp((bf - activeAuto.startBar) / span, 0, 1);
+      if (activeAuto.curve === "smooth") u = 0.5 - 0.5 * Math.cos(u * Math.PI);
+      else if (activeAuto.curve === "exp") u = u * u;
+      return clamp(fromB + (toB - fromB) * u, 65, 200);
+    }
+    return clamp(state.bpm || 100, 65, 200);
+  }
+
+  function computeStepsSeconds(startStep, numSteps) {
+    const totalSteps = Math.max(16, (state.bars || 8) * 16);
+    const count = Math.max(0, Math.round(numSteps));
+    let sum = 0;
+    for (let i = 0; i < count; i++) {
+      const s = ((startStep + i) % totalSteps + totalSteps) % totalSteps;
+      sum += 60 / getBpmAt(s / 16) / 4;
+    }
+    return sum;
+  }
+
+  function computeLoopSeconds() {
+    return computeStepsSeconds(0, (state.bars || 8) * 16);
+  }
+
+  function buildTempoMap() {
+    const bars = Math.max(1, state.bars || 8);
+    const pts = new Set([0, bars]);
+    const secs = state.sections || buildDefaultSections(bars, state.sectionSplitBar);
+    for (const s of secs) {
+      if (typeof s.bpm === "number" && Number.isFinite(s.bpm)) {
+        pts.add(clamp(s.startBar, 0, bars));
+        pts.add(clamp(s.startBar + s.bars, 0, bars));
+      }
+    }
+    const bpmAutos = (state.automations || []).filter((a) => a && a.target === "master.bpm");
+    for (const a of bpmAutos) {
+      pts.add(clamp(a.startBar, 0, bars));
+      pts.add(clamp(a.endBar, 0, bars));
+    }
+    const sorted = [...pts].sort((a, b) => a - b);
+    const rawSegs = [];
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const sb = sorted[i];
+      const eb = sorted[i + 1];
+      if (eb - sb < 1e-6) continue;
+      const fromBpm = Number(getBpmAt(sb + 1e-5).toFixed(2));
+      const toBpm = Number(getBpmAt(eb - 1e-5).toFixed(2));
+      const matchingAuto = bpmAutos.find((a) => sb >= a.startBar - 1e-5 && eb <= a.endBar + 1e-5 && a.curve !== "step" && a.endBar > a.startBar);
+      const curve = Math.abs(toBpm - fromBpm) < 0.01 ? "const" : (matchingAuto?.curve || "linear");
+      const prev = rawSegs[rawSegs.length - 1];
+      if (prev && prev.curve === "const" && curve === "const" && Math.abs(prev.toBpm - fromBpm) < 0.01) {
+        prev.endBar = eb;
+      } else {
+        rawSegs.push({ startBar: sb, endBar: eb, fromBpm, toBpm, curve });
+      }
+    }
+    return rawSegs;
+  }
+
+  function syncTempoAudioParams(bpmVal, atTime = ctx?.currentTime || 0, tau = 0.04) {
+    if (!ctx) return;
+    const bpmNow = clamp(bpmVal || state.bpm || 100, 65, 200);
+    lastSyncedBpm = bpmNow;
+    const isRetro = mode === "retro";
+    const fx = state.fx;
+    if (delayL && delayR) {
+      const beatSec = 60 / bpmNow;
+      const divMult = fx.delayDiv === "1/8" ? 0.5 : fx.delayDiv === "1/4" ? 1.0 : fx.delayDiv === "1/2" ? 1.5 : 0.75;
+      const dTime = clamp(beatSec * divMult, 0.08, 1.85);
+      delayL.delayTime.setTargetAtTime(dTime, atTime, tau);
+      delayR.delayTime.setTargetAtTime(dTime * 0.985, atTime, tau);
+    }
+    const hzByRate = { "1/2": bpmNow / 120, "1/4": bpmNow / 60, "1/8": bpmNow / 30, "1/16": bpmNow / 15 };
+    for (const [id, st] of Object.entries(strips)) {
+      const tr = state.tracks[id];
+      if (!tr || !st?.lfoOsc) continue;
+      const lRate = VALID_LFO_RATES.includes(tr.lfoRate) ? tr.lfoRate : "off";
+      if (!isRetro && lRate !== "off") {
+        st.lfoOsc.frequency.setTargetAtTime(hzByRate[lRate] || 2.0, atTime, tau);
+      }
+    }
+  }
+
   function applyAllAudioParams(immediate = false) {
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -947,7 +1074,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       if (st.lfoOsc && st.lfoGain) {
         const lRate = VALID_LFO_RATES.includes(tr.lfoRate) ? tr.lfoRate : "off";
         const lDepth = isRetro || lRate === "off" ? 0 : clamp(tr.lfoDepth ?? 0, 0, 1);
-        const bpmNow = clamp(state.bpm || 100, 65, 200);
+        const bpmNow = getBpmAt(displayStep128 / 16);
         const hzByRate = { "1/2": bpmNow / 120, "1/4": bpmNow / 60, "1/8": bpmNow / 30, "1/16": bpmNow / 15 };
         st.lfoOsc.frequency.setTargetAtTime(hzByRate[lRate] || 2.0, now, tau);
         st.lfoGain.gain.setTargetAtTime(lDepth * 2600, now, tau);
@@ -989,11 +1116,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     delayFbL.gain.setTargetAtTime(fb, now, 0.04);
     delayFbR.gain.setTargetAtTime(fb * 0.94, now, 0.04);
 
-    const beatSec = 60 / clamp(state.bpm || 100, 65, 200);
-    const divMult = fx.delayDiv === "1/8" ? 0.5 : fx.delayDiv === "1/4" ? 1.0 : fx.delayDiv === "1/2" ? 1.5 : 0.75;
-    const dTime = clamp(beatSec * divMult, 0.10, 1.85);
-    delayL.delayTime.setTargetAtTime(dTime, now, 0.06);
-    delayR.delayTime.setTargetAtTime(dTime * 0.985, now, 0.06);
+    syncTempoAudioParams(getBpmAt(displayStep128 / 16), now, immediate ? 0.004 : 0.05);
   }
 
   function pickSample(instrumentId, targetMidi) {
@@ -1665,11 +1788,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     return true;
   }
 
-  function triggerKick(time, vel = 0.92) {
+  function triggerKick(time, vel = 0.92, bpmOverride = null) {
     const strip = strips.drums;
     if (!strip) return;
     const isRetro = mode === "retro";
     const kit = activeDrumKit();
+    const activeBpm = clamp(bpmOverride || getBpmAt(displayStep128 / 16), 65, 200);
+    const activeBeatSec = 60 / activeBpm;
 
     if (!isRetro && kit === "tr808") {
       // Legendary Roland TR-808 booming long sine sub-kick!
@@ -1721,7 +1846,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         const rShp = ctx.createWaveShaper();
         rShp.curve = getAmpCurves().crunch;
         const rg = ctx.createGain();
-        const beatSec = 60 / clamp(state.bpm || 136, 65, 200);
+        const beatSec = activeBeatSec;
         rg.gain.setValueAtTime(0.0001, time + 0.045);
         rg.gain.linearRampToValueAtTime(vel * 0.62, time + Math.min(0.18, beatSec * 0.42));
         rg.gain.exponentialRampToValueAtTime(0.0001, time + Math.min(0.46, beatSec * 0.96));
@@ -1790,8 +1915,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
           const depth = clamp((state.tracks[id]?.sidechain ?? 0) * globalSc, 0, 0.92);
           if (depth <= 0.02) continue;
           const sc = st.sidechain.gain;
+          const scHold = clamp(activeBeatSec * 0.09, 0.025, 0.085);
+          const scTau = clamp(activeBeatSec * 0.115, 0.032, 0.11);
           sc.setTargetAtTime(1.0 - depth, time, 0.008);
-          sc.setTargetAtTime(1.0, time + 0.048, 0.062);
+          sc.setTargetAtTime(1.0, time + scHold, scTau);
         }
       }
     }
@@ -1871,11 +1998,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   }
 
   // --- Studio Transitions Engine (riser, impact, downlifter, snare_roll, reverse_crash, tape_stop) ---
-  function triggerTransitionFx(tr, time, barDur, stepDur) {
+  function triggerTransitionFx(tr, time, barDur, stepDur, startStepGlobal = 0) {
     if (!ctx || !masterIn) return;
     const intensity = clamp(tr.intensity ?? 0.78, 0.2, 1.0);
     const durBars = clamp(tr.durationBars ?? (tr.type === "riser" ? 2 : 1), 0.5, 4);
-    const durSec = durBars * barDur;
+    const durSec = computeStepsSeconds(startStepGlobal, Math.round(durBars * 16)) || (durBars * barDur);
+    const oneBarSec = computeStepsSeconds(startStepGlobal, 16) || barDur;
 
     if (tr.type === "riser") {
       // Classic 80s sweeping white-noise bandpass riser + harmonic tension swell!
@@ -1931,23 +2059,25 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass";
       hp.frequency.setValueAtTime(3200, time);
-      hp.frequency.exponentialRampToValueAtTime(6800, time + barDur);
+      hp.frequency.exponentialRampToValueAtTime(6800, time + oneBarSec);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, time);
-      g.gain.exponentialRampToValueAtTime(intensity * 0.42, time + barDur * 0.97);
-      g.gain.linearRampToValueAtTime(0.0001, time + barDur + 0.015);
+      g.gain.exponentialRampToValueAtTime(intensity * 0.42, time + oneBarSec * 0.97);
+      g.gain.linearRampToValueAtTime(0.0001, time + oneBarSec + 0.015);
       noise.connect(hp); hp.connect(g); g.connect(masterIn);
-      noise.start(time); noise.stop(time + barDur + 0.04);
+      noise.start(time); noise.stop(time + oneBarSec + 0.04);
     } else if (tr.type === "snare_roll") {
-      // Accelerating 16th-note crescendo snare roll across the full lead-in bar!
+      // Accelerating 16th-note crescendo snare roll locked to the tempo map across the lead-in bar!
+      let accOffset = 0;
       for (let i = 0; i < 16; i++) {
         const u = i / 15;
         const vel = intensity * (0.22 + u * u * 0.78);
-        triggerSnare(time + i * stepDur, vel);
+        triggerSnare(time + accOffset, vel);
+        accOffset += computeStepsSeconds(startStepGlobal + i, 1) || stepDur;
       }
     } else if (tr.type === "tape_stop") {
-      // Dramatic 4-step master filter dive + mute right before the drop, snapping open on beat 1!
-      const dropDur = stepDur * 4;
+      // Dramatic 4-step master filter dive + mute locked to tempo map right before the drop!
+      const dropDur = computeStepsSeconds(startStepGlobal, 4) || (stepDur * 4);
       masterFilter.frequency.cancelScheduledValues(time);
       masterFilter.frequency.setValueAtTime(clamp(state.fx.masterCutoffHz || 14500, 500, 18000), time);
       masterFilter.frequency.exponentialRampToValueAtTime(160, time + dropDur * 0.92);
@@ -1962,11 +2092,12 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (!ctx || !Array.isArray(state.automations) || !state.automations.length) return;
     const touched = new Map();
     for (const a of state.automations) {
-      if (!a || !a.target) continue;
+      if (!a || !a.target || a.target === "master.bpm") continue;
       if (barFloat < a.startBar || barFloat > a.endBar) continue;
       const span = Math.max(0.0625, a.endBar - a.startBar);
       let u = clamp((barFloat - a.startBar) / span, 0, 1);
-      if (a.curve === "smooth") u = 0.5 - 0.5 * Math.cos(u * Math.PI);
+      if (a.curve === "step") u = 1;
+      else if (a.curve === "smooth") u = 0.5 - 0.5 * Math.cos(u * Math.PI);
       else if (a.curve === "exp") u = u * u;
       const val = a.from + (a.to - a.from) * u;
       touched.set(a.target, val);
@@ -1999,6 +2130,16 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       else if (prop === "pan") st.panner.pan.setTargetAtTime(clamp(val, -1, 1), time, tau);
       else if (prop === "reverb") st.revSend.gain.setTargetAtTime(clamp(val, 0, 1) * 0.55, time, tau);
       else if (prop === "delay") st.delSend.gain.setTargetAtTime(clamp(val, 0, 1) * 0.45, time, tau);
+      else if (prop === "drive") {
+        const d = clamp(val, 0, 1);
+        st.drivePre.gain.setTargetAtTime(1.5 + d * 10.5, time, tau);
+        st.driveWet.gain.setTargetAtTime(d * 0.65, time, tau);
+        st.driveDry.gain.setTargetAtTime(Math.max(0, 1.0 - d * 0.9), time, tau);
+      } else if (prop === "lfoDepth" && st.lfoGain) {
+        st.lfoGain.gain.setTargetAtTime(clamp(val, 0, 1) * 2600, time, tau);
+      } else if (prop === "tranceGate" && state.tracks[trId]) {
+        state.tracks[trId].tranceGate = clamp(val, 0, 1);
+      }
     }
   }
 
@@ -2207,11 +2348,17 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function scheduleStep(step128, time) {
     const bar = Math.floor(step128 / 16) % state.bars;
     const step = step128 % 16;
+    const barFloat = bar + step / 16;
     const chord = parsedChords[bar % parsedChords.length] || parsedChords[0];
-    const stepDur = 60 / clamp(state.bpm, 65, 200) / 4;
-    const barDur = stepDur * 16;
+    const stepBpm = getBpmAt(barFloat);
+    const stepDur = 60 / stepBpm / 4;
+    const barDur = computeStepsSeconds(bar * 16, 16) || (stepDur * 16);
     const isRetro = mode === "retro";
     const barPats = getPatternsForBar(bar);
+
+    if (Math.abs(stepBpm - lastSyncedBpm) > 0.05) {
+      syncTempoAudioParams(stepBpm, time, 0.04);
+    }
 
     let kickHit = false;
     let snareHit = false;
@@ -2221,22 +2368,22 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (metronome && step % 4 === 0) {
       triggerMetronomeClick(time, step === 0);
     }
-    applyAutomationsAt(bar + step / 16, time);
+    applyAutomationsAt(barFloat, time);
     if (Array.isArray(state.transitions) && state.transitions.length) {
       for (const tr of state.transitions) {
         const targetBar = clamp(Math.round(tr.bar ?? 0), 0, state.bars - 1);
         if (tr.type === "riser") {
           const leadBars = Math.min(Math.max(1, Math.round(tr.durationBars ?? 2)), Math.max(1, targetBar));
           const startBar = (targetBar - leadBars + state.bars) % state.bars;
-          if (bar === startBar && step === 0) triggerTransitionFx({ ...tr, durationBars: leadBars }, time, barDur, stepDur);
+          if (bar === startBar && step === 0) triggerTransitionFx({ ...tr, durationBars: leadBars }, time, barDur, stepDur, startBar * 16);
         } else if (tr.type === "reverse_crash" || tr.type === "snare_roll") {
           const startBar = (targetBar - 1 + state.bars) % state.bars;
-          if (bar === startBar && step === 0) triggerTransitionFx(tr, time, barDur, stepDur);
+          if (bar === startBar && step === 0) triggerTransitionFx(tr, time, barDur, stepDur, startBar * 16);
         } else if (tr.type === "tape_stop") {
           const startBar = (targetBar - 1 + state.bars) % state.bars;
-          if (bar === startBar && step === 12) triggerTransitionFx(tr, time, barDur, stepDur);
+          if (bar === startBar && step === 12) triggerTransitionFx(tr, time, barDur, stepDur, startBar * 16 + 12);
         } else if ((tr.type === "impact" || tr.type === "downlifter") && bar === targetBar && step === 0) {
-          triggerTransitionFx(tr, time, barDur, stepDur);
+          triggerTransitionFx(tr, time, barDur, stepDur, targetBar * 16);
         }
       }
     }
@@ -2266,8 +2413,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         const kCh = dPat.kick?.[step];
         const kv = drumStepVel(kCh);
         if (kv > 0) {
-          triggerKick(time, (step === 0 ? 0.96 : 0.88) * kv);
-          if (kCh === "r" || kCh === "R") triggerKick(time + stepDur * 0.5, 0.74);
+          triggerKick(time, (step === 0 ? 0.96 : 0.88) * kv, stepBpm);
+          if (kCh === "r" || kCh === "R") triggerKick(time + stepDur * 0.5, 0.74, stepBpm);
           kickHit = true;
           trackPeaks.drums = Math.max(trackPeaks.drums, 0.96 * kv);
         }
@@ -2361,7 +2508,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         while (bar + spanBars < state.bars && state.chords[bar + spanBars] === state.chords[bar] && isTrackAudible("pads", bar + spanBars)) {
           spanBars++;
         }
-        const totalDur = barDur * spanBars;
+        const totalDur = computeStepsSeconds(bar * 16, spanBars * 16) || (barDur * spanBars);
         const padNotes = chord.pad.slice(0, 4);
         const inst = state.tracks.pads.instrument || "synth_strings";
         const isStrumInst = /^(guitar_|harp|banjo|sitar|koto)/.test(inst);
@@ -2414,7 +2561,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (isTrackAudible("lead", bar) && Array.isArray(state.leadPhrase)) {
       for (const note of state.leadPhrase) {
         if (note.bar === bar && note.step === step) {
-          const dur = stepDur * (note.dur || 4) * 0.90;
+          const dur = computeStepsSeconds(bar * 16 + step, note.dur || 4) * 0.90;
           const vel = note.vel ?? 0.74;
           const midi = pitchForTrack("lead", note.midi);
           if (isRetro) {
@@ -2437,7 +2584,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       const inst = state.tracks[ct.id]?.instrument || ct.instrument || "piano";
       for (const note of ct.notes) {
         if (note.bar === bar && note.step === step) {
-          const dur = stepDur * (note.dur || 4) * 0.90;
+          const dur = computeStepsSeconds(bar * 16 + step, note.dur || 4) * 0.90;
           const vel = note.vel ?? 0.74;
           const midi = pitchForTrack(ct.id, note.midi);
           if (isRetro) {
@@ -2454,7 +2601,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     setTimeout(() => {
       if (!playing) return;
       displayStep128 = step128;
-      onStep?.({ step128, bar, step, chord: chord.symbol, bpm: state.bpm });
+      onStep?.({ step128, bar, step, chord: chord.symbol, bpm: stepBpm });
       if (kickHit || snareHit || leadHit) {
         onHit?.({ kick: kickHit, snare: snareHit, lead: leadHit, bar, step, chord: chord.symbol });
       }
@@ -2464,7 +2611,6 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   function schedulerTick() {
     if (!playing || !ctx) return;
     const lookaheadSec = 0.12;
-    const stepDur = 60 / clamp(state.bpm, 65, 200) / 4;
     const totalSteps = (state.bars || 8) * 16;
 
     // Optional Loop Section bounds!
@@ -2480,6 +2626,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     }
 
     while (nextNoteTime < ctx.currentTime + lookaheadSec) {
+      const stepIdx = currentStep128 % totalSteps;
+      const stepBpm = getBpmAt(stepIdx / 16);
+      const stepDur = 60 / stepBpm / 4;
       const isOdd = (currentStep128 % 2) === 1;
       const swingOffset = isOdd ? stepDur * clamp(state.swing || 0, 0, 0.3) * 0.65 : 0;
       scheduleStep(currentStep128, nextNoteTime + swingOffset);
@@ -2499,6 +2648,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (playing) return getSnapshot();
     playing = true;
     nextNoteTime = ctx.currentTime + 0.05;
+    syncTempoAudioParams(getBpmAt(currentStep128 / 16), ctx.currentTime, 0.02);
     schedulerTick();
     schedulerTimer = setInterval(schedulerTick, 25);
     notify();
@@ -2514,6 +2664,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     if (resetPosition) {
       currentStep128 = 0;
       displayStep128 = 0;
+      if (ctx) syncTempoAudioParams(getBpmAt(0), ctx.currentTime, 0.02);
     }
     notify();
     return getSnapshot();
@@ -2523,7 +2674,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     const b = clamp(Math.round(barIdx), 0, state.bars - 1);
     currentStep128 = b * 16;
     displayStep128 = currentStep128;
-    if (ctx && playing) nextNoteTime = ctx.currentTime + 0.03;
+    if (ctx) {
+      syncTempoAudioParams(getBpmAt(b), ctx.currentTime, 0.02);
+      if (playing) nextNoteTime = ctx.currentTime + 0.03;
+    }
     notify();
     return b;
   }
@@ -3012,7 +3166,16 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       }
     }
     if (Array.isArray(spec.automations)) {
-      state.automations = spec.automations.map((a) => ({ ...a }));
+      state.automations = spec.automations.map((a) => {
+        const target = validateAutomationTarget(a.target);
+        const curve = VALID_AUTOMATION_CURVES.has(a.curve) ? a.curve : "smooth";
+        const sb = clamp(Number(a.startBar ?? 0), 0, state.bars);
+        const rawEnd = a.endBar ?? (curve === "step" ? sb : Math.min(state.bars, sb + 4));
+        const eb = curve === "step" ? clamp(Number(rawEnd), sb, state.bars) : clamp(Number(rawEnd), Math.min(state.bars, sb + 0.0625), state.bars);
+        const fromVal = target === "master.bpm" ? clamp(Number(a.from ?? state.bpm), 65, 200) : Number(a.from ?? 600);
+        const toVal = target === "master.bpm" ? clamp(Number(a.to ?? fromVal), 65, 200) : Number(a.to ?? 14500);
+        return { target, startBar: sb, endBar: eb, from: fromVal, to: toVal, curve };
+      });
     }
     if (Array.isArray(spec.transitions)) {
       state.transitions = spec.transitions.map((t) => ({ ...t }));
@@ -3453,6 +3616,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       delete sec.arpPattern;
       delete sec.arpDiv;
       delete sec.arpStyle;
+      delete sec.bpm;
+      if (ctx) syncTempoAudioParams(getBpmAt(displayStep128 / 16), ctx.currentTime, 0.03);
       notify();
       return { section: sec.name, reset: true };
     }
@@ -3464,7 +3629,15 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         sec.arpPattern = [...(src.arpPattern || state.arpPattern)];
         sec.arpDiv = src.arpDiv || state.arpDiv || 2;
         sec.arpStyle = src.arpStyle || state.arpStyle;
+        if (typeof src.bpm === "number") sec.bpm = src.bpm;
       }
+    }
+    if (patch.bpm === null) {
+      delete sec.bpm;
+      if (ctx) syncTempoAudioParams(getBpmAt(displayStep128 / 16), ctx.currentTime, 0.03);
+    } else if (typeof patch.bpm === "number" && Number.isFinite(patch.bpm)) {
+      sec.bpm = Number(clamp(patch.bpm, 65, 200).toFixed(2));
+      if (ctx) syncTempoAudioParams(getBpmAt(displayStep128 / 16), ctx.currentTime, 0.03);
     }
     if (patch.drums && typeof patch.drums === "object") {
       const base = normalizeDrums(sec.drums || state.drums);
@@ -3655,31 +3828,51 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
 
   // --- Automation, Transitions, Copy/Duplicate, Live Recording, Loop, Undo/Redo, Save/Load ---
   function setAutomation({ mode: editMode = "add", target, startBar = 0, endBar, from, to, curve = "smooth", automations } = {}) {
-    pushUndo();
     if (!Array.isArray(state.automations)) state.automations = [];
     if (editMode === "clear") {
-      state.automations = target ? state.automations.filter((a) => a.target !== target) : [];
+      const cleanTarget = target ? validateAutomationTarget(target) : null;
+      pushUndo();
+      state.automations = cleanTarget ? state.automations.filter((a) => a.target !== cleanTarget) : [];
       applyAllAudioParams(false);
       notify();
       return [...state.automations];
     }
-    const norm = (raw) => ({
-      target: String(raw.target || "master.cutoffHz"),
-      startBar: clamp(Number(raw.startBar ?? 0), 0, state.bars),
-      endBar: clamp(Number(raw.endBar ?? Math.min(state.bars, (raw.startBar ?? 0) + 4)), 0.25, state.bars),
-      from: Number(raw.from ?? 600),
-      to: Number(raw.to ?? 14500),
-      curve: ["linear", "exp", "smooth"].includes(raw.curve) ? raw.curve : "smooth",
-    });
+    const norm = (raw) => {
+      const cleanTarget = validateAutomationTarget(raw.target);
+      const cleanCurve = VALID_AUTOMATION_CURVES.has(raw.curve) ? raw.curve : "smooth";
+      const sb = clamp(Number(raw.startBar ?? 0), 0, state.bars);
+      const defaultEnd = cleanCurve === "step" ? sb : Math.min(state.bars, sb + 4);
+      const rawEb = raw.endBar !== undefined ? Number(raw.endBar) : defaultEnd;
+      const eb = cleanCurve === "step"
+        ? clamp(rawEb, sb, state.bars)
+        : clamp(rawEb, Math.min(state.bars, sb + 0.0625), state.bars);
+      const isBpm = cleanTarget === "master.bpm";
+      const fromVal = isBpm ? clamp(Number(raw.from ?? state.bpm ?? 100), 65, 200) : Number(raw.from ?? 600);
+      const toVal = isBpm ? clamp(Number(raw.to ?? fromVal), 65, 200) : Number(raw.to ?? 14500);
+      return {
+        target: cleanTarget,
+        startBar: sb,
+        endBar: eb,
+        from: fromVal,
+        to: toVal,
+        curve: cleanCurve,
+      };
+    };
     if (editMode === "replace" && Array.isArray(automations)) {
-      state.automations = automations.map(norm);
+      const normalized = automations.map(norm);
+      pushUndo();
+      state.automations = normalized;
     } else if (target) {
-      const entry = norm({ target, startBar, endBar: endBar ?? Math.min(state.bars, startBar + 4), from, to, curve });
+      const entry = norm({ target, startBar, endBar, from, to, curve });
+      pushUndo();
       if (editMode === "replace") {
         state.automations = state.automations.filter((a) => a.target !== entry.target);
       }
       state.automations.push(entry);
+    } else {
+      throw new Error("Automation target is required.");
     }
+    if (ctx) syncTempoAudioParams(getBpmAt(displayStep128 / 16), ctx.currentTime, 0.03);
     notify();
     return [...state.automations];
   }
@@ -3751,6 +3944,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       ...(src.drums ? { drums: normalizeDrums(src.drums) } : {}),
       ...(src.bassSteps ? { bassSteps: [...src.bassSteps] } : {}),
       ...(src.arpPattern ? { arpPattern: [...src.arpPattern], arpDiv: src.arpDiv || state.arpDiv || 2, arpStyle: src.arpStyle || state.arpStyle } : {}),
+      ...(typeof src.bpm === "number" ? { bpm: src.bpm } : {}),
     };
     state.bars = prevBars + len;
     state.chords = [...state.chords, ...state.chords.slice(src.startBar, src.startBar + len)];
@@ -3916,7 +4110,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   }
 
   function getSnapshot() {
-    const loopSeconds = Number(((state.bars * 4 * 60) / state.bpm).toFixed(2));
+    const loopSeconds = Number(computeLoopSeconds().toFixed(2));
+    const currentBpm = Number(getBpmAt(displayStep128 / 16).toFixed(2));
+    const tempoMap = buildTempoMap();
     return {
       presetId: state.id,
       songTitle: state.songTitle || "Untitled Song",
@@ -3931,6 +4127,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
       canRedo: redoStack.length > 0,
       mode,
       bpm: state.bpm,
+      currentBpm,
+      tempoMap,
       swing: state.swing,
       bars: state.bars,
       maxBars: MAX_BARS,
@@ -3939,6 +4137,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
         name: s.name,
         startBar: s.startBar,
         bars: s.bars,
+        ...(typeof s.bpm === "number" ? { bpm: s.bpm } : {}),
         hasCustomDrums: !!s.drums,
         hasCustomBass: !!s.bassSteps,
         hasCustomArp: !!s.arpPattern,
@@ -4072,6 +4271,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     newSong,
     setBarChord,
     auditionChord,
+    getBpmAt,
+    buildTempoMap,
     getSnapshot,
     getTelemetry,
     get isPlaying() { return playing; },
