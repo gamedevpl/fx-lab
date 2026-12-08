@@ -459,35 +459,8 @@ def build_sorcerer_body():
 
     mb.add_loft(robe_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=robe_cw)
 
-    # 2. FLOWING BILLOWING OUTER CAPE / SHROUD (22 x 16 high-density cloth grid anchored at shoulders -> cloth=1.0 at trailing tattered hem!)
-    cape_rows = 16
-    cape_cols = 22
-    cape_rings = []
-    cape_cw = []
-    for r in range(cape_rows + 1):
-        v = r / cape_rows  # 0 = pinned at shoulders (y=1.50), 1 = flowing tattered hem (y=-0.02)
-        y = 1.50 - v * 1.52
-        # Widens dramatically from shoulders to sweeping storm-blown train!
-        half_ang = math.radians(68 + v * 42)
-        rad_x = 0.46 + v * 0.62
-        rad_z = 0.28 + v * 0.48
-        # Sweeps gracefully backward (-Z)
-        z_sweep = -0.10 - (v ** 1.35) * 0.42
-        cw = (v ** 1.45) * 1.0  # Full 1.0 cloth simulation weight at bottom hem!
-        cape_cw.append(cw)
-        ring = []
-        for c in range(cape_cols):
-            u = (c / (cape_cols - 1)) * 2.0 - 1.0  # -1..+1
-            ang = math.pi + u * half_ang  # centered behind back (-Z)
-            fold = 1.0 + 0.14 * v * (math.sin(u * 14.0 + v * 2.0) * 0.65 + math.cos(u * 23.0) * 0.35)
-            x = math.sin(ang) * rad_x * fold
-            z = z_sweep + math.cos(ang) * rad_z * fold
-            # Tattered jagged bottom edge!
-            y_edge = y + (0.075 * math.sin(u * 19.0) * math.cos(u * 7.0) if r == cape_rows else 0.0)
-            ring.append((x, y_edge, z))
-        cape_rings.append(ring)
-
-    mb.add_loft(cape_rings, close_u=False, cap_start=False, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=cape_cw)
+    # 2. (Outer billowing cape & front apron are now simulated in REAL TIME with Verlet cloth physics in WebGL2!)
+    # Keep a subtle sculpted inner shoulder drape under the mantle so the Verlet cloak pins seamlessly with zero gap.
 
     # 3. ORGANIC DRAPED SHOULDER MANTLE / COWL SHAWL (slopes smoothly down from neck over shoulders — zero flat collar shelf!)
     mantle_rows = 10
@@ -563,54 +536,118 @@ def build_sorcerer_body():
         neck_rings.append(ring)
     mb.add_loft(neck_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(skin_old[0] * 0.22, skin_old[1] * 0.22, skin_old[2] * 0.22), mat_id=3, smooth=True)
 
-    head_c = Vector((0.0, 1.72, 0.01))
+    head_c = Vector((0.0, 1.725, 0.018))
     def sculpt_ancient_face(co):
         p = co - head_c
-        if p.z > 0.0:
-            # Deep sunken dark eye sockets (left & right at x=+-0.042, y=+0.016)
-            for ex in (-0.042, 0.042):
-                d_eye = math.hypot((p.x - ex) / 0.030, (p.y - 0.016) / 0.022)
-                if d_eye < 1.25:
-                    p.z -= 0.035 * math.exp(-d_eye * d_eye * 2.2)
-            # Prominent menacing brow ridge above eyes (y=+0.048)
-            d_brow = abs(p.y - 0.048) / 0.022
-            if d_brow < 1.5 and abs(p.x) < 0.09:
-                p.z += 0.024 * math.exp(-d_brow * d_brow * 1.8) * (1.0 - abs(p.x) / 0.105)
-            # Gaunt hollow cheeks + sharp high cheekbones
+        # 1. Anatomical human skull & tapered angular jaw (eliminates potato/egg silhouette!)
+        if p.y < 0.0:
+            jaw_t = min(1.0, -p.y / 0.145)
+            # Taper sides smoothly into a narrow weathered jaw & sharp chin
+            p.x *= (1.0 - jaw_t * 0.36)
+            if p.z < 0.0:
+                p.z *= (1.0 - jaw_t * 0.45)
+        if p.y > 0.01 and abs(p.x) > 0.06:
+            # Flatten temples slightly like a real human cranium
+            p.x *= 0.94
+
+        if p.z > -0.01:
+            # 2. Heavy angry furrowed brow ridge (overhangs deeply above eye sockets!)
+            brow_y = 0.048 - 0.012 * math.exp(-(p.x / 0.025) ** 2)  # furious downward V-scowl at glabella!
+            d_brow = abs(p.y - brow_y) / 0.020
+            if d_brow < 1.8 and abs(p.x) < 0.095:
+                p.z += 0.032 * math.exp(-d_brow * d_brow * 1.8) * (1.0 - abs(p.x) / 0.115)
+
+            # 3. Deeply carved orbital eye sockets (left & right at x=+-0.038, y=+0.018)
+            for ex in (-0.038, 0.038):
+                d_eye = math.hypot((p.x - ex) / 0.027, (p.y - 0.018) / 0.020)
+                if d_eye < 1.4:
+                    p.z -= 0.044 * math.exp(-d_eye * d_eye * 2.4)
+                # Subtle lower eyelid bag
+                d_bag = math.hypot((p.x - ex) / 0.026, (p.y - 0.000) / 0.008)
+                p.z += 0.008 * math.exp(-d_bag * d_bag * 2.2)
+
+            # 4. Prominent sculpted aquiline nose (bony bridge, sharp tip, flared wings & nostril recess!)
+            if abs(p.x) < 0.042 and -0.046 < p.y < 0.050:
+                ny_t = (p.y + 0.026) / 0.068  # 0 at tip (-0.026), 1 at bridge (+0.042)
+                if -0.15 <= ny_t <= 1.1:
+                    bridge_w = 0.013 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.006
+                    nose_prof = math.exp(-(p.x / bridge_w) ** 2 * 1.8)
+                    # Prominent bridge curving down to hooked tip
+                    arch = math.sin(max(0.0, min(1.0, ny_t)) * math.pi * 0.85) * 0.022 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.042
+                    tip_cut = 1.0 if p.y > -0.026 else math.exp(-((p.y + 0.026) / 0.009) ** 2)
+                    p.z += nose_prof * arch * tip_cut
+                # Flared nasal wings & dark nostril indent underneath
+                for sx in (-1.0, 1.0):
+                    d_wing = math.hypot((p.x - sx * 0.017) / 0.010, (p.y + 0.024) / 0.009)
+                    p.z += 0.017 * math.exp(-d_wing * d_wing * 2.2)
+                    d_nostril = math.hypot((p.x - sx * 0.011) / 0.006, (p.y + 0.032) / 0.005)
+                    p.z -= 0.016 * math.exp(-d_nostril * d_nostril * 2.5)
+
+            # 5. Sharp gaunt cheekbones, hollow sunken cheeks & deep bitter nasolabial creases!
             for sx in (-1.0, 1.0):
-                d_cheek = math.hypot((p.x - sx * 0.065) / 0.030, (p.y + 0.010) / 0.020)
-                p.z += 0.016 * math.exp(-d_cheek * d_cheek * 2.0)
-                d_hollow = math.hypot((p.x - sx * 0.055) / 0.028, (p.y + 0.048) / 0.028)
-                p.z -= 0.024 * math.exp(-d_hollow * d_hollow * 2.0)
-            # Sharp aquiline nose bridge
-            d_nose = math.hypot(p.x / 0.016, (p.y + 0.004) / 0.036)
-            if d_nose < 1.4:
-                p.z += 0.036 * math.exp(-d_nose * d_nose * 2.2)
-            # Weathered gaunt chin & jaw
-            d_chin = math.hypot(p.x / 0.030, (p.y + 0.112) / 0.024)
-            p.z += 0.020 * math.exp(-d_chin * d_chin * 2.2)
-            wr = noise.noise(p * 34.0) * 0.0045
+                d_cheek = math.hypot((p.x - sx * 0.062) / 0.026, (p.y + 0.008) / 0.019)
+                p.z += 0.024 * math.exp(-d_cheek * d_cheek * 2.0)
+                d_hollow = math.hypot((p.x - sx * 0.052) / 0.025, (p.y + 0.050) / 0.028)
+                p.z -= 0.028 * math.exp(-d_hollow * d_hollow * 1.9)
+                # Deep diagonal bitter scowl crease from nostril to jaw corner
+                if -0.088 < p.y < -0.018:
+                    fold_x = sx * (0.022 + (-0.018 - p.y) * 0.34)
+                    d_fold = abs(p.x - fold_x) / 0.009
+                    p.z -= 0.012 * math.exp(-d_fold * d_fold * 2.2)
+
+            # 6. SCULPTED OPEN SHOUTING MOUTH (parted gaunt lips + deep pitch-black mouth cavity!)
+            # Upper lip ridge (y = -0.051)
+            d_ulip = math.hypot(p.x / 0.034, (p.y + 0.050) / 0.009)
+            p.z += 0.022 * math.exp(-d_ulip * d_ulip * 2.0)
+            # Lower lip ridge (y = -0.089)
+            d_llip = math.hypot(p.x / 0.030, (p.y + 0.089) / 0.010)
+            p.z += 0.021 * math.exp(-d_llip * d_llip * 2.0)
+            # Deep open shouting mouth cavity between lips (y = -0.069)
+            d_mouth = math.hypot(p.x / 0.028, (p.y + 0.069) / 0.016)
+            if d_mouth < 1.35:
+                p.z -= 0.048 * math.exp(-d_mouth * d_mouth * 2.6)
+
+            # 7. Prominent bony ancient chin & sharp jawline (y = -0.122)
+            d_chin = math.hypot(p.x / 0.028, (p.y + 0.120) / 0.022)
+            p.z += 0.026 * math.exp(-d_chin * d_chin * 2.0)
+
+            # Subtle aged skin wrinkles
+            wr = noise.noise(p * 38.0) * 0.0038
             p.z += wr
         return head_c + p
 
     def face_shade(co):
         p = co - head_c
-        # Upper face & forehead pitch-black under overhanging hood; pale weathered lower cheeks/jaw/nose catch cold blue rim light (matching reference stills!)
-        shade = 0.56
-        if p.y > -0.025:
-            shade *= max(0.03, 1.0 - (p.y + 0.025) * 11.5)
-        for ex in (-0.042, 0.042):
-            if math.hypot(p.x - ex, p.y - 0.016) < 0.038:
-                shade *= 0.06
+        # Natural ancient skin shading: deep pitch-black mouth cavity, dark sunken orbits, shadowed brow, pale sculpted nose/cheeks/lips/chin!
+        shade = 0.72
+        # Overhanging cowl brow shadow tapers naturally across upper forehead (real PCF shadow map adds crisp dynamic hood shadow on top!)
+        if p.y > 0.032:
+            shade *= max(0.08, 1.0 - (p.y - 0.032) * 9.0)
+        # Deep dark orbital sockets
+        for ex in (-0.038, 0.038):
+            d_e = math.hypot((p.x - ex) / 0.030, (p.y - 0.018) / 0.022)
+            if d_e < 1.2:
+                shade *= max(0.06, d_e * 0.72)
+        # Dark nostrils
+        for sx in (-1.0, 1.0):
+            if math.hypot(p.x - sx * 0.011, p.y + 0.032) < 0.010:
+                shade *= 0.12
+        # Pitch-black open shouting mouth cavity!
+        d_m = math.hypot(p.x / 0.027, (p.y + 0.069) / 0.015)
+        if d_m < 1.05 and p.z > 0.02:
+            return rgb(0.008, 0.010, 0.014)
+        # Slight weathered pallor on cheekbones, nose bridge & chin
         return rgb(skin_old[0] * shade, skin_old[1] * shade, skin_old[2] * shade)
 
     mb.add_sphere(
-        r=0.142, segs=28, rings=20, scale=(0.86, 1.12, 0.98), pos=head_c,
+        r=0.140, segs=44, rings=32, scale=(0.86, 1.14, 0.98), pos=head_c,
         color=skin_old, mat_id=3, smooth=True, deform_fn=sculpt_ancient_face, shade_fn=face_shade
     )
-    # Subtle pale ghostly sunken eyes deep inside the dark sockets (no cartoonish orange headlights!)
+    # Recessed weathered eyes deep inside the sculpted orbital sockets
     for s in (-1, 1):
-        mb.add_sphere(r=0.0055, segs=8, rings=6, pos=(s * 0.040, 1.732, 0.112), color=rgb(0.32, 0.42, 0.48), mat_id=3, smooth=True)
+        mb.add_sphere(r=0.006, segs=8, rings=6, pos=(s * 0.038, 1.742, 0.106), color=rgb(0.36, 0.44, 0.50), mat_id=3, smooth=True)
+    # Subtle shadowed upper teeth bar recessed inside the open shouting mouth!
+    mb.add_box(size=(0.036, 0.008, 0.010), pos=(0.0, 1.668, 0.118), color=rgb(0.20, 0.24, 0.26), mat_id=3, bevel=0.002, smooth=True)
 
     # 6. AUTHENTIC HEAVY DRAPED HOOD (rests DIRECTLY on the crown of the skull y=1.91, dips low over the brow y=1.80, hugs the temples, and cascades seamlessly onto the shoulders y=1.45!)
     # Crown of skull is at y=1.88, cheeks x=+-0.122, front nose z=+0.155.
@@ -711,39 +748,33 @@ def build_sorcerer_arm(side=1):
     crimson  = rgb(0.20, 0.022, 0.030)
     skin     = rgb(0.22, 0.30, 0.38)
 
-    # Dense 12-station x 20-radial-segment flowing wizard sleeve!
-    # Lower half of sleeve hangs deep like heavy draped velvet with cloth_weight = 0.0 -> 0.92!
-    n_seg = 20
-    n_st = 12
+    # Fitted upper wizard sleeve tube (the long dramatic hanging bell-sleeve cloth drape is simulated in REAL TIME with Verlet physics!)
+    n_seg = 18
+    n_st = 10
     sleeve_rings = []
     for s in range(n_st + 1):
         t = s / n_st
-        # Natural bent elbow curve: shoulder (0,0,0) -> elbow out/down -> forearm forward/up
         sx = side * (0.0 + t * 0.48 + math.sin(t * math.pi) * 0.08)
         sy = -0.18 * math.sin(t * math.pi * 0.85) + 0.06 * (t ** 2)
         sz = 0.02 + (t ** 1.2) * 0.50
-        rt = 0.115 - t * 0.025
-        # Dramatic long hanging wizard bell sleeve drape!
-        rb = 0.13 + (t ** 1.1) * 0.38
-        rz = 0.115 + math.sin(t * math.pi * 0.7) * 0.05
+        rt = 0.112 - t * 0.028
+        rb = 0.120 - t * 0.012
+        rz = 0.110 - t * 0.018
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            fold = 1.0 + 0.11 * t * math.sin(a * 5.0 + t * 3.0)
+            fold = 1.0 + 0.06 * t * math.sin(a * 5.0 + t * 3.0)
             dy = sa * (rt if sa >= 0 else rb * fold)
             dz = ca * rz * fold
             ring.append((sx, sy + dy, sz + dz))
         sleeve_rings.append(ring)
 
     def sleeve_cloth_w(co):
-        # Upper sleeve pinned to arm; hanging lower drapery (y < -0.10) billows freely in storm wind!
-        hang = max(0.0, (-co.y - 0.08) / 0.42)
-        reach = max(0.0, min(1.0, abs(co.x) / 0.48))
-        return min(0.95, (hang ** 1.35) * (0.35 + 0.65 * reach))
+        return 0.0
 
     def sleeve_shade(co):
-        ao = 0.55 + 0.45 * max(0.0, min(1.0, (co.y + 0.45) / 0.55))
+        ao = 0.55 + 0.45 * max(0.0, min(1.0, (co.y + 0.25) / 0.40))
         return rgb(robe_blk[0] * ao, robe_blk[1] * ao, robe_blk[2] * ao)
 
     mb.add_loft(sleeve_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=sleeve_shade, cloth_fn=sleeve_cloth_w)

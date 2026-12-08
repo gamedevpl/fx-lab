@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=2";
-import { createCitadelRenderer } from "./renderer.js?v=3";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=4";
+import { createCitadelRenderer } from "./renderer.js?v=4";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #card,
@@ -771,6 +771,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       elapsed += Math.min(dt, 0.05);
       const tel = audioEngine.getTelemetry();
       renderer.render(elapsed, Math.min(dt, 0.05), tel, audioEngine.getParams());
+      audioEngine.setListenerPose(renderer.getCameraPose());
       updateHudFromTelemetry(tel);
     },
 

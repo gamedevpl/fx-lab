@@ -280,7 +280,13 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   let ctx = null;
   let masterIn = null;
   let sorcererBus = null;
+  let sorcDryBus = null;
+  let sorcAirLp = null;
+  let sorcPanner = null;
+  let sorcDistRevGain = null;
   let crowdBus = null;
+  let crowdSectors = []; // 6 real 3D HRTF PannerNodes placed around the cathedral stadium tiers!
+  let thunderPanner = null;
   let reverbSend = null;
   let reverbNode = null;
   let reverbGain = null;
@@ -292,6 +298,13 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   let ambientNodes = null;
   let noiseBuf = null;
   let softClipCurve = null;
+
+  const SORCERER_WORLD_POS = [0.0, 2.85, -0.35];
+  const listenerPose = {
+    pos: [0.0, 2.85, 4.2],
+    fwd: [0.0, 0.0, -1.0],
+    up:  [0.0, 1.0, 0.0],
+  };
 
   const stemCache = new Map(); // `${phraseId}_${slot}` -> AudioBuffer
   const pendingLoads = new Map();
@@ -366,8 +379,88 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     sorcererBus = ctx.createGain();
     sorcererBus.gain.value = 1.0;
 
+    // 3D HRTF Spatial Chain for the Sorcerer at the obsidian throne (0, 2.85, -0.35):
+    // Moving the camera closer/farther or orbiting around him changes volume, stereo/HRTF angle, air-absorption LPF & reverb distance!
+    sorcDryBus = ctx.createGain();
+    sorcDryBus.gain.value = 1.0;
+    sorcAirLp = ctx.createBiquadFilter();
+    sorcAirLp.type = "lowpass";
+    sorcAirLp.frequency.value = 5400;
+    sorcPanner = ctx.createPanner();
+    sorcPanner.panningModel = "HRTF";
+    sorcPanner.distanceModel = "inverse";
+    sorcPanner.refDistance = 4.2;
+    sorcPanner.maxDistance = 140;
+    sorcPanner.rolloffFactor = 1.38;
+    sorcPanner.coneInnerAngle = 150;
+    sorcPanner.coneOuterAngle = 300;
+    sorcPanner.coneOuterGain = 0.62;
+    if (sorcPanner.positionX) {
+      sorcPanner.positionX.value = SORCERER_WORLD_POS[0];
+      sorcPanner.positionY.value = SORCERER_WORLD_POS[1];
+      sorcPanner.positionZ.value = SORCERER_WORLD_POS[2];
+      sorcPanner.orientationX.value = 0;
+      sorcPanner.orientationY.value = 0;
+      sorcPanner.orientationZ.value = 1; // Facing +Z toward the stadium!
+    } else {
+      sorcPanner.setPosition(...SORCERER_WORLD_POS);
+      sorcPanner.setOrientation(0, 0, 1);
+    }
+    sorcDistRevGain = ctx.createGain();
+    sorcDistRevGain.gain.value = 0.45;
+
     crowdBus = ctx.createGain();
     crowdBus.gain.value = 1.0;
+
+    // 6 Real 3D HRTF Spatial Sectors anchored to the physical cathedral stadium amphitheater tiers!
+    // Orbiting toward the stadium brings the crowd right in front of you & louder; facing the throne puts it behind & around you!
+    const sectorCoords = [
+      // Near pit arc (r=30m, y=1.5m)
+      [-21.0,  1.5, 22.0],
+      [  0.0,  1.5, 30.5],
+      [ 21.0,  1.5, 22.0],
+      // Upper cathedral balconies (r=54m, y=14.5m)
+      [-38.0, 14.5, 36.0],
+      [  0.0, 14.5, 54.0],
+      [ 38.0, 14.5, 36.0],
+    ];
+    crowdSectors = sectorCoords.map(([sx, sy, sz]) => {
+      const p = ctx.createPanner();
+      p.panningModel = "HRTF";
+      p.distanceModel = "inverse";
+      p.refDistance = 24.0;
+      p.maxDistance = 180.0;
+      p.rolloffFactor = 1.10;
+      if (p.positionX) {
+        p.positionX.value = sx;
+        p.positionY.value = sy;
+        p.positionZ.value = sz;
+      } else {
+        p.setPosition(sx, sy, sz);
+      }
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 4800;
+      p.connect(lp);
+      lp.connect(crowdBus);
+      return { panner: p, lp, pos: [sx, sy, sz] };
+    });
+
+    // 3D Spatial Panner for overhead cathedral lightning strikes
+    thunderPanner = ctx.createPanner();
+    thunderPanner.panningModel = "HRTF";
+    thunderPanner.distanceModel = "inverse";
+    thunderPanner.refDistance = 26.0;
+    thunderPanner.maxDistance = 180.0;
+    thunderPanner.rolloffFactor = 0.85;
+    if (thunderPanner.positionX) {
+      thunderPanner.positionX.value = 0;
+      thunderPanner.positionY.value = 34;
+      thunderPanner.positionZ.value = -3.6;
+    } else {
+      thunderPanner.setPosition(0, 34, -3.6);
+    }
+    thunderPanner.connect(crowdBus);
 
     sorcererAnalyser = ctx.createAnalyser();
     sorcererAnalyser.fftSize = 512;
@@ -420,6 +513,12 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     masterLimiter.attack.value = 0.002;
     masterLimiter.release.value = 0.08;
 
+    sorcDryBus.connect(sorcAirLp);
+    sorcAirLp.connect(sorcPanner);
+    sorcPanner.connect(sorcererBus);
+    sorcDryBus.connect(sorcDistRevGain);
+    sorcDistRevGain.connect(reverbSend);
+
     sorcererBus.connect(sorcererAnalyser);
     sorcererAnalyser.connect(masterIn);
 
@@ -443,7 +542,77 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     softClipCurve = makeSoftClipCurve(2.8, 1024);
 
     startAbyssalAmbience();
+    applyListenerPose();
     return ctx;
+  }
+
+  function applyListenerPose() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const { pos, fwd, up } = listenerPose;
+    const L = ctx.listener;
+    if (L) {
+      if (L.positionX) {
+        L.positionX.setTargetAtTime(pos[0], t, 0.03);
+        L.positionY.setTargetAtTime(pos[1], t, 0.03);
+        L.positionZ.setTargetAtTime(pos[2], t, 0.03);
+        L.forwardX.setTargetAtTime(fwd[0], t, 0.03);
+        L.forwardY.setTargetAtTime(fwd[1], t, 0.03);
+        L.forwardZ.setTargetAtTime(fwd[2], t, 0.03);
+        L.upX.setTargetAtTime(up[0], t, 0.03);
+        L.upY.setTargetAtTime(up[1], t, 0.03);
+        L.upZ.setTargetAtTime(up[2], t, 0.03);
+      } else {
+        L.setPosition(pos[0], pos[1], pos[2]);
+        L.setOrientation(fwd[0], fwd[1], fwd[2], up[0], up[1], up[2]);
+      }
+    }
+
+    // Dynamic physical distance air-absorption & wet/dry balance for the Sorcerer!
+    const dx = pos[0] - SORCERER_WORLD_POS[0];
+    const dy = pos[1] - SORCERER_WORLD_POS[1];
+    const dz = pos[2] - SORCERER_WORLD_POS[2];
+    const distSorc = Math.hypot(dx, dy, dz);
+    if (sorcAirLp) {
+      // Close up (3-5m): crisp bitter rasp ~6400 Hz; far cathedral view (30m+): air-absorbed ~1600 Hz!
+      const lpHz = clamp(6800 * Math.exp(-Math.max(0, distSorc - 3.8) * 0.052), 1450, 6800);
+      sorcAirLp.frequency.setTargetAtTime(lpHz, t, 0.05);
+    }
+    if (sorcDistRevGain) {
+      // Farther from throne -> sorcerer melts deeper into cathedral reverb; up close -> drier & clearer!
+      const revScale = (!params.soloCompare && params.layers.reverb)
+        ? clamp(0.28 + Math.max(0, distSorc - 4.0) * 0.022, 0.25, 0.92) * params.reverbMix
+        : 0.0001;
+      sorcDistRevGain.gain.setTargetAtTime(Math.max(0.0001, revScale), t, 0.06);
+    }
+
+    // Dynamic air-absorption per stadium crowd sector based on real 3D camera distance!
+    for (let i = 0; i < crowdSectors.length; i++) {
+      const sec = crowdSectors[i];
+      const sd = Math.hypot(pos[0] - sec.pos[0], pos[1] - sec.pos[1], pos[2] - sec.pos[2]);
+      const cut = clamp(6500 * Math.exp(-Math.max(0, sd - 14.0) * 0.024), 1600, 6500);
+      sec.lp.frequency.setTargetAtTime(cut, t, 0.06);
+    }
+  }
+
+  function setListenerPose(pose) {
+    if (!pose) return;
+    if (pose.pos) {
+      listenerPose.pos[0] = pose.pos[0];
+      listenerPose.pos[1] = pose.pos[1];
+      listenerPose.pos[2] = pose.pos[2];
+    }
+    if (pose.fwd) {
+      listenerPose.fwd[0] = pose.fwd[0];
+      listenerPose.fwd[1] = pose.fwd[1];
+      listenerPose.fwd[2] = pose.fwd[2];
+    }
+    if (pose.up) {
+      listenerPose.up[0] = pose.up[0];
+      listenerPose.up[1] = pose.up[1];
+      listenerPose.up[2] = pose.up[2];
+    }
+    applyListenerPose();
   }
 
   function startAbyssalAmbience() {
@@ -557,12 +726,23 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     scheduledNodes.clear();
   }
 
-  // Procedural Abyssal Lightning Crack & Cavern Thunder (synced with 3D lightning bolt!)
-  function triggerLightningThunder(strength = 0.85, atTime = null) {
+  // Procedural Abyssal Lightning Crack & Cavern Thunder (3D spatialized from bolt strike position!)
+  function triggerLightningThunder(strength = 0.85, atTime = null, boltPos = null) {
     const c = ensureContext();
     const t = atTime ?? c.currentTime + 0.01;
     const s = clamp(strength * params.storm, 0.05, 1.2);
     if (s <= 0.06) return;
+
+    if (thunderPanner && boltPos) {
+      if (thunderPanner.positionX) {
+        thunderPanner.positionX.setValueAtTime(boltPos[0], t);
+        thunderPanner.positionY.setValueAtTime(boltPos[1], t);
+        thunderPanner.positionZ.setValueAtTime(boltPos[2], t);
+      } else {
+        thunderPanner.setPosition(boltPos[0], boltPos[1], boltPos[2]);
+      }
+    }
+    const thunderDest = thunderPanner || crowdBus;
 
     ritualState.lightningEventAt = t;
     ritualState.lightningStrength = s;
@@ -577,11 +757,11 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     hp.Q.value = 0.9;
     const cg = c.createGain();
     cg.gain.setValueAtTime(0.0001, t);
-    cg.gain.linearRampToValueAtTime(0.36 * s, t + 0.006);
+    cg.gain.linearRampToValueAtTime(0.42 * s, t + 0.006);
     cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
     crack.connect(hp);
     hp.connect(cg);
-    cg.connect(crowdBus);
+    cg.connect(thunderDest);
     if (params.layers.reverb && !params.soloCompare) cg.connect(reverbSend);
     crack.start(t, Math.random() * 1.5, 0.46);
 
@@ -594,11 +774,11 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     lp.frequency.exponentialRampToValueAtTime(58, t + 2.4);
     const bg = c.createGain();
     bg.gain.setValueAtTime(0.0001, t + 0.03);
-    bg.gain.linearRampToValueAtTime(0.55 * s, t + 0.14);
+    bg.gain.linearRampToValueAtTime(0.62 * s, t + 0.14);
     bg.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
     boom.connect(lp);
     lp.connect(bg);
-    bg.connect(crowdBus);
+    bg.connect(thunderDest);
     if (params.layers.reverb && !params.soloCompare) bg.connect(reverbSend);
     boom.start(t + 0.03, Math.random() * 1.0, 2.9);
 
@@ -653,9 +833,9 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     sat.curve = softClipCurve;
     sat.oversample = "2x";
 
-    // Quieter / recessed in the colossal cathedral-cavern so the 10,000-voice stadium erupts dramatically louder!
+    // Routed through 3D HRTF Sorcerer Spatial Panner (loud & intimate at 4m Throne close-up, distant & echoing at 30m Cathedral!)
     const gain = c.createGain();
-    gain.gain.value = params.soloCompare ? 0.68 : 0.42;
+    gain.gain.value = params.soloCompare ? 0.72 : 0.52;
 
     src.connect(oldHp);
     oldHp.connect(raspMid);
@@ -663,28 +843,21 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     crackle.connect(distLp);
     distLp.connect(sat);
     sat.connect(gain);
-    gain.connect(sorcererBus);
+    gain.connect(sorcDryBus);
 
     if (!params.soloCompare) {
-      // Distant cathedral stone slapback (68ms & 112ms) + cold cavern reverb send
+      // Distant cathedral stone slapback (68ms) routed into 3D sorcerer spatial path
       const slap = c.createDelay(0.25);
       slap.delayTime.value = 0.068;
       const slapLp = c.createBiquadFilter();
       slapLp.type = "lowpass";
       slapLp.frequency.value = 2400;
       const slapG = c.createGain();
-      slapG.gain.value = 0.28;
+      slapG.gain.value = 0.24;
       gain.connect(slap);
       slap.connect(slapLp);
       slapLp.connect(slapG);
-      slapG.connect(sorcererBus);
-
-      if (params.layers.reverb) {
-        const revS = c.createGain();
-        revS.gain.value = 0.52 * params.reverbMix;
-        gain.connect(revS);
-        revS.connect(reverbSend);
-      }
+      slapG.connect(sorcDryBus);
 
       // Very subtle eerie dark undertone (kept restrained so his raspy aged shout stays front & authentic)
       if (params.subWeight > 0.15) {
@@ -698,7 +871,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         subG.gain.value = 0.10 * params.subWeight;
         subSrc.connect(subLp);
         subLp.connect(subG);
-        subG.connect(sorcererBus);
+        subG.connect(sorcDryBus);
         subSrc.start(startTime + 0.018);
       }
     }
@@ -793,20 +966,18 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       airLp.type = "lowpass";
       airLp.frequency.value = ring.lpfHz * (0.85 + rng() * 0.3);
 
-      // Stereo stadium sector panning (spread evenly L -> C -> R across each tier!)
-      const panner = c.createStereoPanner();
-      const sectorPan = ((i % 7) / 6) * 2 - 1;
-      panner.pan.value = clamp(sectorPan * ring.panSpread + (rng() - 0.5) * 0.22, -1, 1);
-
+      // Route each cluster into its real 3D HRTF cathedral stadium tier sector (L/C/R × Near/Far!)
       const g = c.createGain();
       const volJitter = 0.78 + rng() * 0.44;
-      g.gain.value = perClusterGain * ring.gainW * roleGain * volJitter;
+      g.gain.value = perClusterGain * 1.45 * ring.gainW * roleGain * volJitter;
+
+      const sectorIdx = (ringIdx === 0 ? 0 : 3) + (i % 3);
+      const sectorDest = crowdSectors[sectorIdx]?.panner || crowdBus;
 
       src.connect(formF);
       formF.connect(airLp);
-      airLp.connect(panner);
-      panner.connect(g);
-      g.connect(crowdBus);
+      airLp.connect(g);
+      g.connect(sectorDest);
 
       if (params.layers.reverb) {
         const rs = c.createGain();
@@ -851,7 +1022,8 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         wSrc.connect(bp);
         bp.connect(pan);
         pan.connect(wg);
-        wg.connect(crowdBus);
+        const wSector = crowdSectors[wb.pan < 0 ? 0 : 2]?.panner || crowdBus;
+        wg.connect(wSector);
         if (params.layers.reverb) {
           const wr = c.createGain();
           wr.gain.value = 0.72 * params.reverbMix;
@@ -1127,6 +1299,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     stopMicRecordingAndInvoke,
     stopScheduledRitual,
     setAmbienceActive,
+    setListenerPose,
     setParams,
     getParams,
     getTelemetry,

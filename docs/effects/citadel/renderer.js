@@ -7,7 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=3";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=4";
+import { createSorcererClothSim } from "./cloth-sim.js?v=4";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -32,6 +33,21 @@ function mat4Perspective(fovRad, aspect, near, far) {
   m[10] = (far + near) * nf;
   m[11] = -1;
   m[14] = (2 * far * near) * nf;
+  return m;
+}
+
+function mat4Ortho(l, r, b, t, n, f) {
+  const m = new Float32Array(16);
+  const rl = 1.0 / (r - l);
+  const tb = 1.0 / (t - b);
+  const fn = 1.0 / (f - n);
+  m[0] = 2 * rl;
+  m[5] = 2 * tb;
+  m[10] = -2 * fn;
+  m[12] = -(r + l) * rl;
+  m[13] = -(t + b) * tb;
+  m[14] = -(f + n) * fn;
+  m[15] = 1;
   return m;
 }
 
@@ -186,7 +202,32 @@ void main() {
   fragColor = vec4(col, 1.0);
 }`;
 
-// --- SHADER 2: Cathedral Obsidian PBR + GPU Cloth Simulation + Micro-Detail Normals ---
+// --- SHADER 1B: 1024x1024 Hardware PCF Shadow Depth Pass (casts real hood, cloth & spire shadows!) ---
+const SHADOW_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=6) in float aCloth;
+uniform mat4 uLightViewProj;
+uniform mat4 uModel;
+uniform float uTime;
+uniform float uClothEnergy;
+uniform float uUseGpuWave;
+void main() {
+  vec3 pos = aPos;
+  if (uUseGpuWave > 0.5 && aCloth > 0.005) {
+    float w = aCloth;
+    float ph1 = pos.y * 5.2 - uTime * 4.2 + pos.x * 3.4;
+    pos.x += cos(ph1 * 0.85 + 0.9) * 0.032 * w * uClothEnergy;
+    pos.z += sin(ph1) * 0.040 * w * uClothEnergy;
+  }
+  gl_Position = uLightViewProj * (uModel * vec4(pos, 1.0));
+}`;
+
+const SHADOW_FS = `#version 300 es
+precision highp float;
+void main() {}`;
+
+// --- SHADER 2: Cathedral Obsidian PBR + Real Hardware PCF Shadow Map + Multi-Light Rig + Micro-Detail ---
 const SCENE_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
@@ -199,6 +240,7 @@ layout(location=4) in vec4 aInst0; // (worldX, worldY, worldZ, scaleY)
 layout(location=5) in vec4 aInst1; // (yawRad, phase, tierNorm, activeFrac)
 
 uniform mat4 uViewProj;
+uniform mat4 uLightViewProj;
 uniform mat4 uModel;
 uniform float uInstanced;
 uniform float uTime;
@@ -209,6 +251,7 @@ uniform float uWaveRadius;
 uniform float uWaveStrength;
 uniform float uCrowdRatio;
 uniform float uClothEnergy;
+uniform float uUseGpuWave;
 
 out vec3 vWorldPos;
 out vec3 vNorm;
@@ -216,6 +259,7 @@ out vec3 vCol;
 out float vMat;
 out float vWaveGlow;
 out float vClothW;
+out vec4 vShadowPos;
 
 void main() {
   vec3 pos = aPos;
@@ -249,32 +293,22 @@ void main() {
     vNorm = normalize(rNorm);
     vCol = aCol;
     vMat = aMat;
+    vShadowPos = uLightViewProj * vec4(wp, 1.0);
     gl_Position = uViewProj * vec4(wp, 1.0);
   } else {
-    // REAL-TIME GPU CLOTH SIMULATION (traveling multi-harmonic storm wind + billowing gusts + vocal shockwave!)
-    if (aCloth > 0.005) {
+    // Subtle micro-flutter on hood rim & inner tunic (major cape, hanging sleeves & front drapes use real Verlet Cloth Physics!)
+    if (uUseGpuWave > 0.5 && aCloth > 0.005) {
       float w = aCloth;
-      float gust = 0.72 + 0.28 * sin(uTime * 1.15) + 0.18 * sin(uTime * 2.7 + 1.3);
-      float energy = (0.55 + uClothEnergy * 1.45 + uLightning * 0.75 + uCrowdLevel * 0.95) * gust;
-
-      // Primary vertical traveling drape wave + cross-axis flutter (heavy velvet cloak physics!)
+      float gust = 0.72 + 0.28 * sin(uTime * 1.15);
+      float energy = (0.45 + uClothEnergy * 0.95 + uLightning * 0.55 + uCrowdLevel * 0.75) * gust;
       float ph1 = pos.y * 5.2 - uTime * 4.2 + pos.x * 3.4;
-      float ph2 = pos.y * 10.8 - uTime * 7.8 - pos.x * 6.2 + pos.z * 4.0;
-      float ph3 = pos.x * 8.5 + uTime * 5.4 - pos.y * 3.6;
-
-      float waveZ = (sin(ph1) * 0.085 + cos(ph2) * 0.032) * w * energy;
-      float waveX = (cos(ph1 * 0.85 + 0.9) * 0.068 + sin(ph3) * 0.028) * w * energy;
-      float billowBack = (-0.065 - uCrowdLevel * 0.14 - uLightning * 0.08) * (w * w);
-      float liftY = (abs(sin(ph1 * 0.5)) * 0.035 + (uCrowdLevel + uLightning * 0.5) * 0.045) * (w * w);
-
+      float ph2 = pos.y * 10.8 - uTime * 7.8 - pos.x * 6.2;
+      float waveZ = (sin(ph1) * 0.042 + cos(ph2) * 0.016) * w * energy;
+      float waveX = (cos(ph1 * 0.85 + 0.9) * 0.032) * w * energy;
       pos.x += waveX;
-      pos.y += liftY;
-      pos.z += waveZ + billowBack;
-
-      // Analytical normal perturbation so cold cyan rim-light shimmers dynamically across moving folds!
-      float dZdy = (cos(ph1) * 5.2 * 0.085 - sin(ph2) * 10.8 * 0.032) * w * energy;
-      float dZdx = (cos(ph1) * 3.4 * 0.085 + sin(ph2) * 6.2 * 0.032) * w * energy;
-      norm = normalize(norm + vec3(-dZdx * 0.55, -dZdy * 0.35, 0.0));
+      pos.z += waveZ - 0.025 * (w * w);
+      float dZdy = (cos(ph1) * 5.2 * 0.042 - sin(ph2) * 10.8 * 0.016) * w * energy;
+      norm = normalize(norm + vec3(0.0, -dZdy * 0.28, 0.0));
     }
 
     vec4 wp = uModel * vec4(pos, 1.0);
@@ -282,18 +316,21 @@ void main() {
     vNorm = normalize(mat3(uModel) * norm);
     vCol = aCol;
     vMat = aMat;
+    vShadowPos = uLightViewProj * wp;
     gl_Position = uViewProj * wp;
   }
 }`;
 
 const SCENE_FS = `#version 300 es
 precision highp float;
+precision highp sampler2DShadow;
 in vec3 vWorldPos;
 in vec3 vNorm;
 in vec3 vCol;
 in float vMat;
 in float vWaveGlow;
 in float vClothW;
+in vec4 vShadowPos;
 
 out vec4 fragColor;
 
@@ -305,6 +342,9 @@ uniform float uCrowdLevel;
 uniform float uWaveRadius;
 uniform float uWaveStrength;
 uniform float uInstanced;
+uniform sampler2DShadow uShadowMap;
+uniform vec3 uKeyDir;
+uniform vec3 uBoltPos;
 
 // Fast 3D procedural value noise + sharp ridge noise for filmic close-up materials (60 FPS!)
 float hash3(vec3 p) {
@@ -348,10 +388,32 @@ vec3 perturbNormal(vec3 N, vec3 wp, float h, float strength, float maxTilt) {
   return normalize(N - bump);
 }
 
+// 9-Tap Hardware-Accelerated PCF Soft Shadow Sampling (smooth hood-on-face & cloth-on-dais shadows!)
+float sampleShadowPCF(vec4 sp, float ndl) {
+  vec3 sc = sp.xyz / sp.w * 0.5 + 0.5;
+  if (sc.x < 0.01 || sc.x > 0.99 || sc.y < 0.01 || sc.y > 0.99 || sc.z > 0.999) return 1.0;
+  float bias = max(0.0012, 0.0042 * (1.0 - ndl));
+  float z = sc.z - bias;
+  vec2 texel = vec2(1.0 / 1024.0);
+  float s = 0.0;
+  s += texture(uShadowMap, vec3(sc.xy + vec2(-1.2, -1.2) * texel, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2( 0.0, -1.4) * texel, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2( 1.2, -1.2) * texel, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2(-1.4,  0.0) * texel, z));
+  s += texture(uShadowMap, vec3(sc.xy,                           z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2( 1.4,  0.0) * texel, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2(-1.2,  1.2) * texel, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2( 0.0,  1.4) * texel, z));
+  s += texture(uShadowMap, vec3(sc.xy + vec2( 1.2,  1.2) * texel, z));
+  return s / 9.0;
+}
+
 void main() {
   vec3 N = normalize(vNorm);
-  if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(uCamPos - vWorldPos);
+  // Ensure thin double-sided cloth & open meshes ALWAYS orient their normal toward the camera!
+  if (!gl_FrontFacing) N = -N;
+  if (dot(N, V) < 0.0) N = -N;
   float camDist = length(uCamPos - vWorldPos);
   // Smoothly attenuate high-frequency bump with distance so far pillars & tiers stay filmic & flicker-free!
   float closeFade = clamp(1.0 - smoothstep(6.0, 34.0, camDist), 0.12, 1.0);
@@ -372,8 +434,8 @@ void main() {
       float h = r1 * 0.45 + n1 * 0.35 + n2 * 0.20;
       N = perturbNormal(N, vWorldPos, h, 0.032 * closeFade, 0.22);
       float dust = smoothstep(0.28, 0.76, n1 * 0.65 + n2 * 0.35);
-      rough = mix(0.42, 0.82, dust);
-      albedo *= (0.48 + h * 0.46);
+      rough = mix(0.46, 0.84, dust);
+      albedo *= (0.62 + h * 0.28);
     } else if (mid == 1) {
       // Weathered dark cathedral basalt stone: broad horizontal strata + carved rock grain + subtle damp sheen
       vec3 sp = vWorldPos * vec3(0.42, 1.35, 0.42);
@@ -416,65 +478,84 @@ void main() {
   float NdotV = max(0.001, dot(N, V));
   float fresnel = pow(1.0 - NdotV, 3.3);
 
-  // Cinematic Exegol half-darkness (półmrok) lighting: luminous storm backlight (-Z, +Y), ultra-subtle front fill!
-  vec3 L_top  = normalize(vec3(0.08, 0.92, -0.38));
-  vec3 L_rim  = normalize(vec3(-0.18, 0.34, -0.92));
-  vec3 L_bolt = normalize(vec3(0.0, 52.0, -3.6) - vWorldPos);
-  vec3 L_face = normalize(vec3(0.24, 0.18, 0.95));
+  // REAL MULTI-LIGHT PBR RIG WITH SHADOW MAPPING:
+  // Light 1: Shadow-casting Cathedral Storm Rift Key Light (high overhead-front-left -> casts real hood shadow onto brow/eyes & cloak shadows onto dais!)
+  vec3 L_key  = normalize(uKeyDir);
+  // Light 2: Luminous Exegol Backlight Rim Light streaming from behind the jagged throne crown (-Z, +Y)
+  vec3 L_rim  = normalize(vec3(0.16, 0.34, -0.92));
+  // Light 3: Localized Chasm Bounce Uplight from the misty amphitheater chasm ahead (+Z, low Y)
+  vec3 chasmVec = vec3(0.0, 0.9, 14.0) - vWorldPos;
+  float chasmDist = length(chasmVec);
+  vec3 L_chasm = chasmVec / max(0.1, chasmDist);
+  float chasmAtt = 1.0 / (1.0 + 0.0022 * chasmDist * chasmDist);
+  // Light 4: Dynamic 3D Storm Lightning Point Light at the actual bolt position
+  vec3 boltVec = uBoltPos - vWorldPos;
+  float boltDist = length(boltVec);
+  vec3 L_bolt = boltVec / max(0.1, boltDist);
+  float boltAtt = 1.0 / (1.0 + 0.0008 * boltDist * boltDist);
 
-  float ndlTop  = max(0.0, dot(N, L_top));
-  float ndlRim  = max(0.0, dot(N, L_rim));
-  float ndlBolt = max(0.0, dot(N, L_bolt));
-  float ndlFace = max(0.0, dot(N, L_face));
+  float ndlKey   = max(0.0, dot(N, L_key));
+  float ndlRim   = max(0.0, dot(N, L_rim));
+  float ndlChasm = max(0.0, dot(N, L_chasm));
+  float ndlBolt  = max(0.0, dot(N, L_bolt));
 
-  // Controlled filmic GGX specular (soft satin obsidian/damp stone glints, zero harsh white blobs!)
-  vec3 H_top = normalize(L_top + V);
-  vec3 H_rim = normalize(L_rim + V);
+  // Real Hardware PCF Shadow Visibility for Light 1 (skip for distant instanced cultists outside shadow frustum)
+  float shadow = (uInstanced > 0.5) ? 1.0 : sampleShadowPCF(vShadowPos, ndlKey);
+  // Subtle height-based contact ambient occlusion near the dais floor
+  float floorAO = (uInstanced > 0.5) ? 1.0 : mix(0.65, 1.0, smoothstep(1.14, 1.95, vWorldPos.y));
+
+  // Controlled filmic GGX specular (key + rim + dynamic lightning, modulated by real shadows!)
+  vec3 H_key  = normalize(L_key + V);
+  vec3 H_rim  = normalize(L_rim + V);
   vec3 H_bolt = normalize(L_bolt + V);
   float a2 = max(0.04, rough * rough * rough * rough);
-  float dTop = max(0.0, dot(N, H_top));
-  float dRim = max(0.0, dot(N, H_rim));
+  float dKey  = max(0.0, dot(N, H_key));
+  float dRim  = max(0.0, dot(N, H_rim));
   float dBolt = max(0.0, dot(N, H_bolt));
-  float ggxTop  = a2 / pow(dTop * dTop * (a2 - 1.0) + 1.0, 2.0) * 0.09;
-  float ggxRim  = a2 / pow(dRim * dRim * (a2 - 1.0) + 1.0, 2.0) * 0.12;
-  float ggxBolt = a2 / pow(dBolt * dBolt * (a2 - 1.0) + 1.0, 2.0) * (0.08 + uLightning * 0.65);
+  float ggxKey  = a2 / pow(dKey  * dKey  * (a2 - 1.0) + 1.0, 2.0) * 0.14 * shadow;
+  float ggxRim  = a2 / pow(dRim  * dRim  * (a2 - 1.0) + 1.0, 2.0) * 0.13;
+  float ggxBolt = a2 / pow(dBolt * dBolt * (a2 - 1.0) + 1.0, 2.0) * (0.06 + uLightning * 0.85) * boltAtt;
   float specMask = (1.0 - rough * 0.90) * (0.35 + 0.65 * closeFade);
-  float spec = min(0.85, (ggxTop * ndlTop + ggxRim * (0.20 + 0.80 * ndlRim) + ggxBolt * ndlBolt) * specMask);
+  float spec = min(0.90, (ggxKey * ndlKey + ggxRim * (0.20 + 0.80 * ndlRim) + ggxBolt * ndlBolt) * specMask);
 
-  // Deep cinema half-darkness (półmrok): crushed foreground shadows, whisper of overhead cold bounce!
-  vec3 col = albedo * vec3(0.004, 0.011, 0.021);
-  col += albedo * vec3(0.045, 0.132, 0.218) * ndlTop * 0.30;
-  col += albedo * vec3(0.016, 0.046, 0.085) * ndlFace * (0.055 + uCrowdLevel * 0.14);
+  // Hemisphere Ambient (dark abyssal floor bounce vs dim stormy cathedral vault skylight -> real 3D form in shadows!)
+  vec3 hemiAmb = mix(vec3(0.003, 0.008, 0.015), vec3(0.016, 0.044, 0.074), N.y * 0.5 + 0.5) * floorAO;
+  vec3 col = albedo * hemiAmb;
 
-  // Luminous cold-blue backlit silhouette rim (carves dark hood, heavy cloth folds & jagged blades out of the haze!)
-  float backMask = smoothstep(-0.30, 0.72, dot(N, L_rim) * 0.62 + 0.38);
-  float rimAmt = fresnel * (0.12 + 0.72 * backMask + uLightning * 1.85);
+  // Light 1: Shadow-mapped Key Skylight (carves deep hood shadow across brow while lighting nose, cheeks & cloth folds!)
+  col += albedo * vec3(0.14, 0.36, 0.56) * ndlKey * (0.08 + 0.92 * shadow) * 0.58;
+
+  // Light 3: Soft moody chasm bounce uplight (gently reveals cheekbones, shouting mouth & gnarled palms in half-darkness!)
+  col += albedo * vec3(0.036, 0.115, 0.185) * ndlChasm * chasmAtt * (0.48 + uCrowdLevel * 0.65);
+
+  // Light 2: Luminous Exegol Backlight Rim (carves dark hood, Verlet cloth folds & obsidian blades out of the haze!)
+  float backMask = smoothstep(-0.28, 0.72, dot(N, L_rim) * 0.65 + 0.35);
+  float rimAmt = fresnel * (0.12 + 0.76 * backMask + uLightning * 1.85);
   if (sheenAmt > 0.0) {
-    // Soft Charlie-style velvet silhouette sheen on heavy matte wool (zero front plastic shine!)
-    float velvet = pow(1.0 - NdotV, 2.8) * (0.16 + 0.84 * backMask);
-    vec3 sheenCol = (mid == 7) ? vec3(0.22, 0.020, 0.028) : vec3(0.088, 0.255, 0.395);
-    col += sheenCol * velvet * sheenAmt * (0.58 + vClothW * 0.28 + uLightning * 1.40);
+    float velvet = pow(1.0 - NdotV, 2.6) * (0.14 + 0.86 * backMask);
+    vec3 sheenCol = (mid == 7) ? vec3(0.24, 0.022, 0.032) : vec3(0.095, 0.275, 0.425);
+    col += sheenCol * velvet * sheenAmt * (0.58 + vClothW * 0.34 + uLightning * 1.40);
   } else {
-    vec3 rimCol = mix(vec3(0.11, 0.35, 0.55), albedo * 1.6, metallic);
-    col += rimCol * rimAmt * 0.52;
+    vec3 rimCol = mix(vec3(0.12, 0.38, 0.60), albedo * 1.6, metallic);
+    col += rimCol * rimAmt * 0.54;
   }
 
-  // Subtle wet obsidian / stone / dark gunmetal specular reflection
-  vec3 specTint = mix(vec3(0.20, 0.48, 0.70), albedo * 2.1 + vec3(0.10, 0.18, 0.25), metallic);
-  col += specTint * spec * (0.62 + uLightning * 0.75);
+  // Specular highlights on obsidian cleavage, wet basalt & forged gunmetal
+  vec3 specTint = mix(vec3(0.22, 0.52, 0.76), albedo * 2.1 + vec3(0.10, 0.18, 0.26), metallic);
+  col += specTint * spec * (0.68 + uLightning * 0.80);
 
-  // Storm lightning flash across cathedral arches & obsidian spire
-  col += (albedo * 1.05 + vec3(0.015, 0.065, 0.125)) * vec3(0.36, 0.74, 0.98) * ndlBolt * uLightning * 1.15;
+  // Light 4: Dynamic 3D Storm Lightning Point Light flash across vaults & dais
+  col += (albedo * 1.10 + vec3(0.015, 0.065, 0.125)) * vec3(0.40, 0.78, 1.0) * ndlBolt * boltAtt * uLightning * 1.45;
 
   if (mid == 3) {
-    // Gaunt pale ancient face & gnarled hands catching cool storm light inside pitch-black cowl shadow
-    float wrapFace = smoothstep(-0.18, 0.86, ndlFace * 0.62 + ndlTop * 0.38);
-    col = col * 0.32 + albedo * vec3(0.13, 0.34, 0.52) * (0.04 + wrapFace * 0.44 + uSorcLevel * 0.18 + uLightning * 0.42);
+    // Ancient gaunt skin with real shadow-mapped cowl occlusion + moody cool subsurface wrap in half-darkness!
+    float wrapKey = smoothstep(-0.10, 0.92, dot(N, L_key) * 0.78 + 0.22) * (0.10 + 0.90 * shadow);
+    float wrapFill = smoothstep(-0.15, 0.88, ndlChasm) * 0.28;
+    col = col * 0.36 + albedo * vec3(0.14, 0.34, 0.50) * (0.03 + wrapKey * 0.44 + wrapFill + uSorcLevel * 0.18 + uLightning * 0.42);
   } else if (mid == 7) {
-    // Deep blood-wine inner vestment barely visible in half-darkness
-    col += vec3(0.045, 0.003, 0.005) * (0.28 + uSorcLevel * 0.28);
+    col += vec3(0.048, 0.003, 0.005) * (0.28 + uSorcLevel * 0.28) * (0.45 + 0.55 * shadow);
   } else if (mid == 4) {
-    col += vec3(0.14, 0.26, 0.38) * (0.06 + spec * 0.95);
+    col += vec3(0.16, 0.30, 0.44) * (0.06 + spec * 1.05) * (0.4 + 0.6 * shadow);
   } else if (mid == 5) {
     float pulse = 0.10 + uSorcLevel * 0.8 + uCrowdLevel * 0.65 + uLightning * 0.45;
     col = vec3(0.09, 0.44, 0.72) * pulse;
@@ -888,8 +969,8 @@ function buildAshMotes(camRight, camUp, t, sorcLevel, crowdLevel, count = 110) {
 
 // Cinematic camera presets framed for the 70m Gothic Cathedral Cavern!
 const CAMERA_PRESETS = {
-  // Dramatic low-angle close-up on the ancient hooded sorcerer & billowing cloak framed by curved obsidian spikes
-  throne:   { yaw: 0.22,  pitch: 0.01,  dist: 4.5,  target: [0.0, 2.72, -0.50] },
+  // Dramatic low-angle close-up on the ancient hooded sorcerer, sculpted shouting face & live Verlet cloth cape/sleeves
+  throne:   { yaw: 0.19,  pitch: 0.01,  dist: 4.15, target: [0.0, 2.74, -0.46] },
   // Over-the-shoulder abyssal view looking past the throne spikes across the 6,000-cultist cathedral amphitheater
   overlook: { yaw: 3.04,  pitch: 0.14,  dist: 14.5, target: [0.0, 7.2,  14.0] },
   // Grand 70m Cathedral Cavern & Spire establishing shot (vaulted ribs + storm rift + lightning + stadium wings!)
@@ -903,9 +984,47 @@ export function createCitadelRenderer(canvas) {
   if (!gl) throw new Error("WebGL2 is required for Citadel Choir.");
 
   const bgProg = createProgram(gl, BG_VS, BG_FS);
+  const shadowProg = createProgram(gl, SHADOW_VS, SHADOW_FS);
   const sceneProg = createProgram(gl, SCENE_VS, SCENE_FS);
   const fxProg = createProgram(gl, FX_VS, FX_FS);
   const postProg = createProgram(gl, BG_VS, POST_FS);
+
+  // Real-Time World-Space Verlet Cloth Physics Engine (trailing cape, twin wizard sleeves & front split drapes!)
+  const clothSim = createSorcererClothSim(gl);
+
+  // 1024x1024 Hardware PCF Depth Shadow Map FBO (high-res focus on sorcerer, hood, cloth & obsidian throne dais!)
+  const SHADOW_SIZE = 1024;
+  const shadowFbo = gl.createFramebuffer();
+  const shadowTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  // Key shadow-casting skylight direction from overhead-front-left cathedral rift -> casts real hood shadow onto brow!
+  const KEY_DIR_RAW = [-0.30, 0.86, 0.41];
+  const kLen = Math.hypot(...KEY_DIR_RAW);
+  const KEY_DIR = [KEY_DIR_RAW[0] / kLen, KEY_DIR_RAW[1] / kLen, KEY_DIR_RAW[2] / kLen];
+  const shadowLightPos = [KEY_DIR[0] * 20.0, 2.5 + KEY_DIR[1] * 20.0, -1.0 + KEY_DIR[2] * 20.0];
+  const lightView = mat4LookAt(shadowLightPos, [0.0, 2.5, -1.0], [0, 1, 0]);
+  const lightProj = mat4Ortho(-10.5, 10.5, -6.5, 12.5, 2.0, 44.0);
+  const lightViewProj = mat4Mul(lightProj, lightView);
+
+  // Live camera pose exported to 3D HRTF Spatial Audio every frame!
+  const liveCameraPose = {
+    pos: [0, 2.8, 4.0],
+    fwd: [0, 0, -1],
+    up:  [0, 1, 0],
+  };
 
   const emptyVao = gl.createVertexArray();
 
@@ -1104,6 +1223,10 @@ export function createCitadelRenderer(canvas) {
     const viewProj = mat4Mul(proj, view);
     const camRight = [view[0], view[4], view[8]];
     const camUp    = [view[1], view[5], view[9]];
+    const camFwd   = [-view[2], -view[6], -view[10]];
+    liveCameraPose.pos[0] = eye[0]; liveCameraPose.pos[1] = eye[1]; liveCameraPose.pos[2] = eye[2];
+    liveCameraPose.fwd[0] = camFwd[0]; liveCameraPose.fwd[1] = camFwd[1]; liveCameraPose.fwd[2] = camFwd[2];
+    liveCameraPose.up[0] = camUp[0]; liveCameraPose.up[1] = camUp[1]; liveCameraPose.up[2] = camUp[2];
 
     let waveRadius = 0;
     let waveStrength = 0;
@@ -1119,6 +1242,80 @@ export function createCitadelRenderer(canvas) {
     } else if (tel.phase === "decay") {
       waveRadius = 68.0;
       waveStrength = crowdSmooth * 0.48;
+    }
+
+    // Update Sorcerer Bone Transforms & Step Real-Time World-Space Verlet Cloth Physics!
+    const targetArmRaise = (tel.phase === "call" || tel.phase === "recording")
+      ? 0.58 + sorcSmooth * 0.55
+      : (tel.phase === "wave" || tel.phase === "response")
+        ? 0.48 + crowdSmooth * 0.45
+        : 0.08 + 0.06 * Math.sin(timeSec * 1.05);
+    armRaiseSmooth += (targetArmRaise - armRaiseSmooth) * Math.min(1, dt * 4.2);
+
+    const breathY = Math.sin(timeSec * 1.45) * 0.014;
+    const bodyPitch = 0.04 - armRaiseSmooth * 0.11;
+    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, Math.sin(timeSec * 0.35) * 0.04, 0.0, 1.14, 1.14, 1.14);
+    const lArmLocal = mat4TRS(-0.34, 1.38, -0.02, -0.14 - armRaiseSmooth * 0.45,  0.14 + armRaiseSmooth * 0.18, -0.15 - armRaiseSmooth * 0.25, 1, 1, 1);
+    const rArmLocal = mat4TRS( 0.34, 1.38, -0.02, -0.10 - armRaiseSmooth * 0.52, -0.14 - armRaiseSmooth * 0.20,  0.15 + armRaiseSmooth * 0.32, 1, 1, 1);
+    const armLWorldMat = mat4Mul(sorcBaseMat, lArmLocal);
+    const armRWorldMat = mat4Mul(sorcBaseMat, rArmLocal);
+    const idMat = mat4Identity();
+    const clothEnergy = 0.35 + storm * 0.45 + sorcSmooth * 0.55;
+
+    // Step real Verlet cloth physics (cape + twin hanging wizard sleeves + front split drapes!)
+    clothSim.update(
+      { body: sorcBaseMat, armL: armLWorldMat, armR: armRWorldMat },
+      timeSec,
+      Math.max(0.004, dt),
+      storm,
+      crowdSmooth * 1.15 + sorcSmooth * 0.5 + lightning * 0.45
+    );
+
+    // --- PASS 0: 1024x1024 Hardware PCF Shadow Depth Pass (casts real hood, arm, Verlet cloth & spire shadows!) ---
+    if (ready && gpuMeshes) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+      gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+      gl.colorMask(false, false, false, false);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      gl.useProgram(shadowProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(shadowProg, "uLightViewProj"), false, lightViewProj);
+      gl.uniform1f(gl.getUniformLocation(shadowProg, "uTime"), timeSec);
+      gl.uniform1f(gl.getUniformLocation(shadowProg, "uClothEnergy"), clothEnergy);
+      const sModelLoc = gl.getUniformLocation(shadowProg, "uModel");
+      const sWaveLoc = gl.getUniformLocation(shadowProg, "uUseGpuWave");
+
+      // Throne & obsidian spikes cast shadows across dais
+      gl.uniform1f(sWaveLoc, 0.0);
+      gl.uniformMatrix4fv(sModelLoc, false, idMat);
+      gl.bindVertexArray(gpuMeshes.throne.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.throne.ic, gl.UNSIGNED_SHORT, 0);
+
+      // Sorcerer body + hood cast real shadows onto his face, brow & dais!
+      gl.uniform1f(sWaveLoc, 1.0);
+      gl.uniformMatrix4fv(sModelLoc, false, sorcBaseMat);
+      gl.bindVertexArray(gpuMeshes.sorcBody.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
+
+      gl.uniform1f(sWaveLoc, 0.0);
+      gl.uniformMatrix4fv(sModelLoc, false, armLWorldMat);
+      gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);
+
+      gl.uniformMatrix4fv(sModelLoc, false, armRWorldMat);
+      gl.bindVertexArray(gpuMeshes.sorcArmR.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmR.ic, gl.UNSIGNED_SHORT, 0);
+
+      // Live Verlet Cloth (cape + hanging sleeves + front drapes) casts real moving shadows!
+      gl.uniformMatrix4fv(sModelLoc, false, idMat);
+      gl.bindVertexArray(clothSim.vao);
+      gl.drawElements(gl.TRIANGLES, clothSim.ic, gl.UNSIGNED_SHORT, 0);
+
+      gl.colorMask(true, true, true, true);
     }
 
     // --- PASS 1: Render 3D Cathedral Scene to Offscreen FBO ---
@@ -1139,7 +1336,7 @@ export function createCitadelRenderer(canvas) {
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 1B. Sculpted Blender 3D Meshes + GPU Cloth Simulation + 6,000 Instanced Cultists
+    // 1B. Sculpted Blender 3D Meshes + Real Hardware PCF Shadows + Live Verlet Cloth + 6,000 Instanced Cultists
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.enable(gl.CULL_FACE);
@@ -1147,7 +1344,10 @@ export function createCitadelRenderer(canvas) {
     if (ready && gpuMeshes) {
       gl.useProgram(sceneProg);
       gl.uniformMatrix4fv(gl.getUniformLocation(sceneProg, "uViewProj"), false, viewProj);
+      gl.uniformMatrix4fv(gl.getUniformLocation(sceneProg, "uLightViewProj"), false, lightViewProj);
       gl.uniform3fv(gl.getUniformLocation(sceneProg, "uCamPos"), eye);
+      gl.uniform3fv(gl.getUniformLocation(sceneProg, "uKeyDir"), KEY_DIR);
+      gl.uniform3f(gl.getUniformLocation(sceneProg, "uBoltPos"), Math.sin(manualBoltSeed) * 2.5, 24.0, -3.6);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uTime"), timeSec);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uLightning"), lightning);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uSorcLevel"), sorcSmooth);
@@ -1155,14 +1355,19 @@ export function createCitadelRenderer(canvas) {
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uWaveRadius"), waveRadius);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uWaveStrength"), waveStrength);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uCrowdRatio"), crowdRatio);
-      gl.uniform1f(gl.getUniformLocation(sceneProg, "uClothEnergy"), 0.35 + storm * 0.45 + sorcSmooth * 0.55);
+      gl.uniform1f(gl.getUniformLocation(sceneProg, "uClothEnergy"), clothEnergy);
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      gl.uniform1i(gl.getUniformLocation(sceneProg, "uShadowMap"), 1);
 
       const uModelLoc = gl.getUniformLocation(sceneProg, "uModel");
       const uInstLoc = gl.getUniformLocation(sceneProg, "uInstanced");
-      const idMat = mat4Identity();
+      const uWaveLoc = gl.getUniformLocation(sceneProg, "uUseGpuWave");
 
       // Colossal 70m Cathedral Cavern & Fractured Obsidian Throne Spire
       gl.uniform1f(uInstLoc, 0.0);
+      gl.uniform1f(uWaveLoc, 0.0);
       gl.uniformMatrix4fv(uModelLoc, false, idMat);
       gl.bindVertexArray(gpuMeshes.stadium.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.stadium.ic, gl.UNSIGNED_SHORT, 0);
@@ -1170,34 +1375,26 @@ export function createCitadelRenderer(canvas) {
       gl.bindVertexArray(gpuMeshes.throne.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.throne.ic, gl.UNSIGNED_SHORT, 0);
 
-      // Articulated Ancient Sorcerer with Live GPU Cloth Physics on cape, cloak hem, hood & sleeves!
-      const targetArmRaise = (tel.phase === "call" || tel.phase === "recording")
-        ? 0.58 + sorcSmooth * 0.55
-        : (tel.phase === "wave" || tel.phase === "response")
-          ? 0.48 + crowdSmooth * 0.45
-          : 0.06 + 0.05 * Math.sin(timeSec * 1.05);
-      armRaiseSmooth += (targetArmRaise - armRaiseSmooth) * Math.min(1, dt * 4.2);
-
-      const breathY = Math.sin(timeSec * 1.45) * 0.014;
-      const bodyPitch = 0.05 - armRaiseSmooth * 0.11; // Slightly hunched ancient posture -> tilts back when shouting!
-      const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, Math.sin(timeSec * 0.35) * 0.04, 0.0, 1.14, 1.14, 1.14);
-
+      // Articulated Ancient Sorcerer (anatomical sculpted face + snug hood + real shadows!)
       gl.disable(gl.CULL_FACE);
+      gl.uniform1f(uWaveLoc, 1.0);
       gl.uniformMatrix4fv(uModelLoc, false, sorcBaseMat);
       gl.bindVertexArray(gpuMeshes.sorcBody.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
 
-      // Articulated arms: gnarled hands forward-outward clutching the abyss as he shouts!
-      const lArmLocal = mat4TRS(-0.34, 1.38, -0.02, -0.14 - armRaiseSmooth * 0.45,  0.14 + armRaiseSmooth * 0.18, -0.15 - armRaiseSmooth * 0.25, 1, 1, 1);
-      const rArmLocal = mat4TRS( 0.34, 1.38, -0.02, -0.10 - armRaiseSmooth * 0.52, -0.14 - armRaiseSmooth * 0.20,  0.15 + armRaiseSmooth * 0.32, 1, 1, 1);
-
-      gl.uniformMatrix4fv(uModelLoc, false, mat4Mul(sorcBaseMat, lArmLocal));
+      gl.uniform1f(uWaveLoc, 0.0);
+      gl.uniformMatrix4fv(uModelLoc, false, armLWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);
 
-      gl.uniformMatrix4fv(uModelLoc, false, mat4Mul(sorcBaseMat, rArmLocal));
+      gl.uniformMatrix4fv(uModelLoc, false, armRWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcArmR.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmR.ic, gl.UNSIGNED_SHORT, 0);
+
+      // Live World-Space Verlet Cloth (trailing cape + hanging wizard sleeves + front split drapes!)
+      gl.uniformMatrix4fv(uModelLoc, false, idMat);
+      gl.bindVertexArray(clothSim.vao);
+      gl.drawElements(gl.TRIANGLES, clothSim.ic, gl.UNSIGNED_SHORT, 0);
 
       // 6,000 GPU-Instanced Hooded Cultists across the 5 sweeping cathedral tiers!
       gl.enable(gl.CULL_FACE);
@@ -1262,10 +1459,14 @@ export function createCitadelRenderer(canvas) {
       gl.deleteTexture(fboTex);
       gl.deleteRenderbuffer(fboDepth);
     }
+    gl.deleteFramebuffer(shadowFbo);
+    gl.deleteTexture(shadowTex);
     gl.deleteProgram(bgProg);
+    gl.deleteProgram(shadowProg);
     gl.deleteProgram(sceneProg);
     gl.deleteProgram(fxProg);
     gl.deleteProgram(postProg);
+    clothSim.dispose();
     gl.deleteVertexArray(emptyVao);
     gl.deleteVertexArray(fxVao);
     gl.deleteBuffer(fxVbo);
@@ -1285,6 +1486,7 @@ export function createCitadelRenderer(canvas) {
     render,
     setCameraMode,
     getCameraMode: () => cameraMode,
+    getCameraPose: () => liveCameraPose,
     orbitBy,
     zoomBy,
     triggerVisualBolt,
