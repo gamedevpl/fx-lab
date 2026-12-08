@@ -392,413 +392,428 @@ def build_throne_spire():
 
 def build_sorcerer_body():
     """
-    HIGH-DETAIL Ancient Hooded Dark Sorcerer (origin at feet y=0, facing +Z) with per-vertex
-    GPU cloth simulation weights baked into cloak hem, layered trailing shroud, mantle, and hood!
+    COMPLETELY REBUILT ANCIENT MONASTIC SORCERER HABIT (modeled directly on Exegol Emperor reference!).
+    Unified heavy A-frame dark monk's habit:
+      - Wide pleated floor-length monastic robe + thick overlapping V-lapels
+      - Deep broody blood-crimson inner monastic surplice tucked inside the V-lapels
+      - Sleek vertical silver-steel ribbed monastic belt clasp (| | | [ ] |)
+      - Iconic sharp Gothic pointed monk hood sweeping continuously onto curled-out cowl shoulders
+    Head & articulated lower jaw are exported as separate meshes (sorcerer_head, sorcerer_jaw) for live voice-driven lip-sync!
     """
     mb = MeshBuilder("sorcerer_body")
-    robe_blk  = rgb(0.020, 0.025, 0.036)
-    robe_fold = rgb(0.028, 0.036, 0.050)
-    crimson   = rgb(0.22, 0.024, 0.032)
-    skin_old  = rgb(0.20, 0.27, 0.34)
-    steel     = rgb(0.50, 0.60, 0.70)
-    eye_glow  = rgb(1.0, 0.36, 0.08)
+    robe_blk  = rgb(0.015, 0.019, 0.028)
+    robe_fold = rgb(0.022, 0.029, 0.042)
+    crimson   = rgb(0.11, 0.008, 0.012)
+    steel     = rgb(0.32, 0.42, 0.52)
 
-    # 1. DENSE SCULPTED PLEATED ROBE BODY (16 vertical rings x 32 radial segs = 1024 tris, cloth hem!)
-    n_seg = 32
-    n_rows = 15
+    def robe_shade(co):
+        ang = math.atan2(co.x, co.z + 0.04)
+        fold_ao = 0.60 + 0.40 * (0.5 + 0.5 * math.sin(ang * 6.0 + co.y * 0.7))
+        h_ao = 0.55 + 0.45 * min(1.0, co.y / 1.55)
+        k = fold_ao * h_ao
+        return rgb(robe_fold[0] * k, robe_fold[1] * k, robe_fold[2] * k)
+
+    # 1. UNIFIED MONOLITHIC FLOOR-LENGTH MONK'S HABIT (A-frame pyramidal silhouette, zero boxy shoulder pads!)
+    n_seg = 36
+    n_rows = 16
     robe_rings = []
     robe_cw = []
     for r in range(n_rows + 1):
-        t = r / n_rows  # 0 = floor hem, 1 = shoulders/neck
-        y = t * 1.58
-        # Classic hourglass draped emperor silhouette: sweeping flare at floor, cinched at waist (t=0.58), broad hunched shoulders (t=0.90)
+        t = r / n_rows  # 0 = floor hem, 1 = neck collar
+        y = t * 1.55
         if t < 0.58:
+            # Heavy sweeping monk skirt narrowing gently to cinched waist (t=0.58, y=0.90)
             u = t / 0.58
-            rx = 0.76 * (1.0 - u) + 0.29 * u
-            rz = 0.62 * (1.0 - u) + 0.23 * u
-        elif t < 0.90:
-            u = (t - 0.58) / 0.32
-            rx = 0.29 * (1.0 - u) + 0.49 * u
-            rz = 0.23 * (1.0 - u) + 0.28 * u
+            rx = 0.78 * (1.0 - u) + 0.34 * u
+            rz = 0.62 * (1.0 - u) + 0.27 * u
+        elif t < 0.88:
+            # Broad powerful cloaked monastic chest & naturally sloping shoulders (t=0.88, y=1.36)
+            u = (t - 0.58) / 0.30
+            rx = 0.34 * (1.0 - u) + 0.47 * u
+            rz = 0.27 * (1.0 - u) + 0.30 * u
         else:
-            u = (t - 0.90) / 0.10
-            rx = 0.49 * (1.0 - u) + 0.14 * u
-            rz = 0.28 * (1.0 - u) + 0.13 * u
+            # Smooth continuous slope from shoulders into neck base (no horizontal flat table-top!)
+            u = (t - 0.88) / 0.12
+            rx = 0.47 * (1.0 - u) + 0.13 * u
+            rz = 0.30 * (1.0 - u) + 0.13 * u
 
-        # Cloth flexibility: 0.0 above waist, rising smoothly to 0.85 at trailing hem!
-        cw = max(0.0, ((0.60 - t) / 0.60) ** 1.6) * 0.88 if t < 0.60 else 0.0
+        cw = max(0.0, ((0.56 - t) / 0.56) ** 1.5) * 0.72 if t < 0.56 else 0.0
         robe_cw.append(cw)
 
-        # Natural multi-harmonic cloth drape folds deepening toward the floor
-        fold_amp = (1.0 - t * 0.68) * 0.115
-        z_off = -0.06 * (1.0 - t) - 0.02
+        fold_amp = (1.0 - t * 0.62) * 0.105
+        z_off = -0.05 * (1.0 - t) - 0.02
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
-            # Deep vertical folds + gentle organic cloth twist
-            f1 = math.sin(a * 6.0 + t * 0.9) * 0.55
-            f2 = math.cos(a * 11.0 - t * 1.3) * 0.30
-            f3 = math.sin(a * 17.0 + t * 2.1) * 0.15
-            # Slight ragged tattered bottom edge on hem (r == 0)
-            y_tat = y + (0.045 * abs(math.sin(a * 9.0 + 0.4)) if r == 0 else 0.0)
+            f1 = math.sin(a * 6.0 + t * 0.8) * 0.55
+            f2 = math.cos(a * 11.0 - t * 1.2) * 0.30
+            f3 = math.sin(a * 17.0 + t * 1.9) * 0.15
+            y_tat = y + (0.04 * abs(math.sin(a * 9.0 + 0.4)) if r == 0 else 0.0)
             rad_mul = 1.0 + fold_amp * (f1 + f2 + f3)
-            # Subtle front split opening down the center (+Z, a ~= 0) revealing dark crimson inner vestment
-            front_indent = -0.055 * math.exp(-((math.sin(a)) ** 2) * 28.0) * (1.0 if math.cos(a) > 0 else 0.0) * (1.0 - abs(t - 0.72) * 1.4)
+            # Deep carved V-opening down center chest (+Z, t=0.58..0.95) framing the dark crimson surplice
+            chest_w = max(0.0, min(1.0, (t - 0.56) / 0.32))
+            front_indent = -0.075 * math.exp(-((math.sin(a)) ** 2) * 20.0) * (1.0 if math.cos(a) > 0 else 0.0) * chest_w
             x = math.sin(a) * rx * rad_mul
             z = z_off + math.cos(a) * rz * rad_mul + front_indent
             ring.append((x, y_tat, z))
         robe_rings.append(ring)
 
-    def robe_shade(co):
-        # Cavity darkening in deep cloth folds + bottom-up AO
-        ang = math.atan2(co.x, co.z + 0.04)
-        fold_ao = 0.62 + 0.38 * (0.5 + 0.5 * math.sin(ang * 6.0 + co.y * 0.6))
-        h_ao = 0.55 + 0.45 * min(1.0, co.y / 1.55)
-        k = fold_ao * h_ao
-        return rgb(robe_fold[0] * k, robe_fold[1] * k, robe_fold[2] * k)
-
     mb.add_loft(robe_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=robe_cw)
 
-    # 2. (Outer billowing cape & front apron are now simulated in REAL TIME with Verlet cloth physics in WebGL2!)
-    # Keep a subtle sculpted inner shoulder drape under the mantle so the Verlet cloak pins seamlessly with zero gap.
+    # 2. THICK OVERLAPPING DIAGONAL MONASTIC OUTER ROBE LAPELS (creates deep layered wizard coat volume framing the crimson chest!)
+    for side in (-1, 1):
+        lap_rings = []
+        for r in range(10):
+            v = r / 9.0  # 0 = neck/shoulder collar (y=1.50) -> 1 = waist belt (y=0.88)
+            y = 1.50 - v * 0.62
+            # Diagonal V-lapel sweeps from shoulder/neck inward toward belt center!
+            inner_x = side * (0.145 * (1.0 - v * 0.72) + 0.025)
+            outer_x = side * (0.28 + v * 0.18)
+            z_base = 0.21 + math.sin(v * math.pi) * 0.07
+            ring = []
+            for c in range(7):
+                u = c / 6.0  # 0 = inner thick lapel fold, 1 = outer shoulder/rib wrap
+                x = inner_x * (1.0 - u) + outer_x * u
+                z = z_base * (1.0 - u * 0.35) + 0.024 * math.sin(u * math.pi)
+                ring.append((x, y, z))
+            lap_rings.append(ring)
+        mb.add_loft(lap_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=robe_shade)
 
-    # 3. ORGANIC DRAPED SHOULDER MANTLE / COWL SHAWL (slopes smoothly down from neck over shoulders — zero flat collar shelf!)
-    mantle_rows = 10
-    mantle_cols = 26
-    mantle_rings = []
-    mantle_cw = []
-    for r in range(mantle_rows + 1):
-        v = r / mantle_rows
-        # Rounded shoulder slope: tucked at neck base (v=0, y=1.55, rx=0.17), curving gently over shoulders (v=0.35, y=1.44, rx=0.48), draping down to y=0.96
-        if v < 0.35:
-            u0 = v / 0.35
-            y = 1.55 - (u0 ** 1.35) * 0.12
-            rx = 0.17 + math.sin(u0 * math.pi * 0.5) * 0.32
-            rz = 0.16 + math.sin(u0 * math.pi * 0.5) * 0.14
-        else:
-            u0 = (v - 0.35) / 0.65
-            y = 1.43 - u0 * 0.47
-            rx = 0.49 + u0 * 0.11
-            rz = 0.30 + u0 * 0.05
-        mantle_cw.append((max(0.0, v - 0.25) / 0.75) ** 1.5 * 0.34)
-        ring = []
-        for c in range(mantle_cols):
-            u = c / (mantle_cols - 1)
-            # Narrow deep V-opening at front (+Z) so black mantle overlaps the crimson tunic organically!
-            v_gap = 10.0 + (1.0 - v) * 14.0
-            ang = math.radians(v_gap + u * (360.0 - 2.0 * v_gap))
-            fold = 1.0 + 0.085 * v * math.sin(ang * 8.0 + v * 1.5)
-            x = math.sin(ang) * rx * fold
-            z = -0.01 + math.cos(ang) * rz * fold
-            front_drop = -0.09 * v * max(0.0, math.cos(ang))
-            ring.append((x, y + front_drop, z))
-        mantle_rings.append(ring)
-    mb.add_loft(mantle_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=mantle_cw)
-
-    # 4. RECESSED DEEP BLOOD-CRIMSON INNER VESTMENT (tucked UNDER the black robe lapels, subtle glint!)
+    # 3. RECESSED DEEP BLOOD-CRIMSON INNER MONASTIC SURPLICE (broody wine-red glimpsed between thick black lapels!)
     chest_rings = []
-    for r in range(7):
-        v = r / 6.0
-        y = 0.94 + v * 0.54
-        w = 0.08 + v * 0.075  # Tapered V-neck tucked inside mantle
+    for r in range(8):
+        v = r / 7.0
+        y = 0.92 + v * 0.58
+        w = 0.075 + v * 0.085
         ring = []
         for c in range(9):
             u = (c / 8.0) * 2.0 - 1.0
             x = u * w
-            z = 0.175 + (1.0 - u * u) * 0.032 + 0.008 * math.sin(u * 12.0 + v * 3.0)
+            z = 0.205 + (1.0 - u * u) * 0.032 + 0.007 * math.sin(u * 10.0 + v * 4.0)
             ring.append((x, y, z))
         chest_rings.append(ring)
-    mb.add_loft(chest_rings, close_u=False, cap_start=False, cap_end=False, color=rgb(0.11, 0.011, 0.015), mat_id=7, smooth=True)
+    mb.add_loft(chest_rings, close_u=False, cap_start=False, cap_end=False, color=crimson, mat_id=7, smooth=True)
 
-    # Ornate dark forged gunmetal ritual belt clasp (matte dark iron with subtle deep crimson core — filmic, never neon!)
+    # 4. WIDE MONASTIC BELT + ICONIC VERTICAL RIBBED SILVER-STEEL CLASP (| | | [ ] | matching photo!)
     belt_rings = []
-    for r in range(3):
-        y = 0.89 + r * 0.045
-        ring = []
-        for i in range(24):
-            a = (i / 24) * math.tau
-            ring.append((math.sin(a) * 0.315, y, -0.015 + math.cos(a) * 0.255))
-        belt_rings.append(ring)
-    mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.018, 0.022, 0.030), mat_id=2, smooth=True)
-    mb.add_box(size=(0.135, 0.075, 0.042), pos=(0.0, 0.935, 0.255), color=rgb(0.14, 0.19, 0.24), mat_id=4, bevel=0.012, smooth=False)
-    mb.add_box(size=(0.034, 0.038, 0.022), pos=(0.0, 0.935, 0.276), color=rgb(0.32, 0.032, 0.022), mat_id=7, bevel=0.004)
-
-    # 5. SHADOWED NECK + SCULPTED ANCIENT GAUNT FACE (realistic proportions tucked deep inside the draped hood!)
-    neck_rings = []
     for r in range(4):
         v = r / 3.0
-        ny = 1.44 + v * 0.22
-        nr = 0.095 - v * 0.022
+        y = 0.88 + v * 0.095
         ring = []
-        for i in range(16):
-            a = (i / 16) * math.tau
-            ring.append((math.sin(a) * nr, ny, -0.005 + math.cos(a) * nr * 0.95))
-        neck_rings.append(ring)
-    mb.add_loft(neck_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(skin_old[0] * 0.22, skin_old[1] * 0.22, skin_old[2] * 0.22), mat_id=3, smooth=True)
+        for i in range(28):
+            a = (i / 28) * math.tau
+            ring.append((math.sin(a) * 0.365, y, -0.015 + math.cos(a) * 0.295))
+        belt_rings.append(ring)
+    mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.010, 0.013, 0.018), mat_id=2, smooth=True)
+    # Dark steel clasp backing plate + vertical ribbed silver bars + recessed copper-crimson center jewel
+    mb.add_box(size=(0.20, 0.082, 0.028), pos=(0.0, 0.928, 0.282), color=rgb(0.05, 0.07, 0.10), mat_id=4, bevel=0.006, smooth=False)
+    for bx in (-0.076, -0.052, -0.028, 0.044, 0.072):
+        mb.add_box(size=(0.012, 0.070, 0.020), pos=(bx, 0.928, 0.296), color=steel, mat_id=4, bevel=0.003, smooth=False)
+    mb.add_box(size=(0.044, 0.068, 0.024), pos=(0.008, 0.928, 0.298), color=rgb(0.28, 0.055, 0.042), mat_id=7, bevel=0.004, smooth=False)
+    mb.add_box(size=(0.056, 0.076, 0.016), pos=(0.008, 0.928, 0.290), color=steel, mat_id=4, bevel=0.003, smooth=False)
 
-    head_c = Vector((0.0, 1.725, 0.018))
-    def sculpt_ancient_face(co):
-        p = co - head_c
-        # 1. Anatomical human skull & tapered angular jaw (eliminates potato/egg silhouette!)
-        if p.y < 0.0:
-            jaw_t = min(1.0, -p.y / 0.145)
-            # Taper sides smoothly into a narrow weathered jaw & sharp chin
-            p.x *= (1.0 - jaw_t * 0.36)
-            if p.z < 0.0:
-                p.z *= (1.0 - jaw_t * 0.45)
-        if p.y > 0.01 and abs(p.x) > 0.06:
-            # Flatten temples slightly like a real human cranium
-            p.x *= 0.94
-
-        if p.z > -0.01:
-            # 2. Heavy angry furrowed brow ridge (overhangs deeply above eye sockets!)
-            brow_y = 0.048 - 0.012 * math.exp(-(p.x / 0.025) ** 2)  # furious downward V-scowl at glabella!
-            d_brow = abs(p.y - brow_y) / 0.020
-            if d_brow < 1.8 and abs(p.x) < 0.095:
-                p.z += 0.032 * math.exp(-d_brow * d_brow * 1.8) * (1.0 - abs(p.x) / 0.115)
-
-            # 3. Deeply carved orbital eye sockets (left & right at x=+-0.038, y=+0.018)
-            for ex in (-0.038, 0.038):
-                d_eye = math.hypot((p.x - ex) / 0.027, (p.y - 0.018) / 0.020)
-                if d_eye < 1.4:
-                    p.z -= 0.044 * math.exp(-d_eye * d_eye * 2.4)
-                # Subtle lower eyelid bag
-                d_bag = math.hypot((p.x - ex) / 0.026, (p.y - 0.000) / 0.008)
-                p.z += 0.008 * math.exp(-d_bag * d_bag * 2.2)
-
-            # 4. Prominent sculpted aquiline nose (bony bridge, sharp tip, flared wings & nostril recess!)
-            if abs(p.x) < 0.042 and -0.046 < p.y < 0.050:
-                ny_t = (p.y + 0.026) / 0.068  # 0 at tip (-0.026), 1 at bridge (+0.042)
-                if -0.15 <= ny_t <= 1.1:
-                    bridge_w = 0.013 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.006
-                    nose_prof = math.exp(-(p.x / bridge_w) ** 2 * 1.8)
-                    # Prominent bridge curving down to hooked tip
-                    arch = math.sin(max(0.0, min(1.0, ny_t)) * math.pi * 0.85) * 0.022 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.042
-                    tip_cut = 1.0 if p.y > -0.026 else math.exp(-((p.y + 0.026) / 0.009) ** 2)
-                    p.z += nose_prof * arch * tip_cut
-                # Flared nasal wings & dark nostril indent underneath
-                for sx in (-1.0, 1.0):
-                    d_wing = math.hypot((p.x - sx * 0.017) / 0.010, (p.y + 0.024) / 0.009)
-                    p.z += 0.017 * math.exp(-d_wing * d_wing * 2.2)
-                    d_nostril = math.hypot((p.x - sx * 0.011) / 0.006, (p.y + 0.032) / 0.005)
-                    p.z -= 0.016 * math.exp(-d_nostril * d_nostril * 2.5)
-
-            # 5. Sharp gaunt cheekbones, hollow sunken cheeks & deep bitter nasolabial creases!
-            for sx in (-1.0, 1.0):
-                d_cheek = math.hypot((p.x - sx * 0.062) / 0.026, (p.y + 0.008) / 0.019)
-                p.z += 0.024 * math.exp(-d_cheek * d_cheek * 2.0)
-                d_hollow = math.hypot((p.x - sx * 0.052) / 0.025, (p.y + 0.050) / 0.028)
-                p.z -= 0.028 * math.exp(-d_hollow * d_hollow * 1.9)
-                # Deep diagonal bitter scowl crease from nostril to jaw corner
-                if -0.088 < p.y < -0.018:
-                    fold_x = sx * (0.022 + (-0.018 - p.y) * 0.34)
-                    d_fold = abs(p.x - fold_x) / 0.009
-                    p.z -= 0.012 * math.exp(-d_fold * d_fold * 2.2)
-
-            # 6. SCULPTED OPEN SHOUTING MOUTH (parted gaunt lips + deep pitch-black mouth cavity!)
-            # Upper lip ridge (y = -0.051)
-            d_ulip = math.hypot(p.x / 0.034, (p.y + 0.050) / 0.009)
-            p.z += 0.022 * math.exp(-d_ulip * d_ulip * 2.0)
-            # Lower lip ridge (y = -0.089)
-            d_llip = math.hypot(p.x / 0.030, (p.y + 0.089) / 0.010)
-            p.z += 0.021 * math.exp(-d_llip * d_llip * 2.0)
-            # Deep open shouting mouth cavity between lips (y = -0.069)
-            d_mouth = math.hypot(p.x / 0.028, (p.y + 0.069) / 0.016)
-            if d_mouth < 1.35:
-                p.z -= 0.048 * math.exp(-d_mouth * d_mouth * 2.6)
-
-            # 7. Prominent bony ancient chin & sharp jawline (y = -0.122)
-            d_chin = math.hypot(p.x / 0.028, (p.y + 0.120) / 0.022)
-            p.z += 0.026 * math.exp(-d_chin * d_chin * 2.0)
-
-            # Subtle aged skin wrinkles
-            wr = noise.noise(p * 38.0) * 0.0038
-            p.z += wr
-        return head_c + p
-
-    def face_shade(co):
-        p = co - head_c
-        # Natural ancient skin shading: deep pitch-black mouth cavity, dark sunken orbits, shadowed brow, pale sculpted nose/cheeks/lips/chin!
-        shade = 0.72
-        # Overhanging cowl brow shadow tapers naturally across upper forehead (real PCF shadow map adds crisp dynamic hood shadow on top!)
-        if p.y > 0.032:
-            shade *= max(0.08, 1.0 - (p.y - 0.032) * 9.0)
-        # Deep dark orbital sockets
-        for ex in (-0.038, 0.038):
-            d_e = math.hypot((p.x - ex) / 0.030, (p.y - 0.018) / 0.022)
-            if d_e < 1.2:
-                shade *= max(0.06, d_e * 0.72)
-        # Dark nostrils
-        for sx in (-1.0, 1.0):
-            if math.hypot(p.x - sx * 0.011, p.y + 0.032) < 0.010:
-                shade *= 0.12
-        # Pitch-black open shouting mouth cavity!
-        d_m = math.hypot(p.x / 0.027, (p.y + 0.069) / 0.015)
-        if d_m < 1.05 and p.z > 0.02:
-            return rgb(0.008, 0.010, 0.014)
-        # Slight weathered pallor on cheekbones, nose bridge & chin
-        return rgb(skin_old[0] * shade, skin_old[1] * shade, skin_old[2] * shade)
-
-    mb.add_sphere(
-        r=0.140, segs=44, rings=32, scale=(0.86, 1.14, 0.98), pos=head_c,
-        color=skin_old, mat_id=3, smooth=True, deform_fn=sculpt_ancient_face, shade_fn=face_shade
-    )
-    # Recessed weathered eyes deep inside the sculpted orbital sockets
-    for s in (-1, 1):
-        mb.add_sphere(r=0.006, segs=8, rings=6, pos=(s * 0.038, 1.742, 0.106), color=rgb(0.36, 0.44, 0.50), mat_id=3, smooth=True)
-    # Subtle shadowed upper teeth bar recessed inside the open shouting mouth!
-    mb.add_box(size=(0.036, 0.008, 0.010), pos=(0.0, 1.668, 0.118), color=rgb(0.20, 0.24, 0.26), mat_id=3, bevel=0.002, smooth=True)
-
-    # 6. AUTHENTIC HEAVY DRAPED HOOD (rests DIRECTLY on the crown of the skull y=1.91, dips low over the brow y=1.80, hugs the temples, and cascades seamlessly onto the shoulders y=1.45!)
-    # Crown of skull is at y=1.88, cheeks x=+-0.122, front nose z=+0.155.
+    # 5. ICONIC POINTED GOTHIC MONK HOOD / COWL (exact A-frame triangular peak -> sweeping down -> curled-out shoulder flare!)
+    # Matches media_1796760172137_0775db55.jpg: pointed Gothic apex at y=1.98, deep overhanging shadow brow, thick rolled shoulder scroll!
     hood_rings = []
     hood_cw = []
-    n_h = 28
-    cowl_steps = 13
+    n_h = 30
+    cowl_steps = 14
     for s in range(cowl_steps + 1):
-        t = s / cowl_steps  # 0 = nape/back fold, 0.55 = over crown, 1.0 = front overhanging brow & cheek flaps
-        # Crown spine runs snugly over the skull: back (z=-0.20, y=1.60) -> top-back (z=-0.06, y=1.92) -> top-front (z=+0.08, y=1.91) -> front overhanging brow (z=+0.195, y=1.80)
+        t = s / cowl_steps  # 0 = back nape, 0.55 = pointed crown apex, 1.0 = deep overhanging brow & flared shoulder scroll
         if t < 0.28:
             u0 = t / 0.28
-            crown_y = 1.58 + math.sin(u0 * math.pi * 0.5) * 0.335
-            crown_z = -0.21 + u0 * 0.12
-            width_top = 0.035 + u0 * 0.115
-            flare_x = 0.08 + u0 * 0.22
-            drop_y = 1.48 - u0 * 0.02
-            edge_z = -0.18 + u0 * 0.10
-        elif t < 0.72:
-            u0 = (t - 0.28) / 0.44
-            # Hugging right along top of skull (~3.5-5cm thick cloth crown, soft rounded peak!)
-            crown_y = 1.915 + math.sin(u0 * math.pi) * 0.024
-            crown_z = -0.09 + u0 * 0.18
-            width_top = 0.150 + math.sin(u0 * math.pi) * 0.015
-            flare_x = 0.30 + math.sin(u0 * math.pi * 0.6) * 0.05
-            drop_y = 1.46 - u0 * 0.02
-            edge_z = -0.08 + u0 * 0.20
+            crown_y = 1.56 + math.sin(u0 * math.pi * 0.5) * 0.36
+            crown_z = -0.25 + u0 * 0.14
+            peak_add = 0.01 + u0 * 0.015
+            mid_x = 0.08 + u0 * 0.13
+            flare_x = 0.14 + u0 * 0.24
+            drop_y = 1.44 - u0 * 0.02
+            edge_z = -0.20 + u0 * 0.12
+        elif t < 0.68:
+            u0 = (t - 0.28) / 0.40
+            crown_y = 1.92 + math.sin(u0 * math.pi) * 0.025
+            crown_z = -0.11 + u0 * 0.20
+            peak_add = 0.025 + math.sin(u0 * math.pi) * 0.012  # soft heavy draped monastic peak (NO skinny steeple!)
+            mid_x = 0.215 + math.sin(u0 * math.pi) * 0.015
+            flare_x = 0.38 + math.sin(u0 * math.pi * 0.6) * 0.04
+            drop_y = 1.42 - u0 * 0.02
+            edge_z = -0.08 + u0 * 0.22
         else:
-            u0 = (t - 0.72) / 0.28
-            # Front brow overhangs & dips low over the forehead/eyes (1.915 -> 1.805) while cheek flaps sweep forward & gently onto the chest!
-            crown_y = 1.915 - (u0 ** 1.55) * 0.110
-            crown_z = 0.09 + u0 * 0.110
-            width_top = 0.150 + u0 * 0.012
-            flare_x = 0.33 - u0 * 0.115   # tapers forward onto front chest/collarbone
-            drop_y = 1.44 + u0 * 0.015
-            edge_z = 0.12 + u0 * 0.075
+            u0 = (t - 0.68) / 0.32
+            crown_y = 1.92 - (u0 ** 1.35) * 0.135
+            crown_z = 0.09 + u0 * 0.175
+            peak_add = 0.028 * (1.0 - u0 * 0.30)
+            mid_x = 0.210 - u0 * 0.010
+            flare_x = 0.40 - u0 * 0.02
+            drop_y = 1.40 + u0 * 0.02
+            edge_z = 0.14 + u0 * 0.08
 
-        # Subtle wind flutter ONLY on the overhanging front rim & lower shoulder drape — crown stays firmly seated on head!
-        hood_cw.append(0.14 * (max(0.0, t - 0.72) / 0.28) + 0.03)
+        hood_cw.append(0.08 * (max(0.0, t - 0.72) / 0.28) + 0.015)
         ring = []
         for i in range(n_h):
-            u = (i / (n_h - 1)) * 2.0 - 1.0  # -1 (left shoulder) -> 0 (crown) -> +1 (right shoulder)
+            u = (i / (n_h - 1)) * 2.0 - 1.0  # -1 (left cowl shoulder) -> 0 (heavy draped crown) -> +1 (right cowl shoulder)
             au = abs(u)
             su = -1.0 if u < 0 else 1.0
-            # Natural smooth bell-drape profile from rounded crown -> snug temples -> flaring smoothly down onto shoulders!
-            # Vertical position: crown_y at u=0, curving down to drop_y at |u|=1
-            y_curve = (au ** 1.55)
-            y = crown_y * (1.0 - y_curve) + drop_y * y_curve
-            # Horizontal spread: hugs close at top/temples (sin arch), then flares cleanly out onto shoulders!
-            temple_x = math.sin(min(1.0, au * 1.45) * math.pi * 0.5) * width_top
-            shoulder_flare = (max(0.0, (au - 0.42) / 0.58) ** 1.45) * (flare_x - width_top)
-            # Soft heavy fabric folds cascading downward from crown to shoulder
-            fold = 1.0 + 0.042 * au * math.sin(u * 9.5 + t * 3.8) + 0.022 * math.cos(t * 10.0)
+            # Natural heavy monk hood silhouette matching media_1796760172137_0775db55.jpg: rounded-peaked crown -> wide draped cheeks -> curled shoulder scroll!
+            apex_point = peak_add * ((1.0 - au) ** 2.2)
+            y_curve = (au ** 1.38)
+            y_base = crown_y * (1.0 - y_curve) + drop_y * y_curve
+            lip_lift = 0.026 * (max(0.0, (au - 0.78) / 0.22) ** 2.0)
+            y = y_base + apex_point + lip_lift
+            temple_x = math.sin(min(1.0, au * 1.35) * math.pi * 0.5) * mid_x
+            shoulder_flare = (max(0.0, (au - 0.38) / 0.62) ** 1.35) * (flare_x - mid_x)
+            fold = 1.0 + 0.036 * au * math.sin(u * 8.5 + t * 3.5) + 0.018 * math.cos(t * 9.0)
             x = su * (temple_x + shoulder_flare) * fold
-            # Depth curve: crown overhangs forward slightly more than sides; cheek edges sweep forward cleanly
-            z = crown_z * (1.0 - au * 0.35) + edge_z * (au * 0.35)
-            # Slight downward drape lip at very bottom shoulder edge
-            if au > 0.85:
-                z += 0.015 * ((au - 0.85) / 0.15) * (t - 0.3)
+            z = crown_z * (1.0 - au * 0.30) + edge_z * (au * 0.30)
             ring.append((x, y, z))
         hood_rings.append(ring)
 
-    # Fold front rim smoothly inward (2 extra stations) so the hood has thick heavy wool volume & a pitch-black interior!
+    # Thick rolled wool front rim folding smoothly inward into a pitch-black inner hood cavity
     front_rim = hood_rings[-1]
-    rim_roll_1 = []
-    rim_roll_2 = []
-    for (x, y, z) in front_rim:
-        rim_roll_1.append((x * 0.94, y - 0.008, z + 0.008))
-        rim_roll_2.append((x * 0.86, y - 0.018, z - 0.022))
-    hood_rings.append(rim_roll_1)
-    hood_cw.append(0.14)
-    hood_rings.append(rim_roll_2)
-    hood_cw.append(0.10)
+    rim_roll_1 = [(x * 0.95, y - 0.008, z + 0.010) for (x, y, z) in front_rim]
+    rim_roll_2 = [(x * 0.87, y - 0.018, z - 0.024) for (x, y, z) in front_rim]
+    hood_rings.extend([rim_roll_1, rim_roll_2])
+    hood_cw.extend([0.08, 0.05])
 
     def hood_shade(co):
-        # Deep cavity darkening on underside/inner rim; subtle cold rim catch on crown & shoulder folds
-        h = max(0.0, min(1.0, (co.y - 1.44) / 0.48))
+        h = max(0.0, min(1.0, (co.y - 1.40) / 0.56))
         ang = math.atan2(co.x, co.z + 0.05)
-        f = 0.72 + 0.28 * (0.5 + 0.5 * math.sin(ang * 7.0 + co.y * 5.0))
-        k = (0.55 + 0.45 * h) * f
+        f = 0.70 + 0.30 * (0.5 + 0.5 * math.sin(ang * 7.0 + co.y * 5.0))
+        k = (0.50 + 0.50 * h) * f
         return rgb(robe_fold[0] * k, robe_fold[1] * k, robe_fold[2] * k)
 
     mb.add_loft(hood_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=hood_shade, cloth_ring_weights=hood_cw)
-    # Pitch-black inner hood lining behind the face so no gaps ever show through
-    inner_hood = [[(x * 0.86, y - 0.015, z - 0.026) for (x, y, z) in r] for r in reversed(hood_rings[:-2])]
-    mb.add_loft(inner_hood, close_u=False, cap_start=False, cap_end=False, color=rgb(0.003, 0.005, 0.008), mat_id=2, smooth=True, cloth_ring_weights=list(reversed(hood_cw[:-2])))
+    inner_hood = [[(x * 0.86, y - 0.015, z - 0.028) for (x, y, z) in r] for r in reversed(hood_rings[:-2])]
+    mb.add_loft(inner_hood, close_u=False, cap_start=False, cap_end=False, color=rgb(0.002, 0.003, 0.005), mat_id=2, smooth=True, cloth_ring_weights=list(reversed(hood_cw[:-2])))
+
+    return mb.export_quantized(scale_inv=4000.0)
+
+
+def build_sorcerer_head():
+    """
+    SEPARATE ARTICULATED ANCIENT UPPER HEAD & NECK (origin at neck pivot (0,0,0), placed at (0, 1.66, 0.0)).
+    Sculpted lean gaunt upper skull, pitch-black shadowed eye sockets (zero cartoon dots!), sharp hooked
+    aquiline nose, hollow upper cheeks, upper lip & shadowed upper teeth ridge. Pairs with hinged sorcerer_jaw!
+    """
+    mb = MeshBuilder("sorcerer_head")
+    skin_old = rgb(0.19, 0.26, 0.33)
+
+    # Shadowed weathered neck & throat tendons descending cleanly into the crimson collar
+    neck_rings = []
+    for r in range(6):
+        v = r / 5.0
+        ny = -0.22 + v * 0.26
+        nr = 0.090 - v * 0.020
+        ring = []
+        for i in range(18):
+            a = (i / 18) * math.tau
+            tendon = 1.0 + 0.07 * math.cos(a * 4.0) * (1.0 if math.cos(a) > 0 else 0.0)
+            ring.append((math.sin(a) * nr * tendon, ny, -0.010 + math.cos(a) * nr * 0.92 * tendon))
+        neck_rings.append(ring)
+    mb.add_loft(neck_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(skin_old[0] * 0.26, skin_old[1] * 0.26, skin_old[2] * 0.26), mat_id=3, smooth=True)
+
+    # Upper skull, brow, eye hollows, sharp aquiline nose, high cheekbones & upper lip (lower jaw is separate hinged mesh!)
+    hc = Vector((0.0, 0.080, 0.012))
+    def sculpt_upper_head(co):
+        p = co - hc
+        # Compress bottom below upper lip (y < -0.068) neatly inward to form upper palate behind hinged lower jaw!
+        if p.y < -0.062:
+            u = min(1.0, (-0.062 - p.y) / 0.075)
+            p.x *= (1.0 - u * 0.38)
+            if p.z > 0.0:
+                p.z *= (1.0 - u * 0.42)
+        if p.y > 0.01 and abs(p.x) > 0.055:
+            p.x *= 0.88
+
+        if p.z > -0.01:
+            # Heavy frowning supraorbital brow ridge casting pitch shadow into eye hollows
+            brow_y = 0.036 - 0.012 * math.exp(-(p.x / 0.024) ** 2)
+            d_brow = abs(p.y - brow_y) / 0.017
+            if d_brow < 1.8 and abs(p.x) < 0.088:
+                p.z += 0.038 * math.exp(-d_brow * d_brow * 1.9) * (1.0 - abs(p.x) / 0.10)
+
+            # Deep cavernous orbital eye sockets (completely dark in shadow!)
+            for ex in (-0.034, 0.034):
+                d_eye = math.hypot((p.x - ex) / 0.026, (p.y - 0.008) / 0.020)
+                if d_eye < 1.4:
+                    p.z -= 0.050 * math.exp(-d_eye * d_eye * 2.2)
+
+            # Razor-distinct hooked aquiline nose (bony bridge, sharp tip, wings & dark nostrils)
+            if abs(p.x) < 0.038 and -0.050 < p.y < 0.044:
+                ny_t = (p.y + 0.030) / 0.068
+                if -0.15 <= ny_t <= 1.1:
+                    bridge_w = 0.011 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.005
+                    nose_prof = math.exp(-(p.x / bridge_w) ** 2 * 2.0)
+                    arch = math.sin(max(0.0, min(1.0, ny_t)) * math.pi * 0.80) * 0.024 + (1.0 - max(0.0, min(1.0, ny_t))) * 0.054
+                    tip_cut = 1.0 if p.y > -0.030 else math.exp(-((p.y + 0.030) / 0.008) ** 2)
+                    p.z += nose_prof * arch * tip_cut
+                for sx in (-1.0, 1.0):
+                    d_wing = math.hypot((p.x - sx * 0.016) / 0.009, (p.y + 0.028) / 0.008)
+                    p.z += 0.016 * math.exp(-d_wing * d_wing * 2.2)
+                    d_nostril = math.hypot((p.x - sx * 0.010) / 0.005, (p.y + 0.036) / 0.004)
+                    p.z -= 0.018 * math.exp(-d_nostril * d_nostril * 2.5)
+
+            # High gaunt zygomatic cheekbones & deep sunken cheek hollows
+            for sx in (-1.0, 1.0):
+                d_cheek = math.hypot((p.x - sx * 0.056) / 0.022, (p.y + 0.014) / 0.016)
+                p.z += 0.026 * math.exp(-d_cheek * d_cheek * 2.0)
+                d_hollow = math.hypot((p.x - sx * 0.048) / 0.022, (p.y + 0.052) / 0.022)
+                p.z -= 0.030 * math.exp(-d_hollow * d_hollow * 1.9)
+
+            # Gaunt upper lip ridge (sits right above the hinged lower jaw!)
+            d_ul = math.hypot(p.x / 0.036, (p.y + 0.062) / 0.009)
+            p.z += 0.022 * math.exp(-d_ul * d_ul * 2.0)
+
+            p.z += noise.noise(p * 42.0) * 0.0035
+        return hc + p
+
+    def upper_face_shade(co):
+        p = co - hc
+        # Upper face & eyes buried in deep ominous cowl darkness; nose tip, cheekbones & upper lip emerge subtly!
+        shade = 0.65
+        if p.y > -0.012:
+            shade *= max(0.01, 1.0 - (p.y + 0.012) * 20.0)
+        for ex in (-0.034, 0.034):
+            if math.hypot((p.x - ex) / 0.032, (p.y - 0.008) / 0.024) < 1.3:
+                shade *= 0.02
+        if p.y < -0.072 and p.z > 0.01:
+            return rgb(0.004, 0.006, 0.009)  # Pitch-black upper oral cavity behind lips!
+        return rgb(skin_old[0] * shade, skin_old[1] * shade, skin_old[2] * shade)
+
+    mb.add_sphere(
+        r=0.128, segs=40, rings=28, scale=(0.82, 1.06, 0.98), pos=hc,
+        color=skin_old, mat_id=3, smooth=True, deform_fn=sculpt_upper_head, shade_fn=upper_face_shade
+    )
+    # Subtle shadowed upper teeth ridge tucked behind upper lip (glimpsed briefly when jaw drops open mid-shout!)
+    mb.add_box(size=(0.038, 0.009, 0.012), pos=(0.0, 0.006, 0.106), color=rgb(0.18, 0.22, 0.24), mat_id=3, bevel=0.002, smooth=True)
+
+    return mb.export_quantized(scale_inv=4000.0)
+
+
+def build_sorcerer_jaw():
+    """
+    SEPARATE ARTICULATED HINGED LOWER JAW & CHIN (origin at anatomical TMJ hinge (0,0,0), placed at (0, 0.04, -0.015) inside head space!).
+    Rotates smoothly around +X driven by real-time audio syllable RMS so his jaw & bitter lips physically move as he speaks!
+    """
+    mb = MeshBuilder("sorcerer_jaw")
+    skin_old = rgb(0.19, 0.26, 0.33)
+
+    # Sculpted angular ancient mandible + lower lip + sharp bony chin (lofted horseshoe U-profile -> zero ball shape!)
+    jaw_rings = []
+    n_u = 16
+    # 5 cross-section stations from TMJ hinge (v=0) -> angular jawbone -> forward bony chin & lower lip (v=1)
+    stations = [
+        # (y_top, y_bot, x_w, z_front, z_back)
+        (-0.012, -0.048, 0.068, 0.010, -0.010),
+        (-0.024, -0.076, 0.064, 0.052,  0.018),
+        (-0.032, -0.096, 0.054, 0.092,  0.048),
+        (-0.034, -0.106, 0.038, 0.122,  0.078),
+        (-0.042, -0.104, 0.020, 0.132,  0.102),
+    ]
+    for st_i, (yt, yb, xw, zf, zb) in enumerate(stations):
+        ring = []
+        ym = 0.5 * (yt + yb)
+        ry = 0.5 * (yt - yb)
+        zm = 0.5 * (zf + zb)
+        rz = 0.5 * (zf - zb)
+        for i in range(n_u):
+            a = (i / n_u) * math.tau
+            x = math.sin(a) * xw
+            # Flatten bottom jawline slightly, protrude lower lip slightly at top front (st_i==3)
+            lip_bump = 0.010 if (st_i == 3 and math.cos(a) > 0.4) else 0.0
+            y = ym + math.cos(a) * ry
+            z = zm + (1.0 - abs(math.sin(a)) * 0.55) * rz + lip_bump
+            ring.append((x, y, z))
+        jaw_rings.append(ring)
+
+    def jaw_shade(co):
+        # Dark recessed underside of chin & inner oral cavity; pale gaunt lower lip & bony chin ridge catch cold light!
+        if co.y > -0.035 and co.z < 0.112:
+            return rgb(0.005, 0.007, 0.010)
+        k = 0.42 + 0.36 * max(0.0, min(1.0, (co.z - 0.04) / 0.09))
+        return rgb(skin_old[0] * k, skin_old[1] * k, skin_old[2] * k)
+
+    mb.add_loft(jaw_rings, close_u=True, cap_start=True, cap_end=True, color=skin_old, mat_id=3, smooth=True, shade_fn=jaw_shade)
+    # Dark inner mouth floor tucked inside the jawbone so open shouts reveal pitch-black throat
+    mb.add_box(size=(0.056, 0.020, 0.055), pos=(0.0, -0.042, 0.075), color=rgb(0.004, 0.006, 0.008), mat_id=3, bevel=0.004, smooth=True)
 
     return mb.export_quantized(scale_inv=4000.0)
 
 
 def build_sorcerer_arm(side=1):
     """
-    Articulated Sorcerer Arm with DENSE FLOWING HANGING BELL SLEEVE (per-vertex cloth weights so
-    the long draped sleeve cloth ripples & billows in real time!) + gnarled bony ancient hand!
+    MASSIVE CONTINUOUS MONASTIC BELL-SLEEVE & EXPRESSIVE ANCIENT HAND (modeled on media_1796760172137_0775db55.jpg!).
+    Huge sweeping dark monk sleeve merges seamlessly into the heavy pyramidal habit (ZERO thin stick arms or scarecrow T-pose!).
+    Asymmetrical Shakespearean priest hand pose: left hand slightly higher cupped inward, right hand gesturing outward!
     """
     mb = MeshBuilder(f"sorcerer_arm_{'r' if side > 0 else 'l'}")
-    robe_blk = rgb(0.020, 0.026, 0.036)
-    crimson  = rgb(0.20, 0.022, 0.030)
-    skin     = rgb(0.22, 0.30, 0.38)
+    robe_blk = rgb(0.015, 0.019, 0.028)
+    crimson  = rgb(0.14, 0.012, 0.016)
+    skin     = rgb(0.20, 0.27, 0.34)
 
-    # Fitted upper wizard sleeve tube (the long dramatic hanging bell-sleeve cloth drape is simulated in REAL TIME with Verlet physics!)
-    n_seg = 18
-    n_st = 10
+    # Asymmetrical natural wizard gesture matching media_1796760172137_0775db55.jpg!
+    is_left = (side < 0)
+    wrist_x = side * (0.25 if is_left else 0.30)
+    wrist_y = -0.05 if is_left else -0.14
+    wrist_z = 0.36 if is_left else 0.34
+
+    # Huge sweeping triangular monk bell-sleeve: wide shoulder merge -> deep hanging elbow fold -> wide open bell cuff!
+    n_seg = 22
+    n_st = 14
     sleeve_rings = []
     for s in range(n_st + 1):
         t = s / n_st
-        sx = side * (0.0 + t * 0.48 + math.sin(t * math.pi) * 0.08)
-        sy = -0.18 * math.sin(t * math.pi * 0.85) + 0.06 * (t ** 2)
-        sz = 0.02 + (t ** 1.2) * 0.50
-        rt = 0.112 - t * 0.028
-        rb = 0.120 - t * 0.012
-        rz = 0.110 - t * 0.018
+        if t < 0.48:
+            u = t / 0.48
+            sx = side * (u * 0.16)
+            sy = -0.32 * u
+            sz = 0.07 * (u ** 1.2)
+        else:
+            u = (t - 0.48) / 0.52
+            sx = side * 0.16 * (1.0 - u) + wrist_x * u
+            sy = -0.32 * (1.0 - u) + wrist_y * u
+            sz = 0.07 * (1.0 - u) + wrist_z * u
+
+        # Massive heavy monastic sleeve cross-section: fills the entire armpit-to-waist space (ZERO scarecrow gap!)
+        rt = 0.155 - t * 0.030
+        rb = 0.21 + math.sin(t * math.pi * 0.85) * 0.26 + (t ** 1.3) * 0.14
+        rx_rad = 0.145 + t * 0.045
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            fold = 1.0 + 0.06 * t * math.sin(a * 5.0 + t * 3.0)
+            fold = 1.0 + 0.085 * t * math.sin(a * 5.0 + t * 3.2)
+            dx = ca * rx_rad * fold * 0.78
             dy = sa * (rt if sa >= 0 else rb * fold)
-            dz = ca * rz * fold
-            ring.append((sx, sy + dy, sz + dz))
+            dz = ca * rx_rad * fold * 0.78
+            ring.append((sx + dx, sy + dy, sz + dz))
         sleeve_rings.append(ring)
 
-    def sleeve_cloth_w(co):
-        return 0.0
-
     def sleeve_shade(co):
-        ao = 0.55 + 0.45 * max(0.0, min(1.0, (co.y + 0.25) / 0.40))
+        ao = 0.52 + 0.48 * max(0.0, min(1.0, (co.y + 0.55) / 0.65))
         return rgb(robe_blk[0] * ao, robe_blk[1] * ao, robe_blk[2] * ao)
 
-    mb.add_loft(sleeve_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=sleeve_shade, cloth_fn=sleeve_cloth_w)
+    mb.add_loft(sleeve_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=sleeve_shade)
 
-    # Dark crimson inner sleeve cuff shadow
-    mb.add_sphere(r=0.072, segs=12, rings=8, scale=(0.55, 1.25, 0.92), pos=(side * 0.47, 0.02, 0.49), color=crimson, mat_id=7, smooth=True)
+    # Dark broody crimson inner silk sleeve lining glimpsed inside the wide dark bell cuff
+    mb.add_sphere(r=0.11, segs=14, rings=10, scale=(0.65, 1.45, 0.80), pos=(wrist_x * 0.94, wrist_y - 0.05, wrist_z - 0.03), color=crimson, mat_id=7, smooth=True)
 
-    # Sculpted bony pale wrist + gnarled crooked clutching hand with articulated jointed fingers!
-    hx, hy, hz = side * 0.50, 0.08, 0.56
-    mb.add_sphere(r=0.052, segs=12, rings=8, scale=(0.95, 0.65, 1.25), pos=(hx, hy, hz), color=skin, mat_id=3, smooth=True)
-    # 5 crooked claw-like ancient fingers (2 phalanges each for realistic silhouette!)
+    # Sculpted bony pale ancient hand emerging gracefully from the wide dark monk cuff!
+    hx, hy, hz = wrist_x + side * 0.02, wrist_y + 0.04, wrist_z + 0.07
+    mb.add_sphere(r=0.046, segs=12, rings=8, scale=(0.78, 0.92, 1.15), pos=(hx, hy, hz), color=skin, mat_id=3, smooth=True)
+    # Expressive curled ancient wizard fingers (thumb upright, fingers gently beckoning/gripping like the reference photo!)
     fingers = [
-        # (dx, dy, dz, len1, len2, yaw, curl)
-        (-0.042, 0.01, 0.035, 0.050, 0.042,  0.55 * side, 0.45),
-        (-0.008, 0.04, 0.058, 0.062, 0.052,  0.14 * side, 0.55),
-        ( 0.018, 0.05, 0.052, 0.068, 0.055, -0.04 * side, 0.60),
-        ( 0.042, 0.04, 0.032, 0.060, 0.048, -0.22 * side, 0.65),
-        ( 0.056, 0.02, 0.005, 0.048, 0.038, -0.40 * side, 0.70),
+        (-0.034, 0.025, 0.022, 0.048, 0.038,  0.42 * side, 0.35),
+        (-0.010, 0.042, 0.044, 0.060, 0.048,  0.10 * side, 0.55),
+        ( 0.012, 0.046, 0.040, 0.064, 0.052, -0.05 * side, 0.62),
+        ( 0.032, 0.038, 0.024, 0.056, 0.044, -0.20 * side, 0.68),
+        ( 0.044, 0.022, 0.005, 0.044, 0.034, -0.36 * side, 0.75),
     ]
     for dx, dy, dz, l1, l2, yaw, curl in fingers:
         p1 = Vector((hx + side * dx, hy + dy, hz + dz))
-        mb.add_cone(r1=0.012, r2=0.0085, depth=l1, segs=6, pos=p1, rot=(0.45, yaw, -0.15 * side), color=skin, mat_id=3, smooth=True)
-        p2 = p1 + Vector((side * math.sin(yaw) * 0.015, l1 * 0.58, l1 * 0.42))
-        mb.add_cone(r1=0.0085, r2=0.0045, depth=l2, segs=6, pos=p2, rot=(0.45 + curl * 0.5, yaw, -0.15 * side), color=skin, mat_id=3, smooth=True)
+        mb.add_cone(r1=0.011, r2=0.0076, depth=l1, segs=6, pos=p1, rot=(0.40, yaw, -0.22 * side), color=skin, mat_id=3, smooth=True)
+        p2 = p1 + Vector((side * math.sin(yaw) * 0.010 - side * 0.012, l1 * 0.56, l1 * 0.42))
+        mb.add_cone(r1=0.0076, r2=0.0038, depth=l2, segs=6, pos=p2, rot=(0.40 + curl * 0.55, yaw, -0.42 * side), color=skin, mat_id=3, smooth=True)
 
     return mb.export_quantized(scale_inv=4000.0)
 
@@ -892,12 +907,12 @@ def build_stadium_arena():
             bz = 4.0 + ca * (r_in + 0.45)
             mb.add_box(size=(1.0, 5.2, 1.8), pos=(bx, yf - 0.8, bz), rot=(0, a, 0), color=rib_col, mat_id=0, bevel=0.08)
 
-    # 3. TWELVE SOARING 66m GOTHIC-MONOLITHIC CATHEDRAL VAULT RIBS arching overhead into the storm rift!
+    # 3. TWELVE SOARING 50m GOTHIC-MONOLITHIC CATHEDRAL VAULT RIBS hugging the inner stone dome ceiling up to the parted starry rift!
     for i in range(12):
         ang = (i / 12.0) * math.tau + math.radians(15)
         mb.add_cathedral_rib_arch(
-            r_foot=62.0, ang=ang, peak_r=11.0, peak_y=64.0, foot_y=-18.0,
-            width=3.2, depth=5.2, color=rib_col, mat_id=0
+            r_foot=68.5, ang=ang, peak_r=16.5, peak_y=48.5, foot_y=-18.0,
+            width=3.0, depth=4.8, color=rib_col, mat_id=0
         )
 
     # 4. SIX MONUMENTAL 18m ANCIENT HOODED COLOSSUS STATUES lining the cathedral flanks
@@ -912,17 +927,80 @@ def build_stadium_arena():
         mb.add_cone(r1=3.2, r2=1.4, depth=15.0, segs=7, pos=(sx, 23.0, sz), rot=(0, yaw, 0), color=stat_col, mat_id=1, smooth=False, displace=0.35, disp_scale=0.18)
         mb.add_cone(r1=1.9, r2=0.25, depth=5.5, segs=7, pos=(sx, 32.2, sz), rot=(0.18, yaw, 0), color=stat_col, mat_id=1, smooth=False, displace=0.2, disp_scale=0.25)
 
-    # 5. Solid continuous volcanic cathedral cavern cliff perimeter rising from the abyss (-22m -> +68m, zero floating chunks!)
+    # 5. ENCLOSED 360° VOLCANIC STONE CATHEDRAL-CAVERN DOME WITH PARTED ROOF OCULUS ("rozsunięta kopuła" showing the starry sky!)
+    # Completely encloses the entire cavern from the deep abyss (-22m) up to the vaulted ceiling (+64m), parting open at the zenith!
+    dome_segs = 40
+    dome_rows = 14
+    dome_rings = []
+    for r in range(dome_rows + 1):
+        v = r / dome_rows  # 0 = deep chasm floor (-22m), 0.50 = upper cavern cliff wall (+26m), 1.0 = parted dome rim (+63m, r~21m)!
+        if v < 0.45:
+            u = v / 0.45
+            y = -22.0 + u * 44.0
+            rad_x = 76.0 - u * 2.0
+            rad_z = 76.0 - u * 2.0
+        else:
+            u = (v - 0.45) / 0.55
+            # Sweeping monolithic stone dome vault arching inward -> parts open at 49m into a dramatic jagged starry oculus!
+            arch = math.sin(u * math.pi * 0.5)
+            y = 22.0 + arch * 27.5
+            rad_x = 74.0 * (1.0 - (u ** 1.25) * 0.78)   # parted in X (~16.3m) like two huge stone dome halves slid apart!
+            rad_z = 74.0 * (1.0 - (u ** 1.25) * 0.64)   # elongated starry oculus along Z (~26.6m)!
+
+        ring = []
+        for i in range(dome_segs):
+            # Reverse angle direction so inward-facing stone cavern normals point cleanly INTO the cathedral!
+            a = -(i / dome_segs) * math.tau
+            sa, ca = math.sin(a), math.cos(a)
+            bx = sa * rad_x
+            bz = 4.0 + ca * rad_z
+            by = y
+            # Rugged natural volcanic rock displacement (stronger on walls & jagged parted roof rim!)
+            nv = noise.noise_vector(Vector((bx * 0.045, by * 0.055, bz * 0.045)))
+            disp = 2.4 + (1.4 if r == dome_rows else 0.0)
+            bx += nv.x * disp
+            by += nv.y * (disp * 0.7)
+            bz += nv.z * disp
+            ring.append((bx, by, bz))
+        dome_rings.append(ring)
+
+    def dome_shade(co):
+        # Darker deep stone walls, slightly catching cold starlight/moonlight along the parted upper dome rim!
+        h = max(0.0, min(1.0, (co.y + 18.0) / 84.0))
+        k = 0.55 + (h ** 1.6) * 0.75
+        return rgb(obs_dark[0] * k, obs_dark[1] * k, obs_dark[2] * k)
+
+    mb.add_loft(dome_rings, close_u=True, cap_start=False, cap_end=False, color=obs_dark, mat_id=1, smooth=False, shade_fn=dome_shade)
+
+    # Massive carved stone rim arches framing the two parted dome halves (left & right split dome shells!)
+    for side in (-1, 1):
+        rim_rings = []
+        for s in range(15):
+            u = (s / 14.0) * 2.0 - 1.0  # -1..+1 along Z rift
+            rz_pos = 4.0 + u * 26.0
+            rx_pos = side * (16.2 + (u * u) * 14.0)
+            ry_pos = 49.2 - (u * u) * 6.5
+            w, h_rim = 3.2, 4.2
+            ring = [
+                (rx_pos - side * w * 0.4, ry_pos - h_rim * 0.5, rz_pos),
+                (rx_pos + side * w * 0.8, ry_pos - h_rim * 0.3, rz_pos),
+                (rx_pos + side * w * 0.8, ry_pos + h_rim * 0.6, rz_pos),
+                (rx_pos - side * w * 0.5, ry_pos + h_rim * 0.4, rz_pos),
+            ]
+            rim_rings.append(ring)
+        mb.add_loft(rim_rings, close_u=True, cap_start=True, cap_end=True, color=rib_col, mat_id=0, smooth=False)
+
+    # 6. Rugged inner volcanic rock buttress columns around cavern perimeter (r=72m) for rich close-up rock relief!
     rng = random.Random(314)
-    for i in range(28):
-        a = (i / 28.0) * math.tau
-        rr = 82.0 + rng.uniform(-3.0, 6.0)
+    for i in range(20):
+        a = (i / 20.0) * math.tau + 0.08
+        rr = 72.5 + rng.uniform(-1.5, 2.5)
         x = math.sin(a) * rr
         z = 4.0 + math.cos(a) * rr
-        h = rng.uniform(76.0, 96.0)
+        h = rng.uniform(54.0, 68.0)
         mb.add_cone(
-            r1=rng.uniform(11.0, 16.5), r2=rng.uniform(4.0, 8.5), depth=h, segs=7,
-            pos=(x, -22.0 + h * 0.5, z),
+            r1=rng.uniform(7.0, 11.5), r2=rng.uniform(3.2, 6.0), depth=h, segs=7,
+            pos=(x, -18.0 + h * 0.5, z),
             rot=(rng.uniform(-0.08, 0.08), a, rng.uniform(-0.08, 0.08)),
             color=obs_dark, mat_id=1, smooth=False, displace=2.2, disp_scale=0.055
         )
@@ -935,6 +1013,8 @@ def main():
     builders = {
         "throne_spire":   build_throne_spire,
         "sorcerer_body":  build_sorcerer_body,
+        "sorcerer_head":  build_sorcerer_head,
+        "sorcerer_jaw":   build_sorcerer_jaw,
         "sorcerer_arm_l": lambda: build_sorcerer_arm(-1),
         "sorcerer_arm_r": lambda: build_sorcerer_arm(1),
         "cultist_lod":    build_cultist_lod,

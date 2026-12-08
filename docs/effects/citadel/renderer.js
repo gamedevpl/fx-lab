@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=4";
-import { createSorcererClothSim } from "./cloth-sim.js?v=4";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=6";
+import { createSorcererClothSim } from "./cloth-sim.js?v=6";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -153,15 +153,23 @@ uniform float uTime;
 uniform float uLightning;
 uniform float uCrowd;
 uniform float uSorc;
-uniform vec2 uSunScreen;
+uniform vec3 uCamFwd;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uAspect;
+uniform float uTanHalfFov;
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(
-    mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
     f.y
   );
 }
@@ -176,28 +184,45 @@ float fbm(vec2 p) {
   return v;
 }
 
+// Crisp world-locked 3D night sky starfield visible through the parted stone cathedral dome!
+float starLayer(vec2 p, float density, float sizePow) {
+  vec2 gv = fract(p) - 0.5;
+  vec2 id = floor(p);
+  float r = hash21(id);
+  if (r < density) return 0.0;
+  vec2 offs = vec2(hash21(id + 17.3), hash21(id + 91.7)) - 0.5;
+  float d = length(gv - offs * 0.68);
+  float tw = 0.62 + 0.38 * sin(uTime * (1.8 + r * 4.5) + r * 62.8);
+  float bright = pow((r - density) / (1.0 - density), 1.6);
+  return exp(-d * d * sizePow) * bright * tw;
+}
+
 void main() {
-  vec2 uv = vUv;
-  // Pitch-dark abyssal cathedral void -> stormy cold indigo vault ceiling
-  vec3 col = mix(vec3(0.0015, 0.005, 0.011), vec3(0.008, 0.025, 0.048), pow(uv.y, 0.92));
+  // True 3D world view ray so stars stay anchored overhead as you orbit & tilt up at the parted dome!
+  vec2 ndc = vUv * 2.0 - 1.0;
+  vec3 rd = normalize(uCamFwd + uCamRight * (ndc.x * uAspect * uTanHalfFov) + uCamUp * (ndc.y * uTanHalfFov));
 
-  float m1 = fbm(uv * vec2(3.4, 2.2) + vec2(uTime * 0.028, -uTime * 0.012));
-  float m2 = fbm(uv * vec2(7.2, 4.4) - vec2(uTime * 0.048, uTime * 0.018));
-  float mist = smoothstep(0.30, 0.86, m1 * 0.65 + m2 * 0.35);
+  // Pitch-black nocturnal zenith sky with subtle deep-space cold indigo nebula
+  float skyMask = smoothstep(-0.08, 0.35, rd.y);
+  vec2 skyUv = rd.xz / (max(0.18, rd.y + 0.32));
+  vec3 col = mix(vec3(0.0008, 0.0022, 0.0045), vec3(0.004, 0.012, 0.025), skyMask);
 
-  // Towering cathedral storm skylight shaft & backlit mist glow
-  vec2 d = (uv - uSunScreen) * vec2(1.4, 0.95);
-  float shaft = exp(-dot(d, d) * 3.0);
-  float rays = 0.55 + 0.45 * sin((uv.x - 0.5) * 26.0 + m1 * 4.0);
-  float topRift = exp(-pow((uv.x - 0.5) * 2.6, 2.0)) * smoothstep(0.30, 1.0, uv.y) * rays;
+  // Subtle high-altitude nocturnal storm veil & cold starlight nebula
+  float neb = fbm(skyUv * 1.4 + vec2(uTime * 0.008, -uTime * 0.005));
+  float clouds = fbm(skyUv * 2.8 - vec2(uTime * 0.022, uTime * 0.010));
+  float cloudGap = smoothstep(0.32, 0.78, 1.0 - clouds * 0.62);
+  col += vec3(0.014, 0.044, 0.078) * neb * skyMask * 0.55;
 
-  vec3 mistCol = vec3(0.036, 0.132, 0.215);
-  col += mistCol * mist * (0.20 + shaft * 0.85 + topRift * 0.68);
+  // Multi-scale crisp glittering stars shining clearly through the parted stone dome roof!
+  float s1 = starLayer(skyUv * 22.0, 0.87, 170.0) * 2.40;
+  float s2 = starLayer(skyUv * 48.0 + 31.7, 0.90, 220.0) * 1.55;
+  float s3 = starLayer(skyUv * 96.0 - 14.2, 0.92, 280.0) * 0.95;
+  vec3 starTint = mix(vec3(0.78, 0.90, 1.0), vec3(1.0, 0.96, 0.88), hash21(floor(skyUv * 22.0) + 5.1));
+  col += starTint * (s1 + s2 + s3) * skyMask * (0.60 + 0.40 * cloudGap);
 
-  // Lightning flash illuminates the towering cathedral storm clouds!
-  float flash = uLightning * (0.45 + 0.55 * mist);
-  col += vec3(0.24, 0.58, 0.88) * flash * (0.32 + shaft * 1.15 + topRift * 1.25);
-  col += vec3(0.03, 0.11, 0.21) * (uSorc * 0.42 + uCrowd * 0.68) * mist * shaft;
+  // Lightning illuminates high storm clouds right outside the parted dome opening!
+  float flash = uLightning * (0.35 + 0.65 * clouds) * skyMask;
+  col += vec3(0.24, 0.58, 0.88) * flash * 1.35;
 
   fragColor = vec4(col, 1.0);
 }`;
@@ -434,8 +459,8 @@ void main() {
       float h = r1 * 0.45 + n1 * 0.35 + n2 * 0.20;
       N = perturbNormal(N, vWorldPos, h, 0.032 * closeFade, 0.22);
       float dust = smoothstep(0.28, 0.76, n1 * 0.65 + n2 * 0.35);
-      rough = mix(0.46, 0.84, dust);
-      albedo *= (0.62 + h * 0.28);
+      rough = mix(0.48, 0.84, dust);
+      albedo *= (0.78 + h * 0.18);
     } else if (mid == 1) {
       // Weathered dark cathedral basalt stone: broad horizontal strata + carved rock grain + subtle damp sheen
       vec3 sp = vWorldPos * vec3(0.42, 1.35, 0.42);
@@ -518,44 +543,48 @@ void main() {
   float specMask = (1.0 - rough * 0.90) * (0.35 + 0.65 * closeFade);
   float spec = min(0.90, (ggxKey * ndlKey + ggxRim * (0.20 + 0.80 * ndlRim) + ggxBolt * ndlBolt) * specMask);
 
-  // Hemisphere Ambient (dark abyssal floor bounce vs dim stormy cathedral vault skylight -> real 3D form in shadows!)
-  vec3 hemiAmb = mix(vec3(0.003, 0.008, 0.015), vec3(0.016, 0.044, 0.074), N.y * 0.5 + 0.5) * floorAO;
-  vec3 col = albedo * hemiAmb;
+  // ZERO AMBIENT LIGHT (true subterranean stone cavern in pitch darkness — ONLY real dome-oculus light shafts, shadows, rim & lightning!)
+  vec3 col = vec3(0.0);
 
-  // Light 1: Shadow-mapped Key Skylight (carves deep hood shadow across brow while lighting nose, cheeks & cloth folds!)
-  col += albedo * vec3(0.14, 0.36, 0.56) * ndlKey * (0.08 + 0.92 * shadow) * 0.58;
+  // Spatial falloff of the moonlight/starlight beam pouring down through the parted stone dome roof!
+  vec2 domeOff = (vWorldPos.xz - vec2(0.0, 2.0)) / vec2(26.0, 38.0);
+  float domeShaft = clamp(1.22 - dot(domeOff, domeOff) * 0.52, 0.16, 1.0);
 
-  // Light 3: Soft moody chasm bounce uplight (gently reveals cheekbones, shouting mouth & gnarled palms in half-darkness!)
-  col += albedo * vec3(0.036, 0.115, 0.185) * ndlChasm * chasmAtt * (0.48 + uCrowdLevel * 0.65);
+  // Light 1: Shadow-mapped Moonlight/Starlight Key Shaft from the parted stone dome overhead!
+  // Zero ambient fill in shadows (pure 0.02 bounce floor) so real cast shadows from hood, cloth & spikes cut pitch-black!
+  col += albedo * vec3(0.20, 0.46, 0.70) * ndlKey * (0.02 + 0.98 * shadow) * domeShaft * 0.78;
 
-  // Light 2: Luminous Exegol Backlight Rim (carves dark hood, Verlet cloth folds & obsidian blades out of the haze!)
-  float backMask = smoothstep(-0.28, 0.72, dot(N, L_rim) * 0.65 + 0.35);
-  float rimAmt = fresnel * (0.12 + 0.76 * backMask + uLightning * 1.85);
+  // Light 3: Localized faint cold chasm mist bounce (never washes out shadows!)
+  col += albedo * vec3(0.022, 0.072, 0.125) * ndlChasm * chasmAtt * (0.24 + uCrowdLevel * 0.58);
+
+  // Light 2: Backlit cold starlight/mist silhouette rim carving dark hood, Verlet cloth folds & obsidian blades out of darkness!
+  float backMask = smoothstep(-0.22, 0.75, dot(N, L_rim) * 0.65 + 0.35);
+  float rimAmt = fresnel * (0.08 + 0.78 * backMask + uLightning * 1.95) * (0.45 + 0.55 * domeShaft);
   if (sheenAmt > 0.0) {
-    float velvet = pow(1.0 - NdotV, 2.6) * (0.14 + 0.86 * backMask);
-    vec3 sheenCol = (mid == 7) ? vec3(0.24, 0.022, 0.032) : vec3(0.095, 0.275, 0.425);
-    col += sheenCol * velvet * sheenAmt * (0.58 + vClothW * 0.34 + uLightning * 1.40);
+    float velvet = pow(1.0 - NdotV, 2.8) * (0.12 + 0.88 * backMask);
+    vec3 sheenCol = (mid == 7) ? vec3(0.22, 0.018, 0.028) : vec3(0.085, 0.255, 0.410);
+    col += sheenCol * velvet * sheenAmt * (0.55 + vClothW * 0.34 + uLightning * 1.45) * domeShaft;
   } else {
-    vec3 rimCol = mix(vec3(0.12, 0.38, 0.60), albedo * 1.6, metallic);
-    col += rimCol * rimAmt * 0.54;
+    vec3 rimCol = mix(vec3(0.11, 0.36, 0.58), albedo * 1.6, metallic);
+    col += rimCol * rimAmt * 0.56;
   }
 
-  // Specular highlights on obsidian cleavage, wet basalt & forged gunmetal
+  // Specular highlights on obsidian cleavage, damp stone & forged gunmetal
   vec3 specTint = mix(vec3(0.22, 0.52, 0.76), albedo * 2.1 + vec3(0.10, 0.18, 0.26), metallic);
-  col += specTint * spec * (0.68 + uLightning * 0.80);
+  col += specTint * spec * (0.72 * domeShaft + uLightning * 0.85);
 
-  // Light 4: Dynamic 3D Storm Lightning Point Light flash across vaults & dais
-  col += (albedo * 1.10 + vec3(0.015, 0.065, 0.125)) * vec3(0.40, 0.78, 1.0) * ndlBolt * boltAtt * uLightning * 1.45;
+  // Light 4: Dynamic 3D Storm Lightning Point Light ripping through the pitch-black cavern
+  col += (albedo * 1.18 + vec3(0.015, 0.065, 0.125)) * vec3(0.42, 0.80, 1.0) * ndlBolt * boltAtt * uLightning * 1.65;
 
   if (mid == 3) {
-    // Ancient gaunt skin with real shadow-mapped cowl occlusion + moody cool subsurface wrap in half-darkness!
-    float wrapKey = smoothstep(-0.10, 0.92, dot(N, L_key) * 0.78 + 0.22) * (0.10 + 0.90 * shadow);
-    float wrapFill = smoothstep(-0.15, 0.88, ndlChasm) * 0.28;
-    col = col * 0.36 + albedo * vec3(0.14, 0.34, 0.50) * (0.03 + wrapKey * 0.44 + wrapFill + uSorcLevel * 0.18 + uLightning * 0.42);
+    // Deeply shrouded gaunt ancient face & gnarled hands: pitch-black in cowl shadow, cold moonlight grazing ONLY nose, cheekbones, grimace & fingers!
+    float keyHit = smoothstep(0.0, 0.88, ndlKey) * shadow;
+    float fillHit = smoothstep(0.05, 0.90, ndlChasm) * 0.22;
+    col = col * 0.45 + albedo * vec3(0.15, 0.36, 0.54) * (keyHit * 0.56 + fillHit + uSorcLevel * 0.14 + uLightning * 0.45);
   } else if (mid == 7) {
-    col += vec3(0.048, 0.003, 0.005) * (0.28 + uSorcLevel * 0.28) * (0.45 + 0.55 * shadow);
+    col += vec3(0.042, 0.002, 0.004) * (0.24 + uSorcLevel * 0.26) * (0.25 + 0.75 * shadow);
   } else if (mid == 4) {
-    col += vec3(0.16, 0.30, 0.44) * (0.06 + spec * 1.05) * (0.4 + 0.6 * shadow);
+    col += vec3(0.16, 0.30, 0.44) * (0.04 + spec * 1.10) * (0.20 + 0.80 * shadow);
   } else if (mid == 5) {
     float pulse = 0.10 + uSorcLevel * 0.8 + uCrowdLevel * 0.65 + uLightning * 0.45;
     col = vec3(0.09, 0.44, 0.72) * pulse;
@@ -575,22 +604,21 @@ void main() {
     col += vec3(0.07, 0.34, 0.60) * ringBand * 0.24;
   }
 
-  // CINEMATIC VOLUMETRIC EXEGOL HAZE (thick luminous blue-teal mist wrapping throne spikes & chasm!)
+  // CINEMATIC VOLUMETRIC EXEGOL HAZE (stays dark in unlit cavern recesses, glows cold-teal ONLY inside the parted-dome light shaft!)
   float hazeNoise = vnoise3(vWorldPos * 0.13 + vec3(uTime * 0.14, -uTime * 0.04, uTime * 0.08)) * 0.65
                   + vnoise3(vWorldPos * 0.30 - vec3(uTime * 0.20, uTime * 0.07, -uTime * 0.11)) * 0.35;
   float lowMist = exp(-max(0.0, vWorldPos.y - 0.5) * 0.36);
   float chasmMist = exp(-max(0.0, vWorldPos.y + 8.0) * 0.048);
 
-  // Near-field dense atmospheric haze: starts softly just past the sorcerer (camDist > 2.2m) so the throne crown melts into moody backlit mist!
-  float nearHaze = (1.0 - exp(-max(0.0, camDist - 2.0) * (0.068 + lowMist * 0.062))) * (0.64 + hazeNoise * 0.52);
-  float farFog   = 1.0 - exp(-camDist * (0.016 + chasmMist * 0.013));
-  float fogAmt   = clamp(max(nearHaze * 0.76, farFog), 0.0, 0.93);
+  float nearHaze = (1.0 - exp(-max(0.0, camDist - 2.2) * (0.052 + lowMist * 0.055))) * (0.60 + hazeNoise * 0.50);
+  float farFog   = 1.0 - exp(-camDist * (0.012 + chasmMist * 0.010));
+  float fogAmt   = clamp(max(nearHaze * 0.68, farFog), 0.0, 0.88);
 
-  // Mie forward-scattered storm backlight turning the mist behind the sorcerer luminous cold teal-blue!
-  float mie = pow(max(0.0, dot(-V, L_rim)), 2.0);
-  vec3 hazeBase = vec3(0.012, 0.046, 0.078);
-  vec3 hazeGlow = vec3(0.056, 0.188, 0.285);
-  vec3 fogCol = mix(hazeBase, hazeGlow, clamp(mie * 0.76 + hazeNoise * 0.26 + uLightning * 0.82 + uCrowdLevel * 0.20, 0.0, 1.0));
+  // Mie forward-scattered moonlight & dome shaft glow -> dark smoky cavern haze without flat grey ambient!
+  float mie = pow(max(0.0, dot(-V, L_rim)), 2.2);
+  vec3 hazeBase = vec3(0.004, 0.016, 0.028);
+  vec3 hazeGlow = vec3(0.036, 0.130, 0.205);
+  vec3 fogCol = mix(hazeBase, hazeGlow, clamp((mie * 0.70 + hazeNoise * 0.22) * domeShaft + uLightning * 0.85 + uCrowdLevel * 0.18, 0.0, 1.0));
   col = mix(col, fogCol, fogAmt);
 
   fragColor = vec4(col, 1.0);
@@ -969,14 +997,14 @@ function buildAshMotes(camRight, camUp, t, sorcLevel, crowdLevel, count = 110) {
 
 // Cinematic camera presets framed for the 70m Gothic Cathedral Cavern!
 const CAMERA_PRESETS = {
-  // Dramatic low-angle close-up on the ancient hooded sorcerer, sculpted shouting face & live Verlet cloth cape/sleeves
-  throne:   { yaw: 0.19,  pitch: 0.01,  dist: 4.15, target: [0.0, 2.74, -0.46] },
+  // Epic low-angle monastic hero shot matching reference photo (looking slightly UP at hooded sorcerer & obsidian blades — min distance locked!)
+  throne:   { yaw: 0.22,  pitch: -0.10, dist: 4.85, target: [0.0, 2.72, -0.44] },
   // Over-the-shoulder abyssal view looking past the throne spikes across the 6,000-cultist cathedral amphitheater
-  overlook: { yaw: 3.04,  pitch: 0.14,  dist: 14.5, target: [0.0, 7.2,  14.0] },
-  // Grand 70m Cathedral Cavern & Spire establishing shot (vaulted ribs + storm rift + lightning + stadium wings!)
-  wide:     { yaw: 0.16,  pitch: 0.09,  dist: 30.0, target: [0.0, 9.5,  -2.5] },
-  // Atmospheric low three-quarter hero shot showing billowing cloak, fractured steps & cathedral depth
-  ritual:   { yaw: -0.34, pitch: 0.05,  dist: 8.2,  target: [0.0, 3.0,  -0.6] },
+  overlook: { yaw: 3.04,  pitch: 0.12,  dist: 14.5, target: [0.0, 7.2,  14.0] },
+  // Grand 50m Stone Cathedral Cavern establishing shot tilted UP to frame the parted stone dome & starry night sky!
+  wide:     { yaw: 0.14,  pitch: -0.36, dist: 23.0, target: [0.0, 21.5, 0.0] },
+  // Atmospheric low three-quarter hero shot showing monastic habit, billowing Verlet cloak & cavern depth
+  ritual:   { yaw: -0.34, pitch: -0.08, dist: 7.4,  target: [0.0, 2.95, -0.45] },
 };
 
 export function createCitadelRenderer(canvas) {
@@ -1078,6 +1106,8 @@ export function createCitadelRenderer(canvas) {
     gpuMeshes = {
       throne: uploadMesh(gl, meshes.throne_spire),
       sorcBody: uploadMesh(gl, meshes.sorcerer_body),
+      sorcHead: uploadMesh(gl, meshes.sorcerer_head),
+      sorcJaw: uploadMesh(gl, meshes.sorcerer_jaw),
       sorcArmL: uploadMesh(gl, meshes.sorcerer_arm_l),
       sorcArmR: uploadMesh(gl, meshes.sorcerer_arm_r),
       stadium: uploadMesh(gl, meshes.stadium_arena),
@@ -1123,6 +1153,8 @@ export function createCitadelRenderer(canvas) {
   let armRaiseSmooth = 0;
   let sorcSmooth = 0;
   let crowdSmooth = 0;
+  let jawOpenSmooth = 0;
+  let headEmphSmooth = 0;
 
   function setCameraMode(mode) {
     cameraMode = mode;
@@ -1133,11 +1165,13 @@ export function createCitadelRenderer(canvas) {
 
   function orbitBy(dx, dy) {
     cam.userYawOffset += dx * 0.0065;
-    cam.userPitchOffset = clamp(cam.userPitchOffset + dy * 0.005, -0.42, 0.72);
+    // Allow tilting down low to gaze straight UP through the parted starry stone dome!
+    cam.userPitchOffset = clamp(cam.userPitchOffset + dy * 0.005, -0.78, 0.68);
   }
 
   function zoomBy(delta) {
-    cam.userDistMult = clamp(cam.userDistMult * (1 + delta * 0.0012), 0.50, 2.3);
+    // Strictly bounded zoom: prevent extreme close-ups into face polygons AND prevent escaping outside the stone cathedral!
+    cam.userDistMult = clamp(cam.userDistMult * (1 + delta * 0.0012), 0.90, 1.58);
   }
 
   function triggerVisualBolt(tNow) {
@@ -1210,15 +1244,43 @@ export function createCitadelRenderer(canvas) {
 
     const shake = (crowdSmooth * 0.095 + lightning * 0.065) * (audioParams?.subWeight ?? 0.6);
     const swayYaw = cam.yaw + Math.sin(timeSec * 0.24) * 0.032;
-    const swayPitch = clamp(cam.pitch + Math.cos(timeSec * 0.19) * 0.015, -0.35, 0.85);
+    const swayPitch = clamp(cam.pitch + Math.cos(timeSec * 0.19) * 0.015, -0.82, 0.72);
+    // Strict minimum distance (>= 4.4m) so viewer can never zoom too close into face/mesh seams, and max <= 44m inside cathedral!
+    const clampedDist = clamp(cam.dist, 4.4, 44.0);
     const eye = [
-      cam.target[0] + Math.sin(swayYaw) * Math.cos(swayPitch) * cam.dist + Math.sin(timeSec * 41) * shake,
-      cam.target[1] + Math.sin(swayPitch) * cam.dist + Math.cos(timeSec * 37) * shake * 0.7,
-      cam.target[2] + Math.cos(swayYaw) * Math.cos(swayPitch) * cam.dist,
+      cam.target[0] + Math.sin(swayYaw) * Math.cos(swayPitch) * clampedDist + Math.sin(timeSec * 41) * shake,
+      cam.target[1] + Math.sin(swayPitch) * clampedDist + Math.cos(timeSec * 37) * shake * 0.7,
+      cam.target[2] + Math.cos(swayYaw) * Math.cos(swayPitch) * clampedDist,
     ];
 
+    // HARD INDOOR CAVERN + MIN-PROXIMITY CONTAINMENT: never escape cathedral walls/dome AND never clip closer than 4.1m to sorcerer's face!
+    const sdx = eye[0] - 0.0;
+    const sdy = eye[1] - 2.95;
+    const sdz = eye[2] - (-0.45);
+    const sDist = Math.hypot(sdx, sdy, sdz);
+    if (sDist < 4.15 && sDist > 1e-4) {
+      const push = 4.15 / sDist;
+      eye[0] = sdx * push;
+      eye[1] = 2.95 + sdy * push;
+      eye[2] = -0.45 + sdz * push;
+    }
+    // 1) Clamp vertical bounds: above dais/chasm floor (>= 1.75m) and below the overarching stone vault ceiling (<= 44m)
+    eye[1] = clamp(eye[1], 1.75, 44.0);
+    // 2) Clamp radial distance inside the dome shell (tapers inward as eye climbs toward the vaulted roof!)
+    const domeHeightFrac = clamp((eye[1] - 24.0) / 40.0, 0.0, 1.0);
+    const maxCavernR = mix(58.0, 24.0, Math.pow(domeHeightFrac, 1.25));
+    const cdx = eye[0];
+    const cdz = eye[2] - 4.0;
+    const cRad = Math.hypot(cdx, cdz);
+    if (cRad > maxCavernR) {
+      const s = maxCavernR / cRad;
+      eye[0] = cdx * s;
+      eye[2] = 4.0 + cdz * s;
+    }
+
     const aspect = w / h;
-    const proj = mat4Perspective(50 * Math.PI / 180, aspect, 0.25, 280.0);
+    const fovRad = 52 * Math.PI / 180;
+    const proj = mat4Perspective(fovRad, aspect, 0.25, 280.0);
     const view = mat4LookAt(eye, cam.target, [0, 1, 0]);
     const viewProj = mat4Mul(proj, view);
     const camRight = [view[0], view[4], view[8]];
@@ -1252,11 +1314,42 @@ export function createCitadelRenderer(canvas) {
         : 0.08 + 0.06 * Math.sin(timeSec * 1.05);
     armRaiseSmooth += (targetArmRaise - armRaiseSmooth) * Math.min(1, dt * 4.2);
 
-    const breathY = Math.sin(timeSec * 1.45) * 0.014;
-    const bodyPitch = 0.04 - armRaiseSmooth * 0.11;
+    // LIVE VOICE-DRIVEN FACIAL ANIMATION (lip-sync hinged lower jaw + expressive ancient head declamation!)
+    let peakSyllable = tel.sorcLevel || 0;
+    if (tel.sorcWave && tel.sorcWave.length) {
+      let pk = 0;
+      for (let i = 0; i < tel.sorcWave.length; i += 4) {
+        const a = Math.abs(tel.sorcWave[i]);
+        if (a > pk) pk = a;
+      }
+      peakSyllable = Math.max(peakSyllable, clamp(pk * 3.4, 0, 1));
+    }
+    const isSpeaking = (tel.phase === "call" || tel.phase === "recording");
+    // Fast attack, organic decay jaw tracking for crisp syllable-accurate speech animation!
+    const targetJaw = isSpeaking
+      ? clamp(0.05 + peakSyllable * 0.30 + Math.sin(timeSec * 19.0) * 0.03 * peakSyllable, 0.02, 0.34)
+      : 0.015;
+    jawOpenSmooth += (targetJaw - jawOpenSmooth) * Math.min(1, dt * (targetJaw > jawOpenSmooth ? 24.0 : 12.0));
+    const targetEmph = isSpeaking ? (0.35 + sorcSmooth * 0.65) : 0.0;
+    headEmphSmooth += (targetEmph - headEmphSmooth) * Math.min(1, dt * 6.5);
+
+    const breathY = Math.sin(timeSec * 1.45) * 0.012;
+    const bodyPitch = 0.03 - armRaiseSmooth * 0.07;
     const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, Math.sin(timeSec * 0.35) * 0.04, 0.0, 1.14, 1.14, 1.14);
-    const lArmLocal = mat4TRS(-0.34, 1.38, -0.02, -0.14 - armRaiseSmooth * 0.45,  0.14 + armRaiseSmooth * 0.18, -0.15 - armRaiseSmooth * 0.25, 1, 1, 1);
-    const rArmLocal = mat4TRS( 0.34, 1.38, -0.02, -0.10 - armRaiseSmooth * 0.52, -0.14 - armRaiseSmooth * 0.20,  0.15 + armRaiseSmooth * 0.32, 1, 1, 1);
+
+    // Articulated head tilted proudly UP (~18 deg) under the pointed Gothic hood so eyes stay pitch-black while jaw & nose declaim!
+    const headPitch = -0.28 - headEmphSmooth * 0.09 + Math.sin(timeSec * 5.2) * 0.04 * headEmphSmooth;
+    const headYaw = Math.sin(timeSec * 0.9) * 0.06 + Math.sin(timeSec * 3.1) * 0.08 * headEmphSmooth;
+    const headLocal = mat4TRS(0.0, 1.66, 0.005, headPitch, headYaw, Math.sin(timeSec * 2.2) * 0.03 * headEmphSmooth, 1, 1, 1);
+    const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
+
+    // Hinged lower jaw pivots open around +X at anatomical TMJ (0, 0.04, -0.015) in head local space!
+    const jawLocal = mat4TRS(0.0, 0.040, -0.015, jawOpenSmooth, 0.0, 0.0, 1, 1, 1);
+    const jawWorldMat = mat4Mul(headWorldMat, jawLocal);
+
+    // Heavy monastic arms attached seamlessly at shoulders: subtle expressive forward lift when invoking (ZERO scarecrow wings!)
+    const lArmLocal = mat4TRS(-0.26, 1.38, -0.02, -0.02 - armRaiseSmooth * 0.28,  0.04 + armRaiseSmooth * 0.08, -0.02 - armRaiseSmooth * 0.05, 1, 1, 1);
+    const rArmLocal = mat4TRS( 0.26, 1.38, -0.02, -0.01 - armRaiseSmooth * 0.32, -0.04 - armRaiseSmooth * 0.08,  0.02 + armRaiseSmooth * 0.06, 1, 1, 1);
     const armLWorldMat = mat4Mul(sorcBaseMat, lArmLocal);
     const armRWorldMat = mat4Mul(sorcBaseMat, rArmLocal);
     const idMat = mat4Identity();
@@ -1295,13 +1388,21 @@ export function createCitadelRenderer(canvas) {
       gl.bindVertexArray(gpuMeshes.throne.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.throne.ic, gl.UNSIGNED_SHORT, 0);
 
-      // Sorcerer body + hood cast real shadows onto his face, brow & dais!
+      // Sorcerer habit + pointed hood + articulated head & jaw cast real shadows!
       gl.uniform1f(sWaveLoc, 1.0);
       gl.uniformMatrix4fv(sModelLoc, false, sorcBaseMat);
       gl.bindVertexArray(gpuMeshes.sorcBody.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(sWaveLoc, 0.0);
+      gl.uniformMatrix4fv(sModelLoc, false, headWorldMat);
+      gl.bindVertexArray(gpuMeshes.sorcHead.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHead.ic, gl.UNSIGNED_SHORT, 0);
+
+      gl.uniformMatrix4fv(sModelLoc, false, jawWorldMat);
+      gl.bindVertexArray(gpuMeshes.sorcJaw.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcJaw.ic, gl.UNSIGNED_SHORT, 0);
+
       gl.uniformMatrix4fv(sModelLoc, false, armLWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);
@@ -1324,7 +1425,7 @@ export function createCitadelRenderer(canvas) {
     gl.clearColor(0.002, 0.006, 0.012, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // 1A. Abyssal Cathedral Storm Vault Sky
+    // 1A. World-Locked Nocturnal Starry Sky visible through the parted stone cathedral dome!
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.useProgram(bgProg);
@@ -1332,7 +1433,11 @@ export function createCitadelRenderer(canvas) {
     gl.uniform1f(gl.getUniformLocation(bgProg, "uLightning"), lightning);
     gl.uniform1f(gl.getUniformLocation(bgProg, "uCrowd"), crowdSmooth);
     gl.uniform1f(gl.getUniformLocation(bgProg, "uSorc"), sorcSmooth);
-    gl.uniform2f(gl.getUniformLocation(bgProg, "uSunScreen"), 0.5, 0.66);
+    gl.uniform3fv(gl.getUniformLocation(bgProg, "uCamFwd"), camFwd);
+    gl.uniform3fv(gl.getUniformLocation(bgProg, "uCamRight"), camRight);
+    gl.uniform3fv(gl.getUniformLocation(bgProg, "uCamUp"), camUp);
+    gl.uniform1f(gl.getUniformLocation(bgProg, "uAspect"), aspect);
+    gl.uniform1f(gl.getUniformLocation(bgProg, "uTanHalfFov"), Math.tan(fovRad * 0.5));
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1365,17 +1470,19 @@ export function createCitadelRenderer(canvas) {
       const uInstLoc = gl.getUniformLocation(sceneProg, "uInstanced");
       const uWaveLoc = gl.getUniformLocation(sceneProg, "uUseGpuWave");
 
-      // Colossal 70m Cathedral Cavern & Fractured Obsidian Throne Spire
+      // Colossal Enclosed 70m Stone Cathedral-Cavern Dome (double-sided so inner dome vault is 100% solid from every angle!) & Obsidian Spire
+      gl.disable(gl.CULL_FACE);
       gl.uniform1f(uInstLoc, 0.0);
       gl.uniform1f(uWaveLoc, 0.0);
       gl.uniformMatrix4fv(uModelLoc, false, idMat);
       gl.bindVertexArray(gpuMeshes.stadium.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.stadium.ic, gl.UNSIGNED_SHORT, 0);
 
+      gl.enable(gl.CULL_FACE);
       gl.bindVertexArray(gpuMeshes.throne.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.throne.ic, gl.UNSIGNED_SHORT, 0);
 
-      // Articulated Ancient Sorcerer (anatomical sculpted face + snug hood + real shadows!)
+      // Articulated Ancient Monastic Sorcerer (unified habit + pointed cowl + live speaking jaw/head + real shadows!)
       gl.disable(gl.CULL_FACE);
       gl.uniform1f(uWaveLoc, 1.0);
       gl.uniformMatrix4fv(uModelLoc, false, sorcBaseMat);
@@ -1383,6 +1490,14 @@ export function createCitadelRenderer(canvas) {
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(uWaveLoc, 0.0);
+      gl.uniformMatrix4fv(uModelLoc, false, headWorldMat);
+      gl.bindVertexArray(gpuMeshes.sorcHead.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHead.ic, gl.UNSIGNED_SHORT, 0);
+
+      gl.uniformMatrix4fv(uModelLoc, false, jawWorldMat);
+      gl.bindVertexArray(gpuMeshes.sorcJaw.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcJaw.ic, gl.UNSIGNED_SHORT, 0);
+
       gl.uniformMatrix4fv(uModelLoc, false, armLWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);

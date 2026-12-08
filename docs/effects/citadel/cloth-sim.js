@@ -126,9 +126,9 @@ export function createSorcererClothSim(gl) {
       const su = u * 2.0 - 1.0; // -1..+1
       const halfAng = (66 + v * 46) * Math.PI / 180;
       const ang = Math.PI + su * halfAng;
-      const rx = 0.43 + v * 0.64;
-      const rz = 0.25 + v * 0.44;
-      const y = 1.49 - v * 1.46 + (r === 14 ? 0.045 * Math.sin(su * 17.0) * Math.cos(su * 7.0) : 0.0);
+      const rx = 0.44 + v * 0.62;
+      const rz = 0.27 + v * 0.44;
+      const y = 1.44 - v * 1.42 + (r === 14 ? 0.045 * Math.sin(su * 17.0) * Math.cos(su * 7.0) : 0.0);
       const zSweep = -0.09 - Math.pow(v, 1.3) * 0.36;
       const fold = 1.0 + 0.08 * v * Math.sin(su * 12.0);
       return [Math.sin(ang) * rx * fold, y, zSweep + Math.cos(ang) * rz * fold];
@@ -140,26 +140,39 @@ export function createSorcererClothSim(gl) {
     clothWeightFn: (u, v) => Math.pow(v, 1.25),
   });
 
-  // 2 & 3. Left & Right Hanging Wizard Bell-Sleeve Cloth Curtains (12 x 10 each = 240 particles)
+  // 2 & 3. Left & Right Hanging Monastic Bell-Sleeve Cloth Drapes (pinned right along the lower rim of the massive monk sleeves!)
   function makeSleevePanel(side) {
+    const isLeft = side < 0;
+    const wx = side * (isLeft ? 0.25 : 0.30);
+    const wy = isLeft ? -0.05 : -0.14;
+    const wz = isLeft ? 0.36 : 0.34;
     return createClothGrid({
       cols: 12,
       rows: 10,
       pinFn: (r) => r === 0,
       initFn: (u, v) => {
-        // u runs from shoulder (0.12) to wrist cuff (0.98) along the exact Blender arm spline!
-        const t = 0.12 + u * 0.86;
-        const sx = side * (t * 0.48 + Math.sin(t * Math.PI) * 0.08);
-        const sy = -0.18 * Math.sin(t * Math.PI * 0.85) + 0.06 * (t * t) - 0.04;
-        const sz = 0.02 + Math.pow(t, 1.2) * 0.50;
-        // Sweeping wizard bell drape: tucked seamlessly into armpit, billowing dramatically at wrist!
-        const drop = (0.18 + Math.pow(u, 1.15) * 0.48) * v;
-        const bellSpread = (0.04 + 0.09 * v) * Math.sin(u * Math.PI);
-        return [sx + side * bellSpread * 0.35, sy - drop, sz - bellSpread * 0.65];
+        const t = 0.38 + u * 0.60;
+        let sx, sy, sz;
+        if (t < 0.48) {
+          const k = t / 0.48;
+          sx = side * (k * 0.16);
+          sy = -0.32 * k;
+          sz = 0.07 * Math.pow(k, 1.2);
+        } else {
+          const k = (t - 0.48) / 0.52;
+          sx = side * 0.16 * (1 - k) + wx * k;
+          sy = -0.32 * (1 - k) + wy * k;
+          sz = 0.07 * (1 - k) + wz * k;
+        }
+        // Attach right along the bottom edge of the wide monk bell-sleeve so flowing cloth continues seamlessly downward!
+        const sleeveBot = 0.20 + Math.sin(t * Math.PI * 0.85) * 0.22 + Math.pow(t, 1.3) * 0.12;
+        const drop = (0.14 + Math.pow(u, 1.1) * 0.24) * v;
+        const flare = (0.02 + 0.06 * v) * Math.sin(u * Math.PI);
+        return [sx + side * flare, sy - sleeveBot * 0.72 - drop, sz - flare * 0.4];
       },
       colorFn: (u, v) => {
-        const f = 0.52 + 0.48 * (1.0 - v * 0.35);
-        return [Math.round(5 * f), Math.round(7 * f), Math.round(11 * f)];
+        const f = 0.50 + 0.50 * (1.0 - v * 0.35);
+        return [Math.round(5 * f), Math.round(7 * f), Math.round(10 * f)];
       },
       clothWeightFn: (u, v) => Math.pow(v, 1.15) * (0.35 + 0.65 * u),
     });
