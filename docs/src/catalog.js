@@ -1,6 +1,7 @@
 // Bilingual (EN / PL) catalog for all effects and stages in FX Lab.
 import { STYLES as ART_STYLES } from "../effects/styles/presets.js";
 import { MUSIC_PRESETS } from "../effects/music/presets.js";
+import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=1";
 
 export const REPO_TREE_BASE = "https://github.com/gamedevpl/fx-lab/tree/main/";
 
@@ -78,6 +79,7 @@ export const UI = {
     sfxgenClickHint: "Hold prop to charge · Swipe to slash · Switch 6 3D worlds (Studio/Hall/Cave/Glade/Canyon/City) · Crossbreed 1,728 combos · S Split",
     rotoscopeClickHint: "Steps 1–4: drag Split (S) to compare · Step 5 (Playable Level): ← → / A D run & skid-turn, Space/↑ jump & ledge-climb, R restart",
     musicClickHint: "Space to Play/Pause · Edit drums, bass, chords & piano roll live · Switch 80s FX Rack & Synth Keyboard · Remix via WebMCP or Mascot",
+    citadelClickHint: "Space: Invoke Ritual · Speak into Mic & 10,000 cultists repeat your words · Drag to orbit obsidian stadium · Toggle 6 acoustic layers",
     shadergraphClickHint: "Drag ports to wire GLSL nodes · Double-click/Right-click to add nodes · Drag left canvas to orbit 3D · G toggles Graph Editor · S for Clay/Shader Split",
     compositorClickHint: "Wire multi-pass FBO filters (branch & merge via Blend!) · Double-click to add FX · Drag left canvas to orbit 3D · G toggles Graph · S for Raw/FX Split",
     texgraphClickHint: "Wire seamless tileable PBR generators · Export Albedo/Normal/Height/Roughness PNGs · G toggles Graph · S for 2D Tile vs 3D PBR Split",
@@ -187,6 +189,7 @@ export const UI = {
     sfxgenClickHint: "Przytrzymaj obiekt, by naładować · Zmieniaj 6 światów 3D (Studio/Sala/Jaskinia/Polana/Kanion/Miasto) · Krzyżuj 1728 kombinacji · S podział",
     rotoscopeClickHint: "Kroki 1–4: przesuń Podział (S) · Krok 5 (Grywalny Level): ← → / A D bieg i hamowanie, Spacja/↑ skok i wspinaczka, R restart",
     musicClickHint: "Spacja uruchamia track · Edytuj bębny, bas, akordy i piano roll na żywo · Rack FX 80s + klawiatura · Remiks przez WebMCP lub Maskotkę",
+    citadelClickHint: "Spacja: Wypowiedz zaklęcie · Mów do mikrofonu, a 10 000 okultystów powtórzy Twoje słowa · Przeciągnij, by obracać stadion · Przełączaj 6 warstw dźwięku",
     shadergraphClickHint: "Przeciągaj porty by łączyć węzły GLSL · 2×klik/PPM dodaje węzeł · Przeciągnij podgląd by obrócić 3D · G ukrywa graf · S porównanie Glina/Shader",
     compositorClickHint: "Łącz wieloprzebiegowe filtry FBO (rozgałęziaj przez Blend!) · 2×klik dodaje filtr · G ukrywa graf · S porównanie Surowe 3D/Post-FX",
     texgraphClickHint: "Łącz bezszwowe generatory PBR · Eksportuj PNG (Albedo/Normal/Height/Rough) · G ukrywa graf · S porównanie 2D Kafelek vs 3D PBR",
@@ -6095,6 +6098,45 @@ export const EFFECTS = [
     })),
   },
   {
+    id: "citadel",
+    sourcePath: "docs/effects/citadel",
+    category: "audio",
+    categoryEn: "Audio & Music",
+    categoryPl: "Dźwięk i Muzyka",
+    accent: "#38bdf8",
+    isEra: false,
+    isAudioLesson: true,
+    defaultStep: 0,
+    defaultSplit: false,
+    en: "Citadel Choir: Occult Stadium Crowd Voice Lab",
+    pl: "Chór Cytadeli: Głos Stadionu Okultystów",
+    shortEn: "Citadel Choir",
+    shortPl: "Chór Cytadeli",
+    summaryEn: "Dark obsidian throne stadium with a Blender-sculpted hooded sorcerer, 4,200 GPU-instanced cultists, volumetric storm mist & lightning, and a 6-layer Web Audio stadium crowd synthesizer: invoke occult decrees (or speak live into your mic!) and hear 10,000 voices repeat your words across 3 acoustic tiers.",
+    summaryPl: "Mroczna sala tronowa z wyrzeźbionym w Blenderze czarnoksiężnikiem, 4200 instancjonowanymi okultystami na trybunach, wolumetryczną mgłą i błyskawicami oraz 6-warstwowym syntezatorem chóru stadionu Web Audio: wypowiedz zaklęcie (lub mów do mikrofonu!) i usłysz, jak cały stadion powtarza Twoje słowa.",
+    tags: ["Stadium Crowd DSP", "Blender + WebGL2", "4,200 Instances", "Live Mic Repeat"],
+    videoUrl: "https://www.youtube.com/@gamedev_pl",
+    videoLabelKey: "channelLink",
+    steps: RITUAL_PHRASES.map((p, idx) => ({
+      id: p.stepId,
+      era: p.era,
+      tabEn: p.tabEn,
+      tabPl: p.tabPl,
+      en: p.en,
+      pl: p.pl,
+      noteEn: p.noteEn,
+      notePl: p.notePl,
+      stage: idx,
+      compareLeft: idx,
+      compareRight: idx,
+      leftTagEn: "1 DRY VOICE",
+      rightTagEn: "10,000 CULTISTS",
+      leftTagPl: "1 SUROWY GŁOS",
+      rightTagPl: "10 000 OKULTYSTÓW",
+      action: { id: "invoke", en: "Invoke Ritual", pl: "Wypowiedz zaklęcie", toggle: false },
+    })),
+  },
+  {
     id: "shadergraph",
     sourcePath: "docs/effects/shadergraph",
     category: "graphs",
@@ -6355,7 +6397,7 @@ const EFFECT_ORDER = [
   // Visual Node Graphs
   "shadergraph", "compositor", "texgraph",
   // Audio & Music
-  "sfxgen", "music",
+  "sfxgen", "citadel", "music",
 ];
 const EFFECT_RANK = new Map(EFFECT_ORDER.map((id, i) => [id, i]));
 

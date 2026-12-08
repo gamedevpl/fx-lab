@@ -1,0 +1,182 @@
+[
+  {
+    "id": "umbra_sorcerer",
+    "phrase": "umbra",
+    "slot": "sorcerer",
+    "text": "Umbra... Aeterna.",
+    "path": "umbra_sorcerer.mp3",
+    "durationSec": 1.907,
+    "sizeKb": 22.7
+  },
+  {
+    "id": "umbra_crowd1",
+    "phrase": "umbra",
+    "slot": "crowd1",
+    "text": "Umbra... Aeterna.",
+    "path": "umbra_crowd1.mp3",
+    "durationSec": 1.855,
+    "sizeKb": 22.1
+  },
+  {
+    "id": "umbra_crowd2",
+    "phrase": "umbra",
+    "slot": "crowd2",
+    "text": "Umbra... Aeterna.",
+    "path": "umbra_crowd2.mp3",
+    "durationSec": 1.802,
+    "sizeKb": 21.5
+  },
+  {
+    "id": "umbra_crowd3",
+    "phrase": "umbra",
+    "slot": "crowd3",
+    "text": "Umbra... Aeterna.",
+    "path": "umbra_crowd3.mp3",
+    "durationSec": 1.933,
+    "sizeKb": 23
+  },
+  {
+    "id": "sanguis_sorcerer",
+    "phrase": "sanguis",
+    "slot": "sorcerer",
+    "text": "Sanguis... Noctis.",
+    "path": "sanguis_sorcerer.mp3",
+    "durationSec": 1.802,
+    "sizeKb": 21.5
+  },
+  {
+    "id": "sanguis_crowd1",
+    "phrase": "sanguis",
+    "slot": "crowd1",
+    "text": "Sanguis... Noctis.",
+    "path": "sanguis_crowd1.mp3",
+    "durationSec": 2.22,
+    "sizeKb": 26.4
+  },
+  {
+    "id": "sanguis_crowd2",
+    "phrase": "sanguis",
+    "slot": "crowd2",
+    "text": "Sanguis... Noctis.",
+    "path": "sanguis_crowd2.mp3",
+    "durationSec": 2.691,
+    "sizeKb": 31.9
+  },
+  {
+    "id": "sanguis_crowd3",
+    "phrase": "sanguis",
+    "slot": "crowd3",
+    "text": "Sanguis... Noctis.",
+    "path": "sanguis_crowd3.mp3",
+    "durationSec": 2.325,
+    "sizeKb": 27.6
+  },
+  {
+    "id": "ignis_sorcerer",
+    "phrase": "ignis",
+    "slot": "sorcerer",
+    "text": "Ex Tenebris... Ignis.",
+    "path": "ignis_sorcerer.mp3",
+    "durationSec": 1.881,
+    "sizeKb": 22.4
+  },
+  {
+    "id": "ignis_crowd1",
+    "phrase": "ignis",
+    "slot": "crowd1",
+    "text": "Ex Tenebris... Ignis.",
+    "path": "ignis_crowd1.mp3",
+    "durationSec": 2.194,
+    "sizeKb": 26.1
+  },
+  {
+    "id": "ignis_crowd2",
+    "phrase": "ignis",
+    "slot": "crowd2",
+    "text": "Ex Tenebris... Ignis.",
+    "path": "ignis_crowd2.mp3",
+    "durationSec": 2.638,
+    "sizeKb": 31.3
+  },
+  {
+    "id": "ignis_crowd3",
+    "phrase": "ignis",
+    "slot": "crowd3",
+    "text": "Ex Tenebris... Ignis.",
+    "path": "ignis_crowd3.mp3",
+    "durationSec": 2.456,
+    "sizeKb": 29.1
+  },
+  {
+    "id": "dominus_sorcerer",
+    "phrase": "dominus",
+    "slot": "sorcerer",
+    "text": "Veni... Dominus.",
+    "path": "dominus_sorcerer.mp3",
+    "durationSec": 1.463,
+    "sizeKb": 17.5
+  },
+  {
+    "id": "dominus_crowd1",
+    "phrase": "dominus",
+    "slot": "crowd1",
+    "text": "Veni... Dominus.",
+    "path": "dominus_crowd1.mp3",
+    "durationSec": 1.384,
+    "sizeKb": 16.6
+  },
+  {
+    "id": "dominus_crowd2",
+    "phrase": "dominus",
+    "slot": "crowd2",
+    "text": "Veni... Dominus.",
+    "path": "dominus_crowd2.mp3",
+    "durationSec": 2.168,
+    "sizeKb": 25.8
+  },
+  {
+    "id": "dominus_crowd3",
+    "phrase": "dominus",
+    "slot": "crowd3",
+    "text": "Veni... Dominus.",
+    "path": "dominus_crowd3.mp3",
+    "durationSec": 1.802,
+    "sizeKb": 21.5
+  },
+  {
+    "id": "mors_sorcerer",
+    "phrase": "mors",
+    "slot": "sorcerer",
+    "text": "Mors... Invicta.",
+    "path": "mors_sorcerer.mp3",
+    "durationSec": 2.168,
+    "sizeKb": 25.8
+  },
+  {
+    "id": "mors_crowd1",
+    "phrase": "mors",
+    "slot": "crowd1",
+    "text": "Mors... Invicta.",
+    "path": "mors_crowd1.mp3",
+    "durationSec": 2.038,
+    "sizeKb": 24.2
+  },
+  {
+    "id": "mors_crowd2",
+    "phrase": "mors",
+    "slot": "crowd2",
+    "text": "Mors... Invicta.",
+    "path": "mors_crowd2.mp3",
+    "durationSec": 1.933,
+    "sizeKb": 23
+  },
+  {
+    "id": "mors_crowd3",
+    "phrase": "mors",
+    "slot": "crowd3",
+    "text": "Mors... Invicta.",
+    "path": "mors_crowd3.mp3",
+    "durationSec": 1.985,
+    "sizeKb": 23.6
+  }
+]

@@ -576,6 +576,20 @@ const ICONS = {
     `<rect x="8" y="7" width="1" height="2" fill="#111827"/>` +
     `<rect x="1" y="10" width="10" height="1" fill="#cbd5e1"/>`,
 
+  // Citadel Choir: dark hooded obsidian sorcerer silhouette, radial throne spikes & electric cyan lightning bolt
+  citadel:
+    `<rect x="1" y="1" width="10" height="10" fill="#04101f"/>` +
+    `<rect x="6" y="1" width="1" height="4" fill="#7dd3fc"/>` +
+    `<rect x="5" y="3" width="1" height="2" fill="#38bdf8"/>` +
+    `<rect x="2" y="4" width="1" height="4" fill="#1e3a5f"/>` +
+    `<rect x="9" y="4" width="1" height="4" fill="#1e3a5f"/>` +
+    `<rect x="4" y="4" width="4" height="5" fill="#090d16"/>` +
+    `<rect x="5" y="3" width="2" height="2" fill="#0b1322"/>` +
+    `<rect x="5" y="5" width="1" height="1" fill="#fb923c"/>` +
+    `<rect x="6" y="5" width="1" height="1" fill="#fb923c"/>` +
+    `<rect x="5" y="7" width="2" height="2" fill="#7f1d1d"/>` +
+    `<rect x="2" y="9" width="8" height="2" fill="#0e2a45"/>`,
+
   // Shader Graph 3D: glowing node boxes connected by cyan/amber cable to a lit 3D orb
   shadergraph:
     `<rect x="1" y="1" width="10" height="10" fill="#121022"/>` +

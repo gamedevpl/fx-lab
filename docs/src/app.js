@@ -1,9 +1,9 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=35";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=36";
 import { clamp } from "./gl-utils.js";
-import { getEffectIconSvg } from "./icons.js";
+import { getEffectIconSvg } from "./icons.js?v=2";
 import { createAudioEngine } from "./audio.js?v=12";
 import { initSiteMenu } from "./site-menu.js";
 
@@ -63,6 +63,7 @@ const LOADERS = {
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
+  citadel: () => import("../effects/citadel/index.js?v=1").then(m => m.createCitadelEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
   music: () => import("../effects/music/index.js?v=28").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),
@@ -925,6 +926,7 @@ function updateCard() {
   const isMetaballs = currentEffect.id === "metaballs";
   const isBorderlands = currentEffect.id === "borderlands";
   const isSfxgen = currentEffect.id === "sfxgen";
+  const isCitadel = currentEffect.id === "citadel";
   const isRotoscope = currentEffect.id === "rotoscope";
   const isMusic = currentEffect.id === "music";
   const isShadergraph = currentEffect.id === "shadergraph";
@@ -932,7 +934,7 @@ function updateCard() {
   const isTexgraph = currentEffect.id === "texgraph";
   $("hintLine").textContent = isWaterLive
     ? u.waterClickHint
-    : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : (isMetaballs ? u.metaballsClickHint : (isBorderlands ? u.borderlandsClickHint : (isSfxgen ? u.sfxgenClickHint : (isRotoscope ? u.rotoscopeClickHint : (isMusic ? u.musicClickHint : (isShadergraph ? u.shadergraphClickHint : (isCompositor ? u.compositorClickHint : (isTexgraph ? u.texgraphClickHint : u.dragHint)))))))))))))))))))))))))))))))))))));
+    : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : (isMetaballs ? u.metaballsClickHint : (isBorderlands ? u.borderlandsClickHint : (isSfxgen ? u.sfxgenClickHint : (isCitadel ? u.citadelClickHint : (isRotoscope ? u.rotoscopeClickHint : (isMusic ? u.musicClickHint : (isShadergraph ? u.shadergraphClickHint : (isCompositor ? u.compositorClickHint : (isTexgraph ? u.texgraphClickHint : u.dragHint))))))))))))))))))))))))))))))))))))));
   const isChannelOnly = !currentEffect.videoLabelKey || currentEffect.videoLabelKey === "channelLink";
   const linkLabel = u[currentEffect.videoLabelKey] || u.channelLink;
   const hasShort = !isChannelOnly && Boolean(currentEffect.videoUrl);
