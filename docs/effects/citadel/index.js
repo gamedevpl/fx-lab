@@ -4,7 +4,7 @@
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
 import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=2";
-import { createCitadelRenderer } from "./renderer.js?v=2";
+import { createCitadelRenderer } from "./renderer.js?v=3";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #card,
@@ -15,7 +15,7 @@ body.is-citadel-lab .ask { bottom:82px!important; right:14px!important; z-index:
 body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12px!important; }
 
 .cit-root{
-  position:fixed; inset:0; z-index:8;
+  position:fixed; inset:0; z-index:5; pointer-events:auto;
   background:#02060c; color:#dbeafe;
   font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
   user-select:none; overflow:hidden;
@@ -30,7 +30,7 @@ body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12
 
 /* Top floating bar right below FX Lab's header */
 .cit-topbar{
-  position:absolute; top:60px; left:14px; right:14px; z-index:12;
+  position:absolute; top:64px; left:14px; right:14px; z-index:12;
   display:flex; align-items:center; justify-content:space-between; gap:10px;
   pointer-events:none;
 }
@@ -41,19 +41,25 @@ body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12
   border:1px solid rgba(56,189,248,.22); border-radius:999px;
   padding:4px 6px; box-shadow:0 10px 28px rgba(0,0,0,.55);
 }
+.cit-root button{
+  box-shadow:none; min-height:0; transform:none;
+}
 .cit-btn{
   appearance:none; border:1px solid transparent; background:transparent;
   color:#94a3b8; border-radius:999px; padding:5px 10px;
   font:700 11.5px/1 inherit; cursor:pointer;
   transition:background .15s, color .15s, border-color .15s, box-shadow .15s;
 }
-.cit-btn:hover{ color:#e0f2fe; background:rgba(56,189,248,.12); }
-.cit-btn[aria-pressed="true"], .cit-btn.is-on{
-  color:#e0f2fe; background:rgba(14,116,144,.42);
-  border-color:rgba(56,189,248,.58);
+.cit-root .cit-btn:hover{ color:#e0f2fe; background:rgba(56,189,248,.12); }
+.cit-root .cit-btn[aria-pressed="true"],
+.cit-root .cit-btn[aria-pressed="true"]:hover,
+.cit-root .cit-btn.is-on{
+  color:#e0f2fe; background:rgba(14,116,144,.46);
+  border-color:rgba(56,189,248,.62);
   box-shadow:0 0 14px rgba(56,189,248,.24);
 }
-.cit-btn.is-warn[aria-pressed="true"]{
+.cit-root .cit-btn.is-warn[aria-pressed="true"],
+.cit-root .cit-btn.is-warn[aria-pressed="true"]:hover{
   color:#fde68a; background:rgba(120,53,15,.48);
   border-color:rgba(251,191,36,.6);
 }
@@ -250,7 +256,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   root.className = "cit-root";
   root.id = "citadelLabRoot";
   root.hidden = true;
-  document.body.appendChild(root);
+  const hostMain = document.querySelector("main");
+  if (hostMain) hostMain.insertBefore(root, hostMain.firstChild);
+  else document.body.appendChild(root);
 
   const stageCanvas = document.createElement("canvas");
   stageCanvas.className = "cit-canvas";

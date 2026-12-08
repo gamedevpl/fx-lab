@@ -7,7 +7,7 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=2";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=3";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -306,7 +306,7 @@ uniform float uWaveRadius;
 uniform float uWaveStrength;
 uniform float uInstanced;
 
-// Fast 3D procedural value noise for obsidian rock fractures, ancient stone masonry & cloth weave!
+// Fast 3D procedural value noise + sharp ridge noise for filmic close-up materials (60 FPS!)
 float hash3(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.yzx + 33.33);
@@ -329,115 +329,188 @@ float vnoise3(vec3 p) {
     f.z
   );
 }
+// Distance-attenuated, clamped geometric bump mapping via hardware dFdx/dFdy (crisp up close, zero aliasing/blobs!)
+vec3 perturbNormal(vec3 N, vec3 wp, float h, float strength, float maxTilt) {
+  vec3 dpdx = dFdx(wp);
+  vec3 dpdy = dFdy(wp);
+  float dhdx = dFdx(h);
+  float dhdy = dFdy(h);
+  vec3 r1 = cross(dpdy, N);
+  vec3 r2 = cross(N, dpdx);
+  float det = dot(dpdx, r1);
+  if (abs(det) < 1e-6) return N;
+  vec3 grad = (r1 * dhdx + r2 * dhdy) / det;
+  // Project onto tangent plane and strictly clamp tilt so normals NEVER invert or spark!
+  grad -= N * dot(grad, N);
+  vec3 bump = grad * strength;
+  float bl = length(bump);
+  if (bl > maxTilt) bump *= maxTilt / bl;
+  return normalize(N - bump);
+}
 
 void main() {
   vec3 N = normalize(vNorm);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(uCamPos - vWorldPos);
+  float camDist = length(uCamPos - vWorldPos);
+  // Smoothly attenuate high-frequency bump with distance so far pillars & tiers stay filmic & flicker-free!
+  float closeFade = clamp(1.0 - smoothstep(6.0, 34.0, camDist), 0.12, 1.0);
 
   int mid = int(vMat + 0.5);
   vec3 albedo = vCol;
-  float detailAO = 1.0;
+  float rough = (mid == 0) ? 0.56 : (mid == 4) ? 0.36 : (mid == 2) ? 0.94 : (mid == 7) ? 0.86 : (mid == 3) ? 0.72 : 0.82;
+  float metallic = (mid == 4) ? 0.80 : 0.0;
+  float sheenAmt = 0.0;
 
-  // Procedural world-space micro-detail normal & roughness perturbation (eliminates smooth plastic look!)
+  // Filmic close-up procedural surface micro-relief (tactile volcanic obsidian, carved stone & heavy matte wool — 60 FPS!)
   if (uInstanced < 0.5) {
-    if (mid == 0 || mid == 1) {
-      // Fractured obsidian & weathered cathedral basalt stone grain
-      float sc = (mid == 0) ? 1.4 : 0.75;
-      float n1 = vnoise3(vWorldPos * sc);
-      float n2 = vnoise3(vWorldPos * (sc * 3.1) + 7.3);
-      float n3 = vnoise3(vWorldPos * (sc * 8.0) - 3.1);
-      float rock = n1 * 0.5 + n2 * 0.35 + n3 * 0.15;
-      vec3 bump = vec3(n2 - 0.5, n3 - 0.5, n1 - 0.5) * ((mid == 0) ? 0.28 : 0.38);
-      N = normalize(N + bump);
-      detailAO = 0.65 + rock * 0.65;
-      albedo *= detailAO;
+    if (mid == 0) {
+      // Matte-satin carved volcanic obsidian: subtle conchoidal cleavage & fine rock grain (NO wet cow-spots!)
+      float n1 = vnoise3(vWorldPos * 0.95);
+      float r1 = 1.0 - abs(vnoise3(vWorldPos * 2.4 + vec3(3.1, 1.7, 5.2)) * 2.0 - 1.0);
+      float n2 = vnoise3(vWorldPos * 7.5 - vec3(2.4, 6.1, 1.3));
+      float h = r1 * 0.45 + n1 * 0.35 + n2 * 0.20;
+      N = perturbNormal(N, vWorldPos, h, 0.032 * closeFade, 0.22);
+      float dust = smoothstep(0.28, 0.76, n1 * 0.65 + n2 * 0.35);
+      rough = mix(0.42, 0.82, dust);
+      albedo *= (0.48 + h * 0.46);
+    } else if (mid == 1) {
+      // Weathered dark cathedral basalt stone: broad horizontal strata + carved rock grain + subtle damp sheen
+      vec3 sp = vWorldPos * vec3(0.42, 1.35, 0.42);
+      float strata = vnoise3(sp);
+      float crag = 1.0 - abs(vnoise3(vWorldPos * 1.65 + 4.7) * 2.0 - 1.0);
+      float fine = vnoise3(vWorldPos * 6.5);
+      float h = strata * 0.48 + crag * 0.34 + fine * 0.18;
+      N = perturbNormal(N, vWorldPos, h, 0.042 * closeFade, 0.24);
+      float damp = smoothstep(0.46, 0.82, strata * 0.65 + N.y * 0.35);
+      rough = mix(0.88, 0.50, damp);
+      albedo *= (0.42 + h * 0.48) * mix(1.0, 0.80, damp);
     } else if (mid == 2 || mid == 7) {
-      // Heavy coarse dark ritual wool / velvet weave micro-grain
-      float weave = vnoise3(vWorldPos * 26.0) * 0.65 + vnoise3(vWorldPos * 62.0) * 0.35;
-      vec3 wBump = vec3(weave - 0.5, (weave - 0.5) * 0.7, 0.0) * 0.16;
-      N = normalize(N + wBump);
-      detailAO = 0.78 + weave * 0.42;
-      albedo *= detailAO;
+      // Heavy theatrical ritual wool / dark velvet cloth: organic slub fibers + soft tactile grain (ZERO zebra stripes!)
+      float broad = vnoise3(vWorldPos * 9.0);
+      float weave = vnoise3(vWorldPos * 36.0);
+      float micro = vnoise3(vWorldPos * 82.0);
+      float h = broad * 0.40 + weave * 0.40 + micro * 0.20;
+      N = perturbNormal(N, vWorldPos, h, 0.0028 * closeFade, 0.15);
+      rough = (mid == 2) ? mix(0.90, 0.98, broad) : mix(0.80, 0.92, broad);
+      sheenAmt = (mid == 2) ? 0.52 : 0.38;
+      // Rich crushed theatrical black wool in half-shadow (półmrok)
+      albedo *= ((mid == 2) ? 0.34 : 0.48) * (0.76 + h * 0.38);
     } else if (mid == 3) {
-      // Weathered ancient lined skin texture
-      float sk = vnoise3(vWorldPos * 38.0);
-      N = normalize(N + vec3(sk - 0.5) * 0.14);
-      albedo *= (0.82 + sk * 0.32);
+      // Weathered gaunt ancient skin: fine organic wrinkles & pores
+      float wr1 = vnoise3(vWorldPos * 24.0);
+      float wr2 = vnoise3(vWorldPos * 60.0);
+      float h = wr1 * 0.65 + wr2 * 0.35;
+      N = perturbNormal(N, vWorldPos, h, 0.0035 * closeFade, 0.13);
+      rough = mix(0.62, 0.82, wr1);
+      albedo *= (0.68 + h * 0.36);
+    } else if (mid == 4) {
+      // Dark forged brushed gunmetal clasp
+      float brush = vnoise3(vWorldPos * vec3(70.0, 16.0, 70.0));
+      N = perturbNormal(N, vWorldPos, brush, 0.002 * closeFade, 0.10);
+      rough = mix(0.28, 0.48, brush);
+      albedo *= (0.42 + brush * 0.28);
     }
   }
 
-  float NdotV = max(0.0, dot(N, V));
-  float fresnel = pow(1.0 - NdotV, 2.9);
+  float NdotV = max(0.001, dot(N, V));
+  float fresnel = pow(1.0 - NdotV, 3.3);
 
-  // Key overhead cathedral rift skylight + dramatic cold rim-light from behind throne (-Z, +Y)
-  vec3 L_top  = normalize(vec3(0.06, 0.94, -0.34));
-  vec3 L_rim  = normalize(vec3(-0.14, 0.38, -0.91));
+  // Cinematic Exegol half-darkness (półmrok) lighting: luminous storm backlight (-Z, +Y), ultra-subtle front fill!
+  vec3 L_top  = normalize(vec3(0.08, 0.92, -0.38));
+  vec3 L_rim  = normalize(vec3(-0.18, 0.34, -0.92));
   vec3 L_bolt = normalize(vec3(0.0, 52.0, -3.6) - vWorldPos);
-  vec3 L_face = normalize(vec3(0.18, 0.28, 0.94));
+  vec3 L_face = normalize(vec3(0.24, 0.18, 0.95));
 
   float ndlTop  = max(0.0, dot(N, L_top));
   float ndlRim  = max(0.0, dot(N, L_rim));
   float ndlBolt = max(0.0, dot(N, L_bolt));
   float ndlFace = max(0.0, dot(N, L_face));
 
-  float rough = (mid == 0) ? 0.24 : (mid == 4) ? 0.20 : (mid == 2) ? 0.88 : (mid == 7) ? 0.72 : (mid == 3) ? 0.62 : 0.68;
+  // Controlled filmic GGX specular (soft satin obsidian/damp stone glints, zero harsh white blobs!)
   vec3 H_top = normalize(L_top + V);
+  vec3 H_rim = normalize(L_rim + V);
   vec3 H_bolt = normalize(L_bolt + V);
-  float specPow = mix(72.0, 7.0, rough);
-  float spec = pow(max(0.0, dot(N, H_top)), specPow) * (1.0 - rough) * 0.48
-             + pow(max(0.0, dot(N, H_bolt)), specPow) * (1.0 - rough) * (0.38 + uLightning * 1.65);
+  float a2 = max(0.04, rough * rough * rough * rough);
+  float dTop = max(0.0, dot(N, H_top));
+  float dRim = max(0.0, dot(N, H_rim));
+  float dBolt = max(0.0, dot(N, H_bolt));
+  float ggxTop  = a2 / pow(dTop * dTop * (a2 - 1.0) + 1.0, 2.0) * 0.09;
+  float ggxRim  = a2 / pow(dRim * dRim * (a2 - 1.0) + 1.0, 2.0) * 0.12;
+  float ggxBolt = a2 / pow(dBolt * dBolt * (a2 - 1.0) + 1.0, 2.0) * (0.08 + uLightning * 0.65);
+  float specMask = (1.0 - rough * 0.90) * (0.35 + 0.65 * closeFade);
+  float spec = min(0.85, (ggxTop * ndlTop + ggxRim * (0.20 + 0.80 * ndlRim) + ggxBolt * ndlBolt) * specMask);
 
-  // High-contrast abyssal obsidian cathedral lighting (pitch shadows + sharp cold cyan rim!)
-  vec3 col = albedo * vec3(0.018, 0.040, 0.066);
-  col += albedo * vec3(0.085, 0.22, 0.35) * ndlTop * 0.52;
-  col += albedo * vec3(0.038, 0.10, 0.17) * ndlFace * (0.16 + uCrowdLevel * 0.38);
+  // Deep cinema half-darkness (półmrok): crushed foreground shadows, whisper of overhead cold bounce!
+  vec3 col = albedo * vec3(0.004, 0.011, 0.021);
+  col += albedo * vec3(0.045, 0.132, 0.218) * ndlTop * 0.30;
+  col += albedo * vec3(0.016, 0.046, 0.085) * ndlFace * (0.055 + uCrowdLevel * 0.14);
 
-  // Crisp cold-cyan silhouette rim light (carves cathedral arches, billowing cloth folds & 6,000 cultists!)
-  float rimAmt = pow(fresnel, 1.15) * (0.30 + 0.58 * ndlRim + uLightning * 2.05);
-  vec3 rimCol = (mid == 7) ? vec3(0.42, 0.06, 0.09) : vec3(0.22, 0.62, 0.90);
-  col += rimCol * rimAmt * ((mid == 2) ? (0.48 + vClothW * 0.36) : 0.82);
+  // Luminous cold-blue backlit silhouette rim (carves dark hood, heavy cloth folds & jagged blades out of the haze!)
+  float backMask = smoothstep(-0.30, 0.72, dot(N, L_rim) * 0.62 + 0.38);
+  float rimAmt = fresnel * (0.12 + 0.72 * backMask + uLightning * 1.85);
+  if (sheenAmt > 0.0) {
+    // Soft Charlie-style velvet silhouette sheen on heavy matte wool (zero front plastic shine!)
+    float velvet = pow(1.0 - NdotV, 2.8) * (0.16 + 0.84 * backMask);
+    vec3 sheenCol = (mid == 7) ? vec3(0.22, 0.020, 0.028) : vec3(0.088, 0.255, 0.395);
+    col += sheenCol * velvet * sheenAmt * (0.58 + vClothW * 0.28 + uLightning * 1.40);
+  } else {
+    vec3 rimCol = mix(vec3(0.11, 0.35, 0.55), albedo * 1.6, metallic);
+    col += rimCol * rimAmt * 0.52;
+  }
 
-  // Lightning flash light bounce across the colossal cathedral vault & stadium!
-  col += (albedo * 1.25 + vec3(0.035, 0.13, 0.23)) * vec3(0.42, 0.80, 1.0) * ndlBolt * uLightning * 1.40;
-  col += vec3(0.32, 0.72, 0.96) * spec * 0.90;
+  // Subtle wet obsidian / stone / dark gunmetal specular reflection
+  vec3 specTint = mix(vec3(0.20, 0.48, 0.70), albedo * 2.1 + vec3(0.10, 0.18, 0.25), metallic);
+  col += specTint * spec * (0.62 + uLightning * 0.75);
+
+  // Storm lightning flash across cathedral arches & obsidian spire
+  col += (albedo * 1.05 + vec3(0.015, 0.065, 0.125)) * vec3(0.36, 0.74, 0.98) * ndlBolt * uLightning * 1.15;
 
   if (mid == 3) {
-    // Deep cowl overhead shadow over upper forehead -> ghostly pale lower face & gnarled hands!
-    float faceShade = smoothstep(0.08, 0.86, ndlFace);
-    col = col * 0.48 + albedo * vec3(0.16, 0.40, 0.60) * (0.10 + faceShade * 0.46 + uSorcLevel * 0.28 + uLightning * 0.42);
+    // Gaunt pale ancient face & gnarled hands catching cool storm light inside pitch-black cowl shadow
+    float wrapFace = smoothstep(-0.18, 0.86, ndlFace * 0.62 + ndlTop * 0.38);
+    col = col * 0.32 + albedo * vec3(0.13, 0.34, 0.52) * (0.04 + wrapFace * 0.44 + uSorcLevel * 0.18 + uLightning * 0.42);
   } else if (mid == 7) {
-    col += vec3(0.14, 0.010, 0.015) * (0.42 + uSorcLevel * 0.55);
+    // Deep blood-wine inner vestment barely visible in half-darkness
+    col += vec3(0.045, 0.003, 0.005) * (0.28 + uSorcLevel * 0.28);
   } else if (mid == 4) {
-    col += vec3(0.38, 0.64, 0.86) * (0.28 + spec * 1.85);
+    col += vec3(0.14, 0.26, 0.38) * (0.06 + spec * 0.95);
   } else if (mid == 5) {
-    float pulse = 0.22 + uSorcLevel * 1.6 + uCrowdLevel * 1.25 + uLightning * 0.8;
-    col = vec3(0.14, 0.66, 0.98) * pulse;
+    float pulse = 0.10 + uSorcLevel * 0.8 + uCrowdLevel * 0.65 + uLightning * 0.45;
+    col = vec3(0.09, 0.44, 0.72) * pulse;
   } else if (mid == 6) {
-    // Piercing sunken amber-crimson eyes deep inside shadowed sockets!
-    float eyePulse = 1.75 + uSorcLevel * 2.5 + 0.25 * sin(uTime * 3.1);
-    col = vec3(1.0, 0.30, 0.05) * eyePulse;
+    float eyePulse = 0.75 + uSorcLevel * 1.1;
+    col = vec3(0.80, 0.20, 0.04) * eyePulse;
   }
 
   // Acoustic chant shockwave sweeping across the chasm & 6,000 hooded cultists!
   float distFromThrone = length(vWorldPos.xz);
   float ringBand = exp(-pow(distFromThrone - uWaveRadius, 2.0) * 0.045) * uWaveStrength;
   if (uInstanced > 0.5) {
-    col *= 0.42;
-    col += vec3(0.18, 0.60, 0.90) * (vWaveGlow * 0.42 + fresnel * (0.16 + uLightning * 1.75));
-    col += vec3(0.30, 0.84, 1.0) * ringBand * 0.90;
+    col *= 0.32;
+    col += vec3(0.12, 0.44, 0.70) * (vWaveGlow * 0.34 + fresnel * (0.13 + uLightning * 1.60));
+    col += vec3(0.22, 0.70, 0.94) * ringBand * 0.80;
   } else {
-    col += vec3(0.12, 0.52, 0.85) * ringBand * 0.42;
+    col += vec3(0.07, 0.34, 0.60) * ringBand * 0.24;
   }
 
-  // Vast cathedral-scale volumetric depth + chasm height fog (calibrated for 90m cavern depth!)
-  float camDist = length(uCamPos - vWorldPos);
-  float heightFog = exp(-max(0.0, vWorldPos.y + 8.0) * 0.045);
-  float fogAmt = 1.0 - exp(-camDist * (0.0095 + heightFog * 0.0085));
-  fogAmt = clamp(fogAmt, 0.0, 0.86);
-  vec3 fogCol = mix(vec3(0.007, 0.024, 0.046), vec3(0.052, 0.175, 0.285), clamp(uLightning * 0.78 + uCrowdLevel * 0.24, 0.0, 1.0));
-  float mistMod = 0.88 + 0.12 * sin(vWorldPos.x * 0.09 + uTime * 0.32) * cos(vWorldPos.z * 0.08 - uTime * 0.20);
-  col = mix(col, fogCol * mistMod, fogAmt);
+  // CINEMATIC VOLUMETRIC EXEGOL HAZE (thick luminous blue-teal mist wrapping throne spikes & chasm!)
+  float hazeNoise = vnoise3(vWorldPos * 0.13 + vec3(uTime * 0.14, -uTime * 0.04, uTime * 0.08)) * 0.65
+                  + vnoise3(vWorldPos * 0.30 - vec3(uTime * 0.20, uTime * 0.07, -uTime * 0.11)) * 0.35;
+  float lowMist = exp(-max(0.0, vWorldPos.y - 0.5) * 0.36);
+  float chasmMist = exp(-max(0.0, vWorldPos.y + 8.0) * 0.048);
+
+  // Near-field dense atmospheric haze: starts softly just past the sorcerer (camDist > 2.2m) so the throne crown melts into moody backlit mist!
+  float nearHaze = (1.0 - exp(-max(0.0, camDist - 2.0) * (0.068 + lowMist * 0.062))) * (0.64 + hazeNoise * 0.52);
+  float farFog   = 1.0 - exp(-camDist * (0.016 + chasmMist * 0.013));
+  float fogAmt   = clamp(max(nearHaze * 0.76, farFog), 0.0, 0.93);
+
+  // Mie forward-scattered storm backlight turning the mist behind the sorcerer luminous cold teal-blue!
+  float mie = pow(max(0.0, dot(-V, L_rim)), 2.0);
+  vec3 hazeBase = vec3(0.012, 0.046, 0.078);
+  vec3 hazeGlow = vec3(0.056, 0.188, 0.285);
+  vec3 fogCol = mix(hazeBase, hazeGlow, clamp(mie * 0.76 + hazeNoise * 0.26 + uLightning * 0.82 + uCrowdLevel * 0.20, 0.0, 1.0));
+  col = mix(col, fogCol, fogAmt);
 
   fragColor = vec4(col, 1.0);
 }`;
@@ -518,24 +591,36 @@ vec3 aces(vec3 x) {
 
 void main() {
   vec3 base = texture(uScene, vUv).rgb;
+  // Fast anamorphic + soft atmospheric haze bloom (5 horizontal + 4 diagonal taps = 60 FPS!)
   vec3 bloom = vec3(0.0);
-  float r = 2.8;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      vec3 s = texture(uScene, vUv + vec2(float(x), float(y)) * uTexel * r).rgb;
-      bloom += max(vec3(0.0), s - vec3(0.40));
-    }
+  vec3 anam = vec3(0.0);
+  for (int i = -2; i <= 2; i++) {
+    vec3 sh = texture(uScene, vUv + vec2(float(i) * 4.5, 0.0) * uTexel).rgb;
+    anam += max(vec3(0.0), sh - vec3(0.18));
   }
-  bloom /= 9.0;
-  vec3 col = base + bloom * (0.68 + uLightning * 0.58);
+  anam /= 5.0;
+  float r = 3.2;
+  bloom += max(vec3(0.0), texture(uScene, vUv + vec2(-r, -r) * uTexel).rgb - vec3(0.24));
+  bloom += max(vec3(0.0), texture(uScene, vUv + vec2( r, -r) * uTexel).rgb - vec3(0.24));
+  bloom += max(vec3(0.0), texture(uScene, vUv + vec2(-r,  r) * uTexel).rgb - vec3(0.24));
+  bloom += max(vec3(0.0), texture(uScene, vUv + vec2( r,  r) * uTexel).rgb - vec3(0.24));
+  bloom *= 0.25;
 
-  col = aces(col * 0.96);
-  col = pow(col, vec3(1.0 / 1.94));
+  // Soft wide atmospheric screen haze veil (gives that dense Exegol cinema fog halation!)
+  vec3 col = base + bloom * (0.62 + uLightning * 0.55) + anam * vec3(0.32, 0.55, 0.72) * (0.34 + uLightning * 0.45);
+
+  // Filmic half-darkness (półmrok) exposure & teal-obsidian cinema grade
+  col = aces(col * 0.90);
+  col = pow(col, vec3(1.0 / 2.04));
+  // Subtle S-curve contrast crushing blacks into rich cinema velvet while keeping glowing cold mist luminous
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.26);
+  // Cold Exegol teal-slate shadow tint
+  col *= vec3(0.86, 0.98, 1.08);
 
   vec2 q = vUv * 2.0 - 1.0;
-  float vig = 1.0 - dot(q * vec2(0.80, 0.96), q * vec2(0.80, 0.96)) * 0.50;
-  col *= clamp(vig, 0.16, 1.0);
-  float grain = (fract(sin(dot(vUv * 950.0 + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.020;
+  float vig = 1.0 - dot(q * vec2(0.86, 1.02), q * vec2(0.86, 1.02)) * 0.58;
+  col *= clamp(vig, 0.10, 1.0);
+  float grain = (fract(sin(dot(vUv * 980.0 + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.026;
   col = clamp(col + grain, 0.0, 1.0);
   fragColor = vec4(col, 1.0);
 }`;
@@ -734,22 +819,32 @@ function buildCathedralGodRays(camRight, t, lightning, crowdLevel) {
 
 function buildMistBillboards(camRight, camUp, t, lightning, crowdLevel) {
   const plumes = [
-    { pos: [-4.0,  5.0, -7.0], sz: 12.0, a: 0.22 },
-    { pos: [ 4.5,  5.5, -7.5], sz: 12.5, a: 0.20 },
-    { pos: [ 0.0,  7.0, -9.0], sz: 16.0, a: 0.26 },
-    { pos: [-14.0, 0.5, 16.0], sz: 20.0, a: 0.19 },
-    { pos: [ 14.0, 1.0, 16.5], sz: 20.0, a: 0.19 },
-    { pos: [  0.0,-3.5, 18.0], sz: 24.0, a: 0.22 },
-    { pos: [-26.0,10.0, 36.0], sz: 28.0, a: 0.14 },
-    { pos: [ 26.0,11.0, 36.0], sz: 28.0, a: 0.14 },
-    { pos: [  0.0,22.0, 52.0], sz: 36.0, a: 0.13 },
+    // Foreground / dais creeping low mist hugging the steps & sorcerer's cloak hem
+    { pos: [-2.4,  1.2,  1.4], sz:  4.6, a: 0.24 },
+    { pos: [ 2.6,  1.3,  1.2], sz:  4.8, a: 0.22 },
+    { pos: [ 0.0,  0.9,  2.2], sz:  5.4, a: 0.20 },
+    // Dense luminous backlit haze right behind the sorcerer & wrapping the curved obsidian throne spikes!
+    { pos: [-2.2,  3.2, -2.6], sz:  5.6, a: 0.30 },
+    { pos: [ 2.4,  3.4, -2.8], sz:  5.8, a: 0.28 },
+    { pos: [ 0.0,  3.8, -4.2], sz:  7.8, a: 0.34 },
+    { pos: [-4.5,  5.2, -6.2], sz: 12.0, a: 0.28 },
+    { pos: [ 4.8,  5.6, -6.5], sz: 12.5, a: 0.26 },
+    { pos: [ 0.0,  7.4, -8.5], sz: 16.5, a: 0.30 },
+    // Colossal cathedral chasm & amphitheater drift clouds
+    { pos: [-14.0, 0.5, 16.0], sz: 20.0, a: 0.22 },
+    { pos: [ 14.0, 1.0, 16.5], sz: 20.0, a: 0.22 },
+    { pos: [  0.0,-3.5, 18.0], sz: 24.0, a: 0.25 },
+    { pos: [-26.0,10.0, 36.0], sz: 28.0, a: 0.16 },
+    { pos: [ 26.0,11.0, 36.0], sz: 28.0, a: 0.16 },
+    { pos: [  0.0,22.0, 52.0], sz: 36.0, a: 0.15 },
   ];
   const verts = [];
-  const boost = 1.0 + lightning * 1.45 + crowdLevel * 0.45;
+  const boost = 1.0 + lightning * 1.50 + crowdLevel * 0.45;
   for (let i = 0; i < plumes.length; i++) {
     const p = plumes[i];
-    const driftX = Math.sin(t * 0.16 + i * 1.7) * 2.2;
-    const driftY = Math.cos(t * 0.12 + i * 2.1) * 0.8;
+    const driftScale = p.sz < 8.0 ? 0.9 : 2.2;
+    const driftX = Math.sin(t * 0.20 + i * 1.7) * driftScale;
+    const driftY = Math.cos(t * 0.14 + i * 2.1) * (driftScale * 0.35);
     const cx = p.pos[0] + driftX, cy = p.pos[1] + driftY, cz = p.pos[2];
     const rx = camRight[0] * p.sz, ry = camRight[1] * p.sz, rz = camRight[2] * p.sz;
     const ux = camUp[0] * p.sz * 0.65, uy = camUp[1] * p.sz * 0.65, uz = camUp[2] * p.sz * 0.65;
@@ -757,7 +852,7 @@ function buildMistBillboards(camRight, camUp, t, lightning, crowdLevel) {
     const p10 = [cx + rx - ux, cy + ry - uy, cz + rz - uz];
     const p11 = [cx + rx + ux, cy + ry + uy, cz + rz + uz];
     const p01 = [cx - rx + ux, cy - ry + uy, cz - rz + uz];
-    const r = 0.08 * boost, g = 0.25 * boost, b = 0.39 * boost, a = p.a;
+    const r = 0.065 * boost, g = 0.225 * boost, b = 0.345 * boost, a = p.a;
     const quad = [[p00, 0, 0], [p10, 1, 0], [p11, 1, 1], [p00, 0, 0], [p11, 1, 1], [p01, 0, 1]];
     for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, a);
   }

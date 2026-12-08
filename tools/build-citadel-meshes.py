@@ -329,13 +329,13 @@ def build_throne_spire():
     for sx, sy, sz, py, pz in steps:
         mb.add_box(size=(sx, sy, sz), pos=(0, py, pz), color=obs_mid, mat_id=1, bevel=0.05, displace=0.06, disp_scale=0.8)
 
-    # Subtle glowing cold-cyan ritual circle inlaid on the dais stone
+    # Subtle carved recessed dark stone ritual ring inlaid on the dais (non-emissive weathered basalt, no arcade glow!)
     ring0, ring1 = [], []
     for i in range(32):
         a = (i / 32) * math.tau
         ring0.append((math.cos(a) * 1.48, 1.154, -0.45 + math.sin(a) * 1.48))
         ring1.append((math.cos(a) * 1.56, 1.154, -0.45 + math.sin(a) * 1.56))
-    mb.add_loft([ring0, ring1], close_u=True, cap_start=False, cap_end=False, color=rgb(0.18, 0.65, 0.92), mat_id=5, smooth=True)
+    mb.add_loft([ring0, ring1], close_u=True, cap_start=False, cap_end=False, color=rgb(0.032, 0.048, 0.068), mat_id=0, smooth=True)
 
     # 2. Fractured monolithic obsidian throne seat (z = -2.3)
     mb.add_box(size=(2.6, 1.25, 1.9), pos=(0, 1.75, -2.35), color=obs_dark, mat_id=0, bevel=0.08, displace=0.07, disp_scale=0.9)
@@ -422,8 +422,8 @@ def build_sorcerer_body():
             rz = 0.23 * (1.0 - u) + 0.28 * u
         else:
             u = (t - 0.90) / 0.10
-            rx = 0.49 * (1.0 - u) + 0.24 * u
-            rz = 0.28 * (1.0 - u) + 0.21 * u
+            rx = 0.49 * (1.0 - u) + 0.14 * u
+            rz = 0.28 * (1.0 - u) + 0.13 * u
 
         # Cloth flexibility: 0.0 above waist, rising smoothly to 0.85 at trailing hem!
         cw = max(0.0, ((0.60 - t) / 0.60) ** 1.6) * 0.88 if t < 0.60 else 0.0
@@ -457,7 +457,7 @@ def build_sorcerer_body():
         k = fold_ao * h_ao
         return rgb(robe_fold[0] * k, robe_fold[1] * k, robe_fold[2] * k)
 
-    mb.add_loft(robe_rings, close_u=True, cap_start=True, cap_end=True, color=robe_blk, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=robe_cw)
+    mb.add_loft(robe_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=robe_cw)
 
     # 2. FLOWING BILLOWING OUTER CAPE / SHROUD (22 x 16 high-density cloth grid anchored at shoulders -> cloth=1.0 at trailing tattered hem!)
     cape_rows = 16
@@ -489,27 +489,35 @@ def build_sorcerer_body():
 
     mb.add_loft(cape_rings, close_u=False, cap_start=False, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=cape_cw)
 
-    # 3. ORGANIC DRAPED SHOULDER MANTLE / COWL SHAWL (overlapping black V-robes framing deep recessed crimson silk!)
-    mantle_rows = 8
+    # 3. ORGANIC DRAPED SHOULDER MANTLE / COWL SHAWL (slopes smoothly down from neck over shoulders — zero flat collar shelf!)
+    mantle_rows = 10
     mantle_cols = 26
     mantle_rings = []
     mantle_cw = []
     for r in range(mantle_rows + 1):
         v = r / mantle_rows
-        y = 1.58 - v * 0.60
-        rx = 0.24 + v * 0.35
-        rz = 0.22 + v * 0.13
-        mantle_cw.append((v ** 1.6) * 0.38)
+        # Rounded shoulder slope: tucked at neck base (v=0, y=1.55, rx=0.17), curving gently over shoulders (v=0.35, y=1.44, rx=0.48), draping down to y=0.96
+        if v < 0.35:
+            u0 = v / 0.35
+            y = 1.55 - (u0 ** 1.35) * 0.12
+            rx = 0.17 + math.sin(u0 * math.pi * 0.5) * 0.32
+            rz = 0.16 + math.sin(u0 * math.pi * 0.5) * 0.14
+        else:
+            u0 = (v - 0.35) / 0.65
+            y = 1.43 - u0 * 0.47
+            rx = 0.49 + u0 * 0.11
+            rz = 0.30 + u0 * 0.05
+        mantle_cw.append((max(0.0, v - 0.25) / 0.75) ** 1.5 * 0.34)
         ring = []
         for c in range(mantle_cols):
             u = c / (mantle_cols - 1)
             # Narrow deep V-opening at front (+Z) so black mantle overlaps the crimson tunic organically!
-            v_gap = 9.0 + (1.0 - v) * 14.0
+            v_gap = 10.0 + (1.0 - v) * 14.0
             ang = math.radians(v_gap + u * (360.0 - 2.0 * v_gap))
-            fold = 1.0 + 0.095 * v * math.sin(ang * 8.0 + v * 1.5)
+            fold = 1.0 + 0.085 * v * math.sin(ang * 8.0 + v * 1.5)
             x = math.sin(ang) * rx * fold
             z = -0.01 + math.cos(ang) * rz * fold
-            front_drop = -0.10 * v * max(0.0, math.cos(ang))
+            front_drop = -0.09 * v * max(0.0, math.cos(ang))
             ring.append((x, y + front_drop, z))
         mantle_rings.append(ring)
     mb.add_loft(mantle_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=mantle_cw)
@@ -527,9 +535,9 @@ def build_sorcerer_body():
             z = 0.175 + (1.0 - u * u) * 0.032 + 0.008 * math.sin(u * 12.0 + v * 3.0)
             ring.append((x, y, z))
         chest_rings.append(ring)
-    mb.add_loft(chest_rings, close_u=False, cap_start=False, cap_end=False, color=rgb(0.16, 0.016, 0.022), mat_id=7, smooth=True)
+    mb.add_loft(chest_rings, close_u=False, cap_start=False, cap_end=False, color=rgb(0.11, 0.011, 0.015), mat_id=7, smooth=True)
 
-    # Ornate ritual belt & dark steel clasp
+    # Ornate dark forged gunmetal ritual belt clasp (matte dark iron with subtle deep crimson core — filmic, never neon!)
     belt_rings = []
     for r in range(3):
         y = 0.89 + r * 0.045
@@ -538,94 +546,157 @@ def build_sorcerer_body():
             a = (i / 24) * math.tau
             ring.append((math.sin(a) * 0.315, y, -0.015 + math.cos(a) * 0.255))
         belt_rings.append(ring)
-    mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.03, 0.035, 0.045), mat_id=2, smooth=True)
-    mb.add_box(size=(0.14, 0.085, 0.045), pos=(0.0, 0.935, 0.255), color=steel, mat_id=4, bevel=0.012, smooth=False)
-    mb.add_box(size=(0.038, 0.042, 0.025), pos=(0.0, 0.935, 0.278), color=rgb(0.80, 0.16, 0.08), mat_id=6, bevel=0.004)
+    mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.018, 0.022, 0.030), mat_id=2, smooth=True)
+    mb.add_box(size=(0.135, 0.075, 0.042), pos=(0.0, 0.935, 0.255), color=rgb(0.14, 0.19, 0.24), mat_id=4, bevel=0.012, smooth=False)
+    mb.add_box(size=(0.034, 0.038, 0.022), pos=(0.0, 0.935, 0.276), color=rgb(0.32, 0.032, 0.022), mat_id=7, bevel=0.004)
 
-    # 5. SCULPTED ANCIENT GAUNT FACE & SKULL (sunken eye orbits, sharp cheekbones, hooked nose, shouting mouth!)
-    head_c = Vector((0.0, 1.71, -0.015))
+    # 5. SHADOWED NECK + SCULPTED ANCIENT GAUNT FACE (realistic proportions tucked deep inside the draped hood!)
+    neck_rings = []
+    for r in range(4):
+        v = r / 3.0
+        ny = 1.44 + v * 0.22
+        nr = 0.095 - v * 0.022
+        ring = []
+        for i in range(16):
+            a = (i / 16) * math.tau
+            ring.append((math.sin(a) * nr, ny, -0.005 + math.cos(a) * nr * 0.95))
+        neck_rings.append(ring)
+    mb.add_loft(neck_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(skin_old[0] * 0.22, skin_old[1] * 0.22, skin_old[2] * 0.22), mat_id=3, smooth=True)
+
+    head_c = Vector((0.0, 1.72, 0.01))
     def sculpt_ancient_face(co):
         p = co - head_c
-        # Only sculpt front face hemisphere (p.z > 0)
         if p.z > 0.0:
-            # Deep sunken dark eye sockets (left & right at x=+-0.040, y=+0.022)
-            for ex in (-0.040, 0.040):
-                d_eye = math.hypot((p.x - ex) / 0.030, (p.y - 0.022) / 0.024)
-                if d_eye < 1.2:
-                    p.z -= 0.032 * math.exp(-d_eye * d_eye * 2.2)
-            # Prominent menacing brow ridge above eyes (y=+0.052)
-            d_brow = abs(p.y - 0.054) / 0.022
-            if d_brow < 1.5 and abs(p.x) < 0.085:
-                p.z += 0.022 * math.exp(-d_brow * d_brow * 1.8) * (1.0 - abs(p.x) / 0.10)
-            # Gaunt hollow cheeks (x=+-0.058, y=-0.035) + sharp high cheekbones (y=-0.006)
+            # Deep sunken dark eye sockets (left & right at x=+-0.042, y=+0.016)
+            for ex in (-0.042, 0.042):
+                d_eye = math.hypot((p.x - ex) / 0.030, (p.y - 0.016) / 0.022)
+                if d_eye < 1.25:
+                    p.z -= 0.035 * math.exp(-d_eye * d_eye * 2.2)
+            # Prominent menacing brow ridge above eyes (y=+0.048)
+            d_brow = abs(p.y - 0.048) / 0.022
+            if d_brow < 1.5 and abs(p.x) < 0.09:
+                p.z += 0.024 * math.exp(-d_brow * d_brow * 1.8) * (1.0 - abs(p.x) / 0.105)
+            # Gaunt hollow cheeks + sharp high cheekbones
             for sx in (-1.0, 1.0):
-                d_cheek = math.hypot((p.x - sx * 0.062) / 0.028, (p.y + 0.005) / 0.020)
+                d_cheek = math.hypot((p.x - sx * 0.065) / 0.030, (p.y + 0.010) / 0.020)
                 p.z += 0.016 * math.exp(-d_cheek * d_cheek * 2.0)
-                d_hollow = math.hypot((p.x - sx * 0.052) / 0.026, (p.y + 0.044) / 0.026)
-                p.z -= 0.022 * math.exp(-d_hollow * d_hollow * 2.0)
-            # Sharp hooked aquiline nose bridge (x=0, y=-0.01..+0.03)
-            d_nose = math.hypot(p.x / 0.016, (p.y - 0.002) / 0.034)
+                d_hollow = math.hypot((p.x - sx * 0.055) / 0.028, (p.y + 0.048) / 0.028)
+                p.z -= 0.024 * math.exp(-d_hollow * d_hollow * 2.0)
+            # Sharp aquiline nose bridge
+            d_nose = math.hypot(p.x / 0.016, (p.y + 0.004) / 0.036)
             if d_nose < 1.4:
-                p.z += 0.034 * math.exp(-d_nose * d_nose * 2.2)
-            # Sharp weathered chin (y=-0.105)
-            d_chin = math.hypot(p.x / 0.026, (p.y + 0.105) / 0.022)
-            p.z += 0.018 * math.exp(-d_chin * d_chin * 2.2)
-            # Subtle ancient skin wrinkles via procedural noise
+                p.z += 0.036 * math.exp(-d_nose * d_nose * 2.2)
+            # Weathered gaunt chin & jaw
+            d_chin = math.hypot(p.x / 0.030, (p.y + 0.112) / 0.024)
+            p.z += 0.020 * math.exp(-d_chin * d_chin * 2.2)
             wr = noise.noise(p * 34.0) * 0.0045
             p.z += wr
         return head_c + p
 
     def face_shade(co):
         p = co - head_c
-        # Deep menacing shadow swallowing the upper face inside the cowl -> gaunt pale jaw & nose glint only!
-        shade = 0.45
-        if p.y > -0.02:
-            shade *= max(0.05, 1.0 - (p.y + 0.02) * 10.5)
-        for ex in (-0.040, 0.040):
-            if math.hypot(p.x - ex, p.y - 0.022) < 0.038:
-                shade *= 0.10
+        # Upper face & forehead pitch-black under overhanging hood; pale weathered lower cheeks/jaw/nose catch cold blue rim light (matching reference stills!)
+        shade = 0.56
+        if p.y > -0.025:
+            shade *= max(0.03, 1.0 - (p.y + 0.025) * 11.5)
+        for ex in (-0.042, 0.042):
+            if math.hypot(p.x - ex, p.y - 0.016) < 0.038:
+                shade *= 0.06
         return rgb(skin_old[0] * shade, skin_old[1] * shade, skin_old[2] * shade)
 
     mb.add_sphere(
-        r=0.134, segs=28, rings=20, scale=(0.82, 1.16, 0.96), pos=head_c,
+        r=0.142, segs=28, rings=20, scale=(0.86, 1.12, 0.98), pos=head_c,
         color=skin_old, mat_id=3, smooth=True, deform_fn=sculpt_ancient_face, shade_fn=face_shade
     )
-    # Two tiny sinister sunken amber-crimson eyes deep in the shadow of the brow (image #10!)
+    # Subtle pale ghostly sunken eyes deep inside the dark sockets (no cartoonish orange headlights!)
     for s in (-1, 1):
-        mb.add_sphere(r=0.008, segs=8, rings=6, pos=(s * 0.036, 1.730, 0.092), color=eye_glow, mat_id=6, smooth=True)
+        mb.add_sphere(r=0.0055, segs=8, rings=6, pos=(s * 0.040, 1.732, 0.112), color=rgb(0.32, 0.42, 0.48), mat_id=3, smooth=True)
 
-    # 6. HEAVY LAYERED DRAPED POINTED HOOD / COWL (12 depth rings x 24 arch segs — deep sculpted wrinkles & overhanging brow!)
+    # 6. AUTHENTIC HEAVY DRAPED HOOD (rests DIRECTLY on the crown of the skull y=1.91, dips low over the brow y=1.80, hugs the temples, and cascades seamlessly onto the shoulders y=1.45!)
+    # Crown of skull is at y=1.88, cheeks x=+-0.122, front nose z=+0.155.
     hood_rings = []
     hood_cw = []
-    n_h = 24
-    cowl_steps = 11
+    n_h = 28
+    cowl_steps = 13
     for s in range(cowl_steps + 1):
-        t = s / cowl_steps  # 0 = pointed back tail of hood, 1 = forward overhanging brow rim
-        zc = -0.32 + t * 0.62
-        yc = 1.66 + math.sin(t * math.pi * 0.85) * 0.13
-        rx = 0.06 + math.sin(t * math.pi * 0.72) * 0.21
-        ry = 0.08 + math.sin(t * math.pi * 0.72) * 0.23
-        peak = 0.04 + math.sin(t * math.pi * 0.8) * 0.12
-        # Slight cloth flutter on outer hood rim and back tail
-        hood_cw.append(0.18 if t > 0.75 else (0.28 if t < 0.2 else 0.05))
+        t = s / cowl_steps  # 0 = nape/back fold, 0.55 = over crown, 1.0 = front overhanging brow & cheek flaps
+        # Crown spine runs snugly over the skull: back (z=-0.20, y=1.60) -> top-back (z=-0.06, y=1.92) -> top-front (z=+0.08, y=1.91) -> front overhanging brow (z=+0.195, y=1.80)
+        if t < 0.28:
+            u0 = t / 0.28
+            crown_y = 1.58 + math.sin(u0 * math.pi * 0.5) * 0.335
+            crown_z = -0.21 + u0 * 0.12
+            width_top = 0.035 + u0 * 0.115
+            flare_x = 0.08 + u0 * 0.22
+            drop_y = 1.48 - u0 * 0.02
+            edge_z = -0.18 + u0 * 0.10
+        elif t < 0.72:
+            u0 = (t - 0.28) / 0.44
+            # Hugging right along top of skull (~3.5-5cm thick cloth crown, soft rounded peak!)
+            crown_y = 1.915 + math.sin(u0 * math.pi) * 0.024
+            crown_z = -0.09 + u0 * 0.18
+            width_top = 0.150 + math.sin(u0 * math.pi) * 0.015
+            flare_x = 0.30 + math.sin(u0 * math.pi * 0.6) * 0.05
+            drop_y = 1.46 - u0 * 0.02
+            edge_z = -0.08 + u0 * 0.20
+        else:
+            u0 = (t - 0.72) / 0.28
+            # Front brow overhangs & dips low over the forehead/eyes (1.915 -> 1.805) while cheek flaps sweep forward & gently onto the chest!
+            crown_y = 1.915 - (u0 ** 1.55) * 0.110
+            crown_z = 0.09 + u0 * 0.110
+            width_top = 0.150 + u0 * 0.012
+            flare_x = 0.33 - u0 * 0.115   # tapers forward onto front chest/collarbone
+            drop_y = 1.44 + u0 * 0.015
+            edge_z = 0.12 + u0 * 0.075
+
+        # Subtle wind flutter ONLY on the overhanging front rim & lower shoulder drape — crown stays firmly seated on head!
+        hood_cw.append(0.14 * (max(0.0, t - 0.72) / 0.28) + 0.03)
         ring = []
         for i in range(n_h):
-            u = i / (n_h - 1)
-            ang = math.radians(-142 + u * 284)
-            top_w = max(0.0, math.cos(ang))
-            # Soft natural hood fabric creases
-            crease = 1.0 + 0.045 * math.sin(ang * 5.0 + t * 4.2) + 0.025 * math.cos(t * 11.0)
-            x = math.sin(ang) * rx * crease
-            # Overhanging brow dips low over the eyes at the front!
-            brow_dip = -0.075 * (t ** 2.2) * (top_w ** 2.0)
-            y = yc + math.cos(ang) * ry * crease + peak * (top_w ** 3.0) + brow_dip
-            z = zc + 0.095 * (top_w ** 2.0) * (t ** 1.3)
+            u = (i / (n_h - 1)) * 2.0 - 1.0  # -1 (left shoulder) -> 0 (crown) -> +1 (right shoulder)
+            au = abs(u)
+            su = -1.0 if u < 0 else 1.0
+            # Natural smooth bell-drape profile from rounded crown -> snug temples -> flaring smoothly down onto shoulders!
+            # Vertical position: crown_y at u=0, curving down to drop_y at |u|=1
+            y_curve = (au ** 1.55)
+            y = crown_y * (1.0 - y_curve) + drop_y * y_curve
+            # Horizontal spread: hugs close at top/temples (sin arch), then flares cleanly out onto shoulders!
+            temple_x = math.sin(min(1.0, au * 1.45) * math.pi * 0.5) * width_top
+            shoulder_flare = (max(0.0, (au - 0.42) / 0.58) ** 1.45) * (flare_x - width_top)
+            # Soft heavy fabric folds cascading downward from crown to shoulder
+            fold = 1.0 + 0.042 * au * math.sin(u * 9.5 + t * 3.8) + 0.022 * math.cos(t * 10.0)
+            x = su * (temple_x + shoulder_flare) * fold
+            # Depth curve: crown overhangs forward slightly more than sides; cheek edges sweep forward cleanly
+            z = crown_z * (1.0 - au * 0.35) + edge_z * (au * 0.35)
+            # Slight downward drape lip at very bottom shoulder edge
+            if au > 0.85:
+                z += 0.015 * ((au - 0.85) / 0.15) * (t - 0.3)
             ring.append((x, y, z))
         hood_rings.append(ring)
 
-    mb.add_loft(hood_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=hood_cw)
-    inner_hood = [[(x * 0.88, y - 0.012, z - 0.022) for (x, y, z) in r] for r in reversed(hood_rings)]
-    mb.add_loft(inner_hood, close_u=False, cap_start=False, cap_end=False, color=rgb(0.005, 0.008, 0.012), mat_id=2, smooth=True, cloth_ring_weights=list(reversed(hood_cw)))
+    # Fold front rim smoothly inward (2 extra stations) so the hood has thick heavy wool volume & a pitch-black interior!
+    front_rim = hood_rings[-1]
+    rim_roll_1 = []
+    rim_roll_2 = []
+    for (x, y, z) in front_rim:
+        rim_roll_1.append((x * 0.94, y - 0.008, z + 0.008))
+        rim_roll_2.append((x * 0.86, y - 0.018, z - 0.022))
+    hood_rings.append(rim_roll_1)
+    hood_cw.append(0.14)
+    hood_rings.append(rim_roll_2)
+    hood_cw.append(0.10)
+
+    def hood_shade(co):
+        # Deep cavity darkening on underside/inner rim; subtle cold rim catch on crown & shoulder folds
+        h = max(0.0, min(1.0, (co.y - 1.44) / 0.48))
+        ang = math.atan2(co.x, co.z + 0.05)
+        f = 0.72 + 0.28 * (0.5 + 0.5 * math.sin(ang * 7.0 + co.y * 5.0))
+        k = (0.55 + 0.45 * h) * f
+        return rgb(robe_fold[0] * k, robe_fold[1] * k, robe_fold[2] * k)
+
+    mb.add_loft(hood_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=hood_shade, cloth_ring_weights=hood_cw)
+    # Pitch-black inner hood lining behind the face so no gaps ever show through
+    inner_hood = [[(x * 0.86, y - 0.015, z - 0.026) for (x, y, z) in r] for r in reversed(hood_rings[:-2])]
+    mb.add_loft(inner_hood, close_u=False, cap_start=False, cap_end=False, color=rgb(0.003, 0.005, 0.008), mat_id=2, smooth=True, cloth_ring_weights=list(reversed(hood_cw[:-2])))
 
     return mb.export_quantized(scale_inv=4000.0)
 
