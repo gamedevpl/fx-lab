@@ -2645,8 +2645,9 @@ export const EFFECTS = [
     summaryEn: "30 years of indirect light in real-time WebGPU Compute (with automatic WebGL2 fallback): 1996 Quake baked lightmaps (frozen when the lamp moves), 1998–2004 irradiance probes (thin-wall light leaking), 2007 Crysis SSAO (occlusion, not GI), 2009 Ritschel SSDO/SSGI (vanishes when looking away), 2011 Crassin 3D Voxel Cone Tracing, 2019 DDGI Chebyshev probes, 2022 UE5 Lumen-style software SDF GI, and 2023–26 Sannikov Radiance Cascades.",
     summaryPl: "30 lat światła odbitego w WebGPU Compute (z automatycznym fallbackiem WebGL2): lightmapy z Quake'a (1996 — zamrożone po ruchu lampy), sondy irradiance (1998–2004 — przeciek przez cienką ścianę), SSAO (Crysis 2007 — samo zasłanianie, nie GI), SSDO/SSGI (Ritschel 2009 — znika po odwróceniu wzroku), Voxel Cone Tracing 3D (Crassin 2011), DDGI z widocznością Czebyszewa (2019), programowe SDF GI w stylu UE5 Lumen (2022) oraz Radiance Cascades (Sannikov 2023–26).",
     tags: ["WebGPU Compute", "Radiance Cascades", "DDGI", "Voxel Cones"],
-    videoUrl: "https://www.youtube.com/@gamedev_pl",
-    videoLabelKey: "channelLink",
+    videoUrl: "https://www.youtube.com/shorts/M78UHhpym2I",
+    videoLabelKey: "giShortLink",
+    tiktokUrl: "https://www.tiktok.com/@plgamedev/video/7716956242790403367",
     steps: [
       {
         id: "GI1",
