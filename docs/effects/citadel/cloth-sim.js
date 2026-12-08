@@ -297,10 +297,17 @@ export function createSorcererClothSim(gl) {
     pinFn: (r) => r === 0,
     tetherFn: (u, v) => {
       const au = Math.abs(u * 2.0 - 1.0);
-      // Narrow seam-only anchor along the very top center spine (au < 0.18) preserves the pointed Gothic peak
-      // while all cheeks (au >= 0.18), brow & shoulder drapes swing & ripple freely in real Verlet cloth!
-      if (au < 0.18 && v > 0.12 && v < 0.88) {
-        return 0.16 * (1.0 - au / 0.18);
+      // 1. Support the Gothic top ridge & front brow arch (au < 0.34, all the way to v=1.0) so the brow
+      //    NEVER sags or clips down across the eyes/nose.
+      if (au < 0.34 && v > 0.08) {
+        const edgeFade = Math.cos((au / 0.34) * Math.PI * 0.5);
+        const browBoost = v > 0.72 ? 1.35 : 1.0;
+        return Math.min(0.32, 0.20 * edgeFade * browBoost);
+      }
+      // 2. Stitch the lower shoulder-collar edge of the hood (au > 0.76) softly onto the robe shoulders
+      //    so the cowl NEVER flares out sideways like stiff bat-wings during wind gusts!
+      if (au > 0.76) {
+        return 0.36 * ((au - 0.76) / 0.24);
       }
       return 0.0;
     },
@@ -311,33 +318,33 @@ export function createSorcererClothSim(gl) {
       let crownY, crownZ, peakAdd, midX, flareX, dropY, edgeZ;
       if (v < 0.28) {
         const u0 = v / 0.28;
-        crownY = 1.54 + Math.sin(u0 * Math.PI * 0.5) * 0.36;
+        crownY = 1.54 + Math.sin(u0 * Math.PI * 0.5) * 0.37;
         crownZ = -0.23 + u0 * 0.13;
         peakAdd = 0.025 + u0 * 0.045;
-        midX = 0.065 + u0 * 0.075;
+        midX = 0.068 + u0 * 0.078;
         flareX = 0.12 + u0 * 0.15;
         dropY = 1.39 - u0 * 0.02;
         edgeZ = -0.17 + u0 * 0.09;
       } else if (v < 0.68) {
         const u0 = (v - 0.28) / 0.40;
         const sPi = Math.sin(u0 * Math.PI);
-        crownY = 1.91 + sPi * 0.018;
-        crownZ = -0.10 + u0 * 0.18;
-        peakAdd = 0.075 + sPi * 0.018;
-        midX = 0.138 + sPi * 0.008;
+        crownY = 1.92 + sPi * 0.018;
+        crownZ = -0.10 + u0 * 0.17;
+        peakAdd = 0.074 + sPi * 0.016;
+        midX = 0.146 + sPi * 0.008;
         flareX = 0.275 + Math.sin(u0 * Math.PI * 0.6) * 0.025;
         dropY = 1.37 - u0 * 0.02;
-        edgeZ = -0.08 + u0 * 0.16;
+        edgeZ = -0.08 + u0 * 0.15;
       } else {
         const u0 = (v - 0.68) / 0.32;
-        // Pointed overhanging Gothic monk brow sweeping straight down into the shoulders (A-frame silhouette!)
-        crownY = 1.91 - Math.pow(u0, 1.30) * 0.155;
-        crownZ = 0.08 + u0 * 0.175;
-        peakAdd = 0.082 * (1.0 - u0 * 0.28);
-        midX = 0.132 - u0 * 0.012;
-        flareX = 0.265 - u0 * 0.035;
-        dropY = 1.35 + u0 * 0.02;
-        edgeZ = 0.08 + u0 * 0.065;
+        // Clean Gothic monk brow arch clearing eyes/nose cleanly (NO sagging triangular fold across eyes!)
+        crownY = 1.92 - Math.pow(u0, 1.35) * 0.115;
+        crownZ = 0.07 + u0 * 0.145;
+        peakAdd = 0.076 * (1.0 - u0 * 0.25);
+        midX = 0.146 - u0 * 0.008;
+        flareX = 0.268 - u0 * 0.028;
+        dropY = 1.36 + u0 * 0.02;
+        edgeZ = 0.07 + u0 * 0.065;
       }
       // Sharp Gothic triangular A-frame fold at crown -> natural straight-sloping monk cheeks -> shoulder drape!
       const apexPoint = peakAdd * Math.pow(1.0 - au, 1.85);
@@ -438,6 +445,8 @@ export function createSorcererClothSim(gl) {
   const tmpChest = new Float32Array(3);
   const tmpHeadFront = new Float32Array(3);
   const tmpHeadBack = new Float32Array(3);
+  const tmpFace = new Float32Array(3);
+  const tmpPinHead = new Float32Array(3);
   const tmpCapA = new Float32Array(3);
   const tmpCapB = new Float32Array(3);
 
@@ -449,7 +458,7 @@ export function createSorcererClothSim(gl) {
     }
   }
 
-  function stepPanel(p, bones, timeSec, dtSub, windStrength, blastStrength, bodyOrigin, headFront, headBack, shL, shR, chestC) {
+  function stepPanel(p, bones, timeSec, dtSub, windStrength, blastStrength, bodyOrigin, headFront, headBack, faceShield, shL, shR, chestC) {
     const g = p.grid;
     const isSleeve = (p.kind === "sleeve");
     const ik = isSleeve ? bones[p.bone] : null;
@@ -478,8 +487,8 @@ export function createSorcererClothSim(gl) {
 
     const dt2 = dtSub * dtSub;
     const invDt = 1.0 / Math.max(dtSub, 1e-4);
-    const damping = p.kind === "hood" ? 0.962 : 0.968;
-    const gravity = p.kind === "hood" ? -9.2 : -12.8;
+    const damping = p.kind === "hood" ? 0.945 : 0.968;
+    const gravity = p.kind === "hood" ? -6.4 : -12.8;
     const bx = bodyOrigin[0], by = bodyOrigin[1], bz = bodyOrigin[2];
 
     // Live 2-bone IK upper-arm & forearm capsule endpoints in world space!
@@ -490,7 +499,7 @@ export function createSorcererClothSim(gl) {
     // Traveling subterranean cavern air currents + radial vocal shockwave!
     const gust = 0.65 + 0.35 * Math.sin(timeSec * 1.15) + 0.22 * Math.sin(timeSec * 2.6 + 0.8);
     const windAmp = (1.6 + windStrength * 2.2) * gust;
-    const dragN = p.kind === "cape" ? 4.4 : p.kind === "skirt" ? 4.2 : p.kind === "sleeve" ? 3.8 : 3.9;
+    const dragN = p.kind === "cape" ? 4.4 : p.kind === "skirt" ? 4.2 : p.kind === "sleeve" ? 3.8 : 2.3;
     const dragT = 0.28;
 
     // 1. Pinned vertices + Verlet integration with true normal-projected aerodynamic drag!
@@ -579,8 +588,9 @@ export function createSorcererClothSim(gl) {
         }
       }
 
-      // Soft shape-retention springs (light hood crown tip anchor & upper-arm top-ridge drape guidance)
+      // Soft shape-retention springs (hood top arch follows head yaw smoothly so face never turns INTO the hood!)
       if (isHood || isSleeve) {
+        const headMat = bones.head || mat4Bone;
         for (let i = 0; i < n; i++) {
           const ts = tetherStiff[i];
           if (ts <= 0) continue;
@@ -589,8 +599,14 @@ export function createSorcererClothSim(gl) {
             transformSleevePt(ik, p.L1, restLocal[i3], restLocal[i3 + 1], restLocal[i3 + 2], tmpPin, 0);
           } else {
             transformPt(mat4Bone, restLocal[i3], restLocal[i3 + 1], restLocal[i3 + 2], tmpPin, 0);
-            tmpPin[0] += (headFront[0] - bx) * 0.55;
-            tmpPin[2] += (headFront[2] - bz - 0.02) * 0.45;
+            // Upper crown/brow (y > 1.60) follows head gaze smoothly; lower shoulder collar (y <= 1.52) stays stitched to shoulders!
+            const headFollow = Math.max(0.0, Math.min(1.0, (restLocal[i3 + 1] - 1.52) / 0.24)) * 0.55;
+            if (headFollow > 0.01) {
+              transformPt(headMat, restLocal[i3], restLocal[i3 + 1] - 1.65, restLocal[i3 + 2] - 0.005, tmpPinHead, 0);
+              tmpPin[0] = tmpPin[0] * (1.0 - headFollow) + tmpPinHead[0] * headFollow;
+              tmpPin[1] = tmpPin[1] * (1.0 - headFollow * 0.8) + tmpPinHead[1] * (headFollow * 0.8);
+              tmpPin[2] = tmpPin[2] * (1.0 - headFollow) + tmpPinHead[2] * headFollow;
+            }
           }
           pos[i3]     += (tmpPin[0] - pos[i3]) * ts;
           pos[i3 + 1] += (tmpPin[1] - pos[i3 + 1]) * ts;
@@ -643,9 +659,10 @@ export function createSorcererClothSim(gl) {
           pushOutCapsule(pos, i3, shW[0], shW[1], shW[2], elW[0], elW[1], elW[2], 0.102);
           pushOutCapsule(pos, i3, elW[0], elW[1], elW[2], wrW[0], wrW[1], wrW[2], 0.092);
         } else if (isHood) {
-          // Human-proportioned skull collider (0.162m radius — keeps hood sleek & pointed, NEVER inflates into a round helmet dome!)
-          pushOutSphere(pos, i3, headFront[0], headFront[1], headFront[2], 0.162);
-          pushOutSphere(pos, i3, headBack[0],  headBack[1],  headBack[2],  0.156);
+          // 3-sphere anatomical skull + front face/brow/nose shield (keeps pointed Gothic hood sleek, ZERO clipping over eyes/nose!)
+          pushOutSphere(pos, i3, headFront[0],  headFront[1],  headFront[2],  0.160);
+          pushOutSphere(pos, i3, headBack[0],   headBack[1],   headBack[2],   0.154);
+          pushOutSphere(pos, i3, faceShield[0], faceShield[1], faceShield[2], 0.146);
           pushOutSphere(pos, i3, shL[0], shL[1], shL[2], 0.175);
           pushOutSphere(pos, i3, shR[0], shR[1], shR[2], 0.175);
           pushOutSphere(pos, i3, chestC[0], chestC[1], chestC[2], 0.212);
@@ -659,11 +676,13 @@ export function createSorcererClothSim(gl) {
     // Transform live 2-sphere skull & shoulder colliders into world space once per frame
     const headMat = bones.head || bones.body;
     if (bones.head) {
-      transformPt(headMat, 0.0, 0.145,  0.032, tmpHeadFront, 0);
-      transformPt(headMat, 0.0, 0.115, -0.055, tmpHeadBack,  0);
+      transformPt(headMat, 0.0, 0.155,  0.012, tmpHeadFront, 0);
+      transformPt(headMat, 0.0, 0.115, -0.056, tmpHeadBack,  0);
+      transformPt(headMat, 0.0, 0.068,  0.064, tmpFace,      0);
     } else {
-      transformPt(bones.body, 0.0, 1.79,  0.03, tmpHeadFront, 0);
-      transformPt(bones.body, 0.0, 1.76, -0.05, tmpHeadBack,  0);
+      transformPt(bones.body, 0.0, 1.80,  0.015, tmpHeadFront, 0);
+      transformPt(bones.body, 0.0, 1.76, -0.052, tmpHeadBack,  0);
+      transformPt(bones.body, 0.0, 1.72,  0.066, tmpFace,      0);
     }
     transformPt(bones.body, -0.23, 1.34, -0.01, tmpShL, 0);
     transformPt(bones.body,  0.23, 1.34, -0.01, tmpShR, 0);
@@ -675,7 +694,7 @@ export function createSorcererClothSim(gl) {
     for (let s = 0; s < 2; s++) {
       const tSub = timeSec + s * dtSub;
       for (const p of panels) {
-        stepPanel(p, bones, tSub, dtSub, windStrength, blastStrength, bodyOrigin, tmpHeadFront, tmpHeadBack, tmpShL, tmpShR, tmpChest);
+        stepPanel(p, bones, tSub, dtSub, windStrength, blastStrength, bodyOrigin, tmpHeadFront, tmpHeadBack, tmpFace, tmpShL, tmpShR, tmpChest);
       }
     }
 

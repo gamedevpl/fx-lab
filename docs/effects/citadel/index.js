@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=14";
-import { createCitadelRenderer } from "./renderer.js?v=14";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=15";
+import { createCitadelRenderer } from "./renderer.js?v=15";
 
 const CITADEL_CSS = `
 body.is-citadel-lab:not(.is-citadel-card-open) #card,
@@ -702,10 +702,13 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       $subKicker.textContent = pl ? "FALA DŹWIĘKOWA PRZECINA OTCHŁAŃ…" : "ACOUSTIC WAVE CROSSING THE ABYSS…";
       $subWords.textContent = tel.phraseId === "mic" ? (pl ? "TWOJE ZAKLĘCIE" : "YOUR DECREE") : ph.latin;
     } else if (tel.phase === "response" || tel.phase === "decay") {
+      const isMic = tel.phraseId === "mic";
       $subKicker.textContent = p.soloCompare
         ? (pl ? "TRYB A|B — SUROWY POJEDYNCZY GŁOS" : "A|B SOLO — SINGLE DRY VOICE")
-        : (pl ? `CAŁY STADION (${tel.cultistCount.toLocaleString()} GŁOSÓW) POWTARZA` : `THE ENTIRE STADIUM (${tel.cultistCount.toLocaleString()} VOICES) REPEATS`);
-      $subWords.textContent = tel.phraseId === "mic" ? (pl ? "TWOJE ZAKLĘCIE" : "YOUR DECREE") : ph.latin;
+        : isMic
+          ? (pl ? `CAŁY STADION (${tel.cultistCount.toLocaleString()} GŁOSÓW) POWTARZA` : `THE ENTIRE STADIUM (${tel.cultistCount.toLocaleString()} VOICES) REPEATS`)
+          : (pl ? `CAŁY STADION (${tel.cultistCount.toLocaleString()} GŁOSÓW) ODPOWIADA` : `THE ENTIRE STADIUM (${tel.cultistCount.toLocaleString()} VOICES) ANSWERS`);
+      $subWords.textContent = isMic ? (pl ? "TWOJE ZAKLĘCIE" : "YOUR DECREE") : (ph.responseLatin || ph.latin);
     }
 
     if (drawerOpen) {

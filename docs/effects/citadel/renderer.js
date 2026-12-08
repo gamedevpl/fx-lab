@@ -8,7 +8,7 @@
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
 import { loadCitadelMeshes } from "./citadel-meshes.js?v=14";
-import { createSorcererClothSim } from "./cloth-sim.js?v=13";
+import { createSorcererClothSim } from "./cloth-sim.js?v=14";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }

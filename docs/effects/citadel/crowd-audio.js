@@ -16,54 +16,58 @@ export const RITUAL_PHRASES = [
     stepId: "C1",
     era: "RITUAL 01",
     latin: "Umbra… Aeterna",
+    responseLatin: "SEMPER! AETERNA!",
     tabEn: "Umbra Aeterna",
     tabPl: "Umbra Aeterna",
-    en: "Umbra Aeterna — Eternal Shadow",
-    pl: "Umbra Aeterna — Wieczny Cień",
-    noteEn: "Solemn call from the obsidian dais followed by a colossal 3-tier stadium chant wave.",
-    notePl: "Uroczyste wezwanie z obsydianowego tronu, po którym odpowiada 3-poziomowa fala chóru całego stadionu.",
+    en: "Umbra Aeterna → Semper Aeterna",
+    pl: "Umbra Aeterna → Semper Aeterna",
+    noteEn: "Solemn call from the obsidian dais answered by a thunderous 10,000-throat oath across 3 stadium tiers.",
+    notePl: "Uroczyste wezwanie z tronu, na które cały stadion odpowiada gromką przysięgą „SEMPER! AETERNA!”.",
     accent: "#38bdf8",
     defaults: { crowdSize: 1.0, timingSpread: 0.62, pitchSpread: 0.60, subWeight: 0.62, reverbMix: 0.72, storm: 0.65 },
   },
   {
     id: "sanguis",
     stepId: "C2",
-    era: "RITUAL 02",
+    era: "RITUAL 02 · HAKA",
     latin: "Sanguis… Noctis",
-    tabEn: "Sanguis Noctis",
-    tabPl: "Sanguis Noctis",
-    en: "Sanguis Noctis — Blood of the Night",
-    pl: "Sanguis Noctis — Krew Nocy",
-    noteEn: "Crisp sibilant consonants highlight the 10,000-hood whisper bed and stone balcony slapback.",
-    notePl: "Wyraziste spółgłoski uwypuklają warstwę syku tysięcy kapturów i kamienne odbicia z balkonów.",
+    responseLatin: "HUUUUU!! HAAAAAAH!!",
+    tabEn: "Sanguis (Haka)",
+    tabPl: "Sanguis (Haka)",
+    en: "Sanguis Noctis → Primal Haka War Cry",
+    pl: "Sanguis Noctis → Rytualny Okrzyk Haka",
+    noteEn: "The sorcerer invokes the blood of the night; 10,000 cultists erupt in a primal rugby-Haka unison war roar (HUUU! HAAAAAH!).",
+    notePl: "Czarnoksiężnik wzywa krew nocy — 10 000 wiernych wybucha pierwotnym, rytualnym okrzykiem wojennym jak w tańcu Haka („HUUU! HAAAAAH!”).",
     accent: "#60a5fa",
-    defaults: { crowdSize: 0.92, timingSpread: 0.48, pitchSpread: 0.55, subWeight: 0.58, reverbMix: 0.68, storm: 0.55 },
+    defaults: { crowdSize: 1.0, timingSpread: 0.44, pitchSpread: 0.58, subWeight: 0.68, reverbMix: 0.72, storm: 0.60 },
   },
   {
     id: "ignis",
     stepId: "C3",
     era: "RITUAL 03",
     latin: "Ex Tenebris… Ignis",
+    responseLatin: "IGNIS! SANGUIS!",
     tabEn: "Ex Tenebris",
     tabPl: "Ex Tenebris",
-    en: "Ex Tenebris Ignis — From Darkness, Fire",
-    pl: "Ex Tenebris Ignis — Z Ciemności Ogień",
-    noteEn: "Three-word cadence triggers a massive ceiling lightning strike right as the upper tiers answer.",
-    notePl: "Trzywyrazowa inkantacja wyzwala potężne uderzenie błyskawicy w chwili, gdy odpowiada korona stadionu.",
+    en: "Ex Tenebris → Ignis! Sanguis!",
+    pl: "Ex Tenebris → Ignis! Sanguis!",
+    noteEn: "The stadium roars back Fire & Blood as a fierce high-voltage lightning bolt splits the cathedral vault.",
+    notePl: "Trybuny odpowiadają „IGNIS! SANGUIS!” w chwili, gdy w iglicę uderza potężne wyładowanie błyskawicy.",
     accent: "#7dd3fc",
-    defaults: { crowdSize: 1.0, timingSpread: 0.68, pitchSpread: 0.66, subWeight: 0.70, reverbMix: 0.78, storm: 0.92 },
+    defaults: { crowdSize: 1.0, timingSpread: 0.64, pitchSpread: 0.64, subWeight: 0.70, reverbMix: 0.78, storm: 0.92 },
   },
   {
     id: "dominus",
     stepId: "C4",
     era: "RITUAL 04",
     latin: "Veni… Dominus",
+    responseLatin: "AVE! DOMINUS!",
     tabEn: "Veni Dominus",
     tabPl: "Veni Dominus",
-    en: "Veni Dominus — Sovereign of the Void",
-    pl: "Veni Dominus — Władco Otchłani",
-    noteEn: "Tight, disciplined legion timing with heavy sub-octave fifth drone shaking the obsidian chasm.",
-    notePl: "Zwarty, zdyscyplinowany rytm legionu z ciężkim podbasem w kwincie wprawiającym kamień w drżenie.",
+    en: "Veni Dominus → Ave! Dominus!",
+    pl: "Veni Dominus → Ave! Dominus!",
+    noteEn: "Tight, disciplined legion salute — 10,000 cultists hail the Sovereign of the Void in heavy unison.",
+    notePl: "Zwarty salut legionu — 10 000 okultystów wita władcę potężnym „AVE! DOMINUS!”.",
     accent: "#818cf8",
     defaults: { crowdSize: 0.95, timingSpread: 0.34, pitchSpread: 0.50, subWeight: 0.80, reverbMix: 0.76, storm: 0.60 },
   },
@@ -72,14 +76,15 @@ export const RITUAL_PHRASES = [
     stepId: "C5",
     era: "RITUAL 05",
     latin: "Mors… Invicta",
+    responseLatin: "GLORIA MORTI! HAAAAH!",
     tabEn: "Mors Invicta",
     tabPl: "Mors Invicta",
-    en: "Mors Invicta — Death Unconquered",
-    pl: "Mors Invicta — Śmierć Niezwyciężona",
-    noteEn: "Maximum chaotic spread & deepest abyssal cavern decay — pure wall of ten thousand voices.",
-    notePl: "Maksymalny rozrzut czasowy i najgłębszy pogłos otchłani — ściana dziesięciu tysięcy głosów.",
+    en: "Mors Invicta → Gloria Morti!",
+    pl: "Mors Invicta → Gloria Morti!",
+    noteEn: "Maximum chaotic spread & deepest abyssal cavern decay — an overwhelming wall of ten thousand voices.",
+    notePl: "Maksymalny rozrzut czasowy i najgłębszy pogłos otchłani — ściana dziesięciu tysięcy gardeł.",
     accent: "#fb7185",
-    defaults: { crowdSize: 1.0, timingSpread: 0.82, pitchSpread: 0.76, subWeight: 0.78, reverbMix: 0.84, storm: 0.80 },
+    defaults: { crowdSize: 1.0, timingSpread: 0.76, pitchSpread: 0.72, subWeight: 0.78, reverbMix: 0.84, storm: 0.82 },
   },
   {
     id: "mic",
@@ -968,6 +973,39 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     }
   }
 
+  const SFX_NAMES = ["bolt_strike_1", "bolt_strike_2", "bolt_strike_3", "electric_arc_1", "electric_arc_2", "haka_crowd_sfx", "stadium_roar_bed"];
+  let sfxPreloadStarted = false;
+  let boltCycleIdx = 0;
+
+  async function loadSfxStem(name) {
+    const key = `sfx_${name}`;
+    if (stemCache.has(key)) return stemCache.get(key);
+    if (pendingLoads.has(key)) return pendingLoads.get(key);
+    const p = (async () => {
+      try {
+        const c = ensureContext();
+        const url = new URL(`${name}.mp3?v=1`, STEM_BASE).href;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const decoded = await c.decodeAudioData(await res.arrayBuffer());
+        stemCache.set(key, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        pendingLoads.delete(key);
+      }
+    })();
+    pendingLoads.set(key, p);
+    return p;
+  }
+
+  function preloadSfx() {
+    if (sfxPreloadStarted) return;
+    sfxPreloadStarted = true;
+    for (const nm of SFX_NAMES) loadSfxStem(nm).catch(() => {});
+  }
+
   async function loadStem(phraseId, slot) {
     const key = `${phraseId}_${slot}`;
     if (stemCache.has(key)) return stemCache.get(key);
@@ -975,7 +1013,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     const p = (async () => {
       try {
         const c = ensureContext();
-        const url = new URL(`${key}.mp3?v=3`, STEM_BASE).href;
+        const url = new URL(`${key}.mp3?v=4`, STEM_BASE).href;
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const ab = await res.arrayBuffer();
@@ -995,6 +1033,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   }
 
   async function preloadPhrase(phraseId) {
+    preloadSfx();
     if (phraseId === "mic") return true;
     await Promise.all(["sorcerer", "crowd1", "crowd2", "crowd3", "crowd4", "crowd5", "crowd6"].map((s) => loadStem(phraseId, s)));
     return true;
@@ -1053,17 +1092,18 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     scheduledNodes.clear();
   }
 
-  // 5-Layer Physical Cinema Lightning Crack & Rolling 70m Cavern Thunder (3D spatialized from bolt strike position!)
+  // Studio Hollywood ElevenLabs Lightning Strike + Violent Electric Arc Discharge + 70m Cavern Thunder!
   function triggerLightningThunder(strength = 0.95, atTime = null, boltPos = null) {
     const c = ensureContext();
+    preloadSfx();
     const t = atTime ?? c.currentTime + 0.01;
-    const s = clamp(strength * Math.max(0.28, params.storm), 0.12, 1.35);
+    const s = clamp(strength * Math.max(0.32, params.storm), 0.16, 1.35);
     if (params.storm <= 0.04 && strength < 0.95) return;
 
     const bx = boltPos ? boltPos[0] : (Math.random() - 0.5) * 14.0;
     const by = boltPos ? boltPos[1] : 24.0;
     const bz = boltPos ? boltPos[2] : -3.6;
-    const basePan = clamp(bx / 18.0, -0.82, 0.82);
+    const basePan = clamp(bx / 16.0, -0.78, 0.78);
 
     if (thunderPanner) {
       if (thunderPanner.positionX) {
@@ -1080,124 +1120,129 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     ritualState.lightningEventAt = t;
     ritualState.lightningStrength = s;
 
-    // 1. Multi-stroke High-Voltage Electric Snap + Plasma Tear (matches 3-stroke visual restrike cadence!)
-    const strokes = [
-      { dt: 0.000, g: 0.88, f0: 4200, f1: 520, dur: 0.24 },
-      { dt: 0.115, g: 0.62, f0: 3600, f1: 420, dur: 0.20 },
-      { dt: 0.245, g: 0.36, f0: 2800, f1: 310, dur: 0.18 },
-    ];
-    for (const st of strokes) {
-      const ts = t + st.dt;
-      const crack = trackNode(c.createBufferSource());
-      crack.buffer = noiseBuf;
-      const bp = c.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.setValueAtTime(st.f0, ts);
-      bp.frequency.exponentialRampToValueAtTime(st.f1, ts + st.dur);
-      bp.Q.value = 0.72;
-      const sh = c.createWaveShaper();
-      sh.curve = softClipCurve;
-      const cg = c.createGain();
-      cg.gain.setValueAtTime(0.0001, ts);
-      cg.gain.linearRampToValueAtTime(st.g * s, ts + 0.004);
-      cg.gain.exponentialRampToValueAtTime(0.0001, ts + st.dur);
-      crack.connect(bp);
-      bp.connect(sh);
-      sh.connect(cg);
-      cg.connect(thunderDest);
-      if (params.layers.reverb && !params.soloCompare) cg.connect(reverbSend);
-      crack.start(ts, Math.random() * 1.8, st.dur + 0.03);
+    const boltBufs = [
+      stemCache.get("sfx_bolt_strike_1"),
+      stemCache.get("sfx_bolt_strike_2"),
+      stemCache.get("sfx_bolt_strike_3"),
+    ].filter(Boolean);
+    const arcBufs = [
+      stemCache.get("sfx_electric_arc_1"),
+      stemCache.get("sfx_electric_arc_2"),
+    ].filter(Boolean);
+
+    if (boltBufs.length) {
+      // 1. REAL STUDIO LIGHTNING + CAVERN THUNDER STEM (cycled with subtle pitch/pan variety!)
+      const bBuf = boltBufs[boltCycleIdx % boltBufs.length];
+      boltCycleIdx++;
+      const bSrc = trackNode(c.createBufferSource());
+      bSrc.buffer = bBuf;
+      bSrc.playbackRate.value = 0.94 + Math.random() * 0.12;
+
+      const bPan = c.createStereoPanner();
+      bPan.pan.value = basePan * 0.65;
+      const bGain = c.createGain();
+      bGain.gain.value = 1.18 * s;
+
+      bSrc.connect(bPan);
+      bPan.connect(bGain);
+      bGain.connect(wideDest);
+      bGain.connect(thunderDest);
+      if (params.layers.reverb && !params.soloCompare) {
+        const revS = c.createGain();
+        revS.gain.value = 0.55;
+        bGain.connect(revS);
+        revS.connect(reverbSend);
+      }
+      bSrc.start(t);
+
+      // 2. DEDICATED VIOLENT HIGH-VOLTAGE ELECTRIC ARC DISCHARGE LAYER (audible sparks & plasma zaps!)
+      if (arcBufs.length) {
+        const aBuf1 = arcBufs[boltCycleIdx % arcBufs.length];
+        const aSrc1 = trackNode(c.createBufferSource());
+        aSrc1.buffer = aBuf1;
+        aSrc1.playbackRate.value = 0.96 + Math.random() * 0.14;
+        const hiSpark = c.createBiquadFilter();
+        hiSpark.type = "highshelf";
+        hiSpark.frequency.value = 2600;
+        hiSpark.gain.value = 5.5;
+        const aPan1 = c.createStereoPanner();
+        aPan1.pan.value = basePan;
+        const aG1 = c.createGain();
+        aG1.gain.value = 0.95 * s;
+        aSrc1.connect(hiSpark);
+        hiSpark.connect(aPan1);
+        aPan1.connect(aG1);
+        aG1.connect(wideDest);
+        if (params.layers.reverb && !params.soloCompare) aG1.connect(reverbSend);
+        aSrc1.start(t);
+
+        // Secondary electric restrike plasma crackle synced to stroke #2 (+115 ms)!
+        const aBuf2 = arcBufs[(boltCycleIdx + 1) % arcBufs.length];
+        const aSrc2 = trackNode(c.createBufferSource());
+        aSrc2.buffer = aBuf2;
+        aSrc2.playbackRate.value = 1.08 + Math.random() * 0.16;
+        const aPan2 = c.createStereoPanner();
+        aPan2.pan.value = clamp(-basePan * 0.6, -0.8, 0.8);
+        const aG2 = c.createGain();
+        aG2.gain.setValueAtTime(0.58 * s, t + 0.115);
+        aG2.gain.exponentialRampToValueAtTime(0.001, t + 0.68);
+        aSrc2.connect(aPan2);
+        aPan2.connect(aG2);
+        aG2.connect(wideDest);
+        aSrc2.start(t + 0.115, 0.02, 0.60);
+      }
+
+      // 3. Chest-rattling seismic sub-impact underpinning the real thunderclap!
+      const sub = trackNode(c.createOscillator());
+      sub.type = "triangle";
+      sub.frequency.setValueAtTime(92, t);
+      sub.frequency.exponentialRampToValueAtTime(26, t + 1.05);
+      const subLp = c.createBiquadFilter();
+      subLp.type = "lowpass";
+      subLp.frequency.value = 160;
+      const sg = c.createGain();
+      sg.gain.setValueAtTime(0.0001, t);
+      sg.gain.linearRampToValueAtTime(0.45 * s, t + 0.015);
+      sg.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+      sub.connect(subLp);
+      subLp.connect(sg);
+      sg.connect(wideDest);
+      sub.start(t);
+      sub.stop(t + 1.2);
+      return;
     }
 
-    // 2. Electric Ionized Plasma Arc Buzz (instantaneous 100MV discharge hiss & sawtooth sizzle!)
-    const arcOsc = trackNode(c.createOscillator());
-    arcOsc.type = "sawtooth";
-    arcOsc.frequency.setValueAtTime(132, t);
-    arcOsc.frequency.exponentialRampToValueAtTime(54, t + 0.22);
-    const arcBp = c.createBiquadFilter();
-    arcBp.type = "bandpass";
-    arcBp.frequency.setValueAtTime(1650, t);
-    arcBp.frequency.exponentialRampToValueAtTime(480, t + 0.22);
-    arcBp.Q.value = 1.6;
-    const arcG = c.createGain();
-    arcG.gain.setValueAtTime(0.0001, t);
-    arcG.gain.linearRampToValueAtTime(0.32 * s, t + 0.005);
-    arcG.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    arcOsc.connect(arcBp);
-    arcBp.connect(arcG);
-    arcG.connect(thunderDest);
-    arcOsc.start(t);
-    arcOsc.stop(t + 0.26);
+    // Procedural fallback ONLY if studio SFX MP3s are still downloading on the first millisecond
+    const crack = trackNode(c.createBufferSource());
+    crack.buffer = noiseBuf;
+    const bp = c.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(3800, t);
+    bp.frequency.exponentialRampToValueAtTime(420, t + 0.30);
+    const cg = c.createGain();
+    cg.gain.setValueAtTime(0.0001, t);
+    cg.gain.linearRampToValueAtTime(0.82 * s, t + 0.005);
+    cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+    crack.connect(bp);
+    bp.connect(cg);
+    cg.connect(wideDest);
+    crack.start(t, Math.random() * 1.4, 0.38);
 
-    // 3. Supersonic N-Wave Air-Rip Shockwave ("KRAAAK-BOOM!" visceral whip)
-    const rip = trackNode(c.createBufferSource());
-    rip.buffer = noiseBuf;
-    const ripLp = c.createBiquadFilter();
-    ripLp.type = "lowpass";
-    ripLp.frequency.setValueAtTime(1600, t + 0.015);
-    ripLp.frequency.exponentialRampToValueAtTime(115, t + 0.56);
-    ripLp.Q.value = 1.4;
-    const ripSh = c.createWaveShaper();
-    ripSh.curve = softClipCurve;
-    const ripG = c.createGain();
-    ripG.gain.setValueAtTime(0.0001, t + 0.012);
-    ripG.gain.linearRampToValueAtTime(0.95 * s, t + 0.032);
-    ripG.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
-    rip.connect(ripLp);
-    ripLp.connect(ripSh);
-    ripSh.connect(ripG);
-    ripG.connect(thunderDest);
-    if (params.layers.reverb && !params.soloCompare) ripG.connect(reverbSend);
-    rip.start(t + 0.01, Math.random() * 1.4, 0.68);
-
-    // 4. Rolling Multi-Peak 70m Cathedral Dome Thunder Billows (staggered stereo reflections across chasm!)
-    const billows = [
-      { dt: 0.05, atk: 0.14, dur: 2.6, f0: 440, f1: 72,  g: 0.78, pan: basePan },
-      { dt: 0.38, atk: 0.24, dur: 3.1, f0: 310, f1: 56,  g: 0.68, pan: clamp(-basePan * 0.75 + 0.35, -0.9, 0.9) },
-      { dt: 0.92, atk: 0.34, dur: 3.5, f0: 215, f1: 46,  g: 0.56, pan: clamp(basePan * 0.55 - 0.42, -0.9, 0.9) },
-      { dt: 1.62, atk: 0.42, dur: 3.4, f0: 155, f1: 38,  g: 0.42, pan: clamp(-basePan * 0.4, -0.8, 0.8) },
-    ];
-    for (const b of billows) {
-      const tb = t + b.dt;
-      const src = trackNode(c.createBufferSource());
-      src.buffer = noiseBuf;
-      const lp = c.createBiquadFilter();
-      lp.type = "lowpass";
-      lp.frequency.setValueAtTime(b.f0, tb);
-      lp.frequency.exponentialRampToValueAtTime(b.f1, tb + b.dur * 0.85);
-      lp.Q.value = 1.25;
-      const bg = c.createGain();
-      bg.gain.setValueAtTime(0.0001, tb);
-      bg.gain.linearRampToValueAtTime(b.g * s, tb + b.atk);
-      bg.gain.exponentialRampToValueAtTime(0.0001, tb + b.dur);
-      const pan = c.createStereoPanner();
-      pan.pan.value = b.pan;
-      src.connect(lp);
-      lp.connect(bg);
-      bg.connect(pan);
-      pan.connect(wideDest);
-      if (params.layers.reverb && !params.soloCompare) pan.connect(reverbSend);
-      src.start(tb, Math.random() * 1.2, b.dur + 0.06);
-    }
-
-    // 5. Chest-Rattling Seismic Sub-Impact (sine + saturated harmonic warmth so it hits on laptops & headphones!)
-    const sub = trackNode(c.createOscillator());
-    sub.type = "triangle";
-    sub.frequency.setValueAtTime(98, t);
-    sub.frequency.exponentialRampToValueAtTime(27, t + 1.15);
-    const subLp = c.createBiquadFilter();
-    subLp.type = "lowpass";
-    subLp.frequency.setValueAtTime(220, t);
-    subLp.frequency.exponentialRampToValueAtTime(70, t + 1.1);
-    const sg = c.createGain();
-    sg.gain.setValueAtTime(0.0001, t);
-    sg.gain.linearRampToValueAtTime(0.68 * s, t + 0.018);
-    sg.gain.exponentialRampToValueAtTime(0.0001, t + 1.28);
-    sub.connect(subLp);
-    subLp.connect(sg);
-    sg.connect(wideDest);
-    sub.start(t);
-    sub.stop(t + 1.32);
+    const boom = trackNode(c.createBufferSource());
+    boom.buffer = noiseBuf;
+    const lp = c.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(340, t + 0.04);
+    lp.frequency.exponentialRampToValueAtTime(52, t + 2.4);
+    const bg = c.createGain();
+    bg.gain.setValueAtTime(0.0001, t + 0.02);
+    bg.gain.linearRampToValueAtTime(0.85 * s, t + 0.14);
+    bg.gain.exponentialRampToValueAtTime(0.0001, t + 2.7);
+    boom.connect(lp);
+    lp.connect(bg);
+    bg.connect(wideDest);
+    if (params.layers.reverb && !params.soloCompare) bg.connect(reverbSend);
+    boom.start(t + 0.02, Math.random() * 1.0, 2.8);
   }
 
   // Schedule the Ancient Bitter Shouting Sorcerer Call (frail, raspy, cavernous & noticeably quieter
@@ -1286,7 +1331,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   // Schedule the COLOSSAL 46-Cluster Time-Locked 2-Wave Stadium Crowd Eruption!
   // Uses time-preserving granular pitch-shifted vocal banks (-12st bass -> +7st fierce upper choir) so EVERY voice
   // slams every syllable in terrifying stadium lockstep with ZERO tempo drift & ZERO comb-filtering!
-  function scheduleStadiumResponse(buffers, responseStart, bankKey = "phrase") {
+  function scheduleStadiumResponse(buffers, responseStart, bankKey = "phrase", phraseId = "umbra") {
     const c = ctx;
     if (params.soloCompare) {
       const rawSrc = trackNode(c.createBufferSource());
@@ -1303,6 +1348,35 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     const bank = getOrBuildChoralBank(bankKey, buffers);
     const durs = buffers.map((b) => b.duration);
     const targetDur = durs.reduce((a, b) => a + b, 0) / durs.length;
+
+    // 0. REAL 10,000-WARRIOR STADIUM CROWD MASS LAYER (Haka war-roar on Sanguis Noctis, dense cavernous crowd roar bed on all others!)
+    if (params.layers.crowd) {
+      const isHaka = (phraseId === "sanguis");
+      const bedBuf = isHaka
+        ? (stemCache.get("sfx_haka_crowd_sfx") || stemCache.get("sfx_stadium_roar_bed"))
+        : stemCache.get("sfx_stadium_roar_bed");
+      if (bedBuf) {
+        const bedSrc = trackNode(c.createBufferSource());
+        bedSrc.buffer = bedBuf;
+        bedSrc.playbackRate.value = isHaka ? 1.0 : (0.96 + rng() * 0.08);
+        const bedGain = c.createGain();
+        const peakG = (isHaka ? 0.92 : 0.44) * (0.35 + params.crowdSize * 0.65);
+        const bedDur = Math.min(bedBuf.duration, isHaka ? Math.max(targetDur + 0.55, 2.9) : targetDur + 0.35);
+        bedGain.gain.setValueAtTime(0.0001, responseStart);
+        bedGain.gain.linearRampToValueAtTime(peakG, responseStart + 0.14);
+        bedGain.gain.setValueAtTime(peakG * 0.92, responseStart + Math.max(0.25, bedDur - 0.55));
+        bedGain.gain.exponentialRampToValueAtTime(0.0001, responseStart + bedDur);
+        bedSrc.connect(bedGain);
+        bedGain.connect(crowdStadiumIn);
+        if (params.layers.reverb) {
+          const bedRev = c.createGain();
+          bedRev.gain.value = 0.62;
+          bedGain.connect(bedRev);
+          bedRev.connect(reverbSend);
+        }
+        bedSrc.start(responseStart, 0, bedDur + 0.05);
+      }
+    }
 
     // 1. MASSIVE 46-CLUSTER TIME-LOCKED 2-WAVE VOCAL LEGION:
     //   - Ring 0 (Unison Hammer, 0..48ms): 50% of clusters hit EVERY syllable together like a tidal wave!
@@ -1566,7 +1640,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     // Physical gap: sorcerer finishes decree -> taut silence across chasm -> 10,000-throat stadium ERUPTS!
     const waveGap = params.layers.sorcerer ? 0.38 : 0.04;
     const responseStart = now + callDur + waveGap;
-    const responseDur = scheduleStadiumResponse(crowdBufs, responseStart, bankKey);
+    const responseDur = scheduleStadiumResponse(crowdBufs, responseStart, bankKey, phraseId);
 
     // Sync a dramatic abyssal lightning strike right as the stadium crowd erupts (or high storm setting)!
     if (params.storm > 0.25 && !params.soloCompare) {
