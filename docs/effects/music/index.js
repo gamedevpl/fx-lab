@@ -400,7 +400,7 @@ body.is-music-lab #c { pointer-events:none!important; }
 
 .daw-lanes-wrap{
   position:relative; flex:1 0 auto; min-height:0;
-  display:grid; grid-template-rows:repeat(5, minmax(54px,1fr));
+  display:grid; grid-template-rows:repeat(5, minmax(56px,1fr));
 }
 .daw-track-row{
   display:grid; grid-template-columns:268px minmax(0,1fr);
@@ -549,7 +549,7 @@ body.is-music-lab #c { pointer-events:none!important; }
   background:#0d1220;
 }
 .daw-track-row.is-selected .daw-lane{background-color:rgba(56,189,248,.05)}
-.daw-lane-canvas{width:100%; height:100%; display:block; pointer-events:none}
+.daw-lane-canvas{position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none}
 .daw-clip-overlay{
   position:absolute; inset:0;
   display:grid; grid-template-columns:repeat(var(--daw-bars, 8), minmax(0,1fr));
@@ -1602,7 +1602,9 @@ export async function createMusicEffect(gl, opts = {}) {
     for (const meta of allMetas) {
       if (!rowEls[meta.id]) buildTrackRow(meta);
     }
-    $lanesWrap.style.gridTemplateRows = `repeat(${allMetas.length}, minmax(54px, 1fr))`;
+    $lanesWrap.style.gridTemplateRows = allMetas.length > 5
+      ? `repeat(${allMetas.length}, 58px)`
+      : `repeat(${allMetas.length}, minmax(56px, 1fr))`;
 
     // 2. Rebuild top bar ruler if bar count or section boundaries changed
     if (renderedBarCount !== bars || renderedSecSig !== secSig) {
