@@ -216,6 +216,7 @@ function normalizeFx(fx = {}) {
     sidechainAmount: 1.0,
     limiterOn: true,
     limiterThresholdDb: -1.0,
+    autoFill: true,
     ...fx,
   };
 }
@@ -2937,6 +2938,20 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     };
   }
 
+  function isAutoFillBar(bar) {
+    const sec = getSectionForBar(bar);
+    const enabled = typeof sec?.autoFill === "boolean" ? sec.autoFill : (state.fx?.autoFill !== false);
+    if (!enabled) return false;
+    const isSectionEnd = (state.sections || []).some((s, idx) => idx > 0 && bar === s.startBar - 1);
+    if (bar !== state.bars - 1 && !isSectionEnd) return false;
+    const hasCustomTransitionHere = (state.transitions || []).some((tr) =>
+      (tr.type === "snare_roll" || tr.type === "tape_stop") && ((tr.bar - 1 + state.bars) % state.bars) === bar
+    );
+    if (hasCustomTransitionHere) return false;
+    const dPat = getPatternsForBar(bar).drums;
+    return /[xXoOrR]/.test(DRUM_ROW_KEYS.map((k) => dPat[k] || "").join(""));
+  }
+
   function triggerSnare(time, vel = 0.88, pitchMult = 1.0) {
     const dest = getDrumRowDest("snare");
     if (!dest || !isDrumRowAudible("snare")) return;
@@ -3184,34 +3199,34 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       }
       return drumStepVel(ch);
     };
-    const hasAnyDrumHits = /[xXoOrR]/.test(
-      DRUM_ROW_KEYS.map((k) => dPat[k] || "").join("")
-    );
-    const isSectionEnd = (state.sections || []).some((sec, idx) => idx > 0 && bar === sec.startBar - 1);
-    const hasCustomTransitionHere = (state.transitions || []).some((tr) =>
-      (tr.type === "snare_roll" || tr.type === "tape_stop") && ((tr.bar - 1 + state.bars) % state.bars) === bar
-    );
-    const inAutoFill = hasAnyDrumHits && !hasCustomTransitionHere && step >= Math.max(0, spb - 4) && (bar === state.bars - 1 || isSectionEnd);
+    const inAutoFill = isAutoFillBar(bar) && step >= Math.max(0, spb - 4);
     const inManualFill = fillCountdown > 0;
     if (inManualFill) fillCountdown--;
 
     if (isTrackAudible("drums", bar)) {
+      // Kick pattern ALWAYS runs — auto/manual drum fills never drop the kick or sidechain trigger!
+      const kCh = dPat.kick?.[step];
+      const kv = stepVelFor("kick", kCh);
+      if (kv > 0) {
+        triggerKick(time, (step === 0 ? 0.96 : 0.88) * kv, stepBpm);
+        if (kCh === "r" || kCh === "R") triggerKick(time + stepDur * 0.5, 0.74 * kv, stepBpm);
+        kickHit = true;
+        trackPeaks.drums = Math.max(trackPeaks.drums, 0.96 * kv);
+      }
+
       if (inManualFill || inAutoFill) {
         const tomPitches = [220, 178, 142, 112];
         const fi = step % 4;
-        if (fi === 0) triggerSnare(time, 0.65);
-        triggerTom(time, tomPitches[fi], 0.72);
-        if (fi === 0) snareHit = true;
-        trackPeaks.drums = Math.max(trackPeaks.drums, 0.90);
-      } else {
-        const kCh = dPat.kick?.[step];
-        const kv = stepVelFor("kick", kCh);
-        if (kv > 0) {
-          triggerKick(time, (step === 0 ? 0.96 : 0.88) * kv, stepBpm);
-          if (kCh === "r" || kCh === "R") triggerKick(time + stepDur * 0.5, 0.74 * kv, stepBpm);
-          kickHit = true;
-          trackPeaks.drums = Math.max(trackPeaks.drums, 0.96 * kv);
+        if (fi === 0 && isDrumRowAudible("snare")) {
+          triggerSnare(time, 0.65);
+          snareHit = true;
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.65 * clamp(getDrumRowCfg("snare").volume ?? 1, 0, 1.5));
         }
+        if (isDrumRowAudible("tom")) {
+          triggerTom(time, tomPitches[fi], 0.72);
+          trackPeaks.drums = Math.max(trackPeaks.drums, 0.72 * clamp(getDrumRowCfg("tom").volume ?? 1, 0, 1.5));
+        }
+      } else {
         const sCh = dPat.snare?.[step];
         const sv = stepVelFor("snare", sCh);
         if (sv > 0) {
@@ -3796,6 +3811,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
     if (typeof patch.limiterThresholdDb === "number" && Number.isFinite(patch.limiterThresholdDb)) {
       state.fx.limiterThresholdDb = clamp(patch.limiterThresholdDb, -12, 0);
     }
+    if (typeof patch.autoFill === "boolean") state.fx.autoFill = patch.autoFill;
     if (typeof patch.mode === "string" && (patch.mode === "analog" || patch.mode === "retro")) mode = patch.mode;
     isUserDirty = true;
     scheduleAutosave();
@@ -4265,6 +4281,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       }
     }
     if (ctx) loadActiveSamples();
+    // Agent-composed songs default autoFill OFF unless explicitly requested via spec.autoFill or spec.fx.autoFill
+    state.fx.autoFill = typeof spec.fx?.autoFill === "boolean"
+      ? spec.fx.autoFill
+      : (typeof spec.autoFill === "boolean" ? spec.autoFill : false);
     if (spec.fx && typeof spec.fx === "object") {
       for (const k of ["gatedReverb", "chorus", "tapeWarmth", "delayMix", "delayFeedback", "reverbMix", "masterCutoffHz", "lofi", "sidechainAmount"]) {
         if (typeof spec.fx[k] === "number" && Number.isFinite(spec.fx[k])) {
@@ -4278,6 +4298,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       if (typeof spec.fx.limiterThresholdDb === "number" && Number.isFinite(spec.fx.limiterThresholdDb)) {
         state.fx.limiterThresholdDb = clamp(spec.fx.limiterThresholdDb, -12, 0);
       }
+      if (typeof spec.fx.autoFill === "boolean") state.fx.autoFill = spec.fx.autoFill;
       if (typeof spec.fx.masterHpfHz === "number" && Number.isFinite(spec.fx.masterHpfHz)) state.fx.masterHpfHz = clamp(spec.fx.masterHpfHz, 20, 300);
       if (typeof spec.fx.masterEqLowDb === "number" && Number.isFinite(spec.fx.masterEqLowDb)) state.fx.masterEqLowDb = clamp(spec.fx.masterEqLowDb, -12, 12);
       if (typeof spec.fx.masterEqHighDb === "number" && Number.isFinite(spec.fx.masterEqHighDb)) state.fx.masterEqHighDb = clamp(spec.fx.masterEqHighDb, -12, 12);
@@ -4677,6 +4698,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       delete sec.arpDiv;
       delete sec.arpStyle;
       delete sec.bpm;
+      delete sec.autoFill;
       if (ctx) syncTempoAudioParams(getBpmAt(displayStep128 / 16), ctx.currentTime, 0.03);
       notify();
       return { section: sec.name, reset: true };
@@ -4690,7 +4712,13 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
         sec.arpDiv = src.arpDiv || state.arpDiv || 2;
         sec.arpStyle = src.arpStyle || state.arpStyle;
         if (typeof src.bpm === "number") sec.bpm = src.bpm;
+        if (typeof src.autoFill === "boolean") sec.autoFill = src.autoFill;
       }
+    }
+    if (patch.autoFill === null) {
+      delete sec.autoFill;
+    } else if (typeof patch.autoFill === "boolean") {
+      sec.autoFill = patch.autoFill;
     }
     if (patch.bpm === null) {
       delete sec.bpm;
@@ -4744,6 +4772,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       section: sec.name,
       startBar: sec.startBar,
       bars: sec.bars,
+      autoFill: typeof sec.autoFill === "boolean" ? sec.autoFill : null,
       hasCustomDrums: !!sec.drums,
       hasCustomBass: !!sec.bassSteps,
       hasCustomArp: !!sec.arpPattern,
@@ -5826,6 +5855,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
         barNumber: bt.bar + 1,
         chord: state.chords[bt.bar % state.chords.length] || "—",
         bpm: Number(getBpmAt(bt.bar).toFixed(2)),
+        autoFill: isAutoFillBar(bt.bar),
         ...analyzePcmSlice(fullRend.left, fullRend.right, bs0, bs1, sr),
       };
     }) : undefined;
@@ -5864,7 +5894,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
           let hasHits = false;
           for (let b = b0; b <= b1; b++) {
             const p = getPatternsForBar(b).drums?.[row] || "";
-            if (/[xXoOrR]/.test(p)) { hasHits = true; break; }
+            if (/[xXoOrR]/.test(p) || ((row === "tom" || row === "snare") && isAutoFillBar(b))) {
+              hasHits = true;
+              break;
+            }
           }
           if (!hasHits || rc.mute || rc.volume <= 0.005) {
             tracksOut.drumRows[row] = { audible: false, peakDb: -100, rmsDb: -100, lufs: -100 };
@@ -5902,6 +5935,7 @@ export function createMusicEngine({ onStep, onHit, onStateChange, _offlineCtx = 
       sampleRate: sr,
       limiterOn: state.fx?.limiterOn !== false,
       limiterThresholdDb: Number((state.fx?.limiterThresholdDb ?? -1.0).toFixed(2)),
+      autoFill: state.fx?.autoFill !== false,
       ...overall,
       ...(perBar ? { bars: barsOut } : {}),
       ...(perTrack ? { tracks: tracksOut } : {}),

@@ -7,10 +7,10 @@
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=26";
-import { createMusicEngine, midiToName } from "./engine.js?v=26";
-import { createMusicTools } from "./tools.js?v=26";
+import { createMusicEngine, midiToName } from "./engine.js?v=27";
+import { createMusicTools } from "./tools.js?v=27";
 import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=26";
-import { createVariantQuizController } from "./variants.js?v=26";
+import { createVariantQuizController } from "./variants.js?v=27";
 import { clamp } from "../../src/gl-utils.js";
 
 const IR_OPTIONS = [

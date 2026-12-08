@@ -207,6 +207,95 @@ function escHtml(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+// Clear DAW track/drumRow mute & solo flags so silencing a track in the mixer never silences quiz auditions.
+function buildAuditionBaseline(baselineJson) {
+  if (!baselineJson) return baselineJson;
+  try {
+    const obj = typeof baselineJson === "string" ? JSON.parse(baselineJson) : structuredClone(baselineJson);
+    const st = obj?.state || obj;
+    if (st?.tracks && typeof st.tracks === "object") {
+      for (const tr of Object.values(st.tracks)) {
+        if (tr && typeof tr === "object") {
+          tr.mute = false;
+          tr.solo = false;
+        }
+      }
+    }
+    if (st?.drumRows && typeof st.drumRows === "object") {
+      for (const row of Object.values(st.drumRows)) {
+        if (row && typeof row === "object") {
+          row.mute = false;
+          row.solo = false;
+        }
+      }
+    }
+    return JSON.stringify(obj);
+  } catch {
+    return baselineJson;
+  }
+}
+
+function unmuteTouchedWinnerTracks(engine, variant) {
+  const p = variant?.patch || {};
+  const touchedTracks = new Set();
+  const touchedDrumRows = new Set();
+  if (p.bassSteps !== undefined || p.bassBars !== undefined) touchedTracks.add("bass");
+  if (p.drums !== undefined || p.drumIntensity !== undefined) touchedTracks.add("drums");
+  if (p.arpStyle !== undefined || p.arpPattern !== undefined || p.arpDiv !== undefined || p.arpGate !== undefined || p.arpOctaves !== undefined || p.arpDirection !== undefined) touchedTracks.add("arp");
+  if (p.padRhythm !== undefined || p.padInversion !== undefined || p.padVoicing !== undefined || p.chords !== undefined) touchedTracks.add("pads");
+  if (Array.isArray(p.leadPhrase) || Array.isArray(p.melody)) touchedTracks.add(p.melodyTrack || "lead");
+  if (p.tracks && typeof p.tracks === "object") {
+    for (const [k, cfg] of Object.entries(p.tracks)) {
+      if (cfg && cfg.mute === true) continue;
+      if (k.startsWith("drums.")) {
+        touchedTracks.add("drums");
+        touchedDrumRows.add(k.slice(6));
+      } else {
+        touchedTracks.add(k);
+      }
+    }
+  }
+  if (p.drumRows && typeof p.drumRows === "object") {
+    for (const [r, cfg] of Object.entries(p.drumRows)) {
+      if (cfg && cfg.mute === true) continue;
+      touchedTracks.add("drums");
+      touchedDrumRows.add(r);
+    }
+  }
+  if (!touchedTracks.size && !touchedDrumRows.size) return;
+  const snap = engine.getSnapshot();
+  const anySolo = Object.values(snap.tracks || {}).some((t) => t?.solo);
+  for (const trId of touchedTracks) {
+    const tr = snap.tracks?.[trId];
+    if (!tr) continue;
+    if (tr.mute) {
+      try { engine.setTrack(trId, { mute: false }); } catch {}
+    }
+    if (anySolo && !tr.solo) {
+      for (const [otherId, otherTr] of Object.entries(snap.tracks || {})) {
+        if (otherTr?.solo) {
+          try { engine.setTrack(otherId, { solo: false }); } catch {}
+        }
+      }
+    }
+  }
+  const anyDrumSolo = Object.values(snap.drumRows || {}).some((r) => r?.solo);
+  for (const row of touchedDrumRows) {
+    const rc = snap.drumRows?.[row];
+    if (!rc) continue;
+    if (rc.mute) {
+      try { engine.setDrumRow(row, { mute: false }); } catch {}
+    }
+    if (anyDrumSolo && !rc.solo) {
+      for (const [otherRow, otherRc] of Object.entries(snap.drumRows || {})) {
+        if (otherRc?.solo) {
+          try { engine.setDrumRow(otherRow, { solo: false }); } catch {}
+        }
+      }
+    }
+  }
+}
+
 export function applyVariantPatch(engine, baselineJson, variant, previewBar = 0) {
   if (baselineJson) {
     engine.importProjectJson(baselineJson);
@@ -476,7 +565,7 @@ export function createVariantQuizController({ root, engine, onComplete }) {
     active.auditionIdx = index;
     active.auditionStartedAt = Date.now();
     active.auditionedIds.add(v.id);
-    applyVariantPatch(engine, active.baselineJson, v, active.spec.previewBar);
+    applyVariantPatch(engine, active.auditionBaselineJson, v, active.spec.previewBar);
     if (autoPlay) engine.start();
     render();
   }
@@ -539,6 +628,7 @@ export function createVariantQuizController({ root, engine, onComplete }) {
     let appliedWinner = false;
     if (!cancelled && winner && ctx.spec.autoApplyWinner !== false) {
       applyVariantPatch(engine, ctx.baselineJson, winner, ctx.prevBar);
+      if (!ctx.spec.respectMuteSolo) unmuteTouchedWinnerTracks(engine, winner);
       appliedWinner = true;
     } else {
       engine.importProjectJson(ctx.baselineJson);
@@ -1033,6 +1123,8 @@ export function createVariantQuizController({ root, engine, onComplete }) {
     }));
     const snap0 = engine.getSnapshot();
     const baselineJson = engine.exportProjectJson();
+    const respectMuteSolo = spec.respectMuteSolo === true;
+    const auditionBaselineJson = respectMuteSolo ? baselineJson : buildAuditionBaseline(baselineJson);
     const quizId = `quiz_${++quizSeq}_${Date.now().toString(36)}`;
 
     active = {
@@ -1044,9 +1136,11 @@ export function createVariantQuizController({ root, engine, onComplete }) {
         mode: spec.mode === "compare" ? "compare" : "swipe",
         previewBar: typeof spec.previewBar === "number" ? spec.previewBar : Math.max(0, (snap0.currentBar || 1) - 1),
         autoApplyWinner: spec.autoApplyWinner !== false,
+        respectMuteSolo,
         variants: normVariants,
       },
       baselineJson,
+      auditionBaselineJson,
       wasPlaying: snap0.playing,
       prevBar: Math.max(0, (snap0.currentBar || 1) - 1),
       mode: spec.mode === "compare" ? "compare" : "swipe",
