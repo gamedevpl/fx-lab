@@ -1,7 +1,7 @@
 // Bilingual (EN / PL) catalog for all effects and stages in FX Lab.
 import { STYLES as ART_STYLES } from "../effects/styles/presets.js";
 import { MUSIC_PRESETS } from "../effects/music/presets.js";
-import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=4";
+import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=14";
 
 export const REPO_TREE_BASE = "https://github.com/gamedevpl/fx-lab/tree/main/";
 
@@ -6112,9 +6112,9 @@ export const EFFECTS = [
     pl: "Chór Cytadeli: Głos Stadionu Okultystów",
     shortEn: "Citadel Choir",
     shortPl: "Chór Cytadeli",
-    summaryEn: "Dark obsidian throne stadium with a Blender-sculpted hooded sorcerer, 4,200 GPU-instanced cultists, volumetric storm mist & lightning, and a 6-layer Web Audio stadium crowd synthesizer: invoke occult decrees (or speak live into your mic!) and hear 10,000 voices repeat your words across 3 acoustic tiers.",
-    summaryPl: "Mroczna sala tronowa z wyrzeźbionym w Blenderze czarnoksiężnikiem, 4200 instancjonowanymi okultystami na trybunach, wolumetryczną mgłą i błyskawicami oraz 6-warstwowym syntezatorem chóru stadionu Web Audio: wypowiedz zaklęcie (lub mów do mikrofonu!) i usłysz, jak cały stadion powtarza Twoje słowa.",
-    tags: ["Stadium Crowd DSP", "Blender + WebGL2", "4,200 Instances", "Live Mic Repeat"],
+    summaryEn: "Dark obsidian throne stadium with a Blender-sculpted hooded sorcerer, 6,000 GPU-instanced cultists, volumetric storm mist & lightning, and a 6-layer Web Audio stadium crowd synthesizer: invoke occult decrees (or speak live into your mic!) and hear 10,000 voices repeat your words across 3 acoustic tiers.",
+    summaryPl: "Mroczna sala tronowa z wyrzeźbionym w Blenderze czarnoksiężnikiem, 6000 instancjonowanymi okultystami na trybunach, wolumetryczną mgłą i błyskawicami oraz 6-warstwowym syntezatorem chóru stadionu Web Audio: wypowiedz zaklęcie (lub mów do mikrofonu!) i usłysz, jak cały stadion powtarza Twoje słowa.",
+    tags: ["Stadium Crowd DSP", "Blender + WebGL2", "6,000 Instances", "Live Mic Repeat"],
     videoUrl: "https://www.youtube.com/@gamedev_pl",
     videoLabelKey: "channelLink",
     steps: RITUAL_PHRASES.map((p, idx) => ({

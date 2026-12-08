@@ -78,8 +78,16 @@ const KEYMAP_NOTES = {
 
 const CSS_ID = "fx-music-daw-style";
 const DAW_CSS = `
-body.is-music-lab #card,
+body.is-music-lab:not(.is-music-card-open) #card,
 body.is-music-lab #splitUi { display:none!important; }
+body.is-music-lab.is-music-card-open .stage { z-index:28!important; }
+body.is-music-lab.is-music-card-open #card {
+  position:fixed!important; left:14px!important; bottom:62px!important; z-index:28!important;
+  margin:0!important; max-width:min(440px, calc(100vw - 28px))!important;
+  animation:dawCardIn .22s ease-out;
+}
+body.is-music-lab.is-music-card-open #card .row { display:none!important; }
+@keyframes dawCardIn{ from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
 body.is-music-lab #c { pointer-events:none!important; }
 @media (min-width: 900px){
   body.is-music-lab .ask{ bottom:8px!important; right:16px!important; }
@@ -128,8 +136,11 @@ body.is-music-lab #c { pointer-events:none!important; }
 .daw-btn-sec{
   appearance:none; border:1px solid #2c3650; background:#181f33; color:#cbd5e1;
   border-radius:7px; padding:5px 7px; font:600 10.5px/1 inherit; cursor:pointer;
+  text-decoration:none; display:inline-flex; align-items:center; gap:4px;
 }
-.daw-btn-sec:hover{background:#222c46; border-color:#475569; color:#fff}
+.daw-btn-sec:hover{background:#222c46; border-color:#475569; color:#fff; text-decoration:none}
+.daw-btn-src{color:#5eead4; border-color:#1e4d4b}
+.daw-btn-src:hover{background:#12343b; border-color:#2dd4bf; color:#ccfbf1}
 .daw-btn-sec[aria-pressed="true"]{background:#1e3a5f; border-color:#38bdf8; color:#fff}
 .daw-btn-sec:disabled{opacity:.38; cursor:default}
 .daw-btn-rec{color:#fb7185; border-color:#5b2333}
@@ -815,6 +826,9 @@ export async function createMusicEffect(gl, opts = {}) {
   let lastRenderedStep16 = -1;
   let userScrollLockUntil = 0;
   let followPlayhead = true;
+  let infoCardOpen = false;
+  let infoCardTimer = 0;
+  let ignoreCardToggle = false;
 
   const getLang = () => (document.documentElement.lang === "pl" ? "pl" : "en");
 
@@ -908,7 +922,11 @@ export async function createMusicEffect(gl, opts = {}) {
         <button type="button" class="daw-tab" data-daw-tab="fx" aria-selected="false" id="dawTabFx">FX Rack &amp; Channel</button>
         <button type="button" class="daw-tab" data-daw-tab="keyboard" aria-selected="false" id="dawTabKbd">Synth Keyboard</button>
         <span class="daw-tab-ctx" id="dawTabCtx">Editing: Drums</span>
-        <button type="button" class="daw-chip" id="dawToggleBottom" style="margin-left:auto" title="Collapse or expand editor panel">▾ Hide</button>
+        <span style="margin-left:auto;display:inline-flex;align-items:center;gap:5px">
+          <button type="button" class="daw-btn-sec" id="dawInfoBtn" aria-pressed="false" title="Toggle Info & Links">ℹ Info</button>
+          <a class="daw-btn-sec daw-btn-src" id="dawSourceLink" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/music" target="_blank" rel="noopener" title="Source code on GitHub">&lt;/&gt; Source</a>
+          <button type="button" class="daw-chip" id="dawToggleBottom" title="Collapse or expand editor panel">▾ Hide</button>
+        </span>
       </div>
       <div class="daw-panel" id="dawPanelEditor"></div>
       <div class="daw-panel" id="dawPanelFx" hidden></div>
@@ -1053,7 +1071,9 @@ export async function createMusicEffect(gl, opts = {}) {
       </div>
     </div>
   `;
-  document.body.appendChild(root);
+  const hostMain = document.querySelector("main");
+  if (hostMain) hostMain.insertBefore(root, hostMain.firstChild);
+  else document.body.appendChild(root);
 
   const $play = root.querySelector("#dawPlay");
   const $stop = root.querySelector("#dawStop");
@@ -1087,6 +1107,8 @@ export async function createMusicEffect(gl, opts = {}) {
   const $instHint = root.querySelector("#dawInstHint");
   const $menuBtn = root.querySelector("#dawMenuBtn");
   const $menuPop = root.querySelector("#dawMenuPop");
+  const $infoBtn = root.querySelector("#dawInfoBtn");
+  const $sourceLink = root.querySelector("#dawSourceLink");
   const $aiBanner = root.querySelector("#dawAiBanner");
   const $aiBannerTxt = root.querySelector("#dawAiBannerTxt");
   const $aiExamplesBtn = root.querySelector("#dawAiExamples");
@@ -3041,6 +3063,46 @@ export async function createMusicEffect(gl, opts = {}) {
       syncAppUrl();
     } catch {}
   });
+  function setInfoCardOpen(open, { autoHideMs = 0 } = {}) {
+    if (infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
+    infoCardOpen = !!open;
+    document.body.classList.toggle("is-music-card-open", visible && infoCardOpen);
+    $infoBtn.setAttribute("aria-pressed", String(infoCardOpen));
+    if (visible && infoCardOpen) {
+      const card = document.getElementById("card");
+      if (card?.classList.contains("is-collapsed")) {
+        ignoreCardToggle = true;
+        document.getElementById("cardToggle")?.click();
+        ignoreCardToggle = false;
+      }
+      if (autoHideMs > 0) {
+        infoCardTimer = setTimeout(() => {
+          if (visible && infoCardOpen) setInfoCardOpen(false);
+        }, autoHideMs);
+      }
+    }
+  }
+  const hostCard = document.getElementById("card");
+  if (hostCard) {
+    hostCard.addEventListener("pointerenter", () => {
+      if (visible && infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
+    });
+    hostCard.addEventListener("focusin", () => {
+      if (visible && infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
+    });
+  }
+  const hostCardToggle = document.getElementById("cardToggle");
+  if (hostCardToggle) {
+    hostCardToggle.addEventListener("click", () => {
+      if (visible && infoCardOpen && !ignoreCardToggle) {
+        setInfoCardOpen(false);
+      }
+    });
+  }
+  $infoBtn.addEventListener("click", () => {
+    setInfoCardOpen(!infoCardOpen);
+  });
+
   root.querySelector("#dawCopyLink").addEventListener("click", () => {
     const btn = root.querySelector("#dawCopyLink");
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(location.href).catch(() => {});
@@ -3133,11 +3195,13 @@ export async function createMusicEffect(gl, opts = {}) {
         hostAudio?.setLessonMode?.(true);
         if (window.FXLAB) window.FXLAB.music = toolsCtrl.publicApi;
         toolsCtrl.registerWebMcp();
+        setInfoCardOpen(true, { autoHideMs: 6500 });
         requestAnimationFrame(() => {
           refreshMetrics();
           syncAllUi();
         });
       } else {
+        setInfoCardOpen(false);
         engine.stop(false);
         toolsCtrl.unregister();
       }

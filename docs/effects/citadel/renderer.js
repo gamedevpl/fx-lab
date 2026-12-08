@@ -7,7 +7,7 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=12";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=14";
 import { createSorcererClothSim } from "./cloth-sim.js?v=13";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
@@ -824,10 +824,15 @@ void main() {
     fragColor = vec4(vCol.rgb * a, a);
   } else if (uMode < 1.5) {
     float d = abs(vUv.x * 2.0 - 1.0);
-    float core = exp(-d * d * 24.0);
-    float glow = exp(-d * d * 3.5);
-    vec3 col = mix(vCol.rgb, vec3(0.95, 0.99, 1.0), core) * (glow * 0.85 + core * 1.4);
-    fragColor = vec4(col * vCol.a, glow * vCol.a);
+    // Razor-sharp blistering white plasma core + vivid electric ice-cyan & subtle violet outer corona!
+    float core = exp(-d * d * 42.0);
+    float midGlow = exp(-d * d * 8.5);
+    float halo = exp(-d * d * 1.9);
+    float shimmer = 0.86 + 0.14 * sin(vUv.y * 42.0 - uTime * 55.0);
+    vec3 outerCol = mix(vec3(0.32, 0.36, 0.98), vCol.rgb, clamp(midGlow * 1.3, 0.0, 1.0));
+    vec3 col = outerCol * (halo * 0.65 + midGlow * 1.35) + vec3(0.96, 0.99, 1.0) * core * 2.6;
+    float a = clamp((halo * 0.72 + core * 0.95) * vCol.a * shimmer, 0.0, 1.8);
+    fragColor = vec4(col * vCol.a * shimmer, a);
   } else if (uMode < 2.5) {
     vec2 c = vUv * 2.0 - 1.0;
     float a = exp(-dot(c, c) * 5.0) * vCol.a;
@@ -1135,8 +1140,8 @@ function buildCultistInstances(maxCount = 6000) {
   return { count: idx, inst0, inst1 };
 }
 
-// Build vertical branching 66m cathedral storm-rift lightning pillar crashing into the 16m obsidian spire!
-function buildLightningRibbons(seed, intensity, targetX = 0, targetZ = -3.6) {
+// Build recursive fractal camera-facing 66m Exegol lightning bolts + jagged forks + overhead sheet arcs + impact spark!
+function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 13.5, -4.6]) {
   let s = seed >>> 0;
   const rng = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -1144,42 +1149,112 @@ function buildLightningRibbons(seed, intensity, targetX = 0, targetZ = -3.6) {
   };
   const verts = [];
 
-  function addSegment(p0, p1, halfW, alpha, r, g, b) {
-    const side1 = [halfW, 0, 0];
-    const side2 = [0, 0, halfW];
-    for (const side of [side1, side2]) {
-      const a = [p0[0] - side[0], p0[1], p0[2] - side[2]];
-      const b0 = [p0[0] + side[0], p0[1], p0[2] + side[2]];
-      const c = [p1[0] + side[0], p1[1], p1[2] + side[2]];
-      const d = [p1[0] - side[0], p1[1], p1[2] - side[2]];
-      const quad = [[a, 0, 0], [b0, 1, 0], [c, 1, 1], [a, 0, 0], [c, 1, 1], [d, 0, 1]];
-      for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, alpha);
-    }
+  function addRibbonSeg(p0, p1, halfW0, halfW1, alpha, r, g, b, v0, v1) {
+    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+    const mx = (p0[0] + p1[0]) * 0.5, my = (p0[1] + p1[1]) * 0.5, mz = (p0[2] + p1[2]) * 0.5;
+    const vx = camPos[0] - mx, vy = camPos[1] - my, vz = camPos[2] - mz;
+    // Camera-facing billboard axis = normalize(segDir x viewDir) so bolt stays luminous from EVERY angle!
+    let sx = dy * vz - dz * vy;
+    let sy = dz * vx - dx * vz;
+    let sz = dx * vy - dy * vx;
+    const sl = Math.hypot(sx, sy, sz) || 1e-5;
+    sx /= sl; sy /= sl; sz /= sl;
+    const a  = [p0[0] - sx * halfW0, p0[1] - sy * halfW0, p0[2] - sz * halfW0];
+    const b0 = [p0[0] + sx * halfW0, p0[1] + sy * halfW0, p0[2] + sz * halfW0];
+    const c  = [p1[0] + sx * halfW1, p1[1] + sy * halfW1, p1[2] + sz * halfW1];
+    const d  = [p1[0] - sx * halfW1, p1[1] - sy * halfW1, p1[2] - sz * halfW1];
+    const quad = [[a, 0, v0], [b0, 1, v0], [c, 1, v1], [a, 0, v0], [c, 1, v1], [d, 0, v1]];
+    for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, alpha);
   }
 
-  const steps = 20;
-  let prev = [targetX + (rng() - 0.5) * 6.5, 66.0, targetZ + (rng() - 0.5) * 3.5];
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const jitter = (1 - t) * 3.0;
-    const next = [
-      mix(prev[0], targetX, t * 0.5) + (rng() - 0.5) * jitter,
-      mix(66.0, 15.5, t),
-      mix(prev[2], targetZ, t * 0.5) + (rng() - 0.5) * jitter * 0.6,
-    ];
-    addSegment(prev, next, 0.48 * (1.25 - t * 0.45), intensity, 0.52, 0.88, 1.0);
-
-    if (i > 2 && i < steps - 2 && rng() > 0.50) {
-      let bPrev = next;
-      const dirX = (rng() > 0.5 ? 1 : -1) * (2.2 + rng() * 3.6);
-      for (let b = 0; b < 4; b++) {
-        const bNext = [bPrev[0] + dirX * 0.55 + (rng() - 0.5) * 1.1, bPrev[1] - 3.2, bPrev[2] + (rng() - 0.5) * 1.6];
-        addSegment(bPrev, bNext, 0.20 * (1 - b * 0.2), intensity * 0.65, 0.42, 0.82, 1.0);
-        bPrev = bNext;
+  // Recursive midpoint-displaced jagged fractal plasma polyline (crisp natural high-voltage kinks!)
+  function makeFractalPath(pStart, pEnd, depth, dispAmt) {
+    let pts = [pStart, pEnd];
+    let disp = dispAmt;
+    for (let d = 0; d < depth; d++) {
+      const next = [pts[0]];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const mid = [
+          (a[0] + b[0]) * 0.5 + (rng() - 0.5) * disp,
+          (a[1] + b[1]) * 0.5 + (rng() - 0.5) * disp * 0.34,
+          (a[2] + b[2]) * 0.5 + (rng() - 0.5) * disp * 0.68,
+        ];
+        next.push(mid, b);
       }
+      pts = next;
+      disp *= 0.60;
     }
-    prev = next;
+    return pts;
   }
+
+  function emitChain(pts, wStart, wEnd, alpha, r, g, b) {
+    const n = pts.length - 1;
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n;
+      addRibbonSeg(pts[i], pts[i + 1], mix(wStart, wEnd, t0), mix(wStart, wEnd, t1), alpha, r, g, b, t0, t1);
+    }
+  }
+
+  // 1. Primary 66m jagged plasma trunk crashing from cathedral storm rift straight onto the obsidian spire!
+  const skyStart = [strikePos[0] + (rng() - 0.5) * 16.0, 66.0, strikePos[2] + (rng() - 0.5) * 9.0];
+  const mainPts = makeFractalPath(skyStart, strikePos, 5, 13.5); // 32 crisp jagged fractal segments!
+  emitChain(mainPts, 0.72, 0.36, intensity * 1.15, 0.48, 0.86, 1.0);
+
+  // 2. Dramatic wide-angled primary forks + hairline tertiary crackle tendrils fanning across the cathedral & throne spikes!
+  for (let i = 3; i < mainPts.length - 3; i += 3) {
+    if (rng() < 0.25) continue;
+    const orig = mainPts[i];
+    const fracDown = i / (mainPts.length - 1);
+    const side = (i % 2 === 0 ? 1 : -1) * (rng() > 0.22 ? 1 : -1);
+    const spanX = side * (6.5 + rng() * 13.5) * (1.2 - fracDown * 0.48);
+    const dropY = -(5.5 + rng() * 13.0) * (1.05 - fracDown * 0.35);
+    const spanZ = (rng() - 0.42) * 10.0;
+    const forkEnd = [orig[0] + spanX, Math.max(2.6, orig[1] + dropY), orig[2] + spanZ];
+    const forkPts = makeFractalPath(orig, forkEnd, 3, 5.2);
+    emitChain(forkPts, 0.30 * (1.1 - fracDown * 0.38), 0.045, intensity * 0.82, 0.42, 0.80, 1.0);
+
+    // Hairline tertiary sub-fork splitting outward
+    if (rng() > 0.34) {
+      const subOrig = forkPts[Math.floor(forkPts.length * 0.42)];
+      const subEnd = [
+        subOrig[0] + side * (2.6 + rng() * 6.0),
+        Math.max(2.0, subOrig[1] - (2.8 + rng() * 6.2)),
+        subOrig[2] + (rng() - 0.5) * 5.5,
+      ];
+      const subPts = makeFractalPath(subOrig, subEnd, 2, 2.5);
+      emitChain(subPts, 0.14, 0.028, intensity * 0.58, 0.46, 0.70, 1.0);
+    }
+  }
+
+  // 3. Secondary flanking monolith bolt (visible right behind the obsidian blade-crown even in low Throne close-up!)
+  const sideSign = (rng() > 0.5 ? 1 : -1);
+  const flankStart = [strikePos[0] + sideSign * (2.2 + rng() * 4.5), Math.min(36.0, strikePos[1] + 18.0), strikePos[2] - 2.0];
+  const flankEnd   = [sideSign * (3.2 + rng() * 5.2), 3.6 + rng() * 4.2, -4.6 + (rng() - 0.5) * 2.2];
+  const flankPts   = makeFractalPath(flankStart, flankEnd, 4, 4.6);
+  emitChain(flankPts, 0.24, 0.06, intensity * 0.90, 0.54, 0.88, 1.0);
+
+  // 4. Overhead horizontal cloud-to-cloud sheet-lightning forks tearing across the parted starry cathedral dome!
+  for (let a = 0; a < 2; a++) {
+    const sideA = a === 0 ? -1 : 1;
+    const arc0 = [skyStart[0] + sideA * (2.0 + rng() * 4.0), 57.0 + rng() * 8.0, skyStart[2] + (rng() - 0.5) * 10.0];
+    const arc1 = [arc0[0] + sideA * (15.0 + rng() * 14.0), 47.0 + rng() * 10.0, arc0[2] + 6.0 + (rng() - 0.5) * 16.0];
+    const arcPts = makeFractalPath(arc0, arc1, 3, 6.8);
+    emitChain(arcPts, 0.34, 0.06, intensity * 0.72, 0.46, 0.74, 1.0);
+  }
+
+  // 5. Spire impact plasma burst tendrils sizzling off the strike tip!
+  for (let k = 0; k < 4; k++) {
+    const ang = rng() * Math.PI * 2;
+    const tipEnd = [
+      strikePos[0] + Math.cos(ang) * (2.4 + rng() * 4.2),
+      Math.max(4.0, strikePos[1] - 1.5 - rng() * 4.5),
+      strikePos[2] + Math.sin(ang) * (2.4 + rng() * 4.2),
+    ];
+    const tipPts = makeFractalPath(strikePos, tipEnd, 2, 1.9);
+    emitChain(tipPts, 0.24, 0.035, intensity * 0.94, 0.72, 0.94, 1.0);
+  }
+
   return new Float32Array(verts);
 }
 
@@ -1301,7 +1376,7 @@ const CAMERA_PRESETS = {
   ritual:   { yaw: -0.34, pitch: -0.08, dist: 7.4,  target: [0.0, 2.95, -0.45] },
 };
 
-export function createCitadelRenderer(canvas) {
+export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
   if (!gl) throw new Error("WebGL2 is required for Citadel Choir.");
 
@@ -1422,6 +1497,7 @@ export function createCitadelRenderer(canvas) {
     gpuMeshes = {
       throne:      uploadMesh(gl, meshes.throne_spire),
       sorcBody:    uploadMesh(gl, meshes.sorcerer_body),
+      sorcBoot:    uploadMesh(gl, meshes.sorcerer_boot),
       sorcHead:    uploadMesh(gl, meshes.sorcerer_head),
       sorcUpper:   uploadMesh(gl, meshes.sorcerer_upper),
       sorcForearm: uploadMesh(gl, meshes.sorcerer_forearm),
@@ -1464,9 +1540,18 @@ export function createCitadelRenderer(canvas) {
     userDistMult: 1.0,
   };
 
-  let nextAmbientBolt = 3.5;
+  const BOLT_TARGETS = [
+    [ 0.0, 14.2, -4.6],  // Main obsidian throne monolith peak
+    [-6.2, 10.6, -3.8],  // Left blade-crown spire wing
+    [ 6.2, 10.6, -3.8],  // Right blade-crown spire wing
+    [-11.5, 9.5, -1.2],  // Left abyssal rock spire
+    [ 11.5, 9.5, -1.2],  // Right abyssal rock spire
+  ];
+  let nextAmbientBolt = 3.8;
   let manualBoltTime = -10;
   let manualBoltSeed = 101;
+  let activeBoltPos = [0.0, 14.2, -4.6];
+  let prevTelLightning = 0;
   let armRaiseSmooth = 0;
   let sorcSmooth = 0;
   let crowdSmooth = 0;
@@ -1494,6 +1579,31 @@ export function createCitadelRenderer(canvas) {
     rWristPitch: makeSpring(-0.12), rWristRoll: makeSpring( 1.25),
   };
 
+  // World-locked planted-foot turn-in-place stepper (ZERO floor skating: boots stay bolted to y=1.15 until stepping!)
+  function wrapAng(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+  function idealFootPose(side, headingYaw) {
+    const lx = side * 0.145 * 1.06;
+    const lz = 0.052 * 1.06;
+    const cy = Math.cos(headingYaw), sy = Math.sin(headingYaw);
+    return {
+      x: 0.0 + lx * cy + lz * sy,
+      z: -0.45 - lx * sy + lz * cy,
+      yaw: headingYaw + side * 0.14,
+    };
+  }
+  const initFootL = idealFootPose(-1, 0);
+  const initFootR = idealFootPose( 1, 0);
+  const sorcFeet = [
+    { side: -1, x: initFootL.x, z: initFootL.z, yaw: initFootL.yaw, liftY: 0, pitch: 0, stepping: false, startTime: 0, dur: 0.38, fromX: initFootL.x, fromZ: initFootL.z, fromYaw: initFootL.yaw, toX: initFootL.x, toZ: initFootL.z, toYaw: initFootL.yaw },
+    { side:  1, x: initFootR.x, z: initFootR.z, yaw: initFootR.yaw, liftY: 0, pitch: 0, stepping: false, startTime: 0, dur: 0.38, fromX: initFootR.x, fromZ: initFootR.z, fromYaw: initFootR.yaw, toX: initFootR.x, toZ: initFootR.z, toYaw: initFootR.yaw },
+  ];
+  let lastSteppedSide = 0;
+  let nextFootStepTime = 0;
+
   function setCameraMode(mode) {
     cameraMode = mode;
     cam.userYawOffset = 0;
@@ -1512,9 +1622,20 @@ export function createCitadelRenderer(canvas) {
     cam.userDistMult = clamp(cam.userDistMult * (1 + delta * 0.0012), 0.90, 1.58);
   }
 
+  function pickBoltPos(seed) {
+    const base = BOLT_TARGETS[Math.abs(seed) % BOLT_TARGETS.length];
+    return [
+      base[0] + Math.sin(seed * 0.73) * 1.4,
+      base[1] + Math.cos(seed * 0.41) * 0.9,
+      base[2] + Math.sin(seed * 1.17) * 0.8,
+    ];
+  }
+
   function triggerVisualBolt(tNow) {
     manualBoltTime = tNow;
-    manualBoltSeed = (manualBoltSeed * 1664525 + 1013904223) >>> 0;
+    manualBoltSeed = ((manualBoltSeed * 1664525 + 1013904223) ^ Math.floor(tNow * 1000)) >>> 0;
+    activeBoltPos = pickBoltPos(manualBoltSeed);
+    return [...activeBoltPos];
   }
 
   function drawFxBuffer(data, mode, viewProj) {
@@ -1546,17 +1667,32 @@ export function createCitadelRenderer(canvas) {
     crowdSmooth += (tel.crowdLevel - crowdSmooth) * Math.min(1, dt * 8);
 
     if (timeSec > nextAmbientBolt) {
-      nextAmbientBolt = timeSec + (storm > 0.15 ? 4.2 + Math.random() * 5.8 / Math.max(0.25, storm) : 99);
+      nextAmbientBolt = timeSec + (storm > 0.15 ? 4.8 + Math.random() * 6.2 / Math.max(0.25, storm) : 99);
       if (storm > 0.15) {
-        manualBoltTime = timeSec;
-        manualBoltSeed = ((timeSec * 1000) ^ 0x5bd1e995) >>> 0;
+        const bPos = triggerVisualBolt(timeSec);
+        if (typeof onAmbientBolt === "function") {
+          onAmbientBolt(bPos, 0.72 + Math.random() * 0.35);
+        }
       }
     }
+    // Sync a fresh ionized fractal channel whenever an audio-scheduled ritual bolt strikes!
+    const telFlash = tel.lightningFlash || 0;
+    if (telFlash > 0.45 && prevTelLightning <= 0.12 && (timeSec - manualBoltTime) > 0.45) {
+      triggerVisualBolt(timeSec);
+    }
+    prevTelLightning = telFlash;
+
+    // Realistic 3-stroke return-flash envelope matching the 3 acoustic lightning snaps!
     const manualAge = timeSec - manualBoltTime;
-    const manualFlash = (manualAge >= 0 && manualAge < 0.85)
-      ? storm * 1.15 * Math.exp(-manualAge * 4.2) * (0.68 + 0.32 * Math.sin(manualAge * 85))
-      : 0;
-    const lightning = clamp(Math.max(tel.lightningFlash || 0, manualFlash), 0, 1.35);
+    let manualFlash = 0;
+    if (manualAge >= 0 && manualAge < 0.95) {
+      const s1 = Math.exp(-Math.pow((manualAge - 0.015) / 0.042, 2));
+      const s2 = 0.86 * Math.exp(-Math.pow((manualAge - 0.125) / 0.048, 2));
+      const s3 = 0.52 * Math.exp(-Math.pow((manualAge - 0.255) / 0.055, 2));
+      const glow = 0.34 * Math.exp(-manualAge * 3.8);
+      manualFlash = Math.max(0.45, storm) * 1.25 * Math.min(1.45, Math.max(s1, s2, s3) + glow);
+    }
+    const lightning = clamp(Math.max(telFlash, manualFlash), 0, 1.45);
 
     let targetPreset = CAMERA_PRESETS[cameraMode] || CAMERA_PRESETS.throne;
     if (cameraMode === "director") {
@@ -1709,7 +1845,7 @@ export function createCitadelRenderer(canvas) {
     const isRoaring = (tel.phase === "wave" || tel.phase === "response");
 
     // Second-order spring-damper torso & head (natural inertia, slight overshoot & balance sway!)
-    const bodyYawT = zealotTargetYaw * 0.46;
+    const bodyYawT = zealotTargetYaw * 0.56;
     const bodyPitchT = 0.04 + Math.abs(bodyYawT) * 0.08 + (isSpeaking ? 0.06 : 0.0) - (isRoaring ? 0.09 : 0.0);
     const bodyRollT = -bodyYawT * 0.14 + Math.sin(timeSec * 1.1) * 0.025;
 
@@ -1721,8 +1857,68 @@ export function createCitadelRenderer(canvas) {
     zealotHeadPitch = stepSpring(rigSprings.headPitch, zealotTargetPitch - headEmphSmooth * 0.12, 34.0, 7.0, dt, -boltEdge * 0.45);
     const headRoll  = stepSpring(rigSprings.headRoll,  -zealotBodyYaw * 0.18 + Math.sin(timeSec * 2.1) * 0.04, 24.0, 6.0, dt);
 
+    // --- PLANTED-FOOT TURN-IN-PLACE STEPPER (boots stay bolted flat on obsidian dais, step alternately when turning!) ---
+    let stepShiftX = 0;
+    let stepBobY = 0;
+    const anyStepping = sorcFeet[0].stepping || sorcFeet[1].stepping;
+    if (!anyStepping && timeSec >= nextFootStepTime) {
+      let bestIdx = -1;
+      let bestScore = 0;
+      for (let i = 0; i < 2; i++) {
+        const f = sorcFeet[i];
+        const targetPose = idealFootPose(f.side, zealotBodyYaw);
+        const angErr = Math.abs(wrapAng(targetPose.yaw - f.yaw));
+        const posErr = Math.hypot(targetPose.x - f.x, targetPose.z - f.z);
+        // Trailing foot (opposite of lastSteppedSide) catches up at a tighter threshold so stance always squares naturally!
+        const isTrailing = (lastSteppedSide !== 0 && f.side !== lastSteppedSide);
+        const trigAng = isTrailing ? 0.065 : 0.135;
+        const trigPos = isTrailing ? 0.022 : 0.042;
+        if (angErr > trigAng || posErr > trigPos) {
+          // Prefer stepping the outer/trailing foot first so the feet never cross or hop twice on one leg!
+          const score = angErr + posErr * 1.8 + (isTrailing ? 0.08 : 0.0);
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+      }
+      if (bestIdx >= 0) {
+        const f = sorcFeet[bestIdx];
+        const targetPose = idealFootPose(f.side, zealotBodyYaw);
+        f.stepping = true;
+        f.startTime = timeSec;
+        f.dur = 0.36;
+        f.fromX = f.x; f.fromZ = f.z; f.fromYaw = f.yaw;
+        f.toX = targetPose.x; f.toZ = targetPose.z; f.toYaw = targetPose.yaw;
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      const f = sorcFeet[i];
+      if (f.stepping) {
+        const p = clamp((timeSec - f.startTime) / f.dur, 0, 1);
+        const u = p * p * (3 - 2 * p);
+        f.x = mix(f.fromX, f.toX, u);
+        f.z = mix(f.fromZ, f.toZ, u);
+        f.yaw = f.fromYaw + wrapAng(f.toYaw - f.fromYaw) * u;
+        const arc = Math.sin(Math.PI * p);
+        f.liftY = arc * 0.068;
+        f.pitch = arc * 0.24 - Math.sin(Math.PI * 2 * p) * 0.06;
+        // Shift upper body weight subtly over the grounded stance foot while lifting the stepping foot!
+        stepShiftX = -f.side * arc * 0.024;
+        stepBobY = arc * 0.012;
+        if (p >= 1) {
+          f.x = f.toX; f.z = f.toZ; f.yaw = f.toYaw;
+          f.liftY = 0; f.pitch = 0; f.stepping = false;
+          lastSteppedSide = f.side;
+          nextFootStepTime = timeSec + 0.14;
+        }
+      }
+    }
+    const bootLWorld = mat4TRS(sorcFeet[0].x, 1.15 + sorcFeet[0].liftY, sorcFeet[0].z, sorcFeet[0].pitch, sorcFeet[0].yaw, 0, 1.06, 1.18, 1.06);
+    const bootRWorld = mat4TRS(sorcFeet[1].x, 1.15 + sorcFeet[1].liftY, sorcFeet[1].z, sorcFeet[1].pitch, sorcFeet[1].yaw, 0, 1.06, 1.18, 1.06);
+
     const breathY = Math.sin(timeSec * 1.55) * 0.015;
-    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, zealotBodyYaw, bodyRoll, 1.06, 1.18, 1.06);
+    const sorcBaseMat = mat4TRS(stepShiftX, 1.15 + breathY + stepBobY, -0.45, bodyPitch, zealotBodyYaw, bodyRoll, 1.06, 1.18, 1.06);
 
     const headLocal = mat4TRS(0.0, 1.65, 0.005, zealotHeadPitch + Math.sin(timeSec * 4.8) * 0.03 * headEmphSmooth, zealotHeadYaw - zealotBodyYaw, headRoll, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
@@ -1884,6 +2080,12 @@ export function createCitadelRenderer(canvas) {
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(sWaveLoc, 0.0);
+      gl.bindVertexArray(gpuMeshes.sorcBoot.vao);
+      gl.uniformMatrix4fv(sModelLoc, false, bootLWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBoot.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(sModelLoc, false, bootRWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBoot.ic, gl.UNSIGNED_SHORT, 0);
+
       gl.uniform1f(sMorphLoc, jawOpenSmooth);
       gl.uniformMatrix4fv(sModelLoc, false, headWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcHead.vao);
@@ -1950,7 +2152,7 @@ export function createCitadelRenderer(canvas) {
       gl.uniformMatrix4fv(gl.getUniformLocation(sceneProg, "uLightViewProj"), false, lightViewProj);
       gl.uniform3fv(gl.getUniformLocation(sceneProg, "uCamPos"), eye);
       gl.uniform3fv(gl.getUniformLocation(sceneProg, "uKeyDir"), KEY_DIR);
-      gl.uniform3f(gl.getUniformLocation(sceneProg, "uBoltPos"), Math.sin(manualBoltSeed) * 2.5, 24.0, -3.6);
+      gl.uniform3f(gl.getUniformLocation(sceneProg, "uBoltPos"), activeBoltPos[0], activeBoltPos[1] + 6.0, activeBoltPos[2]);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uTime"), timeSec);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uLightning"), lightning);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uSorcLevel"), sorcSmooth);
@@ -1992,6 +2194,12 @@ export function createCitadelRenderer(canvas) {
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBody.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(uWaveLoc, 0.0);
+      gl.bindVertexArray(gpuMeshes.sorcBoot.vao);
+      gl.uniformMatrix4fv(uModelLoc, false, bootLWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBoot.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(uModelLoc, false, bootRWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBoot.ic, gl.UNSIGNED_SHORT, 0);
+
       gl.uniform1f(uMorphLoc, jawOpenSmooth);
       gl.uniformMatrix4fv(uModelLoc, false, headWorldMat);
       gl.bindVertexArray(gpuMeshes.sorcHead.vao);
@@ -2045,10 +2253,28 @@ export function createCitadelRenderer(canvas) {
     // Rolling cold-blue volumetric mist curtains
     drawFxBuffer(buildMistBillboards(camRight, camUp, timeSec, lightning, crowdSmooth), 0.0, viewProj);
 
-    // 66m vertical branching lightning bolt cracking into the obsidian throne spire!
-    if (lightning > 0.14) {
-      const boltSeed = Math.floor(timeSec * 14) ^ manualBoltSeed;
-      drawFxBuffer(buildLightningRibbons(boltSeed, clamp(lightning * 1.2, 0, 1.25), 0.0, -3.6), 1.0, viewProj);
+    // 66m recursive fractal camera-facing lightning bolt + forks + overhead dome arcs (consistent ionized channel per strike!)
+    if (lightning > 0.08) {
+      drawFxBuffer(buildLightningRibbons(manualBoltSeed, clamp(lightning * 1.15, 0, 1.45), eye, activeBoltPos), 1.0, viewProj);
+      // Blinding white-cyan plasma impact flare where the bolt strikes the obsidian spire!
+      const fSz = 3.2 + lightning * 4.8;
+      const rx = [camRight[0] * fSz, camRight[1] * fSz, camRight[2] * fSz];
+      const ux = [camUp[0] * fSz, camUp[1] * fSz, camUp[2] * fSz];
+      const cx = activeBoltPos[0], cy = activeBoltPos[1], cz = activeBoltPos[2];
+      const p00 = [cx - rx[0] - ux[0], cy - rx[1] - ux[1], cz - rx[2] - ux[2]];
+      const p10 = [cx + rx[0] - ux[0], cy + rx[1] - ux[1], cz + rx[2] - ux[2]];
+      const p11 = [cx + rx[0] + ux[0], cy + rx[1] + ux[1], cz + rx[2] + ux[2]];
+      const p01 = [cx - rx[0] + ux[0], cy - rx[1] + ux[1], cz - rx[2] + ux[2]];
+      const fa = clamp(lightning * 0.95, 0, 1.2);
+      const flare = new Float32Array([
+        ...p00, 0, 0, 0.72, 0.92, 1.0, fa,
+        ...p10, 1, 0, 0.72, 0.92, 1.0, fa,
+        ...p11, 1, 1, 0.72, 0.92, 1.0, fa,
+        ...p00, 0, 0, 0.72, 0.92, 1.0, fa,
+        ...p11, 1, 1, 0.72, 0.92, 1.0, fa,
+        ...p01, 0, 1, 0.72, 0.92, 1.0, fa,
+      ]);
+      drawFxBuffer(flare, 2.0, viewProj);
     }
 
     // 3D Acoustic Chant Shockwave Ring

@@ -654,43 +654,70 @@ def build_sorcerer_body():
     mb.add_box(size=(0.040, 0.066, 0.022), pos=(0.007, 0.918, 0.251), color=rgb(0.28, 0.055, 0.042), mat_id=7, bevel=0.004, smooth=False)
     mb.add_box(size=(0.052, 0.074, 0.014), pos=(0.007, 0.918, 0.244), color=steel, mat_id=4, bevel=0.003, smooth=False)
 
-    # 5. SCULPTED DARK MONASTIC LEATHER BOOTS & SHINS (peeking subtly from beneath the parted front hem — NO floating haystack!)
-    boot_col = rgb(0.016, 0.020, 0.026)
-    sole_col = rgb(0.010, 0.013, 0.017)
-    shin_col = rgb(0.008, 0.010, 0.014)
-    for side in (-1, 1):
-        # Grounded commanding stance: feet slightly angled outward, toes peeking cleanly at z=+0.28..+0.33
-        yaw = side * 0.16
-        cy, sy = math.cos(yaw), math.sin(yaw)
-        bx0 = side * 0.135
-        bz0 = 0.045
-        # Dark cloth shin column tucked inside front robe split
-        mb.add_cone(r1=0.068, r2=0.078, depth=0.44, segs=12, pos=(bx0, 0.28, bz0), color=shin_col, mat_id=2, smooth=True)
-        # Sculpted leather boot upper (heel -> instep -> rounded pointed toe!)
-        boot_profile = [
-            (-0.07, 0.055, 0.058, 0.095),
-            ( 0.02, 0.062, 0.064, 0.088),
-            ( 0.11, 0.060, 0.056, 0.066),
-            ( 0.19, 0.050, 0.044, 0.046),
-            ( 0.26, 0.030, 0.028, 0.028),
-            ( 0.285, 0.014, 0.016, 0.018),
-        ]
-        b_rings = []
-        for lz, rx, ry_top, y_mid in boot_profile:
-            ring = []
-            for k in range(12):
-                a = (k / 12.0) * math.tau
-                lx = math.cos(a) * rx
-                ly = max(0.012, y_mid + math.sin(a) * (ry_top if math.sin(a) >= 0 else y_mid * 0.72))
-                wx = bx0 + lx * cy + lz * sy
-                wz = bz0 - lx * sy + lz * cy
-                ring.append((wx, ly, wz))
-            b_rings.append(ring)
-        mb.add_loft(b_rings, close_u=True, cap_start=True, cap_end=True, color=boot_col, mat_id=0, smooth=True)
-        # Thick beveled dark boot sole grounded cleanly on y=0.0
-        mb.add_box(size=(0.115, 0.022, 0.34), pos=(bx0 + 0.10 * sy, 0.011, bz0 + 0.10 * cy), rot=(0.0, yaw, 0.0), color=sole_col, mat_id=0, bevel=0.006, smooth=False)
+    # Boots are exported as separate articulated meshes (sorcerer_boot) so renderer.js plants them
+    # firmly on the obsidian dais and steps them one by one when turning (ZERO floor skating!).
+    # Hood/cowl is simulated live in real-time Verlet cloth (cloth-sim.js) for living cheek/shoulder drape!
+    return mb.export_quantized(scale_inv=4000.0)
 
-    # Hood/cowl is now simulated live in real-time Verlet cloth (cloth-sim.js) for living cheek/shoulder drape!
+
+def build_sorcerer_boot():
+    """
+    Articulated sculpted dark monastic leather boot (origin at ankle/ground pivot y=0, +Z toward toe).
+    Contoured sole follows the exact tapered boot footprint (ZERO rectangular sandal overhang!),
+    with a dark cloth shin rising cleanly inside the flowing lower skirt so footsteps never leave a gap.
+    """
+    mb = MeshBuilder("sorcerer_boot")
+    boot_col = rgb(0.017, 0.022, 0.029)
+    sole_col = rgb(0.009, 0.012, 0.016)
+    shin_col = rgb(0.008, 0.010, 0.014)
+
+    # 1. Dark cloth shin & boot shaft rising seamlessly inside the skirt hem (y=0.07..0.52)
+    mb.add_cone(r1=0.062, r2=0.074, depth=0.46, segs=14, pos=(0.0, 0.30, -0.010), color=shin_col, mat_id=2, smooth=True)
+
+    # 2. Form-fitting dark monastic leather boot upper (heel -> instep -> sleek almond toe)
+    boot_profile = [
+        (-0.080, 0.048, 0.056, 0.090),
+        (-0.020, 0.056, 0.064, 0.092),
+        ( 0.055, 0.058, 0.058, 0.076),
+        ( 0.130, 0.055, 0.046, 0.056),
+        ( 0.205, 0.044, 0.036, 0.038),
+        ( 0.258, 0.026, 0.024, 0.024),
+        ( 0.282, 0.012, 0.014, 0.016),
+    ]
+    b_rings = []
+    for lz, rx, ry_top, y_mid in boot_profile:
+        ring = []
+        for k in range(16):
+            a = (k / 16.0) * math.tau
+            ca, sa = math.cos(a), math.sin(a)
+            lx = ca * rx
+            ly = max(0.016, y_mid + sa * (ry_top if sa >= 0.0 else (y_mid - 0.016) * 0.92))
+            ring.append((lx, ly, lz))
+        b_rings.append(ring)
+    mb.add_loft(b_rings, close_u=True, cap_start=True, cap_end=True, color=boot_col, mat_id=0, smooth=True)
+
+    # 3. Contoured thick dark leather sole hugging the EXACT tapered boot footprint (ZERO flat sandal box!)
+    sole_profile = [
+        (-0.084, 0.050, 0.022),
+        (-0.020, 0.058, 0.022),
+        ( 0.055, 0.060, 0.017),
+        ( 0.130, 0.057, 0.017),
+        ( 0.205, 0.046, 0.016),
+        ( 0.262, 0.028, 0.015),
+        ( 0.288, 0.013, 0.013),
+    ]
+    s_rings = []
+    for lz, rx, h_top in sole_profile:
+        ring = []
+        for k in range(14):
+            a = (k / 14.0) * math.tau
+            ca, sa = math.cos(a), math.sin(a)
+            lx = ca * rx
+            ly = 0.000 if sa < 0.0 else h_top * (0.72 + 0.28 * sa)
+            ring.append((lx, ly, lz))
+        s_rings.append(ring)
+    mb.add_loft(s_rings, close_u=True, cap_start=True, cap_end=True, color=sole_col, mat_id=0, smooth=False)
+
     return mb.export_quantized(scale_inv=4000.0)
 
 
@@ -1195,6 +1222,7 @@ def main():
     builders = {
         "throne_spire":     build_throne_spire,
         "sorcerer_body":    build_sorcerer_body,
+        "sorcerer_boot":    build_sorcerer_boot,
         "sorcerer_head":    build_sorcerer_head,
         "sorcerer_upper":   build_sorcerer_upper_arm,
         "sorcerer_forearm": build_sorcerer_forearm,

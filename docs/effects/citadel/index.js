@@ -3,13 +3,21 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=13";
-import { createCitadelRenderer } from "./renderer.js?v=13";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=14";
+import { createCitadelRenderer } from "./renderer.js?v=14";
 
 const CITADEL_CSS = `
-body.is-citadel-lab #card,
+body.is-citadel-lab:not(.is-citadel-card-open) #card,
 body.is-citadel-lab #splitUi,
 body.is-citadel-lab footer { display:none!important; }
+body.is-citadel-lab.is-citadel-card-open .stage { z-index:28!important; }
+body.is-citadel-lab.is-citadel-card-open #card {
+  position:fixed!important; left:14px!important; bottom:96px!important; z-index:26!important;
+  margin:0!important; max-width:min(440px, calc(100vw - 28px))!important;
+  animation:citCardIn .22s ease-out;
+}
+body.is-citadel-lab.is-citadel-card-open #card .row { display:none!important; }
+@keyframes citCardIn{ from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
 body.is-citadel-lab #c { pointer-events:none!important; }
 body.is-citadel-lab .ask { bottom:82px!important; right:14px!important; z-index:11!important; }
 body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12px!important; }
@@ -47,9 +55,12 @@ body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12
 .cit-btn{
   appearance:none; border:1px solid transparent; background:transparent;
   color:#94a3b8; border-radius:999px; padding:5px 10px;
-  font:700 11.5px/1 inherit; cursor:pointer;
+  font:700 11.5px/1 inherit; cursor:pointer; text-decoration:none;
+  display:inline-flex; align-items:center; gap:4px;
   transition:background .15s, color .15s, border-color .15s, box-shadow .15s;
 }
+.cit-root a.cit-src-link{ color:#5eead4; }
+.cit-root a.cit-src-link:hover{ color:#ccfbf1; background:rgba(20,184,166,.22); text-decoration:none; }
 .cit-root .cit-btn:hover{ color:#e0f2fe; background:rgba(56,189,248,.12); }
 .cit-root .cit-btn[aria-pressed="true"],
 .cit-root .cit-btn[aria-pressed="true"]:hover,
@@ -266,7 +277,13 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   root.appendChild(stageCanvas);
 
   const audioEngine = createCitadelAudioEngine({ hostAudio });
-  const renderer = createCitadelRenderer(stageCanvas);
+  const renderer = createCitadelRenderer(stageCanvas, {
+    onAmbientBolt: (boltPos, strength) => {
+      if (visible && audioEngine.isAudioRunning()) {
+        audioEngine.triggerLightningThunder(strength, null, boltPos);
+      }
+    },
+  });
 
   let visible = false;
   let stepIdx = 0;
@@ -275,6 +292,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   let autoLoopTimer = 0;
   let elapsed = 0;
   let drawerOpen = false;
+  let infoCardOpen = false;
+  let infoCardTimer = 0;
+  let ignoreCardToggle = false;
   let micErrorMsg = "";
 
   const getLang = () => document.documentElement.lang === "pl" ? "pl" : "en";
@@ -294,6 +314,8 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
           <button type="button" class="cit-btn is-warn" id="citSoloBtn" aria-pressed="false">A|B Solo 1 Voice</button>
           <button type="button" class="cit-btn" id="citBoltBtn" title="Strike Lightning (L)">⚡ Bolt</button>
           <button type="button" class="cit-btn" id="citDrawerBtn" aria-pressed="${drawerOpen}">🎛 Dissector</button>
+          <button type="button" class="cit-btn" id="citInfoBtn" aria-pressed="false" title="Toggle Info & Links">ℹ Info</button>
+          <a class="cit-btn cit-src-link" id="citSourceLink" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/citadel" target="_blank" rel="noopener" title="Source code on GitHub">&lt;/&gt; Source</a>
         </div>
       </div>
     </div>
@@ -346,6 +368,8 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   const $soloBtn = hud.querySelector("#citSoloBtn");
   const $boltBtn = hud.querySelector("#citBoltBtn");
   const $drawerBtn = hud.querySelector("#citDrawerBtn");
+  const $infoBtn = hud.querySelector("#citInfoBtn");
+  const $sourceLink = hud.querySelector("#citSourceLink");
   const $drawer = hud.querySelector("#citDrawer");
   const $invokeBtn = hud.querySelector("#citInvokeBtn");
   const $micBtn = hud.querySelector("#citMicBtn");
@@ -376,6 +400,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     $boltBtn.textContent = pl ? "⚡ Piorun" : "⚡ Bolt";
     $drawerBtn.textContent = pl ? "🎛 Warstwy Audio" : "🎛 Dissector";
     $drawerBtn.setAttribute("aria-pressed", String(drawerOpen));
+    $infoBtn.textContent = pl ? "ℹ Opis" : "ℹ Info";
+    $infoBtn.setAttribute("aria-pressed", String(infoCardOpen));
+    $sourceLink.textContent = pl ? "</> Kod" : "</> Source";
     $invokeBtn.textContent = pl ? "▶ Wypowiedz zaklęcie" : "▶ Invoke Ritual";
     $loopBtn.textContent = pl ? "∞ Pętla" : "∞ Loop";
     $loopBtn.setAttribute("aria-pressed", String(autoLoop));
@@ -493,14 +520,55 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
 
   $boltBtn.addEventListener("click", () => {
     hostAudio?.setLessonMode?.(true);
-    audioEngine.triggerLightningThunder(1.0);
-    renderer.triggerVisualBolt(elapsed);
+    const boltPos = renderer.triggerVisualBolt(elapsed);
+    audioEngine.triggerLightningThunder(1.05, null, boltPos);
   });
+
+  function setInfoCardOpen(open, { autoHideMs = 0 } = {}) {
+    if (infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
+    infoCardOpen = !!open;
+    document.body.classList.toggle("is-citadel-card-open", visible && infoCardOpen);
+    $infoBtn.setAttribute("aria-pressed", String(infoCardOpen));
+    if (visible && infoCardOpen) {
+      const card = document.getElementById("card");
+      if (card?.classList.contains("is-collapsed")) {
+        ignoreCardToggle = true;
+        document.getElementById("cardToggle")?.click();
+        ignoreCardToggle = false;
+      }
+      if (autoHideMs > 0) {
+        infoCardTimer = setTimeout(() => {
+          if (visible && infoCardOpen) setInfoCardOpen(false);
+        }, autoHideMs);
+      }
+    }
+  }
+  const hostCard = document.getElementById("card");
+  if (hostCard) {
+    hostCard.addEventListener("pointerenter", () => {
+      if (visible && infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
+    });
+    hostCard.addEventListener("focusin", () => {
+      if (visible && infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
+    });
+  }
+  const hostCardToggle = document.getElementById("cardToggle");
+  if (hostCardToggle) {
+    hostCardToggle.addEventListener("click", () => {
+      if (visible && infoCardOpen && !ignoreCardToggle) {
+        setInfoCardOpen(false);
+      }
+    });
+  }
 
   $drawerBtn.addEventListener("click", () => {
     drawerOpen = !drawerOpen;
     $drawer.hidden = !drawerOpen;
     $drawerBtn.setAttribute("aria-pressed", String(drawerOpen));
+  });
+
+  $infoBtn.addEventListener("click", () => {
+    setInfoCardOpen(!infoCardOpen);
   });
 
   $invokeBtn.addEventListener("click", () => {
@@ -651,8 +719,8 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   const publicApi = {
     invoke: (id = activePhraseId) => selectAndInvoke(id),
     strikeLightning: () => {
-      audioEngine.triggerLightningThunder(1.0);
-      renderer.triggerVisualBolt(elapsed);
+      const boltPos = renderer.triggerVisualBolt(elapsed);
+      audioEngine.triggerLightningThunder(1.05, null, boltPos);
     },
     setCamera: (m) => {
       renderer.setCameraMode(m);
@@ -685,8 +753,11 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         if (window.FXLAB) window.FXLAB.citadel = publicApi;
         // Preload first 2 ritual phrases silently so first click is instant!
         audioEngine.preloadPhrase(activePhraseId).catch(() => {});
+        // Briefly surface the native FX Lab info & </> Source panel on entry, then auto-hide out of the 3D view
+        setInfoCardOpen(true, { autoHideMs: 6500 });
         renderControls();
       } else {
+        setInfoCardOpen(false);
         autoLoop = false;
         if (autoLoopTimer) clearTimeout(autoLoopTimer);
         audioEngine.stopScheduledRitual();
@@ -708,8 +779,8 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     triggerAction(actionId) {
       if (actionId === "invoke") selectAndInvoke(activePhraseId);
       else if (actionId === "bolt") {
-        audioEngine.triggerLightningThunder(1.0);
-        renderer.triggerVisualBolt(elapsed);
+        const boltPos = renderer.triggerVisualBolt(elapsed);
+        audioEngine.triggerLightningThunder(1.05, null, boltPos);
       }
     },
 
@@ -731,8 +802,8 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         return true;
       }
       if (ev.key === "l" || ev.key === "L") {
-        audioEngine.triggerLightningThunder(1.0);
-        renderer.triggerVisualBolt(elapsed);
+        const boltPos = renderer.triggerVisualBolt(elapsed);
+        audioEngine.triggerLightningThunder(1.05, null, boltPos);
         return true;
       }
       return false;

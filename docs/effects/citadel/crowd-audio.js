@@ -350,6 +350,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   let crowdStadiumIn = null;
   let stadiumSlapWet = null;
   let crowdSectors = []; // 6 real 3D HRTF PannerNodes placed around the cathedral stadium tiers!
+  let thunderBus = null;
   let thunderPanner = null;
   let reverbSend = null;
   let reverbNode = null;
@@ -572,21 +573,24 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       return { panner: p, lp, pos: [sx, sy, sz] };
     });
 
-    // 3D Spatial Panner for overhead cathedral lightning strikes
+    // Dedicated full-punch Cinema Thunder Bus + 3D Spatial Panner (connected to masterComp right after masterComp creation!)
+    thunderBus = ctx.createGain();
+    thunderBus.gain.value = 1.15;
+
     thunderPanner = ctx.createPanner();
     thunderPanner.panningModel = "HRTF";
     thunderPanner.distanceModel = "inverse";
-    thunderPanner.refDistance = 26.0;
+    thunderPanner.refDistance = 42.0;
     thunderPanner.maxDistance = 180.0;
-    thunderPanner.rolloffFactor = 0.85;
+    thunderPanner.rolloffFactor = 0.55;
     if (thunderPanner.positionX) {
       thunderPanner.positionX.value = 0;
-      thunderPanner.positionY.value = 34;
+      thunderPanner.positionY.value = 26;
       thunderPanner.positionZ.value = -3.6;
     } else {
-      thunderPanner.setPosition(0, 34, -3.6);
+      thunderPanner.setPosition(0, 26, -3.6);
     }
-    thunderPanner.connect(crowdBus);
+    thunderPanner.connect(thunderBus);
 
     sorcererAnalyser = ctx.createAnalyser();
     sorcererAnalyser.fftSize = 512;
@@ -659,6 +663,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
 
     masterIn.connect(dcHp);
     dcHp.connect(masterComp);
+    thunderBus.connect(masterComp);
     masterComp.connect(masterLimiter);
     masterLimiter.connect(masterAnalyser);
     masterAnalyser.connect(dest);
@@ -1048,75 +1053,151 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     scheduledNodes.clear();
   }
 
-  // Procedural Abyssal Lightning Crack & Cavern Thunder (3D spatialized from bolt strike position!)
-  function triggerLightningThunder(strength = 0.85, atTime = null, boltPos = null) {
+  // 5-Layer Physical Cinema Lightning Crack & Rolling 70m Cavern Thunder (3D spatialized from bolt strike position!)
+  function triggerLightningThunder(strength = 0.95, atTime = null, boltPos = null) {
     const c = ensureContext();
     const t = atTime ?? c.currentTime + 0.01;
-    const s = clamp(strength * params.storm, 0.05, 1.2);
-    if (s <= 0.06) return;
+    const s = clamp(strength * Math.max(0.28, params.storm), 0.12, 1.35);
+    if (params.storm <= 0.04 && strength < 0.95) return;
 
-    if (thunderPanner && boltPos) {
+    const bx = boltPos ? boltPos[0] : (Math.random() - 0.5) * 14.0;
+    const by = boltPos ? boltPos[1] : 24.0;
+    const bz = boltPos ? boltPos[2] : -3.6;
+    const basePan = clamp(bx / 18.0, -0.82, 0.82);
+
+    if (thunderPanner) {
       if (thunderPanner.positionX) {
-        thunderPanner.positionX.setValueAtTime(boltPos[0], t);
-        thunderPanner.positionY.setValueAtTime(boltPos[1], t);
-        thunderPanner.positionZ.setValueAtTime(boltPos[2], t);
+        thunderPanner.positionX.setValueAtTime(bx, t);
+        thunderPanner.positionY.setValueAtTime(by, t);
+        thunderPanner.positionZ.setValueAtTime(bz, t);
       } else {
-        thunderPanner.setPosition(boltPos[0], boltPos[1], boltPos[2]);
+        thunderPanner.setPosition(bx, by, bz);
       }
     }
-    const thunderDest = thunderPanner || crowdBus;
+    const thunderDest = thunderPanner || thunderBus || crowdBus;
+    const wideDest = thunderBus || crowdBus;
 
     ritualState.lightningEventAt = t;
     ritualState.lightningStrength = s;
 
-    // 1. Sharp high-voltage arc crack
-    const crack = trackNode(c.createBufferSource());
-    crack.buffer = noiseBuf;
-    const hp = c.createBiquadFilter();
-    hp.type = "bandpass";
-    hp.frequency.setValueAtTime(2200, t);
-    hp.frequency.exponentialRampToValueAtTime(340, t + 0.35);
-    hp.Q.value = 0.9;
-    const cg = c.createGain();
-    cg.gain.setValueAtTime(0.0001, t);
-    cg.gain.linearRampToValueAtTime(0.42 * s, t + 0.006);
-    cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
-    crack.connect(hp);
-    hp.connect(cg);
-    cg.connect(thunderDest);
-    if (params.layers.reverb && !params.soloCompare) cg.connect(reverbSend);
-    crack.start(t, Math.random() * 1.5, 0.46);
+    // 1. Multi-stroke High-Voltage Electric Snap + Plasma Tear (matches 3-stroke visual restrike cadence!)
+    const strokes = [
+      { dt: 0.000, g: 0.88, f0: 4200, f1: 520, dur: 0.24 },
+      { dt: 0.115, g: 0.62, f0: 3600, f1: 420, dur: 0.20 },
+      { dt: 0.245, g: 0.36, f0: 2800, f1: 310, dur: 0.18 },
+    ];
+    for (const st of strokes) {
+      const ts = t + st.dt;
+      const crack = trackNode(c.createBufferSource());
+      crack.buffer = noiseBuf;
+      const bp = c.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(st.f0, ts);
+      bp.frequency.exponentialRampToValueAtTime(st.f1, ts + st.dur);
+      bp.Q.value = 0.72;
+      const sh = c.createWaveShaper();
+      sh.curve = softClipCurve;
+      const cg = c.createGain();
+      cg.gain.setValueAtTime(0.0001, ts);
+      cg.gain.linearRampToValueAtTime(st.g * s, ts + 0.004);
+      cg.gain.exponentialRampToValueAtTime(0.0001, ts + st.dur);
+      crack.connect(bp);
+      bp.connect(sh);
+      sh.connect(cg);
+      cg.connect(thunderDest);
+      if (params.layers.reverb && !params.soloCompare) cg.connect(reverbSend);
+      crack.start(ts, Math.random() * 1.8, st.dur + 0.03);
+    }
 
-    // 2. Massive rolling cavern thunder boom
-    const boom = trackNode(c.createBufferSource());
-    boom.buffer = noiseBuf;
-    const lp = c.createBiquadFilter();
-    lp.type = "lowpass";
-    lp.frequency.setValueAtTime(260, t + 0.04);
-    lp.frequency.exponentialRampToValueAtTime(58, t + 2.4);
-    const bg = c.createGain();
-    bg.gain.setValueAtTime(0.0001, t + 0.03);
-    bg.gain.linearRampToValueAtTime(0.62 * s, t + 0.14);
-    bg.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
-    boom.connect(lp);
-    lp.connect(bg);
-    bg.connect(thunderDest);
-    if (params.layers.reverb && !params.soloCompare) bg.connect(reverbSend);
-    boom.start(t + 0.03, Math.random() * 1.0, 2.9);
+    // 2. Electric Ionized Plasma Arc Buzz (instantaneous 100MV discharge hiss & sawtooth sizzle!)
+    const arcOsc = trackNode(c.createOscillator());
+    arcOsc.type = "sawtooth";
+    arcOsc.frequency.setValueAtTime(132, t);
+    arcOsc.frequency.exponentialRampToValueAtTime(54, t + 0.22);
+    const arcBp = c.createBiquadFilter();
+    arcBp.type = "bandpass";
+    arcBp.frequency.setValueAtTime(1650, t);
+    arcBp.frequency.exponentialRampToValueAtTime(480, t + 0.22);
+    arcBp.Q.value = 1.6;
+    const arcG = c.createGain();
+    arcG.gain.setValueAtTime(0.0001, t);
+    arcG.gain.linearRampToValueAtTime(0.32 * s, t + 0.005);
+    arcG.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    arcOsc.connect(arcBp);
+    arcBp.connect(arcG);
+    arcG.connect(thunderDest);
+    arcOsc.start(t);
+    arcOsc.stop(t + 0.26);
 
-    // 3. Seismic sub-drop punch
+    // 3. Supersonic N-Wave Air-Rip Shockwave ("KRAAAK-BOOM!" visceral whip)
+    const rip = trackNode(c.createBufferSource());
+    rip.buffer = noiseBuf;
+    const ripLp = c.createBiquadFilter();
+    ripLp.type = "lowpass";
+    ripLp.frequency.setValueAtTime(1600, t + 0.015);
+    ripLp.frequency.exponentialRampToValueAtTime(115, t + 0.56);
+    ripLp.Q.value = 1.4;
+    const ripSh = c.createWaveShaper();
+    ripSh.curve = softClipCurve;
+    const ripG = c.createGain();
+    ripG.gain.setValueAtTime(0.0001, t + 0.012);
+    ripG.gain.linearRampToValueAtTime(0.95 * s, t + 0.032);
+    ripG.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+    rip.connect(ripLp);
+    ripLp.connect(ripSh);
+    ripSh.connect(ripG);
+    ripG.connect(thunderDest);
+    if (params.layers.reverb && !params.soloCompare) ripG.connect(reverbSend);
+    rip.start(t + 0.01, Math.random() * 1.4, 0.68);
+
+    // 4. Rolling Multi-Peak 70m Cathedral Dome Thunder Billows (staggered stereo reflections across chasm!)
+    const billows = [
+      { dt: 0.05, atk: 0.14, dur: 2.6, f0: 440, f1: 72,  g: 0.78, pan: basePan },
+      { dt: 0.38, atk: 0.24, dur: 3.1, f0: 310, f1: 56,  g: 0.68, pan: clamp(-basePan * 0.75 + 0.35, -0.9, 0.9) },
+      { dt: 0.92, atk: 0.34, dur: 3.5, f0: 215, f1: 46,  g: 0.56, pan: clamp(basePan * 0.55 - 0.42, -0.9, 0.9) },
+      { dt: 1.62, atk: 0.42, dur: 3.4, f0: 155, f1: 38,  g: 0.42, pan: clamp(-basePan * 0.4, -0.8, 0.8) },
+    ];
+    for (const b of billows) {
+      const tb = t + b.dt;
+      const src = trackNode(c.createBufferSource());
+      src.buffer = noiseBuf;
+      const lp = c.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(b.f0, tb);
+      lp.frequency.exponentialRampToValueAtTime(b.f1, tb + b.dur * 0.85);
+      lp.Q.value = 1.25;
+      const bg = c.createGain();
+      bg.gain.setValueAtTime(0.0001, tb);
+      bg.gain.linearRampToValueAtTime(b.g * s, tb + b.atk);
+      bg.gain.exponentialRampToValueAtTime(0.0001, tb + b.dur);
+      const pan = c.createStereoPanner();
+      pan.pan.value = b.pan;
+      src.connect(lp);
+      lp.connect(bg);
+      bg.connect(pan);
+      pan.connect(wideDest);
+      if (params.layers.reverb && !params.soloCompare) pan.connect(reverbSend);
+      src.start(tb, Math.random() * 1.2, b.dur + 0.06);
+    }
+
+    // 5. Chest-Rattling Seismic Sub-Impact (sine + saturated harmonic warmth so it hits on laptops & headphones!)
     const sub = trackNode(c.createOscillator());
-    sub.type = "sine";
-    sub.frequency.setValueAtTime(84, t);
-    sub.frequency.exponentialRampToValueAtTime(32, t + 0.85);
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(98, t);
+    sub.frequency.exponentialRampToValueAtTime(27, t + 1.15);
+    const subLp = c.createBiquadFilter();
+    subLp.type = "lowpass";
+    subLp.frequency.setValueAtTime(220, t);
+    subLp.frequency.exponentialRampToValueAtTime(70, t + 1.1);
     const sg = c.createGain();
     sg.gain.setValueAtTime(0.0001, t);
-    sg.gain.linearRampToValueAtTime(0.38 * s, t + 0.02);
-    sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
-    sub.connect(sg);
-    sg.connect(crowdBus);
+    sg.gain.linearRampToValueAtTime(0.68 * s, t + 0.018);
+    sg.gain.exponentialRampToValueAtTime(0.0001, t + 1.28);
+    sub.connect(subLp);
+    subLp.connect(sg);
+    sg.connect(wideDest);
     sub.start(t);
-    sub.stop(t + 1.0);
+    sub.stop(t + 1.32);
   }
 
   // Schedule the Ancient Bitter Shouting Sorcerer Call (frail, raspy, cavernous & noticeably quieter
@@ -1629,10 +1710,16 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       ? clamp((now - ritualState.invokeAt) / (ritualState.decayEnd - ritualState.invokeAt), 0, 1)
       : 0;
 
+    // Realistic 3-stroke return-flash envelope matching the 3 acoustic crack transients (0.00s, 0.115s, 0.245s)!
     const boltAge = ritualState.lightningEventAt > 0 ? now - ritualState.lightningEventAt : 99;
-    const lightningFlash = boltAge >= 0 && boltAge < 0.75
-      ? ritualState.lightningStrength * Math.exp(-boltAge * 6.5) * (0.65 + 0.35 * Math.sin(boltAge * 95))
-      : 0;
+    let lightningFlash = 0;
+    if (boltAge >= 0 && boltAge < 0.95) {
+      const s1 = Math.exp(-Math.pow((boltAge - 0.015) / 0.042, 2));
+      const s2 = 0.86 * Math.exp(-Math.pow((boltAge - 0.125) / 0.048, 2));
+      const s3 = 0.52 * Math.exp(-Math.pow((boltAge - 0.255) / 0.055, 2));
+      const glow = 0.34 * Math.exp(-boltAge * 3.8);
+      lightningFlash = ritualState.lightningStrength * Math.min(1.45, Math.max(s1, s2, s3) + glow);
+    }
 
     return {
       phase: ritualState.phase,
@@ -1685,8 +1772,13 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     }
   }
 
+  function isAudioRunning() {
+    return !!ctx && ctx.state === "running";
+  }
+
   return {
     ensureContext,
+    isAudioRunning,
     preloadPhrase,
     invokeRitual,
     triggerLightningThunder,
