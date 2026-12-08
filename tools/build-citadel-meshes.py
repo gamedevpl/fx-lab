@@ -352,14 +352,15 @@ def build_throne_spire():
         ring1.append((math.cos(a) * 1.56, 1.154, -0.45 + math.sin(a) * 1.56))
     mb.add_loft([ring0, ring1], close_u=True, cap_start=False, cap_end=False, color=rgb(0.032, 0.048, 0.068), mat_id=0, smooth=True)
 
-    # 2. HUMAN-SCALE BLACK FORGED-SWORDS THRONE (Iron-Throne style welded obsidian-iron blades, pitch-black!)
-    # Proportioned for a ~2.15m tall sorcerer: seat at y=1.70 (0.56m above dais), fan crown rising to y=3.72m!
-    iron_blk  = rgb(0.015, 0.018, 0.024)
-    iron_edge = rgb(0.026, 0.032, 0.040)
-    iron_hilt = rgb(0.034, 0.030, 0.028)
-    obs_spire = rgb(0.024, 0.034, 0.048)
+    # 2. CLEAN, GENUINELY SITTABLE BLACK FORGED-SWORDS THRONE (Iron-Throne aesthetic, zero spikes on the seat!)
+    # Human-proportioned behind the 2.15m sorcerer: clear flat-beveled seat at y=1.66 (0.52m above dais),
+    # clean Gothic arched backrest at z=tz-0.36, sittable armrest rails, and a regal forged-sword fan crown behind!
+    iron_blk  = rgb(0.013, 0.016, 0.021)
+    iron_edge = rgb(0.024, 0.030, 0.038)
+    iron_hilt = rgb(0.032, 0.028, 0.026)
+    obs_spire = rgb(0.022, 0.032, 0.046)
 
-    def add_forged_sword(base_pt, dir_v, length, blade_w=0.044, has_hilt=True, hilt_frac=0.14, roll=0.0, col=iron_blk):
+    def add_forged_sword(base_pt, dir_v, length, blade_w=0.042, has_hilt=True, hilt_frac=0.14, roll=0.0, col=iron_blk):
         d = Vector(dir_v).normalized()
         up_ref = Vector((0.0, 0.0, 1.0)) if abs(d.z) < 0.85 else Vector((1.0, 0.0, 0.0))
         s1 = d.cross(up_ref).normalized()
@@ -369,30 +370,27 @@ def build_throne_spire():
         sz = -s1 * sr + s2 * cr
         bp = Vector(base_pt)
 
-        # Sharp 4-sided diamond forged sword blade tapering to a needle point
         b_rings = []
-        for k, (frac, wm, tm) in enumerate(((0.0, 1.0, 1.0), (0.35, 0.94, 0.92), (0.76, 0.68, 0.72), (0.94, 0.28, 0.36), (1.0, 0.04, 0.04))):
+        for frac, wm, tm in ((0.0, 1.0, 1.0), (0.38, 0.94, 0.92), (0.78, 0.66, 0.70), (0.94, 0.26, 0.34), (1.0, 0.04, 0.04)):
             c = bp + d * (length * frac)
             w = blade_w * wm
-            th = blade_w * 0.28 * tm
+            th = blade_w * 0.26 * tm
             b_rings.append([c + sx * w, c + sz * th, c - sx * w, c - sz * th])
         mb.add_loft(b_rings, close_u=True, cap_start=True, cap_end=True, color=col, mat_id=4, smooth=False)
 
         if has_hilt:
             hc = bp + d * (length * hilt_frac)
-            # Forged crossguard bar perpendicular to blade
-            gw = blade_w * 3.1
-            gt = blade_w * 0.38
+            gw = blade_w * 2.9
+            gt = blade_w * 0.36
             g_rings = [
                 [hc - sx * gw + d * gt + sz * gt, hc - sx * gw - d * gt + sz * gt, hc - sx * gw - d * gt - sz * gt, hc - sx * gw + d * gt - sz * gt],
                 [hc + sx * gw + d * gt + sz * gt, hc + sx * gw - d * gt + sz * gt, hc + sx * gw - d * gt - sz * gt, hc + sx * gw + d * gt - sz * gt],
             ]
             mb.add_loft(g_rings, close_u=True, cap_start=True, cap_end=True, color=iron_hilt, mat_id=4, smooth=False)
-            # Grip & faceted pommel extending back along -d
-            p_end = hc - d * (blade_w * 4.2)
-            p_mid = hc - d * (blade_w * 3.1)
-            gr = blade_w * 0.36
-            pr = blade_w * 0.74
+            p_end = hc - d * (blade_w * 4.0)
+            p_mid = hc - d * (blade_w * 2.9)
+            gr = blade_w * 0.34
+            pr = blade_w * 0.72
             mb.add_loft([
                 [hc + sx * gr, hc + sz * gr, hc - sx * gr, hc - sz * gr],
                 [p_mid + sx * gr, p_mid + sz * gr, p_mid - sx * gr, p_mid - sz * gr],
@@ -403,77 +401,80 @@ def build_throne_spire():
     ty = 1.14
     t_rng = random.Random(4242)
 
-    # 2A. Charred forged-slag seat pedestal & fused iron core (human chair height: seat top y=1.70, width 0.92m!)
-    mb.add_box(size=(0.96, 0.56, 0.84), pos=(0.0, ty + 0.28, tz), color=iron_blk, mat_id=0, bevel=0.04, displace=0.06, disp_scale=2.2)
-    mb.add_box(size=(1.18, 0.14, 1.06), pos=(0.0, ty + 0.07, tz + 0.04), color=iron_blk, mat_id=0, bevel=0.03, displace=0.05, disp_scale=2.5)
-    # Dark fused backrest spine core behind the welded swords (hides gaps without looking like a concrete slab!)
-    mb.add_cone(r1=0.62, r2=0.18, depth=2.10, segs=8, pos=(0.0, ty + 1.38, tz - 0.38), rot=(-0.10, 0.0, 0.0), color=iron_blk, mat_id=0, smooth=False, displace=0.08, disp_scale=2.0)
+    # 2A. Stepped black-iron throne plinth & CLEAR SITTABLE SEAT DECK (width 0.88m, depth 0.72m, top y=ty+0.54!)
+    mb.add_box(size=(1.32, 0.12, 1.16), pos=(0.0, ty + 0.06, tz + 0.04), color=iron_blk, mat_id=0, bevel=0.025)
+    mb.add_box(size=(0.88, 0.44, 0.72), pos=(0.0, ty + 0.30, tz + 0.02), color=iron_blk, mat_id=0, bevel=0.025)
+    # Smooth beveled forged-iron seat slab (genuinely sittable — ZERO protruding spikes!)
+    mb.add_box(size=(0.90, 0.08, 0.74), pos=(0.0, ty + 0.54, tz + 0.03), color=iron_edge, mat_id=4, bevel=0.022)
 
-    # 2B. Melted iron blade ribs cascading down the front of the seat onto the dais
-    for i in range(11):
-        u = (i / 10.0) * 2.0 - 1.0
-        bx = u * 0.44 + t_rng.uniform(-0.02, 0.02)
+    # 2B. Clean sculpted Gothic arched iron backrest BEHIND the seat (z=tz-0.36, tilted gently back -9 deg!)
+    mb.add_box(size=(0.86, 1.48, 0.13), pos=(0.0, ty + 1.24, tz - 0.38), rot=(-0.15, 0.0, 0.0), color=iron_blk, mat_id=0, bevel=0.035)
+    mb.add_box(size=(0.64, 0.52, 0.12), pos=(0.0, ty + 2.08, tz - 0.50), rot=(-0.15, 0.0, 0.0), color=iron_blk, mat_id=0, bevel=0.03)
+    # 5 forged vertical Gothic structural ribs along the backrest face
+    for rx in (-0.36, -0.18, 0.0, 0.18, 0.36):
+        h_rib = 1.55 + (1.0 - abs(rx) / 0.40) * 0.42
+        mb.add_box(size=(0.042, h_rib, 0.055), pos=(rx, ty + 0.56 + h_rib * 0.48, tz - 0.32 - (h_rib * 0.065)), rot=(-0.15, 0.0, 0.0), color=iron_edge, mat_id=4, bevel=0.01)
+
+    # 2C. Neat vertical forged-blade front apron lying flat below the front seat lip (never blocks sitting!)
+    for i in range(9):
+        u = (i / 8.0) * 2.0 - 1.0
+        bx = u * 0.38
         add_forged_sword(
-            (bx, ty + 0.58, tz + 0.34),
-            (u * 0.12 + t_rng.uniform(-0.06, 0.06), -0.88, 0.44 + t_rng.uniform(-0.06, 0.08)),
-            length=0.68 + t_rng.uniform(-0.06, 0.08),
-            blade_w=0.038, has_hilt=(i % 3 == 0), hilt_frac=0.82, roll=t_rng.uniform(-0.35, 0.35),
+            (bx, ty + 0.50, tz + 0.39),
+            (u * 0.05, -0.98, 0.18),
+            length=0.44, blade_w=0.036, has_hilt=False, roll=0.0,
             col=iron_edge if i % 2 == 0 else iron_blk
         )
 
-    # 2C. Iconic Fan Crown of 25 Tall Radiating Forged Swords forming the spiky Iron-Throne backrest!
-    for i in range(25):
-        u = (i / 24.0) * 2.0 - 1.0  # -1..+1 across backrest fan
-        ang = u * 0.56 + t_rng.uniform(-0.025, 0.025)
-        arch = 1.0 - (u * u) * 0.42
-        slen = (1.55 + arch * 1.15) + t_rng.uniform(-0.14, 0.16)
-        bx = u * 0.54
-        by = ty + 0.52 + (1.0 - abs(u)) * 0.18
-        bz = tz - 0.36 + (u * u) * 0.14 + t_rng.uniform(-0.05, 0.05)
-        dx = math.sin(ang) * 0.62
+    # 2D. Regal Gothic Fan Crown of 23 Tall Forged Swords rising cleanly BEHIND & ABOVE the backrest!
+    for i in range(23):
+        u = (i / 22.0) * 2.0 - 1.0
+        ang = u * 0.46
+        arch = 1.0 - (u * u) * 0.46
+        slen = (1.35 + arch * 1.18) + (0.08 if i % 2 == 0 else -0.05)
+        bx = u * 0.48
+        by = ty + 0.62 + (1.0 - abs(u)) * 0.16
+        bz = tz - 0.46 - (1.0 - u * u) * 0.04
+        dx = math.sin(ang) * 0.52
         dy = math.cos(ang)
-        dz = -0.10 + (1.0 - abs(u)) * 0.06 + t_rng.uniform(-0.04, 0.04)
+        dz = -0.16
         add_forged_sword(
             (bx, by, bz), (dx, dy, dz), length=slen,
-            blade_w=0.040 + t_rng.uniform(-0.005, 0.008),
-            has_hilt=(i % 2 == 0), hilt_frac=t_rng.uniform(0.18, 0.46),
-            roll=t_rng.uniform(-0.4, 0.4),
-            col=iron_edge if i % 3 == 0 else iron_blk
+            blade_w=0.038, has_hilt=(i % 2 == 0), hilt_frac=0.22 + (i % 3) * 0.08,
+            roll=0.0, col=iron_edge if i % 2 == 0 else iron_blk
         )
 
-    # 2D. 18 Criss-Crossed Welded Swords with prominent Crossguards & Pommels woven across the backrest face!
-    for i in range(18):
+    # 2E. Neat decorative welded hilts & angled blades layered flat across the UPPER backrest (above sitter's shoulders!)
+    for i in range(10):
         side_dir = -1.0 if i % 2 == 0 else 1.0
-        row_t = i / 17.0
-        bx = -side_dir * t_rng.uniform(0.10, 0.48)
-        by = ty + 0.62 + row_t * 1.25
-        bz = tz - 0.24 + t_rng.uniform(-0.05, 0.06)
-        d_vec = (side_dir * t_rng.uniform(0.45, 0.85), t_rng.uniform(0.55, 0.95), t_rng.uniform(-0.08, 0.16))
+        row_t = i / 9.0
+        bx = -side_dir * (0.14 + (i % 3) * 0.10)
+        by = ty + 1.38 + row_t * 0.68
+        bz = tz - 0.39 - row_t * 0.08
         add_forged_sword(
-            (bx, by, bz), d_vec, length=t_rng.uniform(0.75, 1.28),
-            blade_w=0.036, has_hilt=True, hilt_frac=t_rng.uniform(0.12, 0.28),
-            roll=t_rng.uniform(-0.5, 0.5),
+            (bx, by, bz), (side_dir * 0.52, 0.84, -0.16),
+            length=0.72 + (1.0 - row_t) * 0.25, blade_w=0.032,
+            has_hilt=True, hilt_frac=0.16, roll=0.0,
             col=iron_edge if i % 2 == 0 else iron_blk
         )
 
-    # 2E. Wicked Forged-Blade Armrests & Flanking Buttresses (14 clustered swords per side jutting outward/forward!)
+    # 2F. PROPER SITTABLE FORGED-IRON ARMRESTS (smooth beveled top rails at y=ty+0.84 + decorative swords strictly OUTSIDE!)
     for s in (-1, 1):
-        mb.add_box(size=(0.24, 0.68, 0.86), pos=(s * 0.56, ty + 0.40, tz + 0.06), rot=(0.0, s * 0.14, s * -0.12), color=iron_blk, mat_id=0, bevel=0.03, displace=0.05, disp_scale=2.4)
-        for j in range(14):
-            f = j / 13.0
-            bx = s * (0.48 + f * 0.22 + t_rng.uniform(-0.04, 0.04))
-            by = ty + 0.18 + (1.0 - f) * 0.55 + t_rng.uniform(-0.06, 0.08)
-            bz = tz - 0.26 + f * 0.72 + t_rng.uniform(-0.05, 0.05)
-            d_vec = (
-                s * (0.28 + f * 0.45 + t_rng.uniform(-0.10, 0.14)),
-                0.78 - f * 0.25 + t_rng.uniform(-0.12, 0.16),
-                0.28 + f * 0.32 + t_rng.uniform(-0.14, 0.16),
-            )
+        # Solid Gothic armrest side wall + comfortable flat beveled top rail + front pillar
+        mb.add_box(size=(0.12, 0.68, 0.78), pos=(s * 0.50, ty + 0.46, tz + 0.02), color=iron_blk, mat_id=0, bevel=0.02)
+        mb.add_box(size=(0.17, 0.075, 0.84), pos=(s * 0.51, ty + 0.83, tz + 0.04), color=iron_edge, mat_id=4, bevel=0.02)
+        mb.add_box(size=(0.14, 0.78, 0.14), pos=(s * 0.50, ty + 0.46, tz + 0.38), color=iron_edge, mat_id=4, bevel=0.02)
+        # Welded decorative swords & hilts clustered cleanly on the OUTER flanks (|x| >= 0.58, never poking the seat!)
+        for j in range(7):
+            f = j / 6.0
+            bx = s * (0.58 + f * 0.08)
+            by = ty + 0.18 + (1.0 - f) * 0.48
+            bz = tz - 0.24 + f * 0.56
             add_forged_sword(
-                (bx, by, bz), d_vec, length=0.62 + (1.0 - f) * 0.52 + t_rng.uniform(-0.08, 0.10),
-                blade_w=0.035, has_hilt=(j % 2 == 0), hilt_frac=t_rng.uniform(0.14, 0.34),
-                roll=t_rng.uniform(-0.6, 0.6),
-                col=iron_edge if j % 3 == 0 else iron_blk
+                (bx, by, bz), (s * (0.28 + f * 0.22), 0.86 - f * 0.22, 0.18 + f * 0.22),
+                length=0.58 + (1.0 - f) * 0.38, blade_w=0.032,
+                has_hilt=(j % 2 == 0), hilt_frac=0.20, roll=s * 0.18,
+                col=iron_edge if j % 2 == 0 else iron_blk
             )
 
     # 3. Towering Dark Obsidian Monolith Spire Crown framing the cavern behind the dais (pushed cleanly back to z=-4.5 so it frames the black sword throne!)
@@ -840,78 +841,64 @@ def build_sorcerer_head():
     return mb.export_quantized(scale_inv=4000.0, include_morph=True, morph_scale_inv=1800.0)
 
 
-def build_sorcerer_arm(side=1):
-    """
-    RIGID UPPER SHOULDER CAP + SLIM INNER UNDER-SLEEVE FOREARM + REAL CC0 HUMAN HAND!
-    The entire flowing 360° outer bell sleeve (from upper arm to wide cuff) is now simulated live
-    in real-time aerodynamic Verlet cloth (cloth-sim.js) colliding against this inner forearm!
-    """
-    mb = MeshBuilder(f"sorcerer_arm_{'r' if side > 0 else 'l'}")
+def build_sorcerer_upper_arm():
+    """Articulated IK upper-arm bone (origin = shoulder, extends along +Z to elbow at L1 = 0.36m)."""
+    mb = MeshBuilder("sorcerer_upper")
     robe_blk = rgb(0.015, 0.019, 0.028)
-    inner_blk = rgb(0.009, 0.012, 0.018)
-    skin     = rgb(0.24, 0.30, 0.36)
+    rings = []
+    for s in range(7):
+        t = s / 6.0
+        z = -0.04 + t * 0.40  # slight overlap at shoulder (-0.04) and elbow (+0.36)
+        r = 0.122 * (1.0 - t * 0.38)
+        ring = []
+        for i in range(16):
+            a = (i / 16.0) * math.tau
+            ring.append((math.cos(a) * r, math.sin(a) * r, z))
+        rings.append(ring)
+    mb.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=robe_blk, mat_id=2, smooth=True)
+    return mb.export_quantized(scale_inv=4000.0)
 
+
+def build_sorcerer_forearm():
+    """Articulated IK forearm inner under-sleeve (origin = elbow, extends along +Z to wrist at L2 = 0.32m)."""
+    mb = MeshBuilder("sorcerer_forearm")
+    inner_blk = rgb(0.010, 0.013, 0.019)
+    rings = []
+    for s in range(7):
+        t = s / 6.0
+        z = -0.02 + t * 0.35
+        r = 0.072 * (1.0 - t * 0.36)
+        ring = []
+        for i in range(14):
+            a = (i / 14.0) * math.tau
+            ring.append((math.cos(a) * r, math.sin(a) * r, z))
+        rings.append(ring)
+    mb.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=inner_blk, mat_id=2, smooth=True)
+    return mb.export_quantized(scale_inv=4000.0)
+
+
+def build_sorcerer_hand(side=1):
+    """
+    Articulated IK CC0 Real Human Hand pivoted cleanly at the WRIST (0,0,0) with fingertips pointing +Z!
+    Allows independent live wrist pitch, twist (pronation/supination), and expressive preaching gestures!
+    """
+    mb = MeshBuilder(f"sorcerer_hand_{'r' if side > 0 else 'l'}")
+    skin = rgb(0.24, 0.30, 0.36)
     is_left = (side < 0)
-    elbow = Vector((side * 0.14, -0.34, 0.06))
-    wrist = Vector((side * (0.21 if is_left else 0.24), -0.14 if is_left else -0.20, 0.32 if is_left else 0.30))
-
-    def arm_center(t):
-        mt = 1.0 - t
-        return Vector((0.0, 0.0, 0.0)) * (mt * mt) + elbow * (2.0 * mt * t) + wrist * (t * t)
-
-    def make_tube(t0, t1, n_st, n_seg, r_fn):
-        rings = []
-        world_up = Vector((0.0, 1.0, 0.0))
-        for s in range(n_st + 1):
-            t = t0 + (t1 - t0) * (s / n_st)
-            c = arm_center(t)
-            c_next = arm_center(min(1.0, t + 0.02))
-            c_prev = arm_center(max(0.0, t - 0.02))
-            tang = (c_next - c_prev).normalized()
-            side_v = tang.cross(world_up)
-            side_v = Vector((1.0, 0.0, 0.0)) if side_v.length < 1e-4 else side_v.normalized()
-            up_v = side_v.cross(tang).normalized()
-            if up_v.y < 0.0:
-                up_v = -up_v
-                side_v = -side_v
-            rs, rt, rb = r_fn(t)
-            ring = []
-            for i in range(n_seg):
-                a = (i / n_seg) * math.tau
-                ca, sa = math.cos(a), math.sin(a)
-                pt = c + side_v * (ca * rs) + up_v * (sa * (rt if sa >= 0 else rb))
-                ring.append((pt.x, pt.y, pt.z))
-            rings.append(ring)
-        return rings
-
-    def sleeve_shade(co):
-        ao = 0.55 + 0.45 * max(0.0, min(1.0, (co.y + 0.50) / 0.60))
-        return rgb(robe_blk[0] * ao, robe_blk[1] * ao, robe_blk[2] * ao)
-
-    # 1) Upper shoulder cap (t=0..0.34) merging smoothly into torso & pinned top ring of live Verlet bell sleeve
-    cap_rings = make_tube(0.0, 0.34, 6, 18, lambda t: (0.125, 0.120, 0.130 + t * 0.04))
-    mb.add_loft(cap_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=sleeve_shade)
-
-    # 2) Slim dark monastic under-sleeve hugging the forearm inside the live simulated bell sleeve (so wrist never floats!)
-    under_rings = make_tube(0.24, 0.99, 10, 14, lambda t: (0.068 - t * 0.022, 0.066 - t * 0.020, 0.068 - t * 0.022))
-    mb.add_loft(under_rings, close_u=True, cap_start=True, cap_end=True, color=inner_blk, mat_id=2, smooth=True)
 
     objs = load_cc0_objects(["Hand  - Realistic"])
-    hand_obj = objs["Hand  - Realistic"]
-    h_mesh = hand_obj.data
-
+    h_mesh = objs["Hand  - Realistic"].data
     h_scale = 1.02
-    rot_mat = (
-        Matrix.Translation((wrist.x + side * 0.005, wrist.y + 0.015, wrist.z + 0.035))
-        @ Euler((math.radians(122 if is_left else 115), math.radians(side * -34), math.radians(side * -12)), 'XYZ').to_matrix().to_4x4()
-    )
 
+    # CC0 Hand has wrist at +Z (+0.078), fingertips at -Z (-0.205), palm at +Y, thumb at +X.
+    # Shift wrist to origin (z - 0.078), flip Z -> +Z & X -> -X (180 deg around Y) so fingers point +Z and palm faces +Y!
     h_verts = []
     for v in h_mesh.vertices:
         p = v.co.copy()
+        # Subtle natural wizard finger curl
         if p.z < -0.095:
             f_t = (-0.095 - p.z) / 0.11
-            curl_ang = f_t * (0.68 if is_left else 0.52)
+            curl_ang = f_t * (0.58 if is_left else 0.48)
             dz = p.z - (-0.095)
             dy = p.y
             ca, sa = math.cos(curl_ang), math.sin(curl_ang)
@@ -919,23 +906,25 @@ def build_sorcerer_arm(side=1):
             p.y = dy * ca + dz * sa
         if p.x > 0.042 and p.z > -0.115:
             t_t = (p.x - 0.042) / 0.055
-            p.y += t_t * 0.022
+            p.y += t_t * 0.020
             p.z -= t_t * 0.012
+        # Place wrist at exact (0,0,0), rotate 180° around Y -> fingertips at +Z, palm at +Y, thumb at -X (left)
+        p.z = -(p.z - 0.076)
+        p.x = -p.x
         if side > 0:
-            p.x = -p.x
+            p.x = -p.x  # mirror for right hand -> thumb at +X!
         p *= h_scale
-        wp = rot_mat @ p
-        bv = mb.bm.verts.new(wp)
+        bv = mb.bm.verts.new(p)
         bv[mb.cloth_layer] = 0.0
         bv[mb.mx_layer] = bv[mb.my_layer] = bv[mb.mz_layer] = 0.0
-        h_verts.append((bv, v.co.z))
+        h_verts.append(bv)
 
     for poly in h_mesh.polygons:
         vs = list(poly.vertices)
         if side > 0:
             vs.reverse()
         try:
-            f = mb.bm.faces.new([h_verts[vi][0] for vi in vs])
+            f = mb.bm.faces.new([h_verts[vi] for vi in vs])
         except ValueError:
             continue
         f.smooth = True
@@ -1164,13 +1153,15 @@ def build_stadium_arena():
 def main():
     reset_scene()
     builders = {
-        "throne_spire":   build_throne_spire,
-        "sorcerer_body":  build_sorcerer_body,
-        "sorcerer_head":  build_sorcerer_head,
-        "sorcerer_arm_l": lambda: build_sorcerer_arm(-1),
-        "sorcerer_arm_r": lambda: build_sorcerer_arm(1),
-        "cultist_lod":    build_cultist_lod,
-        "stadium_arena":  build_stadium_arena,
+        "throne_spire":     build_throne_spire,
+        "sorcerer_body":    build_sorcerer_body,
+        "sorcerer_head":    build_sorcerer_head,
+        "sorcerer_upper":   build_sorcerer_upper_arm,
+        "sorcerer_forearm": build_sorcerer_forearm,
+        "sorcerer_hand_l":  lambda: build_sorcerer_hand(-1),
+        "sorcerer_hand_r":  lambda: build_sorcerer_hand(1),
+        "cultist_lod":      build_cultist_lod,
+        "stadium_arena":    build_stadium_arena,
     }
 
     encoded = {}

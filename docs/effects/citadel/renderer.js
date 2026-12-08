@@ -7,8 +7,87 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=10";
-import { createSorcererClothSim } from "./cloth-sim.js?v=9";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=11";
+import { createSorcererClothSim } from "./cloth-sim.js?v=11";
+
+// --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
+function makeSpring(v = 0) { return { v, vel: 0 }; }
+function stepSpring(s, target, k, damp, dt, impulse = 0) {
+  const h = Math.min(dt, 0.032);
+  const acc = (target - s.v) * k - s.vel * damp + impulse;
+  s.vel += acc * h;
+  s.v += s.vel * h;
+  return s.v;
+}
+
+function mat4TransformPt(m, p) {
+  return [
+    m[0] * p[0] + m[4] * p[1] + m[8]  * p[2] + m[12],
+    m[1] * p[0] + m[5] * p[1] + m[9]  * p[2] + m[13],
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+  ];
+}
+
+// Analytical 2-Bone IK Solver (law of cosines in 3D with anatomical elbow pole vector!)
+function solveTwoBoneIK(shoulder, target, pole, L1, L2) {
+  const dx = target[0] - shoulder[0], dy = target[1] - shoulder[1], dz = target[2] - shoulder[2];
+  const rawDist = Math.hypot(dx, dy, dz) || 1e-5;
+  const maxReach = (L1 + L2) * 0.985;
+  const minReach = Math.abs(L1 - L2) + 0.04;
+  const d = Math.max(minReach, Math.min(maxReach, rawDist));
+  const ux = dx / rawDist, uy = dy / rawDist, uz = dz / rawDist;
+
+  // Project pole vector perpendicular to shoulder->target axis to define natural elbow bend plane
+  const px = pole[0] - shoulder[0], py = pole[1] - shoulder[1], pz = pole[2] - shoulder[2];
+  const pd = px * ux + py * uy + pz * uz;
+  let bx = px - ux * pd, by = py - uy * pd, bz = pz - uz * pd;
+  const bl = Math.hypot(bx, by, bz);
+  if (bl < 1e-4) { bx = 0; by = -1; bz = 0; } else { bx /= bl; by /= bl; bz /= bl; }
+
+  const cosA = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  const along = L1 * cosA;
+  const bend = L1 * sinA;
+
+  const elbow = [
+    shoulder[0] + ux * along + bx * bend,
+    shoulder[1] + uy * along + by * bend,
+    shoulder[2] + uz * along + bz * bend,
+  ];
+  const wrist = [
+    shoulder[0] + ux * d,
+    shoulder[1] + uy * d,
+    shoulder[2] + uz * d,
+  ];
+  return { elbow, wrist };
+}
+
+// Orthonormal 4x4 bone transform aiming +Z from `from` -> `to`, with +Y aligned toward `upHint` (or world up)
+function mat4AimBone(from, to, upHint = [0, 1, 0]) {
+  let zx = to[0] - from[0], zy = to[1] - from[1], zz = to[2] - from[2];
+  const zl = Math.hypot(zx, zy, zz) || 1;
+  zx /= zl; zy /= zl; zz /= zl;
+  // x = normalize(upHint x z)
+  let xx = upHint[1] * zz - upHint[2] * zy;
+  let xy = upHint[2] * zx - upHint[0] * zz;
+  let xz = upHint[0] * zy - upHint[1] * zx;
+  let xl = Math.hypot(xx, xy, xz);
+  if (xl < 1e-4) {
+    xx = 1; xy = 0; xz = 0;
+  } else {
+    xx /= xl; xy /= xl; xz /= xl;
+  }
+  // y = z x x
+  const yx = zy * xz - zz * xy;
+  const yy = zz * xx - zx * xz;
+  const yz = zx * xy - zy * xx;
+  const m = new Float32Array(16);
+  m[0] = xx; m[1] = xy; m[2] = xz; m[3] = 0;
+  m[4] = yx; m[5] = yy; m[6] = yz; m[7] = 0;
+  m[8] = zx; m[9] = zy; m[10] = zz; m[11] = 0;
+  m[12] = from[0]; m[13] = from[1]; m[14] = from[2]; m[15] = 1;
+  return m;
+}
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -318,18 +397,17 @@ void main() {
     float sectorAng = atan(aInst0.x, aInst0.z);
     float underGaze = exp(-pow(sectorAng - zealotYaw * 1.45, 2.0) * 3.2);
 
-    // 1. ARM ANIMATION (aCloth > 0.70): hurl BOTH hooded arms skyward in fanatical V-salute during stadium chant!
+    // 1. ARM ANIMATION (aCloth > 0.70): heavy, solemn skyward V-salute during stadium chant (ZERO jitter!)
     float isArm = smoothstep(0.65, 0.85, aCloth);
-    float armLift = clamp(chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.85, 0.0, 1.0);
+    float armLift = clamp(chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.65, 0.0, 1.0);
     if (isArm > 0.01) {
       float sideSign = (pos.x >= 0.0) ? 1.0 : -1.0;
       vec3 shPivot = vec3(sideSign * 0.26, 1.32, 0.02);
       vec3 rel = pos - shPivot;
-      // Local forward is +Z (facing throne): negative liftAng swings arms FORWARD (+Z) and UPWARD (+Y) into a dramatic skyward cultist salute!
-      float pump = sin(uTime * 6.8 + phase * 0.35) * 0.14 * chantPulse;
-      float liftAng = -(armLift * 2.45 + pump * armLift) * isArm;
+      // Slow, dignified ritual arm heave (NO frantic shaking!)
+      float heave = sin(uTime * 1.45 + phase * 0.30) * 0.075 * chantPulse;
+      float liftAng = -(armLift * 2.38 + heave * armLift) * isArm;
       float cl = cos(liftAng), sl = sin(liftAng);
-      // Local forward is +Z (facing throne), so raising arm forward-upward rotates (y, z) by -liftAng
       float ry = rel.y * cl - rel.z * sl;
       float rz = rel.y * sl + rel.z * cl;
       float splay = sideSign * armLift * 0.14 * smoothstep(0.0, 0.55, length(rel));
@@ -339,33 +417,30 @@ void main() {
       norm = vec3(norm.x, nry, nrz);
     }
 
-    // 2. BODY BOWING (when sorcerer speaks) vs FANATICAL SURGE (when 10,000 cultists chant back!)
-    float bowAmt = callBow * (0.48 + 0.30 * underGaze) * (1.0 - armLift * 0.85);
-    float surgeArch = -armLift * (0.14 + 0.10 * chantPulse);
-    float idleNod = sin(uTime * (0.75 + tierNorm * 0.25) + phase * 1.7) * 0.06;
+    // 2. BODY BOWING (when sorcerer speaks) vs SOLEMN SURGE (when 10,000 cultists chant back!)
+    float bowAmt = callBow * (0.46 + 0.26 * underGaze) * (1.0 - armLift * 0.88);
+    float surgeArch = -armLift * (0.12 + 0.05 * chantPulse);
+    float idleNod = sin(uTime * (0.62 + tierNorm * 0.18) + phase * 1.4) * 0.05;
     float bendAng = (bowAmt + surgeArch + idleNod) * smoothstep(0.55, 1.45, pos.y);
     if (abs(bendAng) > 0.002) {
       vec3 wPivot = vec3(0.0, 0.72, 0.0);
       vec3 rel = pos - wPivot;
       float cb = cos(bendAng), sb = sin(bendAng);
-      // Positive bendAng pitches upper body FORWARD (+Z, down toward throne!)
       pos = wPivot + vec3(rel.x, rel.y * cb - rel.z * sb, rel.y * sb + rel.z * cb);
       norm = vec3(norm.x, norm.y * cb - norm.z * sb, norm.y * sb + norm.z * cb);
     }
 
-    // 3. Eerie hypnotic side-to-side sway + chanting body heave + subtle reverent crouch!
-    float swayFreq = mix(1.05, 2.8, armLift);
-    float sway = sin(uTime * swayFreq + phase) * (0.065 + 0.045 * armLift);
-    float tremble = sin(uTime * 15.0 + phase * 3.1) * 0.015 * underGaze * callBow;
-    float chantRise = (waveHit * 0.16 + armLift * (0.08 + 0.10 * chantPulse)) * smoothstep(0.35, 1.85, pos.y);
-    float crouchDrop = -bowAmt * 0.14 * smoothstep(0.2, 1.5, pos.y);
+    // 3. Heavy, monumental, unified hypnotic sway (ZERO high-frequency trembling or audio-RMS jitter!)
+    float sway = sin(uTime * 0.85 + phase * 0.75) * (0.055 + 0.025 * armLift);
+    float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse)) * smoothstep(0.35, 1.85, pos.y);
+    float crouchDrop = -bowAmt * 0.13 * smoothstep(0.2, 1.5, pos.y);
 
-    pos.x += (sway + tremble) * smoothstep(0.0, 1.75, pos.y);
+    pos.x += sway * smoothstep(0.0, 1.75, pos.y);
     pos.y = pos.y * (aInst0.w + chantRise + crouchDrop) * vis;
     pos.z *= vis;
     pos.x *= vis;
 
-    vWaveGlow = waveHit + armLift * (0.38 + 0.55 * isArm) + uCrowdLevel * (0.28 + 0.55 * tierNorm);
+    vWaveGlow = waveHit * 0.85 + armLift * (0.30 + 0.45 * isArm) + chantPulse * (0.22 + 0.45 * tierNorm);
 
     float cy = cos(yaw), sy = sin(yaw);
     vec3 rPos = vec3(cy * pos.x + sy * pos.z, pos.y, -sy * pos.x + cy * pos.z);
@@ -1336,13 +1411,15 @@ export function createCitadelRenderer(canvas) {
 
   const loadPromise = loadCitadelMeshes().then((meshes) => {
     gpuMeshes = {
-      throne: uploadMesh(gl, meshes.throne_spire),
-      sorcBody: uploadMesh(gl, meshes.sorcerer_body),
-      sorcHead: uploadMesh(gl, meshes.sorcerer_head),
-      sorcArmL: uploadMesh(gl, meshes.sorcerer_arm_l),
-      sorcArmR: uploadMesh(gl, meshes.sorcerer_arm_r),
-      stadium: uploadMesh(gl, meshes.stadium_arena),
-      cultist: uploadMesh(gl, meshes.cultist_lod),
+      throne:      uploadMesh(gl, meshes.throne_spire),
+      sorcBody:    uploadMesh(gl, meshes.sorcerer_body),
+      sorcHead:    uploadMesh(gl, meshes.sorcerer_head),
+      sorcUpper:   uploadMesh(gl, meshes.sorcerer_upper),
+      sorcForearm: uploadMesh(gl, meshes.sorcerer_forearm),
+      sorcHandL:   uploadMesh(gl, meshes.sorcerer_hand_l),
+      sorcHandR:   uploadMesh(gl, meshes.sorcerer_hand_r),
+      stadium:     uploadMesh(gl, meshes.stadium_arena),
+      cultist:     uploadMesh(gl, meshes.cultist_lod),
     };
 
     const instData = buildCultistInstances(6000);
@@ -1396,6 +1473,17 @@ export function createCitadelRenderer(canvas) {
   let zealotStepIdx = 0;
   let cultistBowSmooth = 0;
   let cultistChantSmooth = 0;
+  let cultistSwellSmooth = 0;
+  let prevLightning = 0;
+  // Euphoria-style second-order spring-damper physics states for spine, head & 2-bone IK hand targets!
+  const rigSprings = {
+    bodyYaw: makeSpring(0), bodyPitch: makeSpring(0.04), bodyRoll: makeSpring(0),
+    headYaw: makeSpring(0), headPitch: makeSpring(-0.10), headRoll: makeSpring(0),
+    lHandX: makeSpring(-0.34), lHandY: makeSpring(1.06), lHandZ: makeSpring(0.24),
+    rHandX: makeSpring( 0.34), rHandY: makeSpring(1.02), rHandZ: makeSpring(0.22),
+    lWristPitch: makeSpring(0.15), lWristRoll: makeSpring( 1.2),
+    rWristPitch: makeSpring(0.12), rWristRoll: makeSpring(-1.2),
+  };
 
   function setCameraMode(mode) {
     cameraMode = mode;
@@ -1574,30 +1662,29 @@ export function createCitadelRenderer(canvas) {
     const targetEmph = isSpeaking ? (0.35 + sorcSmooth * 0.65) : 0.0;
     headEmphSmooth += (targetEmph - headEmphSmooth) * Math.min(1, dt * 6.5);
 
-    // ZEALOT / FANATIC PREACHER BEHAVIOR: periodically snaps gaze & torso left/right surveying the stadium wings!
+    // ZEALOT / FANATIC PREACHER + EUPHORIA SPRING-DAMPER + 2-BONE ANALYTICAL ARM IK!
     if (timeSec >= zealotNextSwitch) {
       zealotStepIdx++;
-      // Deterministic dramatic zealot cadence: left wing -> center glare -> right wing -> sharp left -> high center
       const pat = zealotStepIdx % 6;
       const jitter = Math.sin(timeSec * 3.7 + zealotStepIdx * 1.9) * 0.08;
       if (pat === 1) {
-        zealotTargetYaw = -0.52 + jitter;   // sharp gaze to LEFT stadium tiers
+        zealotTargetYaw = -0.52 + jitter;
         zealotTargetPitch = -0.04;
         zealotNextSwitch = timeSec + (isSpeaking ? 1.55 : 2.9);
       } else if (pat === 2) {
         zealotTargetYaw = 0.04 + jitter * 0.4;
-        zealotTargetPitch = -0.14;          // intense upward zealot stare
+        zealotTargetPitch = -0.14;
         zealotNextSwitch = timeSec + (isSpeaking ? 1.35 : 2.3);
       } else if (pat === 3) {
-        zealotTargetYaw = 0.54 + jitter;    // sharp gaze to RIGHT stadium tiers
+        zealotTargetYaw = 0.54 + jitter;
         zealotTargetPitch = -0.05;
         zealotNextSwitch = timeSec + (isSpeaking ? 1.55 : 3.0);
       } else if (pat === 4) {
-        zealotTargetYaw = -0.36 + jitter;   // quick paranoid glance left
+        zealotTargetYaw = -0.36 + jitter;
         zealotTargetPitch = -0.16;
         zealotNextSwitch = timeSec + (isSpeaking ? 1.20 : 2.1);
       } else if (pat === 5) {
-        zealotTargetYaw = 0.38 + jitter;    // quick fervent glance right
+        zealotTargetYaw = 0.38 + jitter;
         zealotTargetPitch = -0.12;
         zealotNextSwitch = timeSec + (isSpeaking ? 1.30 : 2.2);
       } else {
@@ -1606,42 +1693,145 @@ export function createCitadelRenderer(canvas) {
         zealotNextSwitch = timeSec + (isSpeaking ? 1.65 : 3.4);
       }
     }
-    const headTurnSpeed = isSpeaking ? 5.6 : 4.2;
-    const bodyTurnSpeed = isSpeaking ? 2.8 : 2.0;
-    zealotHeadYaw   += (zealotTargetYaw - zealotHeadYaw) * Math.min(1, dt * headTurnSpeed);
-    zealotBodyYaw   += (zealotTargetYaw * 0.48 - zealotBodyYaw) * Math.min(1, dt * bodyTurnSpeed);
-    zealotHeadPitch += (zealotTargetPitch - zealotHeadPitch) * Math.min(1, dt * 3.8);
 
-    const breathY = Math.sin(timeSec * 1.65) * 0.014;
-    const zealLean = Math.abs(zealotBodyYaw) * 0.08 + Math.sin(timeSec * 2.3) * 0.015;
-    const bodyPitch = 0.04 + zealLean - armRaiseSmooth * 0.06;
-    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, zealotBodyYaw, -zealotBodyYaw * 0.08, 1.06, 1.18, 1.06);
+    // Physical Euphoria shockwave impulses when a lightning bolt cracks or loud vocal peak hits!
+    const boltEdge = Math.max(0, lightning - prevLightning) * 16.0;
+    prevLightning = lightning;
+    const isRoaring = (tel.phase === "wave" || tel.phase === "response");
 
-    // Head leads the torso turn like a real fanatic surveying the crowd, with fervent emphasis during incantation!
-    const headPitch = zealotHeadPitch - headEmphSmooth * 0.11 + Math.sin(timeSec * 5.2) * 0.042 * headEmphSmooth;
-    const headYaw = (zealotHeadYaw - zealotBodyYaw) + Math.sin(timeSec * 3.1) * 0.06 * headEmphSmooth;
-    const headRoll = -zealotBodyYaw * 0.14 + Math.sin(timeSec * 2.4) * 0.032 * (0.4 + headEmphSmooth);
-    const headLocal = mat4TRS(0.0, 1.65, 0.005, headPitch, headYaw, headRoll, 1, 1, 1);
+    // Second-order spring-damper torso & head (natural inertia, slight overshoot & balance sway!)
+    const bodyYawT = zealotTargetYaw * 0.46;
+    const bodyPitchT = 0.04 + Math.abs(bodyYawT) * 0.08 + (isSpeaking ? 0.06 : 0.0) - (isRoaring ? 0.09 : 0.0);
+    const bodyRollT = -bodyYawT * 0.14 + Math.sin(timeSec * 1.1) * 0.025;
+
+    zealotBodyYaw = stepSpring(rigSprings.bodyYaw, bodyYawT, 18.0, 5.8, dt);
+    const bodyPitch = stepSpring(rigSprings.bodyPitch, bodyPitchT, 22.0, 6.2, dt, -boltEdge * 0.25 - crowdSmooth * 0.08);
+    const bodyRoll  = stepSpring(rigSprings.bodyRoll,  bodyRollT,  16.0, 5.4, dt, (Math.sin(timeSec * 9.0) * boltEdge) * 0.18);
+
+    zealotHeadYaw   = stepSpring(rigSprings.headYaw,   zealotTargetYaw, 38.0, 7.6, dt);
+    zealotHeadPitch = stepSpring(rigSprings.headPitch, zealotTargetPitch - headEmphSmooth * 0.12, 34.0, 7.0, dt, -boltEdge * 0.45);
+    const headRoll  = stepSpring(rigSprings.headRoll,  -zealotBodyYaw * 0.18 + Math.sin(timeSec * 2.1) * 0.04, 24.0, 6.0, dt);
+
+    const breathY = Math.sin(timeSec * 1.55) * 0.015;
+    const sorcBaseMat = mat4TRS(0.0, 1.15 + breathY, -0.45, bodyPitch, zealotBodyYaw, bodyRoll, 1.06, 1.18, 1.06);
+
+    const headLocal = mat4TRS(0.0, 1.65, 0.005, zealotHeadPitch + Math.sin(timeSec * 4.8) * 0.03 * headEmphSmooth, zealotHeadYaw - zealotBodyYaw, headRoll, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
 
-    // Asymmetric zealous preaching gestures: arm on the side he surveys thrusts slightly wider & higher!
-    const lEmphasis = Math.max(0, -zealotHeadYaw) * 0.34;
-    const rEmphasis = Math.max(0,  zealotHeadYaw) * 0.34;
-    const lArmLocal = mat4TRS(-0.22, 1.37, -0.01, -0.02 - (armRaiseSmooth + lEmphasis) * 0.30,  0.04 + (armRaiseSmooth + lEmphasis) * 0.14, -0.02 - (armRaiseSmooth + lEmphasis) * 0.07, 1, 1, 1);
-    const rArmLocal = mat4TRS( 0.22, 1.37, -0.01, -0.01 - (armRaiseSmooth + rEmphasis) * 0.34, -0.04 - (armRaiseSmooth + rEmphasis) * 0.14,  0.02 + (armRaiseSmooth + rEmphasis) * 0.08, 1, 1, 1);
-    const armLWorldMat = mat4Mul(sorcBaseMat, lArmLocal);
-    const armRWorldMat = mat4Mul(sorcBaseMat, rArmLocal);
+    // --- EXPRESSIVE 2-BONE IK HAND TARGET CHOREOGRAPHY (Local Sorcerer Space) ---
+    // Shoulders at (-0.23, 1.38, -0.01) & (+0.23, 1.38, -0.01); upper L1 = 0.36m, forearm L2 = 0.32m (max reach 0.67m)
+    const lookL = clamp(-zealotHeadYaw * 1.6, 0, 1);
+    const lookR = clamp( zealotHeadYaw * 1.6, 0, 1);
+    let tLX, tLY, tLZ, tRX, tRY, tRZ;
+    let tLWP, tLWR, tRWP, tRWR;
+
+    if (isSpeaking) {
+      // Fervent zealot declamation: gathers energy inward, then thrusts hands forward & wide on syllables!
+      const surge = clamp(peakSyllable * 0.85 + sorcSmooth * 0.55, 0, 1);
+      const waveA = Math.sin(timeSec * 2.8);
+      const waveB = Math.cos(timeSec * 2.3 + 0.7);
+      tLX = -0.36 - surge * 0.18 - lookL * 0.14 + waveA * 0.06;
+      tLY =  1.22 + surge * 0.30 + lookL * 0.12 + waveB * 0.07;
+      tLZ =  0.34 + surge * 0.16 + lookL * 0.10;
+      tRX =  0.36 + surge * 0.18 + lookR * 0.14 - waveB * 0.06;
+      tRY =  1.18 + surge * 0.28 + lookR * 0.14 + waveA * 0.08;
+      tRZ =  0.32 + surge * 0.18 + lookR * 0.10;
+      tLWP =  0.22 - surge * 0.45;
+      tLWR =  1.25 - surge * 0.55; // palms open upward/forward as he cries out!
+      tRWP =  0.20 - surge * 0.48;
+      tRWR = -1.25 + surge * 0.55;
+    } else if (isRoaring) {
+      // Triumphant dominion: arms flung WIDE & HIGH welcoming the 10,000-voice stadium roar!
+      const swell = 0.45 + crowdSmooth * 0.55;
+      tLX = -0.54 - swell * 0.14;
+      tLY =  1.40 + swell * 0.22 + Math.sin(timeSec * 1.7) * 0.04;
+      tLZ =  0.28 + swell * 0.08;
+      tRX =  0.54 + swell * 0.14;
+      tRY =  1.42 + swell * 0.22 + Math.cos(timeSec * 1.6) * 0.04;
+      tRZ =  0.28 + swell * 0.08;
+      tLWP = -0.25;
+      tLWR =  0.65;  // palms turned skyward/open!
+      tRWP = -0.25;
+      tRWR = -0.65;
+    } else {
+      // Brooding dark monk vigil: arms hang LOW & natural near waist/chest, with one hand sweeping out when surveying left/right!
+      const drift1 = Math.sin(timeSec * 0.95);
+      const drift2 = Math.cos(timeSec * 0.78 + 1.2);
+      tLX = -0.30 - lookL * 0.22 + drift1 * 0.04;
+      tLY =  0.96 + lookL * 0.30 + drift2 * 0.04;
+      tLZ =  0.20 + lookL * 0.22 + drift1 * 0.03;
+      tRX =  0.30 + lookR * 0.22 - drift2 * 0.04;
+      tRY =  0.94 + lookR * 0.28 + drift1 * 0.04;
+      tRZ =  0.19 + lookR * 0.22 - drift2 * 0.03;
+      tLWP =  0.30 - lookL * 0.38;
+      tLWR =  1.45 - lookL * 0.65;
+      tRWP =  0.28 - lookR * 0.38;
+      tRWR = -1.45 + lookR * 0.65;
+    }
+
+    // Step Euphoria springs on both IK hand targets + wrists (smooth inertial arcs + lightning/syllable recoil!)
+    const hK = isSpeaking ? 36.0 : 20.0;
+    const hC = isSpeaking ? 7.4  : 6.2;
+    const lTarget = [
+      stepSpring(rigSprings.lHandX, tLX, hK, hC, dt, -boltEdge * 0.35),
+      stepSpring(rigSprings.lHandY, tLY, hK, hC, dt,  boltEdge * 0.50),
+      stepSpring(rigSprings.lHandZ, tLZ, hK, hC, dt,  peakSyllable * (isSpeaking ? 0.65 : 0)),
+    ];
+    const rTarget = [
+      stepSpring(rigSprings.rHandX, tRX, hK, hC, dt,  boltEdge * 0.35),
+      stepSpring(rigSprings.rHandY, tRY, hK, hC, dt,  boltEdge * 0.50),
+      stepSpring(rigSprings.rHandZ, tRZ, hK, hC, dt,  peakSyllable * (isSpeaking ? 0.65 : 0)),
+    ];
+    const lWP = stepSpring(rigSprings.lWristPitch, tLWP, 28.0, 6.4, dt);
+    const lWR = stepSpring(rigSprings.lWristRoll,  tLWR, 24.0, 6.0, dt);
+    const rWP = stepSpring(rigSprings.rWristPitch, tRWP, 28.0, 6.4, dt);
+    const rWR = stepSpring(rigSprings.rWristRoll,  tRWR, 24.0, 6.0, dt);
+
+    const L1 = 0.36, L2 = 0.32;
+    const shL = [-0.23, 1.38, -0.01];
+    const shR = [ 0.23, 1.38, -0.01];
+    const poleL = [-0.62, 0.92, -0.22]; // natural outward-downward-back elbow pole!
+    const poleR = [ 0.62, 0.92, -0.22];
+
+    const solL = solveTwoBoneIK(shL, lTarget, poleL, L1, L2);
+    const solR = solveTwoBoneIK(shR, rTarget, poleR, L1, L2);
+
+    const upperLWorld   = mat4Mul(sorcBaseMat, mat4AimBone(shL, solL.elbow, [0, 1, 0]));
+    const forearmLWorld = mat4Mul(sorcBaseMat, mat4AimBone(solL.elbow, solL.wrist, [0, 1, 0]));
+    const handLWorld    = mat4Mul(sorcBaseMat, mat4Mul(mat4AimBone(solL.elbow, solL.wrist, [0, 1, 0]), mat4TRS(0, 0, L2 - 0.02, lWP, 0, lWR, 1, 1, 1)));
+
+    const upperRWorld   = mat4Mul(sorcBaseMat, mat4AimBone(shR, solR.elbow, [0, 1, 0]));
+    const forearmRWorld = mat4Mul(sorcBaseMat, mat4AimBone(solR.elbow, solR.wrist, [0, 1, 0]));
+    const handRWorld    = mat4Mul(sorcBaseMat, mat4Mul(mat4AimBone(solR.elbow, solR.wrist, [0, 1, 0]), mat4TRS(0, 0, L2 - 0.02, rWP, 0, rWR, 1, 1, 1)));
+
+    const ikL = {
+      upperMat: upperLWorld,
+      forearmMat: forearmLWorld,
+      shoulderW: mat4TransformPt(sorcBaseMat, shL),
+      elbowW:    mat4TransformPt(sorcBaseMat, solL.elbow),
+      wristW:    mat4TransformPt(sorcBaseMat, solL.wrist),
+    };
+    const ikR = {
+      upperMat: upperRWorld,
+      forearmMat: forearmRWorld,
+      shoulderW: mat4TransformPt(sorcBaseMat, shR),
+      elbowW:    mat4TransformPt(sorcBaseMat, solR.elbow),
+      wristW:    mat4TransformPt(sorcBaseMat, solR.wrist),
+    };
+
     const idMat = mat4Identity();
     const clothEnergy = 0.35 + storm * 0.45 + sorcSmooth * 0.55;
 
-    const targetCallBow = (tel.phase === "call" || tel.phase === "recording") ? (0.68 + sorcSmooth * 0.32) : 0.0;
-    const targetChantRaise = (tel.phase === "wave" || tel.phase === "response") ? (0.72 + crowdSmooth * 0.28) : (tel.phase === "decay" ? crowdSmooth * 0.45 : 0.0);
-    cultistBowSmooth += (targetCallBow - cultistBowSmooth) * Math.min(1, dt * 3.4);
-    cultistChantSmooth += (targetChantRaise - cultistChantSmooth) * Math.min(1, dt * (targetChantRaise > cultistChantSmooth ? 5.2 : 2.1));
+    // Heavily smoothed cultist stadium wave envelopes (monumental slow heave — ZERO trembling/seizures!)
+    const targetCallBow = (tel.phase === "call" || tel.phase === "recording") ? 0.85 : 0.0;
+    const targetChantRaise = (tel.phase === "wave" || tel.phase === "response") ? 1.0 : (tel.phase === "decay" ? 0.25 : 0.0);
+    cultistBowSmooth   += (targetCallBow - cultistBowSmooth) * Math.min(1, dt * 2.4);
+    cultistChantSmooth += (targetChantRaise - cultistChantSmooth) * Math.min(1, dt * (targetChantRaise > cultistChantSmooth ? 2.6 : 1.4));
+    cultistSwellSmooth += (crowdSmooth - cultistSwellSmooth) * Math.min(1, dt * 1.9);
 
-    // Step full-habit aerodynamic Verlet cloth physics (360° skirt + cloak + 360° tubular sleeves + draped hood!)
+    // Step full-habit aerodynamic Verlet cloth physics bound LIVE to the 2-bone IK arms + head + torso!
     clothSim.update(
-      { body: sorcBaseMat, head: headWorldMat, armL: armLWorldMat, armR: armRWorldMat },
+      { body: sorcBaseMat, head: headWorldMat, ikL, ikR },
       timeSec,
       Math.max(0.004, dt),
       storm,
@@ -1688,13 +1878,24 @@ export function createCitadelRenderer(canvas) {
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHead.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(sMorphLoc, 0.0);
-      gl.uniformMatrix4fv(sModelLoc, false, armLWorldMat);
-      gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
-      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);
+      gl.bindVertexArray(gpuMeshes.sorcUpper.vao);
+      gl.uniformMatrix4fv(sModelLoc, false, upperLWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcUpper.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(sModelLoc, false, upperRWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcUpper.ic, gl.UNSIGNED_SHORT, 0);
 
-      gl.uniformMatrix4fv(sModelLoc, false, armRWorldMat);
-      gl.bindVertexArray(gpuMeshes.sorcArmR.vao);
-      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmR.ic, gl.UNSIGNED_SHORT, 0);
+      gl.bindVertexArray(gpuMeshes.sorcForearm.vao);
+      gl.uniformMatrix4fv(sModelLoc, false, forearmLWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcForearm.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(sModelLoc, false, forearmRWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcForearm.ic, gl.UNSIGNED_SHORT, 0);
+
+      gl.uniformMatrix4fv(sModelLoc, false, handLWorld);
+      gl.bindVertexArray(gpuMeshes.sorcHandL.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHandL.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(sModelLoc, false, handRWorld);
+      gl.bindVertexArray(gpuMeshes.sorcHandR.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHandR.ic, gl.UNSIGNED_SHORT, 0);
 
       // Live Verlet Cloth (cape + hanging sleeves + front drapes) casts real moving shadows!
       gl.uniformMatrix4fv(sModelLoc, false, idMat);
@@ -1746,7 +1947,7 @@ export function createCitadelRenderer(canvas) {
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uWaveStrength"), waveStrength);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uCrowdRatio"), crowdRatio);
       gl.uniform1f(gl.getUniformLocation(sceneProg, "uClothEnergy"), clothEnergy);
-      gl.uniform4f(gl.getUniformLocation(sceneProg, "uRitualState"), cultistBowSmooth, cultistChantSmooth, zealotHeadYaw, clamp(crowdSmooth * 1.4, 0, 1));
+      gl.uniform4f(gl.getUniformLocation(sceneProg, "uRitualState"), cultistBowSmooth, cultistChantSmooth, zealotHeadYaw, clamp(cultistSwellSmooth * 1.35, 0, 1));
 
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, shadowTex);
@@ -1785,13 +1986,24 @@ export function createCitadelRenderer(canvas) {
       gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHead.ic, gl.UNSIGNED_SHORT, 0);
 
       gl.uniform1f(uMorphLoc, 0.0);
-      gl.uniformMatrix4fv(uModelLoc, false, armLWorldMat);
-      gl.bindVertexArray(gpuMeshes.sorcArmL.vao);
-      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmL.ic, gl.UNSIGNED_SHORT, 0);
+      gl.bindVertexArray(gpuMeshes.sorcUpper.vao);
+      gl.uniformMatrix4fv(uModelLoc, false, upperLWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcUpper.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(uModelLoc, false, upperRWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcUpper.ic, gl.UNSIGNED_SHORT, 0);
 
-      gl.uniformMatrix4fv(uModelLoc, false, armRWorldMat);
-      gl.bindVertexArray(gpuMeshes.sorcArmR.vao);
-      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcArmR.ic, gl.UNSIGNED_SHORT, 0);
+      gl.bindVertexArray(gpuMeshes.sorcForearm.vao);
+      gl.uniformMatrix4fv(uModelLoc, false, forearmLWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcForearm.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(uModelLoc, false, forearmRWorld);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcForearm.ic, gl.UNSIGNED_SHORT, 0);
+
+      gl.uniformMatrix4fv(uModelLoc, false, handLWorld);
+      gl.bindVertexArray(gpuMeshes.sorcHandL.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHandL.ic, gl.UNSIGNED_SHORT, 0);
+      gl.uniformMatrix4fv(uModelLoc, false, handRWorld);
+      gl.bindVertexArray(gpuMeshes.sorcHandR.vao);
+      gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcHandR.ic, gl.UNSIGNED_SHORT, 0);
 
       // Live World-Space Verlet Cloth (trailing cape + hanging wizard sleeves + front split drapes!)
       gl.uniformMatrix4fv(uModelLoc, false, idMat);

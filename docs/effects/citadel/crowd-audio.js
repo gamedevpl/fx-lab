@@ -125,49 +125,65 @@ function makeSoftClipCurve(drive = 2.6, n = 1024) {
   return curve;
 }
 
-// Synthesize a colossal 5.2-second subterranean obsidian stadium impulse response
-function synthObsidianStadiumIr(ctx, durationSec = 5.2) {
+// Synthesize a colossal 6.4-second subterranean obsidian stadium impulse response with cross-arena slapback!
+function synthObsidianStadiumIr(ctx, durationSec = 6.4) {
   const sr = ctx.sampleRate;
   const len = Math.floor(sr * durationSec);
   const buf = ctx.createBuffer(2, len, sr);
   const rng = mulberry32(133791);
 
+  // Authentic colossal stone stadium cross-wall & vaulted dome discrete echoes (ms, amp, L/R bias)
+  const stadiumSlaps = [
+    [138, 0.34, -0.55], [194, 0.30,  0.60], [276, 0.25, -0.45],
+    [362, 0.21,  0.50], [485, 0.16, -0.30], [628, 0.12,  0.35],
+  ];
+
   for (let ch = 0; ch < 2; ch++) {
     const out = buf.getChannelData(ch);
-    // 1. Sculpted early reflections off monolithic stone terraces & flanking pillars (18ms..125ms)
+    // 1. Sculpted early stone terrace reflections (18ms..125ms)
     const earlyCount = 26;
     for (let e = 0; e < earlyCount; e++) {
-      const tMs = 18 + (e / earlyCount) * 108 + (rng() - 0.5) * 6;
+      const tMs = 18 + (e / earlyCount) * 106 + (rng() - 0.5) * 6;
       const idx = Math.floor((tMs / 1000) * sr);
       if (idx < len) {
         const sign = (e + ch) % 2 === 0 ? 1 : -1;
-        const amp = 0.28 * Math.exp(-tMs / 85) * (0.65 + rng() * 0.55);
+        const amp = 0.26 * Math.exp(-tMs / 90) * (0.65 + rng() * 0.55);
         out[idx] += sign * amp;
         if (idx + 1 < len) out[idx + 1] += sign * amp * 0.55;
         if (idx + 2 < len) out[idx + 2] += sign * amp * 0.25;
       }
     }
 
+    // 1B. Distinct darkened cross-stadium slapback bursts (smears 18ms stone cluster for realistic arena wall bounce!)
+    for (const [tMs, sAmp, bias] of stadiumSlaps) {
+      const chGain = ch === 0 ? (1.0 - bias * 0.45) : (1.0 + bias * 0.45);
+      const baseIdx = Math.floor((tMs / 1000) * sr);
+      const burstLen = Math.floor(0.024 * sr);
+      let blp = 0;
+      for (let j = 0; j < burstLen && baseIdx + j < len; j++) {
+        const env = Math.sin((j / burstLen) * Math.PI);
+        blp += 0.16 * ((rng() * 2 - 1) - blp);
+        out[baseIdx + j] += blp * env * sAmp * chGain;
+      }
+    }
+
     // 2. Massive diffuse cavernous stadium tail with progressive air-absorption LPF
     let lp1 = 0, lp2 = 0;
     let b0 = 0, b1 = 0, b2 = 0;
-    const preDelaySamples = Math.floor(0.048 * sr);
+    const preDelaySamples = Math.floor(0.052 * sr);
     for (let i = preDelaySamples; i < len; i++) {
       const t = (i - preDelaySamples) / sr;
-      // Smooth swell into full stadium density over 0..160ms, then dark dual-slope decay
-      const attack = Math.min(1, t / 0.14);
-      const decay = 0.62 * Math.exp(-t / 1.35) + 0.38 * Math.exp(-t / 2.65);
+      const attack = Math.min(1, t / 0.15);
+      const decay = 0.58 * Math.exp(-t / 1.55) + 0.42 * Math.exp(-t / 3.15);
       const white = rng() * 2 - 1;
-      // Pinkish spectral tilt (heavy dark stone body, zero metallic hiss)
       b0 = 0.996 * b0 + white * 0.055;
       b1 = 0.975 * b1 + white * 0.11;
       b2 = 0.880 * b2 + white * 0.22;
       const colored = b0 + b1 + b2 + white * 0.12;
-      // Progressive high-frequency air absorption over time
-      const alpha = clamp(0.32 * Math.exp(-t * 0.55) + 0.045, 0.04, 0.36);
+      const alpha = clamp(0.30 * Math.exp(-t * 0.48) + 0.042, 0.038, 0.34);
       lp1 += alpha * (colored - lp1);
       lp2 += alpha * 1.15 * (lp1 - lp2);
-      out[i] += lp2 * attack * decay * 0.52;
+      out[i] += lp2 * attack * decay * 0.54;
     }
 
     // Normalize peak safely to -2.2 dBFS
@@ -285,6 +301,8 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   let sorcPanner = null;
   let sorcDistRevGain = null;
   let crowdBus = null;
+  let crowdStadiumIn = null;
+  let stadiumSlapWet = null;
   let crowdSectors = []; // 6 real 3D HRTF PannerNodes placed around the cathedral stadium tiers!
   let thunderPanner = null;
   let reverbSend = null;
@@ -296,6 +314,8 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   let crowdAnalyser = null;
   let masterAnalyser = null;
   let ambientNodes = null;
+  let ambWhisperTimer = null;
+  let ambActive = true;
   let noiseBuf = null;
   let softClipCurve = null;
 
@@ -321,9 +341,9 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     timingSpread: 0.62,  // 0..1 -> tight military chant .. chaotic eldritch wave
     pitchSpread: 0.60,   // 0..1 -> unison .. wide dark choir scatter
     subWeight: 0.62,     // 0..1 -> seismic sub-octave + stone rumble
-    reverbMix: 0.72,     // 0..1 -> obsidian cavern-stadium IR wet mix
+    reverbMix: 0.76,     // 0..1 -> obsidian cavern-stadium IR wet mix
     storm: 0.65,         // 0..1 -> lightning crack & cavern thunder intensity
-    ambient: 0.42,       // 0..1 -> abyssal chasm draft & low drone
+    ambient: 0.62,       // 0..1 -> living 3D cultist murmurs, whispers & abyssal chasm draft
     soloCompare: false,  // true = A/B Solo 1 Voice (bypass stadium crowd for direct comparison!)
     layers: {
       sorcerer: true,
@@ -412,8 +432,66 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     crowdBus = ctx.createGain();
     crowdBus.gain.value = 1.0;
 
+    // TRUE STADIUM ACOUSTIC BUS (gives every crowd chant & Live Mic repeat that colossal stone-arena signature!):
+    //  - Concrete chest warmth (210 Hz +4.2 dB) + arena vocal projection scoop (1120 Hz +3.8 dB) + distance air LPF (4400 Hz)
+    //  - Subtle air-pressure overload soft saturation fusing 36 clusters into 10,000 indistinguishable throats
+    //  - 4-Tap Cross-Stadium Stone Slapback Delay Network (155ms L, 235ms R, 360ms L, 515ms R) -> Reverb!
+    crowdStadiumIn = ctx.createGain();
+    crowdStadiumIn.gain.value = 1.0;
+    const stadChest = ctx.createBiquadFilter();
+    stadChest.type = "peaking";
+    stadChest.frequency.value = 210;
+    stadChest.Q.value = 0.85;
+    stadChest.gain.value = 4.2;
+
+    const stadProj = ctx.createBiquadFilter();
+    stadProj.type = "peaking";
+    stadProj.frequency.value = 1120;
+    stadProj.Q.value = 1.05;
+    stadProj.gain.value = 3.8;
+
+    const stadAir = ctx.createBiquadFilter();
+    stadAir.type = "lowpass";
+    stadAir.frequency.value = 4400;
+
+    const stadSat = ctx.createWaveShaper();
+    stadSat.curve = makeSoftClipCurve(1.85, 1024);
+    stadSat.oversample = "2x";
+
+    crowdStadiumIn.connect(stadChest);
+    stadChest.connect(stadProj);
+    stadProj.connect(stadAir);
+    stadAir.connect(stadSat);
+    stadSat.connect(crowdBus);
+
+    // 4-Tap Cross-Stadium Stone Wall Slapback Network (classic colossal stadium echo bounce!)
+    stadiumSlapWet = ctx.createGain();
+    stadiumSlapWet.gain.value = params.layers.reverb && !params.soloCompare ? 0.56 : 0.0001;
+    const slapTaps = [
+      { delay: 0.155, lpf: 2250, pan: -0.76, gain: 0.42 },
+      { delay: 0.235, lpf: 1620, pan:  0.76, gain: 0.35 },
+      { delay: 0.365, lpf: 1120, pan: -0.54, gain: 0.26 },
+      { delay: 0.520, lpf:  790, pan:  0.54, gain: 0.18 },
+    ];
+    for (const tap of slapTaps) {
+      const dly = ctx.createDelay(0.75);
+      dly.delayTime.value = tap.delay;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = tap.lpf;
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = tap.pan;
+      const g = ctx.createGain();
+      g.gain.value = tap.gain;
+      stadSat.connect(dly);
+      dly.connect(lp);
+      lp.connect(pan);
+      pan.connect(g);
+      g.connect(stadiumSlapWet);
+    }
+    stadiumSlapWet.connect(crowdBus);
+
     // 6 Real 3D HRTF Spatial Sectors anchored to the physical cathedral stadium amphitheater tiers!
-    // Orbiting toward the stadium brings the crowd right in front of you & louder; facing the throne puts it behind & around you!
     const sectorCoords = [
       // Near pit arc (r=30m, y=1.5m)
       [-21.0,  1.5, 22.0],
@@ -442,7 +520,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       lp.type = "lowpass";
       lp.frequency.value = 4800;
       p.connect(lp);
-      lp.connect(crowdBus);
+      lp.connect(crowdStadiumIn);
       return { panner: p, lp, pos: [sx, sy, sz] };
     });
 
@@ -484,9 +562,14 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     revPreHp.type = "highpass";
     revPreHp.frequency.value = 85;
     reverbNode = ctx.createConvolver();
-    reverbNode.buffer = synthObsidianStadiumIr(ctx, 5.2);
+    reverbNode.buffer = synthObsidianStadiumIr(ctx, 6.4);
     reverbGain = ctx.createGain();
-    reverbGain.gain.value = params.layers.reverb ? params.reverbMix * 0.82 : 0.0001;
+    reverbGain.gain.value = params.layers.reverb ? params.reverbMix * 0.92 : 0.0001;
+    // Feed cross-stadium slapback gently into the 6.4s cathedral reverb for endless arena depth!
+    const slapToRev = ctx.createGain();
+    slapToRev.gain.value = 0.45;
+    stadiumSlapWet.connect(slapToRev);
+    slapToRev.connect(reverbSend);
 
     reverbSend.connect(revPreHp);
     revPreHp.connect(revPreLp);
@@ -615,62 +698,219 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     applyListenerPose();
   }
 
+  function triggerAmbientPhantomWhisper() {
+    if (!ctx || !ambientNodes || !ambActive || params.ambient < 0.08 || params.soloCompare) return;
+    // Stay hushed while the sorcerer is speaking so the entire cathedral freezes in fear!
+    if (ritualState.phase === "call" || ritualState.phase === "recording") return;
+    const t = ctx.currentTime + 0.02;
+    const rng = mulberry32((Date.now() ^ Math.floor(t * 1000)) >>> 0);
+    const dur = 0.75 + rng() * 0.95;
+
+    // Synthesize an eerie formant-swept whispered occult syllable cluster from a random stadium tier!
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+
+    const f1 = ctx.createBiquadFilter();
+    f1.type = "bandpass";
+    f1.Q.value = 3.6 + rng() * 2.2;
+    const startHz = 560 + rng() * 520;
+    f1.frequency.setValueAtTime(startHz, t);
+    f1.frequency.exponentialRampToValueAtTime(1180 + rng() * 900, t + dur * 0.45);
+    f1.frequency.exponentialRampToValueAtTime(480 + rng() * 420, t + dur);
+
+    const sib = ctx.createBiquadFilter();
+    sib.type = "peaking";
+    sib.frequency.value = 2600 + rng() * 900;
+    sib.Q.value = 2.0;
+    sib.gain.value = 5.5;
+
+    const g = ctx.createGain();
+    const peak = (0.09 + rng() * 0.08) * params.ambient * (0.4 + params.crowdSize * 0.6);
+    g.gain.setValueAtTime(0.0001, t);
+    // 2-3 whispered syllable swells ("shh-va… um-bra…")
+    g.gain.linearRampToValueAtTime(peak, t + dur * 0.18);
+    g.gain.linearRampToValueAtTime(peak * 0.25, t + dur * 0.42);
+    g.gain.linearRampToValueAtTime(peak * 0.92, t + dur * 0.64);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    const sec = crowdSectors[Math.floor(rng() * crowdSectors.length)]?.panner || masterIn;
+    src.connect(f1);
+    f1.connect(sib);
+    sib.connect(g);
+    g.connect(sec);
+    if (params.layers.reverb) {
+      const wr = ctx.createGain();
+      wr.gain.value = 0.55 * params.reverbMix;
+      g.connect(wr);
+      wr.connect(reverbSend);
+    }
+    src.start(t, rng() * 2.0);
+    src.stop(t + dur + 0.08);
+  }
+
   function startAbyssalAmbience() {
     if (!ctx || ambientNodes) return;
-    // Subtle deep subterranean chasm draft + ominous 44 Hz obsidian drone
+    const ambMaster = ctx.createGain();
+    ambMaster.gain.value = params.ambient * 0.22;
+    const ambDuck = ctx.createGain();
+    ambDuck.gain.value = 1.0;
+    ambDuck.connect(ambMaster);
+    ambMaster.connect(masterIn);
+
+    const stopList = [];
+
+    // 1. Subterranean Chasm Draft + Hollow Cathedral Vault Air + 46 Hz Obsidian Sub-Drone
     const wind = ctx.createBufferSource();
     wind.buffer = noiseBuf;
     wind.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.value = 190;
-    bp.Q.value = 1.4;
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.11;
-    const lfoG = ctx.createGain();
-    lfoG.gain.value = 75;
-    lfo.connect(lfoG);
-    lfoG.connect(bp.frequency);
+    const windBp = ctx.createBiquadFilter();
+    windBp.type = "bandpass";
+    windBp.frequency.value = 165;
+    windBp.Q.value = 1.3;
+    const windLfo = ctx.createOscillator();
+    windLfo.frequency.value = 0.09;
+    const windLfoG = ctx.createGain();
+    windLfoG.gain.value = 65;
+    windLfo.connect(windLfoG);
+    windLfoG.connect(windBp.frequency);
+    const windG = ctx.createGain();
+    windG.gain.value = 0.42;
+    wind.connect(windBp);
+    windBp.connect(windG);
+    windG.connect(ambDuck);
+
+    const vaultAir = ctx.createBufferSource();
+    vaultAir.buffer = noiseBuf;
+    vaultAir.loop = true;
+    const vaultBp = ctx.createBiquadFilter();
+    vaultBp.type = "bandpass";
+    vaultBp.frequency.value = 430;
+    vaultBp.Q.value = 2.4;
+    const vaultG = ctx.createGain();
+    vaultG.gain.value = 0.16;
+    vaultAir.connect(vaultBp);
+    vaultBp.connect(vaultG);
+    vaultG.connect(ambDuck);
 
     const drone = ctx.createOscillator();
     drone.type = "sawtooth";
-    drone.frequency.value = 46.25; // F#1 obsidian hum
+    drone.frequency.value = 46.25; // F#1 obsidian stone hum
     const droneLp = ctx.createBiquadFilter();
     droneLp.type = "lowpass";
-    droneLp.frequency.value = 115;
+    droneLp.frequency.value = 105;
     const droneG = ctx.createGain();
-    droneG.gain.value = 0.28;
+    droneG.gain.value = 0.16;
     drone.connect(droneLp);
     droneLp.connect(droneG);
+    droneG.connect(ambDuck);
 
-    const ambGain = ctx.createGain();
-    ambGain.gain.value = params.ambient * 0.075;
-    wind.connect(bp);
-    bp.connect(ambGain);
-    droneG.connect(ambGain);
-    ambGain.connect(masterIn);
-
-    wind.start();
-    lfo.start();
+    wind.start(0, 0.2);
+    vaultAir.start(0, 1.7);
+    windLfo.start();
     drone.start();
-    ambientNodes = { wind, lfo, drone, ambGain };
+    stopList.push(wind, vaultAir, windLfo, drone);
+
+    // 2. LIVING 3D SPATIALIZED 10,000-CULTIST MURMUR & WHISPER BED (Left, Center, Right stadium sectors!)
+    // Warm human-formant crowd rumble + asynchronous hushed sibilance so the vast stadium ALWAYS feels inhabited!
+    const murmurConfigs = [
+      { sector: 0, offset: 0.4, fLow: 280, fMid: 720,  fSib: 2350, lfoHz: 0.14, gain: 0.48 },
+      { sector: 1, offset: 1.5, fLow: 245, fMid: 640,  fSib: 2780, lfoHz: 0.19, gain: 0.52 },
+      { sector: 2, offset: 2.6, fLow: 310, fMid: 810,  fSib: 2150, lfoHz: 0.11, gain: 0.48 },
+    ];
+    for (const mc of murmurConfigs) {
+      const mSrc = ctx.createBufferSource();
+      mSrc.buffer = noiseBuf;
+      mSrc.loop = true;
+
+      // Muffled throat murmur (chest + vowel formant)
+      const bpLow = ctx.createBiquadFilter();
+      bpLow.type = "bandpass";
+      bpLow.frequency.value = mc.fLow;
+      bpLow.Q.value = 2.0;
+
+      const bpMid = ctx.createBiquadFilter();
+      bpMid.type = "bandpass";
+      bpMid.frequency.value = mc.fMid;
+      bpMid.Q.value = 2.4;
+
+      // Eerie hushed sibilant whisper shimmer ("shhh… sss…")
+      const bpSib = ctx.createBiquadFilter();
+      bpSib.type = "bandpass";
+      bpSib.frequency.value = mc.fSib;
+      bpSib.Q.value = 3.2;
+
+      const gLow = ctx.createGain(); gLow.gain.value = 0.55;
+      const gMid = ctx.createGain(); gMid.gain.value = 0.36;
+      const gSib = ctx.createGain(); gSib.gain.value = 0.14;
+
+      const secGain = ctx.createGain();
+      secGain.gain.value = mc.gain;
+      // Slow breathing LFO so crowd murmurs undulate organically across left/center/right stands!
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = mc.lfoHz;
+      const lfoAmp = ctx.createGain();
+      lfoAmp.gain.value = mc.gain * 0.35;
+      lfo.connect(lfoAmp);
+      lfoAmp.connect(secGain.gain);
+
+      const secDuck = ctx.createGain();
+      secDuck.gain.value = params.ambient * 0.34;
+      mSrc.connect(bpLow); bpLow.connect(gLow); gLow.connect(secGain);
+      mSrc.connect(bpMid); bpMid.connect(gMid); gMid.connect(secGain);
+      mSrc.connect(bpSib); bpSib.connect(gSib); gSib.connect(secGain);
+      secGain.connect(secDuck);
+      secDuck.connect(crowdSectors[mc.sector]?.panner || ambDuck);
+
+      mSrc.start(0, mc.offset);
+      lfo.start();
+      stopList.push(mSrc, lfo);
+      mc.secDuck = secDuck;
+    }
+
+    ambientNodes = {
+      stopList,
+      ambGain: ambMaster,
+      ambDuck,
+      murmurDucks: murmurConfigs.map((m) => m.secDuck),
+    };
+
+    // Periodic 3D phantom cultist whispers echoing from random dark balconies every ~2.8s!
+    if (ambWhisperTimer) clearInterval(ambWhisperTimer);
+    ambWhisperTimer = setInterval(() => {
+      if (Math.random() < 0.72) triggerAmbientPhantomWhisper();
+    }, 2600);
   }
 
   function setAmbienceActive(active) {
+    ambActive = !!active;
     if (!ambientNodes || !ctx) return;
-    const target = active ? params.ambient * 0.075 : 0.0001;
-    ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, target), ctx.currentTime, 0.25);
+    const t = ctx.currentTime;
+    const base = active ? params.ambient * 0.22 : 0.0001;
+    ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, base), t, 0.25);
+    const mBase = active ? params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7) : 0.0001;
+    for (const md of ambientNodes.murmurDucks) {
+      md.gain.setTargetAtTime(Math.max(0.0001, mBase), t, 0.25);
+    }
   }
 
   function syncAudioParams() {
     if (!ctx) return;
     const t = ctx.currentTime;
     if (reverbGain) {
-      const wet = (!params.soloCompare && params.layers.reverb) ? params.reverbMix * 0.85 : 0.0001;
+      const wet = (!params.soloCompare && params.layers.reverb) ? params.reverbMix * 0.92 : 0.0001;
       reverbGain.gain.setTargetAtTime(Math.max(0.0001, wet), t, 0.04);
     }
-    if (ambientNodes) {
-      ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, params.ambient * 0.075), t, 0.12);
+    if (stadiumSlapWet) {
+      const slap = (!params.soloCompare && params.layers.reverb) ? (0.35 + params.reverbMix * 0.36) : 0.0001;
+      stadiumSlapWet.gain.setTargetAtTime(Math.max(0.0001, slap), t, 0.04);
+    }
+    if (ambientNodes && ambActive) {
+      ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, params.ambient * 0.22), t, 0.12);
+      const mBase = params.soloCompare ? 0.0001 : params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7);
+      for (const md of ambientNodes.murmurDucks) {
+        md.gain.setTargetAtTime(Math.max(0.0001, mBase), t, 0.12);
+      }
     }
   }
 
@@ -900,23 +1140,23 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     const durs = buffers.map((b) => b.duration);
     const targetDur = durs.reduce((a, b) => a + b, 0) / durs.length;
 
-    // 1. MULTI-CLUSTER VOCAL LEGION (4 .. 28 virtual voice clusters across 3 distance rings)
+    // 1. MULTI-CLUSTER VOCAL LEGION (4 .. 36 virtual voice clusters across 3 distance stadium rings!)
     const clusterCount = params.layers.crowd
-      ? Math.max(2, Math.round(2 + params.crowdSize * 26))
+      ? Math.max(2, Math.round(4 + params.crowdSize * 32))
       : 0;
 
-    // Formant centers representing different human vocal tracts across the stadium
-    const formantFreqs = [390, 560, 780, 1050, 1380, 1850, 2450, 3100];
+    // Formant centers representing distinct human vocal tracts across 10,000 cultists
+    const formantFreqs = [360, 520, 740, 1020, 1360, 1780, 2350, 2950];
     let maxEnd = responseStart + targetDur;
 
     // 3 physical stadium rings (Near Pit -> Mid Balconies -> Colossal Upper Rim)
     const rings = [
-      { delayBase: 0.000, delayJitter: 0.075, lpfHz: 6200, revSend: 0.36, gainW: 1.05, panSpread: 0.92 },
-      { delayBase: 0.105, delayJitter: 0.115, lpfHz: 3700, revSend: 0.64, gainW: 0.90, panSpread: 0.98 },
-      { delayBase: 0.225, delayJitter: 0.155, lpfHz: 2150, revSend: 0.92, gainW: 0.76, panSpread: 0.78 },
+      { delayBase: 0.000, delayJitter: 0.070, lpfHz: 5400, revSend: 0.42, gainW: 1.05, panSpread: 0.92 },
+      { delayBase: 0.095, delayJitter: 0.110, lpfHz: 3200, revSend: 0.72, gainW: 0.92, panSpread: 0.98 },
+      { delayBase: 0.215, delayJitter: 0.155, lpfHz: 1850, revSend: 0.98, gainW: 0.80, panSpread: 0.80 },
     ];
 
-    const perClusterGain = 1.18 / Math.sqrt(Math.max(1, clusterCount));
+    const perClusterGain = 1.24 / Math.sqrt(Math.max(1, clusterCount));
 
     for (let i = 0; i < clusterCount; i++) {
       const ringIdx = params.layers.tiers ? (i < clusterCount * 0.38 ? 0 : i < clusterCount * 0.74 ? 1 : 2) : 0;
@@ -991,16 +1231,19 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       if (endT > maxEnd) maxEnd = endT;
     }
 
-    // 2. ENVELOPE-FOLLOWED 10,000-HOOD BREATH & WHISPER BED (locked to exact syllables!)
+    // 2. ENVELOPE-FOLLOWED 10,000-THROAT STADIUM ROAR GLUE + PRE-CHANT BREATH + POST-CHANT ARENA ROAR TAIL!
     const phraseEnv = extractSyllableEnvelope(buffers[0], 0.018);
     const totalCrowdDur = Math.max(targetDur + 0.25, maxEnd - responseStart);
 
     if (params.layers.whisper && params.crowdSize > 0.12) {
-      const whisperBands = [
-        { freq: 920,  q: 1.5, pan: -0.65, amp: 0.16 },
-        { freq: 2650, q: 1.8, pan:  0.65, amp: 0.12 },
+      // 2A. 4-Band Wideband Human Vocal-Roar & Breath Mass (glues 36 clusters into 10,000 indistinguishable throats!)
+      const roarBands = [
+        { freq:  360, q: 1.2, sector: 1, amp: 0.22 }, // Deep chest stadium roar mass
+        { freq:  860, q: 1.4, sector: 0, amp: 0.20 }, // Open vowel crowd shout bed (Left)
+        { freq: 1480, q: 1.5, sector: 2, amp: 0.17 }, // Stadium projection formant (Right)
+        { freq: 2720, q: 1.8, sector: 4, amp: 0.11 }, // 10,000-hood consonant breath/sibilance (Upper)
       ];
-      for (const wb of whisperBands) {
+      for (const wb of roarBands) {
         const wSrc = trackNode(c.createBufferSource());
         wSrc.buffer = noiseBuf;
         wSrc.loop = true;
@@ -1008,30 +1251,62 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         bp.type = "bandpass";
         bp.frequency.value = wb.freq;
         bp.Q.value = wb.q;
-        const pan = c.createStereoPanner();
-        pan.pan.value = wb.pan;
         const wg = c.createGain();
-        const curve = new Float32Array(phraseEnv.length + 2);
+        const curve = new Float32Array(phraseEnv.length + 3);
         curve[0] = 0.0001;
+        // Collective pre-chant stadium breath intake right before syllable 1!
         const scale = wb.amp * (0.35 + params.crowdSize * 0.85);
+        curve[1] = scale * 0.28;
         for (let k = 0; k < phraseEnv.length; k++) {
-          curve[k + 1] = Math.max(0.0001, Math.pow(phraseEnv[k], 0.85) * scale);
+          curve[k + 2] = Math.max(0.0001, Math.pow(phraseEnv[k], 0.80) * scale);
         }
         curve[curve.length - 1] = 0.0001;
-        wg.gain.setValueCurveAtTime(curve, responseStart + 0.04, totalCrowdDur);
+        wg.gain.setValueCurveAtTime(curve, Math.max(c.currentTime, responseStart - 0.10), totalCrowdDur + 0.18);
         wSrc.connect(bp);
-        bp.connect(pan);
-        pan.connect(wg);
-        const wSector = crowdSectors[wb.pan < 0 ? 0 : 2]?.panner || crowdBus;
-        wg.connect(wSector);
+        bp.connect(wg);
+        wg.connect(crowdSectors[wb.sector]?.panner || crowdStadiumIn);
         if (params.layers.reverb) {
           const wr = c.createGain();
-          wr.gain.value = 0.72 * params.reverbMix;
+          wr.gain.value = 0.78 * params.reverbMix;
           wg.connect(wr);
           wr.connect(reverbSend);
         }
-        wSrc.start(responseStart + 0.03, rng() * 1.8);
-        wSrc.stop(responseStart + totalCrowdDur + 0.15);
+        wSrc.start(Math.max(c.currentTime, responseStart - 0.12), rng() * 1.8);
+        wSrc.stop(responseStart + totalCrowdDur + 0.25);
+      }
+
+      // 2B. Post-Chant Stadium Roar / Dark Crowd Surge Swell (gives that unmistakable arena climax after the final word!)
+      const roarStart = responseStart + Math.max(0.25, targetDur - 0.28);
+      const roarDur = 2.2;
+      const tailBands = [
+        { freq: 340, q: 1.3, sector: 3, amp: 0.20 },
+        { freq: 890, q: 1.5, sector: 5, amp: 0.16 },
+      ];
+      for (const tb of tailBands) {
+        const rSrc = trackNode(c.createBufferSource());
+        rSrc.buffer = noiseBuf;
+        rSrc.loop = true;
+        const rBp = c.createBiquadFilter();
+        rBp.type = "bandpass";
+        rBp.frequency.setValueAtTime(tb.freq * 1.18, roarStart);
+        rBp.frequency.exponentialRampToValueAtTime(tb.freq * 0.72, roarStart + roarDur);
+        rBp.Q.value = tb.q;
+        const rG = c.createGain();
+        const peak = tb.amp * params.crowdSize;
+        rG.gain.setValueAtTime(0.0001, roarStart);
+        rG.gain.linearRampToValueAtTime(peak, roarStart + 0.32);
+        rG.gain.exponentialRampToValueAtTime(0.0001, roarStart + roarDur);
+        rSrc.connect(rBp);
+        rBp.connect(rG);
+        rG.connect(crowdSectors[tb.sector]?.panner || crowdStadiumIn);
+        if (params.layers.reverb) {
+          const rr = c.createGain();
+          rr.gain.value = 0.85 * params.reverbMix;
+          rG.connect(rr);
+          rr.connect(reverbSend);
+        }
+        rSrc.start(roarStart, rng() * 2.0);
+        rSrc.stop(roarStart + roarDur + 0.12);
       }
     }
 
@@ -1112,6 +1387,17 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     if (params.storm > 0.25 && !params.soloCompare) {
       const boltDelay = phraseId === "ignis" ? 0.06 : 0.18;
       triggerLightningThunder(0.65 + params.storm * 0.35, responseStart + boltDelay);
+    }
+
+    // Dramatic stadium hush while sorcerer speaks, then swell back as the 10,000-voice crowd erupts!
+    if (ambientNodes && ambActive && !params.soloCompare) {
+      const mNorm = params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7);
+      for (const md of ambientNodes.murmurDucks) {
+        md.gain.cancelScheduledValues(now);
+        md.gain.setTargetAtTime(Math.max(0.0001, mNorm * 0.22), now, 0.14);
+        md.gain.setTargetAtTime(Math.max(0.0001, mNorm * 1.25), responseStart, 0.22);
+        md.gain.setTargetAtTime(Math.max(0.0001, mNorm), responseStart + responseDur + 1.2, 0.65);
+      }
     }
 
     ritualState.invokeAt = now;
@@ -1281,11 +1567,15 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
 
   function dispose() {
     stopScheduledRitual();
+    if (ambWhisperTimer) {
+      clearInterval(ambWhisperTimer);
+      ambWhisperTimer = null;
+    }
     if (isRecordingMic) stopMicRecordingAndInvoke().catch(() => {});
     if (ambientNodes) {
-      try { ambientNodes.wind.stop(); } catch {}
-      try { ambientNodes.lfo.stop(); } catch {}
-      try { ambientNodes.drone.stop(); } catch {}
+      for (const n of ambientNodes.stopList || []) {
+        try { n.stop(); } catch {}
+      }
       ambientNodes = null;
     }
   }

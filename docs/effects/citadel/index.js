@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=4";
-import { createCitadelRenderer } from "./renderer.js?v=10";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=11";
+import { createCitadelRenderer } from "./renderer.js?v=11";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #card,
@@ -544,6 +544,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   // Smooth orbit drag & click-to-invoke on the 3D canvas
   let dragging = false, dragMoved = false, lastX = 0, lastY = 0;
   stageCanvas.addEventListener("pointerdown", (ev) => {
+    // Unlock living 3D cultist murmur & whisper cathedral ambience on first drag/touch!
+    audioEngine.ensureContext();
+    audioEngine.setAmbienceActive(true);
     dragging = true;
     dragMoved = false;
     lastX = ev.clientX;

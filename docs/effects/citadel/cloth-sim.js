@@ -224,73 +224,46 @@ export function createSorcererClothSim(gl) {
   });
 
   // 3 & 4. LEFT & RIGHT 360° TUBULAR BELL SLEEVES (2 x 16 x 10 = 320 verts, matId=8: black outside, crimson inside!)
+  // Bound LIVE to the 2-bone IK skeleton (bones.ikL / bones.ikR): upper ring pinned to upper-arm bone,
+  // upper/forearm capsules collide live as the elbows bend, drop low, gesture, or fling skyward!
   function makeTubularSleeve(side) {
-    const isLeft = side < 0;
-    const elbow = [side * 0.14, -0.34, 0.06];
-    const wrist = [side * (isLeft ? 0.21 : 0.24), isLeft ? -0.14 : -0.20, isLeft ? 0.32 : 0.30];
-
-    function armCenter(t) {
-      const mt = 1.0 - t;
-      return [
-        2 * mt * t * elbow[0] + t * t * wrist[0],
-        2 * mt * t * elbow[1] + t * t * wrist[1],
-        2 * mt * t * elbow[2] + t * t * wrist[2],
-      ];
-    }
-
+    const L1 = 0.36;
+    const L2 = 0.32;
     return {
-      elbow,
-      wrist,
+      side,
+      L1,
+      L2,
       grid: createClothGrid({
         cols: 16,
         rows: 10,
         wrapU: true,
         matId: 8, // Outer matte black wool, inner !gl_FrontFacing blood-crimson lining!
         pinFn: (r) => r === 0,
-        tetherFn: (u, v, r) => {
-          // Very light guidance on top ridge near elbow so sleeve stays draped over forearm; lower bell cuff is 100% free!
-          const a = u * Math.PI * 2.0;
+        tetherFn: (u, v) => {
+          // Gentle upper-side cloth support along the top of the arm so sleeve rides cleanly over the live IK elbow/forearm
+          // while the lower hanging bell drape (sa <= 0.35) & open cuff swing 100% freely under gravity & inertia!
+          const a = -u * Math.PI * 2.0;
           const sa = Math.sin(a);
-          if (sa > 0.55 && v < 0.72) {
-            return 0.075 * ((sa - 0.55) / 0.45) * (1.0 - v * 0.75);
+          if (sa > 0.45 && v < 0.82) {
+            return 0.14 * ((sa - 0.45) / 0.55) * (1.0 - v * 0.45);
           }
           return 0.0;
         },
         initFn: (u, v) => {
-          const t = 0.28 + v * 0.68;
-          const c = armCenter(t);
-          const cN = armCenter(Math.min(1.0, t + 0.02));
-          const cP = armCenter(Math.max(0.0, t - 0.02));
-          let tx = cN[0] - cP[0], ty = cN[1] - cP[1], tz = cN[2] - cP[2];
-          const tl = Math.hypot(tx, ty, tz) || 1;
-          tx /= tl; ty /= tl; tz /= tl;
-          // side = tang x worldUp(0,1,0) = (-tz, 0, tx)
-          let sx = -tz, sy = 0, sz = tx;
-          let sl = Math.hypot(sx, sy, sz);
-          if (sl < 1e-4) { sx = 1; sy = 0; sz = 0; } else { sx /= sl; sz /= sl; }
-          // up = side x tang
-          let ux = sy * tz - sz * ty;
-          let uy = sz * tx - sx * tz;
-          let uz = sx * ty - sy * tx;
-          const ul = Math.hypot(ux, uy, uz) || 1;
-          ux /= ul; uy /= ul; uz /= ul;
-          if (uy < 0) { ux = -ux; uy = -uy; uz = -uz; sx = -sx; sz = -sz; }
-
-          const rSide = 0.118 + v * 0.052;
-          const rTop  = 0.112 + v * 0.016;
-          const rBot  = 0.128 + Math.sin(v * Math.PI * 0.85) * 0.145 + v * 0.165;
-          const a = u * Math.PI * 2.0;
+          // Canonical bone-local sleeve tube along +Z: v=0 -> z=0.08 (upper arm), v=0.45 -> elbow (0.36), v=1.0 -> wrist (0.64)
+          const zTotal = 0.08 + v * (L1 + L2 - 0.12);
+          const rSide = 0.112 + v * 0.052;
+          const rTop  = 0.105 + v * 0.018;
+          const rBot  = 0.120 + Math.sin(v * Math.PI * 0.85) * 0.140 + v * 0.170;
+          // Negative angle makes (+r_dir) x (+c_dir) = (+Z) x (-Y) = +X -> exact CCW outward front faces!
+          const a = -u * Math.PI * 2.0;
           const ca = Math.cos(a), sa = Math.sin(a);
-          const fold = 1.0 + 0.045 * v * Math.sin(a * 5.0 + v * 2.8);
+          const fold = 1.0 + 0.042 * v * Math.sin(a * 5.0 + v * 2.8);
           const rY = sa >= 0 ? rTop : rBot * fold;
-          return [
-            c[0] + sx * (ca * rSide * fold) + ux * (sa * rY),
-            c[1] + sy * (ca * rSide * fold) + uy * (sa * rY),
-            c[2] + sz * (ca * rSide * fold) + uz * (sa * rY),
-          ];
+          return [ca * rSide * fold, sa * rY, zTotal];
         },
         colorFn: (u, v) => {
-          const sa = Math.sin(u * Math.PI * 2.0);
+          const sa = Math.sin(-u * Math.PI * 2.0);
           const ao = 0.56 + 0.44 * (0.5 + 0.5 * sa) * (1.0 - v * 0.25);
           return [Math.round(6 * ao), Math.round(8 * ao), Math.round(12 * ao)];
         },
@@ -370,11 +343,11 @@ export function createSorcererClothSim(gl) {
   });
 
   const panels = [
-    { kind: "skirt",  grid: skirt,              bone: "body" },
-    { kind: "cape",   grid: cape,               bone: "body" },
-    { kind: "sleeve", grid: sleeveLData.grid,   bone: "armL", elbow: sleeveLData.elbow, wrist: sleeveLData.wrist },
-    { kind: "sleeve", grid: sleeveRData.grid,   bone: "armR", elbow: sleeveRData.elbow, wrist: sleeveRData.wrist },
-    { kind: "hood",   grid: hood,               bone: "body" },
+    { kind: "skirt",  grid: skirt,            bone: "body" },
+    { kind: "cape",   grid: cape,             bone: "body" },
+    { kind: "sleeve", grid: sleeveLData.grid, bone: "ikL", L1: sleeveLData.L1, L2: sleeveLData.L2 },
+    { kind: "sleeve", grid: sleeveRData.grid, bone: "ikR", L1: sleeveRData.L1, L2: sleeveRData.L2 },
+    { kind: "hood",   grid: hood,             bone: "body" },
   ];
 
   // Merge all 5 simulated cloth meshes into 1 single GPU draw call!
@@ -450,15 +423,29 @@ export function createSorcererClothSim(gl) {
   const tmpCapA = new Float32Array(3);
   const tmpCapB = new Float32Array(3);
 
+  function transformSleevePt(ik, L1, lx, ly, lz, out, off) {
+    if (lz <= L1) {
+      transformPt(ik.upperMat, lx, ly, lz, out, off);
+    } else {
+      transformPt(ik.forearmMat, lx, ly, lz - L1, out, off);
+    }
+  }
+
   function stepPanel(p, bones, timeSec, dtSub, windStrength, blastStrength, bodyOrigin, headCenter, shL, shR, chestC) {
     const g = p.grid;
-    const mat4Bone = bones[p.bone];
+    const isSleeve = (p.kind === "sleeve");
+    const ik = isSleeve ? bones[p.bone] : null;
+    const mat4Bone = isSleeve ? ik.upperMat : bones[p.bone];
     const { pos, prev, norm, invMass, tetherStiff, restLocal, n, cA, cB, cRest, cStiff, cLen } = g;
 
     // Frame 0 initialization + exact world-space spring rest length calibration (zero initial pop!)
     if (!g.initialized) {
       for (let i = 0; i < n; i++) {
-        transformPt(mat4Bone, restLocal[i * 3], restLocal[i * 3 + 1], restLocal[i * 3 + 2], pos, i * 3);
+        if (isSleeve) {
+          transformSleevePt(ik, p.L1, restLocal[i * 3], restLocal[i * 3 + 1], restLocal[i * 3 + 2], pos, i * 3);
+        } else {
+          transformPt(mat4Bone, restLocal[i * 3], restLocal[i * 3 + 1], restLocal[i * 3 + 2], pos, i * 3);
+        }
         prev[i * 3]     = pos[i * 3];
         prev[i * 3 + 1] = pos[i * 3 + 1];
         prev[i * 3 + 2] = pos[i * 3 + 2];
@@ -477,11 +464,10 @@ export function createSorcererClothSim(gl) {
     const gravity = p.kind === "hood" ? -10.5 : -12.8;
     const bx = bodyOrigin[0], by = bodyOrigin[1], bz = bodyOrigin[2];
 
-    // Live forearm capsule endpoints for tubular bell sleeves
-    if (p.kind === "sleeve") {
-      transformPt(mat4Bone, p.elbow[0] * 0.72, p.elbow[1] * 0.72, p.elbow[2] * 0.72, tmpCapA, 0);
-      transformPt(mat4Bone, p.wrist[0] * 0.96, p.wrist[1] * 0.96, p.wrist[2] * 0.96, tmpCapB, 0);
-    }
+    // Live 2-bone IK upper-arm & forearm capsule endpoints in world space!
+    const shW = isSleeve ? ik.shoulderW : null;
+    const elW = isSleeve ? ik.elbowW : null;
+    const wrW = isSleeve ? ik.wristW : null;
 
     // Traveling subterranean cavern air currents + radial vocal shockwave!
     const gust = 0.65 + 0.35 * Math.sin(timeSec * 1.15) + 0.22 * Math.sin(timeSec * 2.6 + 0.8);
@@ -545,11 +531,10 @@ export function createSorcererClothSim(gl) {
       pos[i3 + 2] = pz + dzv + az * dt2;
     }
 
-    // 2. Iterative Constraint Relaxation + Soft Shape Tethers + Live Body/Forearm/Head/Floor Colliders
+    // 2. Iterative Constraint Relaxation + Soft Shape Tethers + Live Body/IK-Arm/Head/Floor Colliders
     const floorY = 1.17;
     const isSkirt = (p.kind === "skirt");
     const isCape = (p.kind === "cape");
-    const isSleeve = (p.kind === "sleeve");
     const isHood = (p.kind === "hood");
 
     for (let iter = 0; iter < 4; iter++) {
@@ -576,15 +561,16 @@ export function createSorcererClothSim(gl) {
         }
       }
 
-      // Soft shape-retention springs (hood crown & light upper-sleeve ridge guidance)
+      // Soft shape-retention springs (hood crown & light upper-arm/forearm top-ridge drape guidance)
       if (isHood || isSleeve) {
         for (let i = 0; i < n; i++) {
           const ts = tetherStiff[i];
           if (ts <= 0) continue;
           const i3 = i * 3;
-          transformPt(mat4Bone, restLocal[i3], restLocal[i3 + 1], restLocal[i3 + 2], tmpPin, 0);
-          // For hood crown, softly couple a fraction of live head movement so cowl responds to head turns!
-          if (isHood) {
+          if (isSleeve) {
+            transformSleevePt(ik, p.L1, restLocal[i3], restLocal[i3 + 1], restLocal[i3 + 2], tmpPin, 0);
+          } else {
+            transformPt(mat4Bone, restLocal[i3], restLocal[i3 + 1], restLocal[i3 + 2], tmpPin, 0);
             tmpPin[0] += (headCenter[0] - bx) * 0.45;
             tmpPin[2] += (headCenter[2] - bz - 0.01) * 0.35;
           }
@@ -605,7 +591,6 @@ export function createSorcererClothSim(gl) {
             prev[i3]     = prev[i3]     * 0.82 + pos[i3] * 0.18;
             prev[i3 + 2] = prev[i3 + 2] * 0.82 + pos[i3 + 2] * 0.18;
           }
-          // Inner leg/hip core cylinder keeps the 360° skirt voluminous while allowing deep ripples
           const relY = Math.max(0, Math.min(1.1, pos[i3 + 1] - by));
           const cylR = 0.29 - relY * 0.035;
           const dx = pos[i3] - bx;
@@ -622,7 +607,6 @@ export function createSorcererClothSim(gl) {
             prev[i3]     = prev[i3]     * 0.82 + pos[i3] * 0.18;
             prev[i3 + 2] = prev[i3 + 2] * 0.82 + pos[i3 + 2] * 0.18;
           }
-          // Outer envelope keeps cape outside the live 360° skirt with zero Z-fighting
           const relY = Math.max(0, Math.min(1.8, pos[i3 + 1] - by));
           const cylR = relY < 1.05 ? (0.45 - relY * 0.10) : 0.34;
           const dx = pos[i3] - bx;
@@ -635,8 +619,9 @@ export function createSorcererClothSim(gl) {
           }
           if (pos[i3 + 2] < -1.55) pos[i3 + 2] = -1.55;
         } else if (isSleeve) {
-          // Forearm capsule collider: upper sleeve rests naturally on forearm while bell cuff sags freely below!
-          pushOutCapsule(pos, i3, tmpCapA[0], tmpCapA[1], tmpCapA[2], tmpCapB[0], tmpCapB[1], tmpCapB[2], 0.098);
+          // Live 2-bone IK upper-arm + forearm capsule colliders!
+          pushOutCapsule(pos, i3, shW[0], shW[1], shW[2], elW[0], elW[1], elW[2], 0.102);
+          pushOutCapsule(pos, i3, elW[0], elW[1], elW[2], wrW[0], wrW[1], wrW[2], 0.092);
         } else if (isHood) {
           // Head sphere collider + left/right shoulder & chest colliders so hood never clips face & settles onto shoulders!
           pushOutSphere(pos, i3, headCenter[0], headCenter[1], headCenter[2], 0.188);
