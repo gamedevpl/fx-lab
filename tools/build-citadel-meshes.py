@@ -428,51 +428,46 @@ def build_sorcerer_body():
         k = fold_ao * h_ao
         return rgb(robe_fold[0] * k, robe_fold[1] * k, robe_fold[2] * k)
 
-    # 1. TALL, HEAVY COLUMNAR MONK'S HABIT (imposing vertical silhouette — NO lampshade cone flare!)
+    # 1. UPPER MONASTIC TORSO + SLIM INNER UNDER-TUNIC (lower 360° skirt & draped hood are now 100% live Verlet cloth!)
     n_seg = 36
-    n_rows = 16
+    n_rows = 12
     robe_rings = []
     robe_cw = []
     for r in range(n_rows + 1):
-        t = r / n_rows  # 0 = floor hem, 1 = neck collar
-        y = t * 1.56
-        if t < 0.56:
-            # Heavy vertical monastic wool drape: hangs nearly straight down from waist to floor with gentle gravity drape!
-            u = t / 0.56
-            flare = (1.0 - u) ** 1.35
-            rx = 0.295 + 0.135 * flare   # 0.43m hem -> 0.295m waist (tall columnar silhouette!)
-            rz = 0.230 + 0.085 * flare   # 0.315m hem -> 0.230m waist
-        elif t < 0.87:
-            # Dignified cloaked chest & naturally sloping monastic shoulders (t=0.87, y=1.36)
-            u = (t - 0.56) / 0.31
-            rx = 0.295 * (1.0 - u) + 0.385 * u
-            rz = 0.230 * (1.0 - u) + 0.245 * u
+        t = r / n_rows  # 0 = inner under-tunic waist stub (y=0.66), 1 = neck collar (y=1.56)
+        y = 0.66 + t * 0.90
+        if t < 0.27:
+            # Slim pitch-dark under-tunic tucked cleanly inside the Verlet waist (zero gap when skirt moves!)
+            u = t / 0.27
+            rx = 0.255 + 0.032 * u
+            rz = 0.195 + 0.028 * u
+        elif t < 0.78:
+            # Dignified cloaked chest & naturally sloping monastic shoulders (t=0.78, y=1.36)
+            u = (t - 0.27) / 0.51
+            rx = 0.287 * (1.0 - u) + 0.375 * u
+            rz = 0.223 * (1.0 - u) + 0.240 * u
         else:
             # Smooth continuous slope from shoulders into neck collar
-            u = (t - 0.87) / 0.13
-            rx = 0.385 * (1.0 - u) + 0.125 * u
-            rz = 0.245 * (1.0 - u) + 0.125 * u
+            u = (t - 0.78) / 0.22
+            rx = 0.375 * (1.0 - u) + 0.125 * u
+            rz = 0.240 * (1.0 - u) + 0.125 * u
 
-        # Subtle lower-hem motion only (heavy wet wool, never blows out like a skirt)
-        cw = max(0.0, ((0.42 - t) / 0.42) ** 1.7) * 0.26 if t < 0.42 else 0.0
-        robe_cw.append(cw)
+        robe_cw.append(0.0)
 
-        fold_amp = (1.0 - t * 0.65) * 0.075
-        z_off = -0.025 * (1.0 - t) - 0.015
+        fold_amp = (1.0 - t * 0.5) * 0.045
+        z_off = -0.015
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
             f1 = math.sin(a * 7.0 + t * 0.4) * 0.55
             f2 = math.cos(a * 11.0 - t * 0.7) * 0.30
-            f3 = math.sin(a * 17.0 + t * 1.1) * 0.15
-            y_tat = y + (0.025 * abs(math.sin(a * 9.0 + 0.4)) if r == 0 else 0.0)
-            rad_mul = 1.0 + fold_amp * (f1 + f2 + f3)
-            # Carved V-opening down center chest (+Z, t=0.56..0.94) framing the dark crimson surplice
-            chest_w = max(0.0, min(1.0, (t - 0.55) / 0.32))
+            rad_mul = 1.0 + fold_amp * (f1 + f2)
+            # Carved V-opening down center chest (+Z, t=0.28..0.92) framing the dark crimson surplice
+            chest_w = max(0.0, min(1.0, (t - 0.26) / 0.42))
             front_indent = -0.055 * math.exp(-((math.sin(a)) ** 2) * 20.0) * (1.0 if math.cos(a) > 0 else 0.0) * chest_w
             x = math.sin(a) * rx * rad_mul
             z = z_off + math.cos(a) * rz * rad_mul + front_indent
-            ring.append((x, y_tat, z))
+            ring.append((x, y, z))
         robe_rings.append(ring)
 
     mb.add_loft(robe_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=robe_cw)
@@ -540,78 +535,7 @@ def build_sorcerer_body():
     mb.add_box(size=(0.040, 0.066, 0.022), pos=(0.007, 0.918, 0.251), color=rgb(0.28, 0.055, 0.042), mat_id=7, bevel=0.004, smooth=False)
     mb.add_box(size=(0.052, 0.074, 0.014), pos=(0.007, 0.918, 0.244), color=steel, mat_id=4, bevel=0.003, smooth=False)
 
-    # 5. NATURAL DRAPED MONK HOOD / COWL (hugs head closely and settles naturally onto the shoulders — NO stiff floating tent!)
-    hood_rings = []
-    hood_cw = []
-    n_h = 30
-    cowl_steps = 14
-    for s in range(cowl_steps + 1):
-        t = s / cowl_steps  # 0 = back nape, 0.55 = draped crown, 1.0 = shadowed front brow resting cleanly into shoulders
-        if t < 0.28:
-            u0 = t / 0.28
-            crown_y = 1.54 + math.sin(u0 * math.pi * 0.5) * 0.36
-            crown_z = -0.23 + u0 * 0.13
-            peak_add = 0.008 + u0 * 0.012
-            mid_x = 0.075 + u0 * 0.105
-            flare_x = 0.12 + u0 * 0.18
-            drop_y = 1.40 - u0 * 0.02
-            edge_z = -0.18 + u0 * 0.10
-        elif t < 0.68:
-            u0 = (t - 0.28) / 0.40
-            crown_y = 1.91 + math.sin(u0 * math.pi) * 0.022
-            crown_z = -0.10 + u0 * 0.18
-            peak_add = 0.020 + math.sin(u0 * math.pi) * 0.010
-            mid_x = 0.172 + math.sin(u0 * math.pi) * 0.010
-            flare_x = 0.285 + math.sin(u0 * math.pi * 0.6) * 0.03
-            drop_y = 1.38 - u0 * 0.02
-            edge_z = -0.08 + u0 * 0.17
-        else:
-            u0 = (t - 0.68) / 0.32
-            crown_y = 1.91 - (u0 ** 1.35) * 0.135
-            crown_z = 0.08 + u0 * 0.155
-            peak_add = 0.022 * (1.0 - u0 * 0.30)
-            mid_x = 0.168 - u0 * 0.012
-            flare_x = 0.275 - u0 * 0.045  # tucks back cleanly onto front lapels instead of jutting out into air!
-            drop_y = 1.36 + u0 * 0.02
-            edge_z = 0.09 + u0 * 0.065
-
-        hood_cw.append(0.04 * (max(0.0, t - 0.72) / 0.28) + 0.008)
-        ring = []
-        for i in range(n_h):
-            u = (i / (n_h - 1)) * 2.0 - 1.0
-            au = abs(u)
-            su = -1.0 if u < 0 else 1.0
-            apex_point = peak_add * ((1.0 - au) ** 2.2)
-            y_curve = (au ** 1.42)
-            y_base = crown_y * (1.0 - y_curve) + drop_y * y_curve
-            # Gently settles onto the shoulder contour instead of flaring outward like a lampshade
-            y = y_base + apex_point
-            temple_x = math.sin(min(1.0, au * 1.32) * math.pi * 0.5) * mid_x
-            shoulder_flare = (max(0.0, (au - 0.45) / 0.55) ** 1.35) * (flare_x - mid_x)
-            fold = 1.0 + 0.028 * au * math.sin(u * 8.5 + t * 3.5) + 0.014 * math.cos(t * 9.0)
-            x = su * (temple_x + shoulder_flare) * fold
-            z = crown_z * (1.0 - au * 0.42) + edge_z * (au * 0.42)
-            ring.append((x, y, z))
-        hood_rings.append(ring)
-
-    # Thick rolled wool front rim folding smoothly inward into a pitch-black inner hood cavity
-    front_rim = hood_rings[-1]
-    rim_roll_1 = [(x * 0.95, y - 0.008, z + 0.010) for (x, y, z) in front_rim]
-    rim_roll_2 = [(x * 0.87, y - 0.018, z - 0.024) for (x, y, z) in front_rim]
-    hood_rings.extend([rim_roll_1, rim_roll_2])
-    hood_cw.extend([0.08, 0.05])
-
-    def hood_shade(co):
-        h = max(0.0, min(1.0, (co.y - 1.40) / 0.56))
-        ang = math.atan2(co.x, co.z + 0.05)
-        f = 0.70 + 0.30 * (0.5 + 0.5 * math.sin(ang * 7.0 + co.y * 5.0))
-        k = (0.50 + 0.50 * h) * f
-        return rgb(robe_fold[0] * k, robe_fold[1] * k, robe_fold[2] * k)
-
-    mb.add_loft(hood_rings, close_u=False, cap_start=False, cap_end=False, color=robe_fold, mat_id=2, smooth=True, shade_fn=hood_shade, cloth_ring_weights=hood_cw)
-    inner_hood = [[(x * 0.86, y - 0.015, z - 0.028) for (x, y, z) in r] for r in reversed(hood_rings[:-2])]
-    mb.add_loft(inner_hood, close_u=False, cap_start=False, cap_end=False, color=rgb(0.002, 0.003, 0.005), mat_id=2, smooth=True, cloth_ring_weights=list(reversed(hood_cw[:-2])))
-
+    # Hood/cowl is now simulated live in real-time Verlet cloth (cloth-sim.js) for living cheek/shoulder drape!
     return mb.export_quantized(scale_inv=4000.0)
 
 
@@ -800,85 +724,64 @@ def build_sorcerer_head():
 
 def build_sorcerer_arm(side=1):
     """
-    TRUE 3D TUBULAR MONASTIC SLEEVE (proper orthonormal Frenet cross-section — NO flat fin!) + REAL CC0 HUMAN HAND!
-    Natural heavy draped wool sleeve curves down from shoulder to elbow and forward to wrist with a
-    dark hollow cuff opening (no protruding red ball) and a genuine anatomical human hand emerging naturally!
+    RIGID UPPER SHOULDER CAP + SLIM INNER UNDER-SLEEVE FOREARM + REAL CC0 HUMAN HAND!
+    The entire flowing 360° outer bell sleeve (from upper arm to wide cuff) is now simulated live
+    in real-time aerodynamic Verlet cloth (cloth-sim.js) colliding against this inner forearm!
     """
     mb = MeshBuilder(f"sorcerer_arm_{'r' if side > 0 else 'l'}")
     robe_blk = rgb(0.015, 0.019, 0.028)
-    crimson  = rgb(0.11, 0.008, 0.012)
+    inner_blk = rgb(0.009, 0.012, 0.018)
     skin     = rgb(0.24, 0.30, 0.36)
 
     is_left = (side < 0)
-    # Natural relaxed monastic invocation pose: elbows close to ribs, forearms reaching slightly forward
     elbow = Vector((side * 0.14, -0.34, 0.06))
     wrist = Vector((side * (0.21 if is_left else 0.24), -0.14 if is_left else -0.20, 0.32 if is_left else 0.30))
 
     def arm_center(t):
-        # Smooth quadratic Bezier from shoulder (0,0,0) through elbow to wrist
         mt = 1.0 - t
         return Vector((0.0, 0.0, 0.0)) * (mt * mt) + elbow * (2.0 * mt * t) + wrist * (t * t)
 
-    n_seg = 24
-    n_st = 14
-    sleeve_rings = []
-    inner_cuff_rings = []
-    world_up = Vector((0.0, 1.0, 0.0))
-    for s in range(n_st + 1):
-        t = s / n_st
-        c = arm_center(t)
-        c_next = arm_center(min(1.0, t + 0.02))
-        c_prev = arm_center(max(0.0, t - 0.02))
-        tang = (c_next - c_prev).normalized()
-        # Orthonormal 3D cross-section frame perpendicular to the arm bone!
-        side_v = tang.cross(world_up)
-        if side_v.length < 1e-4:
-            side_v = Vector((1.0, 0.0, 0.0))
-        else:
-            side_v.normalize()
-        up_v = side_v.cross(tang).normalized()
-        if up_v.y < 0.0:
-            up_v = -up_v
-            side_v = -side_v
-
-        # Realistic heavy monk wool sleeve radii (cylindrical upper arm -> gentle draped hanging cuff, NOT a giant fin)
-        r_side = 0.125 + t * 0.032
-        r_top  = 0.120 - t * 0.022
-        r_bot  = 0.130 + math.sin(t * math.pi * 0.85) * 0.13 + (t ** 1.3) * 0.07
-
-        ring = []
-        for i in range(n_seg):
-            a = (i / n_seg) * math.tau
-            ca, sa = math.cos(a), math.sin(a)
-            fold = 1.0 + 0.055 * t * math.sin(a * 5.0 + t * 3.0)
-            pt = c + side_v * (ca * r_side * fold) + up_v * (sa * (r_top if sa >= 0 else r_bot * fold))
-            ring.append((pt.x, pt.y, pt.z))
-        sleeve_rings.append(ring)
-
-        # Recessed dark inner cuff lining inside the final 3 rings (stays strictly inside the outer sleeve!)
-        if s >= n_st - 2:
-            in_ring = []
+    def make_tube(t0, t1, n_st, n_seg, r_fn):
+        rings = []
+        world_up = Vector((0.0, 1.0, 0.0))
+        for s in range(n_st + 1):
+            t = t0 + (t1 - t0) * (s / n_st)
+            c = arm_center(t)
+            c_next = arm_center(min(1.0, t + 0.02))
+            c_prev = arm_center(max(0.0, t - 0.02))
+            tang = (c_next - c_prev).normalized()
+            side_v = tang.cross(world_up)
+            side_v = Vector((1.0, 0.0, 0.0)) if side_v.length < 1e-4 else side_v.normalized()
+            up_v = side_v.cross(tang).normalized()
+            if up_v.y < 0.0:
+                up_v = -up_v
+                side_v = -side_v
+            rs, rt, rb = r_fn(t)
+            ring = []
             for i in range(n_seg):
                 a = (i / n_seg) * math.tau
                 ca, sa = math.cos(a), math.sin(a)
-                pt = c + side_v * (ca * r_side * 0.84) + up_v * (sa * (r_top if sa >= 0 else r_bot) * 0.84) - tang * 0.015
-                in_ring.append((pt.x, pt.y, pt.z))
-            inner_cuff_rings.append(in_ring)
+                pt = c + side_v * (ca * rs) + up_v * (sa * (rt if sa >= 0 else rb))
+                ring.append((pt.x, pt.y, pt.z))
+            rings.append(ring)
+        return rings
 
     def sleeve_shade(co):
         ao = 0.55 + 0.45 * max(0.0, min(1.0, (co.y + 0.50) / 0.60))
         return rgb(robe_blk[0] * ao, robe_blk[1] * ao, robe_blk[2] * ao)
 
-    mb.add_loft(sleeve_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=sleeve_shade)
-    # Dark crimson inner sleeve lining tucked cleanly inside the open cuff mouth (never clips outside!)
-    mb.add_loft(list(reversed(inner_cuff_rings)), close_u=True, cap_start=False, cap_end=True, color=crimson, mat_id=7, smooth=True)
+    # 1) Upper shoulder cap (t=0..0.34) merging smoothly into torso & pinned top ring of live Verlet bell sleeve
+    cap_rings = make_tube(0.0, 0.34, 6, 18, lambda t: (0.125, 0.120, 0.130 + t * 0.04))
+    mb.add_loft(cap_rings, close_u=True, cap_start=True, cap_end=False, color=robe_blk, mat_id=2, smooth=True, shade_fn=sleeve_shade)
+
+    # 2) Slim dark monastic under-sleeve hugging the forearm inside the live simulated bell sleeve (so wrist never floats!)
+    under_rings = make_tube(0.24, 0.99, 10, 14, lambda t: (0.068 - t * 0.022, 0.066 - t * 0.020, 0.068 - t * 0.022))
+    mb.add_loft(under_rings, close_u=True, cap_start=True, cap_end=True, color=inner_blk, mat_id=2, smooth=True)
 
     objs = load_cc0_objects(["Hand  - Realistic"])
     hand_obj = objs["Hand  - Realistic"]
     h_mesh = hand_obj.data
 
-    # CC0 Hand has wrist at +Z (+0.078), fingertips at -Z (-0.205), palm at +Y, thumb at +X.
-    # Place wrist nestled deep inside the 3D sleeve mouth so forearm/hand emerge naturally with fingers slightly curled!
     h_scale = 1.02
     rot_mat = (
         Matrix.Translation((wrist.x + side * 0.005, wrist.y + 0.015, wrist.z + 0.035))

@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=8";
-import { createSorcererClothSim } from "./cloth-sim.js?v=8";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=9";
+import { createSorcererClothSim } from "./cloth-sim.js?v=9";
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -449,6 +449,22 @@ void main() {
 
   int mid = int(vMat + 0.5);
   vec3 albedo = vCol;
+  // Double-sided live Verlet cloth linings (mat 8 = sleeves crimson inside; mat 9 = hood pitch-black inside)
+  if (mid == 8) {
+    if (!gl_FrontFacing) {
+      mid = 7;
+      albedo = vec3(0.082, 0.006, 0.009);
+    } else {
+      mid = 2;
+    }
+  } else if (mid == 9) {
+    if (!gl_FrontFacing) {
+      mid = 2;
+      albedo = vec3(0.002, 0.003, 0.005);
+    } else {
+      mid = 2;
+    }
+  }
   float rough = (mid == 0) ? 0.56 : (mid == 4) ? 0.36 : (mid == 2) ? 0.94 : (mid == 7) ? 0.86 : (mid == 3) ? 0.72 : 0.82;
   float metallic = (mid == 4) ? 0.80 : 0.0;
   float sheenAmt = 0.0;
@@ -1367,13 +1383,13 @@ export function createCitadelRenderer(canvas) {
     const idMat = mat4Identity();
     const clothEnergy = 0.35 + storm * 0.45 + sorcSmooth * 0.55;
 
-    // Step real Verlet cloth physics (cape + twin hanging wizard sleeves + front split drapes!)
+    // Step full-habit aerodynamic Verlet cloth physics (360° skirt + cloak + 360° tubular sleeves + draped hood!)
     clothSim.update(
-      { body: sorcBaseMat, armL: armLWorldMat, armR: armRWorldMat },
+      { body: sorcBaseMat, head: headWorldMat, armL: armLWorldMat, armR: armRWorldMat },
       timeSec,
       Math.max(0.004, dt),
       storm,
-      crowdSmooth * 1.15 + sorcSmooth * 0.5 + lightning * 0.45
+      crowdSmooth * 1.15 + sorcSmooth * 0.65 + lightning * 0.55
     );
 
     // --- PASS 0: 1024x1024 Hardware PCF Shadow Depth Pass (casts real hood, arm, Verlet cloth & spire shadows!) ---
