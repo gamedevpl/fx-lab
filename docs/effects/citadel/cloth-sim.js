@@ -287,9 +287,8 @@ export function createSorcererClothSim(gl) {
   const sleeveLData = makeTubularSleeve(-1);
   const sleeveRData = makeTubularSleeve(1);
 
-  // 5. TRUE FREE-DRAPING VERLET MONK HOOD / COWL (20 x 11 = 220 verts, matId=9: matte wool outside, pitch-black inside!)
-  // Minimal apex anchor (only 0.045 at crown tip so it never slips off the back) -> 95% of hood rests & slides PHYSICALLY
-  // over the live 2-sphere skull collider & shoulders with real gravity, inertia & wind ripples!
+  // 5. POINTED GOTHIC MONK HOOD / COWL (20 x 11 = 220 verts, matId=9: matte wool outside, pitch-black inside!)
+  // Crisp monastic pointed A-frame top crease (ZERO round Vader helmet dome!), with free-draping cheeks & shoulder skirts!
   const hood = createClothGrid({
     cols: 20,
     rows: 11,
@@ -298,9 +297,10 @@ export function createSorcererClothSim(gl) {
     pinFn: (r) => r === 0,
     tetherFn: (u, v) => {
       const au = Math.abs(u * 2.0 - 1.0);
-      // Only a tiny soft anchor right on the central back-crown ridge so the hood stays seated while billowing & sliding freely!
-      if (au < 0.24 && v > 0.15 && v < 0.72) {
-        return 0.055 * (1.0 - au / 0.24);
+      // Narrow seam-only anchor along the very top center spine (au < 0.18) preserves the pointed Gothic peak
+      // while all cheeks (au >= 0.18), brow & shoulder drapes swing & ripple freely in real Verlet cloth!
+      if (au < 0.18 && v > 0.12 && v < 0.88) {
+        return 0.16 * (1.0 - au / 0.18);
       }
       return 0.0;
     },
@@ -311,39 +311,41 @@ export function createSorcererClothSim(gl) {
       let crownY, crownZ, peakAdd, midX, flareX, dropY, edgeZ;
       if (v < 0.28) {
         const u0 = v / 0.28;
-        crownY = 1.56 + Math.sin(u0 * Math.PI * 0.5) * 0.37;
-        crownZ = -0.24 + u0 * 0.14;
-        peakAdd = 0.010 + u0 * 0.016;
-        midX = 0.085 + u0 * 0.115;
-        flareX = 0.14 + u0 * 0.18;
-        dropY = 1.40 - u0 * 0.02;
-        edgeZ = -0.18 + u0 * 0.10;
+        crownY = 1.54 + Math.sin(u0 * Math.PI * 0.5) * 0.36;
+        crownZ = -0.23 + u0 * 0.13;
+        peakAdd = 0.025 + u0 * 0.045;
+        midX = 0.065 + u0 * 0.075;
+        flareX = 0.12 + u0 * 0.15;
+        dropY = 1.39 - u0 * 0.02;
+        edgeZ = -0.17 + u0 * 0.09;
       } else if (v < 0.68) {
         const u0 = (v - 0.28) / 0.40;
-        crownY = 1.94 + Math.sin(u0 * Math.PI) * 0.024;
-        crownZ = -0.10 + u0 * 0.19;
-        peakAdd = 0.026 + Math.sin(u0 * Math.PI) * 0.012;
-        midX = 0.195 + Math.sin(u0 * Math.PI) * 0.012;
-        flareX = 0.305 + Math.sin(u0 * Math.PI * 0.6) * 0.03;
-        dropY = 1.38 - u0 * 0.02;
-        edgeZ = -0.08 + u0 * 0.18;
+        const sPi = Math.sin(u0 * Math.PI);
+        crownY = 1.91 + sPi * 0.018;
+        crownZ = -0.10 + u0 * 0.18;
+        peakAdd = 0.075 + sPi * 0.018;
+        midX = 0.138 + sPi * 0.008;
+        flareX = 0.275 + Math.sin(u0 * Math.PI * 0.6) * 0.025;
+        dropY = 1.37 - u0 * 0.02;
+        edgeZ = -0.08 + u0 * 0.16;
       } else {
         const u0 = (v - 0.68) / 0.32;
-        // Deep overhanging brow dipping forward & slightly lower to shroud forehead/eyes in shadow while clearing skull cleanly!
-        crownY = 1.94 - Math.pow(u0, 1.30) * 0.170;
-        crownZ = 0.09 + u0 * 0.195;
-        peakAdd = 0.024 * (1.0 - u0 * 0.35);
-        midX = 0.190 - u0 * 0.010;
-        flareX = 0.295 - u0 * 0.040;
-        dropY = 1.36 + u0 * 0.02;
-        edgeZ = 0.10 + u0 * 0.075;
+        // Pointed overhanging Gothic monk brow sweeping straight down into the shoulders (A-frame silhouette!)
+        crownY = 1.91 - Math.pow(u0, 1.30) * 0.155;
+        crownZ = 0.08 + u0 * 0.175;
+        peakAdd = 0.082 * (1.0 - u0 * 0.28);
+        midX = 0.132 - u0 * 0.012;
+        flareX = 0.265 - u0 * 0.035;
+        dropY = 1.35 + u0 * 0.02;
+        edgeZ = 0.08 + u0 * 0.065;
       }
-      const apexPoint = peakAdd * Math.pow(1.0 - au, 2.2);
-      const yCurve = Math.pow(au, 1.42);
+      // Sharp Gothic triangular A-frame fold at crown -> natural straight-sloping monk cheeks -> shoulder drape!
+      const apexPoint = peakAdd * Math.pow(1.0 - au, 1.85);
+      const yCurve = Math.pow(au, 1.18);
       const y = crownY * (1.0 - yCurve) + dropY * yCurve + apexPoint;
-      const templeX = Math.sin(Math.min(1.0, au * 1.32) * Math.PI * 0.5) * midX;
-      const shoulderFlare = Math.pow(Math.max(0.0, (au - 0.45) / 0.55), 1.35) * (flareX - midX);
-      const fold = 1.0 + 0.024 * au * Math.sin(suU * 8.0 + v * 3.0);
+      const templeX = Math.pow(au, 0.88) * midX;
+      const shoulderFlare = Math.pow(Math.max(0.0, (au - 0.42) / 0.58), 1.25) * (flareX - midX);
+      const fold = 1.0 + 0.022 * au * Math.sin(suU * 8.0 + v * 3.0);
       const x = su * (templeX + shoulderFlare) * fold;
       const z = crownZ * (1.0 - au * 0.42) + edgeZ * (au * 0.42);
       return [x, y, z];
@@ -641,13 +643,12 @@ export function createSorcererClothSim(gl) {
           pushOutCapsule(pos, i3, shW[0], shW[1], shW[2], elW[0], elW[1], elW[2], 0.102);
           pushOutCapsule(pos, i3, elW[0], elW[1], elW[2], wrW[0], wrW[1], wrW[2], 0.092);
         } else if (isHood) {
-          // 2-Sphere Anatomical Skull Collider (front cranium + back occiput) prevents ANY skull poke-through at any head angle,
-          // while shoulder & chest spheres let the hood sides drape & slide physically with real cloth gravity & wind!
-          pushOutSphere(pos, i3, headFront[0], headFront[1], headFront[2], 0.228);
-          pushOutSphere(pos, i3, headBack[0],  headBack[1],  headBack[2],  0.218);
-          pushOutSphere(pos, i3, shL[0], shL[1], shL[2], 0.178);
-          pushOutSphere(pos, i3, shR[0], shR[1], shR[2], 0.178);
-          pushOutSphere(pos, i3, chestC[0], chestC[1], chestC[2], 0.215);
+          // Human-proportioned skull collider (0.162m radius — keeps hood sleek & pointed, NEVER inflates into a round helmet dome!)
+          pushOutSphere(pos, i3, headFront[0], headFront[1], headFront[2], 0.162);
+          pushOutSphere(pos, i3, headBack[0],  headBack[1],  headBack[2],  0.156);
+          pushOutSphere(pos, i3, shL[0], shL[1], shL[2], 0.175);
+          pushOutSphere(pos, i3, shR[0], shR[1], shR[2], 0.175);
+          pushOutSphere(pos, i3, chestC[0], chestC[1], chestC[2], 0.212);
         }
       }
     }
