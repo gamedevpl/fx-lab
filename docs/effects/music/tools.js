@@ -98,6 +98,28 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
       },
     },
     {
+      name: "music_get_meter",
+      description: "Measure real-time master output loudness, clipping, and 5-band FFT spectrum (after the master chain & soft limiter, before destination): returns peakDb, rmsDb, clipCount (samples >= 0.99), and band levels (sub 20-60 Hz, bass 60-250 Hz, lowmid 250-1000 Hz, mid 1-4 kHz, high 4-12 kHz) as avgDb/maxDb. Pass optional {fromBar, toBar} (0-indexed, inclusive) to play & collect per-bar stats across a section, or {durationMs} for a windowed average.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          fromBar: { type: "integer", minimum: 0, maximum: 63, description: "Optional 0-indexed start bar to collect per-bar meter stats during playback." },
+          toBar: { type: "integer", minimum: 0, maximum: 63, description: "Optional 0-indexed end bar (inclusive) for per-bar meter collection." },
+          durationMs: { type: "number", minimum: 40, maximum: 10000, description: "Optional capture window in milliseconds when fromBar/toBar are omitted." },
+        },
+        additionalProperties: false,
+      },
+      write: false,
+      run: async (args = {}) => {
+        const res = await engine.getMeter(args);
+        const tag = res.mode === "perBar"
+          ? `meter B${res.fromBar + 1}-${res.toBar + 1} · pk ${res.peakDb} dB`
+          : `meter pk ${res.peakDb} / rms ${res.rmsDb} dB`;
+        emitActivity("music_get_meter", args, tag);
+        return res;
+      },
+    },
+    {
       name: "music_transport",
       description: "Control playback transport: play, pause, stop (rewind to bar 1), toggle, seekBar (0..63), loopSection (0-based section index to loop, or -1 for full song), metronome, recording, or sound mode ('analog' | 'retro').",
       inputSchema: {
@@ -682,6 +704,7 @@ export function createMusicTools({ engine, onPresetSelect, onVisualAction }) {
 
   const publicApi = {
     getMix: () => engine.getSnapshot(),
+    getMeter: (opts = {}) => callTool("music_get_meter", opts),
     play: () => engine.start(),
     pause: () => engine.stop(false),
     stop: () => engine.stop(true),

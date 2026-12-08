@@ -274,6 +274,10 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
   let lofiLfoGain = null;
   let lofiTone = null;
   let analyser = null;
+  let masterSoftLimiter = null;
+  let meterAnalyser = null;
+  let meterWave = new Float32Array(4096);
+  let meterFreq = new Float32Array(2048);
   let waveData = new Float32Array(256);
   let freqData = new Uint8Array(128);
 
@@ -468,11 +472,33 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     lofiTone.frequency.value = 18000;
     lofiTone.Q.value = 0.7;
 
+    // Transparent soft-knee master ceiling limiter (linear below -1.7 dBFS, smooth asymptotic ceiling at -0.07 dBFS)
+    masterSoftLimiter = ctx.createWaveShaper();
+    const softN = 4096;
+    const softCurve = new Float32Array(softN);
+    const knee = 0.82;
+    const headroom = 0.992 - knee;
+    for (let i = 0; i < softN; i++) {
+      const x = (i * 2) / (softN - 1) - 1;
+      const ax = Math.abs(x);
+      if (ax <= knee) softCurve[i] = x;
+      else softCurve[i] = Math.sign(x) * (knee + headroom * Math.tanh((ax - knee) / headroom));
+    }
+    masterSoftLimiter.curve = softCurve;
+    masterSoftLimiter.oversample = "4x";
+
     analyser = ctx.createAnalyser();
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.78;
     waveData = new Float32Array(analyser.fftSize);
     freqData = new Uint8Array(analyser.frequencyBinCount);
+
+    // High-resolution master meter tap (4096-pt FFT = ~11.7 Hz/bin so 20-60 Hz sub band is accurately resolved!)
+    meterAnalyser = ctx.createAnalyser();
+    meterAnalyser.fftSize = 4096;
+    meterAnalyser.smoothingTimeConstant = 0.0;
+    meterWave = new Float32Array(meterAnalyser.fftSize);
+    meterFreq = new Float32Array(meterAnalyser.frequencyBinCount);
 
     masterIn.connect(dcBlock);
     dcBlock.connect(masterWarmthShelf);
@@ -488,7 +514,9 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     glueComp.connect(limiter);
     limiter.connect(masterGain);
     masterGain.connect(masterAutoGain);
-    masterAutoGain.connect(analyser);
+    masterAutoGain.connect(masterSoftLimiter);
+    masterSoftLimiter.connect(analyser);
+    masterSoftLimiter.connect(meterAnalyser);
     analyser.connect(ctx.destination);
 
     // 1. Silky Stereo Hall Reverb Bus (RMS-normalized procedural IR -> lush, zero mud!)
@@ -4178,6 +4206,176 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     };
   }
 
+  const METER_BANDS = [
+    ["sub",    20,    60],
+    ["bass",   60,    250],
+    ["lowmid", 250,   1000],
+    ["mid",    1000,  4000],
+    ["high",   4000,  12000],
+  ];
+
+  function toDb(lin) {
+    return lin <= 1e-5 ? -100 : Number((20 * Math.log10(lin)).toFixed(2));
+  }
+
+  function powerToDb(pow) {
+    return pow <= 1e-10 ? -100 : Number((10 * Math.log10(pow)).toFixed(2));
+  }
+
+  function createMeterBucket() {
+    const bands = {};
+    for (const [name] of METER_BANDS) bands[name] = { powSum: 0, frames: 0, maxDb: -100 };
+    return { peak: 0, sumSq: 0, samples: 0, clipCount: 0, frames: 0, bands };
+  }
+
+  function sampleMeterInto(bucket) {
+    if (!meterAnalyser || !ctx) return;
+    meterAnalyser.getFloatTimeDomainData(meterWave);
+    meterAnalyser.getFloatFrequencyData(meterFreq);
+
+    let peak = 0;
+    let sumSq = 0;
+    let clips = 0;
+    for (let i = 0; i < meterWave.length; i++) {
+      const a = Math.abs(meterWave[i]);
+      if (a > peak) peak = a;
+      sumSq += a * a;
+      if (a >= 0.99) clips++;
+    }
+    if (peak > bucket.peak) bucket.peak = peak;
+    bucket.sumSq += sumSq;
+    bucket.samples += meterWave.length;
+    bucket.clipCount += clips;
+    bucket.frames++;
+
+    const binHz = ctx.sampleRate / meterAnalyser.fftSize;
+    const maxBin = meterFreq.length - 1;
+    for (const [name, lo, hi] of METER_BANDS) {
+      const b0 = Math.max(1, Math.floor(lo / binHz));
+      const b1 = Math.min(maxBin, Math.ceil(hi / binHz));
+      let powSum = 0;
+      let count = 0;
+      let bMax = -100;
+      for (let b = b0; b <= b1; b++) {
+        const db = meterFreq[b];
+        const safeDb = Number.isFinite(db) ? Math.max(-100, db) : -100;
+        if (safeDb > bMax) bMax = safeDb;
+        powSum += Math.pow(10, safeDb / 10);
+        count++;
+      }
+      const avgPow = count > 0 ? powSum / count : 0;
+      const dst = bucket.bands[name];
+      dst.powSum += avgPow;
+      dst.frames++;
+      if (bMax > dst.maxDb) dst.maxDb = bMax;
+    }
+  }
+
+  function finalizeMeterBucket(bucket) {
+    const rms = bucket.samples > 0 ? Math.sqrt(bucket.sumSq / bucket.samples) : 0;
+    const bands = {};
+    for (const [name] of METER_BANDS) {
+      const b = bucket.bands[name];
+      bands[name] = {
+        avgDb: b.frames > 0 ? powerToDb(b.powSum / b.frames) : -100,
+        maxDb: Number(Math.max(-100, b.maxDb).toFixed(2)),
+      };
+    }
+    return {
+      peakDb: toDb(bucket.peak),
+      rmsDb: toDb(rms),
+      clipCount: bucket.clipCount,
+      frames: bucket.frames,
+      bands,
+    };
+  }
+
+  async function getMeter({ fromBar, toBar, durationMs } = {}) {
+    ensureContext();
+    const isPerBar = typeof fromBar === "number" || typeof toBar === "number";
+    if (!isPerBar) {
+      const total = createMeterBucket();
+      const winMs = typeof durationMs === "number" && durationMs > 0 ? clamp(durationMs, 40, 10000) : 0;
+      if (winMs > 0) {
+        const tEnd = performance.now() + winMs;
+        while (performance.now() < tEnd) {
+          sampleMeterInto(total);
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      } else {
+        sampleMeterInto(total);
+      }
+      const res = finalizeMeterBucket(total);
+      return {
+        mode: winMs > 0 ? "window" : "instant",
+        playing,
+        currentBar: Math.floor(displayStep128 / 16) + 1,
+        currentBpm: Number(getBpmAt(displayStep128 / 16).toFixed(2)),
+        sampleRate: ctx.sampleRate,
+        fftSize: meterAnalyser.fftSize,
+        softLimiter: true,
+        ...res,
+      };
+    }
+
+    const maxBar = Math.max(0, (state.bars || 8) - 1);
+    const b0 = clamp(Math.round(fromBar ?? 0), 0, maxBar);
+    const b1 = clamp(Math.round(toBar ?? Math.min(maxBar, b0 + 3)), b0, maxBar);
+    const barCount = b1 - b0 + 1;
+    const measureSec = computeStepsSeconds(b0 * 16, barCount * 16);
+
+    const wasPlaying = playing;
+    const prevLoopSec = loopSection;
+    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+
+    // Temporarily disable section loop so we traverse [b0..b1] cleanly
+    if (loopSection !== null) loopSection = null;
+    seekBar(b0);
+    if (!wasPlaying) start();
+
+    const overall = createMeterBucket();
+    const byBar = new Map();
+    for (let b = b0; b <= b1; b++) byBar.set(b, createMeterBucket());
+
+    const tStart = performance.now();
+    const totalMs = measureSec * 1000;
+    while (performance.now() - tStart < totalMs) {
+      const curBar0 = clamp(Math.floor(displayStep128 / 16), b0, b1);
+      sampleMeterInto(overall);
+      const bb = byBar.get(curBar0);
+      if (bb) sampleMeterInto(bb);
+      await new Promise((r) => setTimeout(r, 28));
+    }
+
+    if (!wasPlaying) stop(false);
+    loopSection = prevLoopSec;
+    notify();
+
+    const overallRes = finalizeMeterBucket(overall);
+    const barsOut = [];
+    for (let b = b0; b <= b1; b++) {
+      const fin = finalizeMeterBucket(byBar.get(b));
+      barsOut.push({
+        bar: b,
+        barNumber: b + 1,
+        chord: state.chords[b % state.chords.length] || "—",
+        bpm: Number(getBpmAt(b).toFixed(2)),
+        ...fin,
+      });
+    }
+    return {
+      mode: "perBar",
+      fromBar: b0,
+      toBar: b1,
+      durationSeconds: Number(measureSec.toFixed(2)),
+      sampleRate: ctx.sampleRate,
+      fftSize: meterAnalyser.fftSize,
+      softLimiter: true,
+      ...overallRes,
+      bars: barsOut,
+    };
+  }
+
   function getTelemetry(dt = 0.016) {
     const decay = Math.exp(-dt * 7.5);
     for (const k of Object.keys(trackPeaks)) trackPeaks[k] *= decay;
@@ -4255,7 +4453,8 @@ export function createMusicEngine({ onStep, onHit, onStateChange } = {}) {
     auditionTrack,
     auditionInstrument,
     setSongTitle,
-    getAudioTap: () => { ensureContext(); return { ctx, tapNode: masterAutoGain }; },
+    getAudioTap: () => { ensureContext(); return { ctx, tapNode: masterSoftLimiter || masterAutoGain }; },
+    getMeter,
     ensureInstrumentLoaded,
     ensureDrumKitLoaded,
     toggleClip,

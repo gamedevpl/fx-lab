@@ -7,8 +7,8 @@
 // Zero external dependencies. Zero audio export (settings-only share URL).
 
 import { MUSIC_PRESETS, TRACK_META, INSTRUMENTS, DRUM_KITS, CHORD_MOODS, ARP_STYLES } from "./presets.js?v=19";
-import { createMusicEngine, midiToName } from "./engine.js?v=20";
-import { createMusicTools } from "./tools.js?v=20";
+import { createMusicEngine, midiToName } from "./engine.js?v=21";
+import { createMusicTools } from "./tools.js?v=21";
 import { startStudioExport, pickVideoMimeType } from "./exporter.js?v=20";
 import { clamp } from "../../src/gl-utils.js";
 
@@ -808,7 +808,7 @@ export async function createMusicEffect(gl, opts = {}) {
       <button type="button" class="daw-btn-sec" id="dawMenuBtn" aria-expanded="false" aria-controls="dawMenuPop" title="Record, Undo/Redo, Reset, Save/Load & More">Tools ▾</button>
       <button type="button" class="daw-mcp" id="dawMcp" title="AI Co-Producer Guide & WebMCP tools">
         <span class="dot"></span>
-        <span id="dawMcpTxt">✦ AI Agent · 18 tools</span>
+        <span id="dawMcpTxt">✦ AI Agent · 19 tools</span>
       </button>
     </div>
 
@@ -965,7 +965,7 @@ export async function createMusicEffect(gl, opts = {}) {
     <div class="daw-modal-backdrop" id="dawAiModal" hidden>
       <div class="daw-modal" role="dialog" aria-modal="true" aria-label="AI Agent Co-Producer Guide">
         <h3>
-          <span id="dawAiModalTitle">✦ Best Used With an AI Agent (18 Live Tools)</span>
+          <span id="dawAiModalTitle">✦ Best Used With an AI Agent (19 Live Tools)</span>
           <button type="button" class="daw-btn-sec" id="dawAiClose">✕</button>
         </h3>
         <p id="dawAiModalSub" style="margin:0;font-size:12px;line-height:1.45;color:#94a3b8"></p>
@@ -2454,8 +2454,8 @@ export async function createMusicEffect(gl, opts = {}) {
   function openAiGuide() {
     const pl = getLang() === "pl";
     $aiModalTitle.textContent = pl
-      ? "✦ Najlepiej działa z agentem AI (18 narzędzi na żywo)"
-      : "✦ Best Experienced With an AI Agent (18 Live Tools)";
+      ? "✦ Najlepiej działa z agentem AI (19 narzędzi na żywo)"
+      : "✦ Best Experienced With an AI Agent (19 Live Tools)";
     $aiModalSub.textContent = pl
       ? "Music Lab wystawia 18 narzędzi WebMCP / DOM. Otwórz Claude in Chrome, dowolnego agenta WebMCP lub kliknij Maskotkę w prawym dolnym rogu i wklej jedno z poniższych poleceń:"
       : "Music Lab exposes 18 live WebMCP & DOM producer tools. Open Claude in Chrome, any WebMCP agent, or the Mascot in the bottom-right corner and try one of these prompts:";
