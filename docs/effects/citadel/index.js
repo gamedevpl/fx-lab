@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=1";
-import { createCitadelRenderer } from "./renderer.js?v=1";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=2";
+import { createCitadelRenderer } from "./renderer.js?v=2";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #card,
@@ -278,7 +278,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         <button type="button" class="cit-btn" data-cit-cam="director" aria-pressed="true">Director</button>
         <button type="button" class="cit-btn" data-cit-cam="throne" aria-pressed="false">Throne</button>
         <button type="button" class="cit-btn" data-cit-cam="overlook" aria-pressed="false">Stadium</button>
-        <button type="button" class="cit-btn" data-cit-cam="wide" aria-pressed="false">Spire</button>
+        <button type="button" class="cit-btn" data-cit-cam="wide" aria-pressed="false">Cathedral</button>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <span class="cit-badge" id="citPhaseBadge"><span class="cit-dot" id="citDot"></span><span id="citPhaseTxt">IDLE · 10,000 CULTISTS</span></span>
@@ -360,7 +360,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     hud.querySelector('[data-cit-cam="director"]').textContent = pl ? "Reżyser" : "Director";
     hud.querySelector('[data-cit-cam="throne"]').textContent = pl ? "Tron" : "Throne";
     hud.querySelector('[data-cit-cam="overlook"]').textContent = pl ? "Stadion" : "Stadium";
-    hud.querySelector('[data-cit-cam="wide"]').textContent = pl ? "Iglica" : "Spire";
+    hud.querySelector('[data-cit-cam="wide"]').textContent = pl ? "Katedra" : "Cathedral";
     $soloBtn.textContent = p.soloCompare
       ? (pl ? "A|B: 1 Głos (Surowy)" : "A|B: 1 Voice (Dry)")
       : (pl ? "A|B: 10 000 Okultystów" : "A|B: 10,000 Cultists");
@@ -708,7 +708,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
 
     getTechBadge() {
       const p = audioEngine.getParams();
-      return p.soloCompare ? "SOLO VOICE · A|B" : "4,200 INSTANCES · 28-CLUSTER CROWD";
+      return p.soloCompare ? "SOLO VOICE · A|B" : "6,000 INSTANCES · GPU CLOTH · 28-CLUSTER CROWD";
     },
 
     onKeyDown(ev) {

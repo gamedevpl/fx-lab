@@ -5,8 +5,8 @@
     "slot": "sorcerer",
     "text": "Umbra... Aeterna.",
     "path": "umbra_sorcerer.mp3",
-    "durationSec": 1.907,
-    "sizeKb": 22.7
+    "durationSec": 3.918,
+    "sizeKb": 46.3
   },
   {
     "id": "umbra_crowd1",
@@ -41,8 +41,8 @@
     "slot": "sorcerer",
     "text": "Sanguis... Noctis.",
     "path": "sanguis_sorcerer.mp3",
-    "durationSec": 1.802,
-    "sizeKb": 21.5
+    "durationSec": 2.717,
+    "sizeKb": 32.2
   },
   {
     "id": "sanguis_crowd1",
@@ -77,8 +77,8 @@
     "slot": "sorcerer",
     "text": "Ex Tenebris... Ignis.",
     "path": "ignis_sorcerer.mp3",
-    "durationSec": 1.881,
-    "sizeKb": 22.4
+    "durationSec": 3.37,
+    "sizeKb": 39.8
   },
   {
     "id": "ignis_crowd1",
@@ -113,8 +113,8 @@
     "slot": "sorcerer",
     "text": "Veni... Dominus.",
     "path": "dominus_sorcerer.mp3",
-    "durationSec": 1.463,
-    "sizeKb": 17.5
+    "durationSec": 3.344,
+    "sizeKb": 39.5
   },
   {
     "id": "dominus_crowd1",
@@ -149,8 +149,8 @@
     "slot": "sorcerer",
     "text": "Mors... Invicta.",
     "path": "mors_sorcerer.mp3",
-    "durationSec": 2.168,
-    "sizeKb": 25.8
+    "durationSec": 3.187,
+    "sizeKb": 37.7
   },
   {
     "id": "mors_crowd1",

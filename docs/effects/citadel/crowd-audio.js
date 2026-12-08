@@ -512,7 +512,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     const p = (async () => {
       try {
         const c = ensureContext();
-        const url = new URL(`${key}.mp3?v=1`, STEM_BASE).href;
+        const url = new URL(`${key}.mp3?v=2`, STEM_BASE).href;
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const ab = await res.arrayBuffer();
@@ -617,50 +617,63 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     sub.stop(t + 1.0);
   }
 
-  // Schedule the Sorcerer Call voice (close, dark, authoritative from the throne dais)
+  // Schedule the Ancient Bitter Shouting Sorcerer Call (frail, raspy, cavernous & noticeably quieter
+  // than the colossal 10,000-cultist stadium response so the stadium eruption hits like a tidal wave!)
   function scheduleSorcererCall(buffer, startTime) {
     const c = ctx;
     const dur = buffer.duration;
-    const rate = 0.96;
+    const rate = 1.02;
 
-    // Main sorcerer throat chain
     const src = trackNode(c.createBufferSource());
     src.buffer = buffer;
     src.playbackRate.value = rate;
 
-    const chestEq = c.createBiquadFilter();
-    chestEq.type = "lowshelf";
-    chestEq.frequency.value = 210;
-    chestEq.gain.value = 4.2;
+    // Sculpt frail bitter old-man vocal tract: trim booming baritone chest, accent raspy throat & crackle
+    const oldHp = c.createBiquadFilter();
+    oldHp.type = "highpass";
+    oldHp.frequency.value = 145;
 
-    const presence = c.createBiquadFilter();
-    presence.type = "peaking";
-    presence.frequency.value = 2500;
-    presence.Q.value = 1.1;
-    presence.gain.value = 3.0;
+    const raspMid = c.createBiquadFilter();
+    raspMid.type = "peaking";
+    raspMid.frequency.value = 1580;
+    raspMid.Q.value = 1.45;
+    raspMid.gain.value = 4.6;
+
+    const crackle = c.createBiquadFilter();
+    crackle.type = "peaking";
+    crackle.frequency.value = 3250;
+    crackle.Q.value = 1.2;
+    crackle.gain.value = 3.2;
+
+    const distLp = c.createBiquadFilter();
+    distLp.type = "lowpass";
+    distLp.frequency.value = 5400;
 
     const sat = c.createWaveShaper();
     sat.curve = softClipCurve;
     sat.oversample = "2x";
 
+    // Quieter / recessed in the colossal cathedral-cavern so the 10,000-voice stadium erupts dramatically louder!
     const gain = c.createGain();
-    gain.gain.value = 0.86;
+    gain.gain.value = params.soloCompare ? 0.68 : 0.42;
 
-    src.connect(chestEq);
-    chestEq.connect(presence);
-    presence.connect(sat);
+    src.connect(oldHp);
+    oldHp.connect(raspMid);
+    raspMid.connect(crackle);
+    crackle.connect(distLp);
+    distLp.connect(sat);
     sat.connect(gain);
     gain.connect(sorcererBus);
 
-    // Subtle cold dais slapback (46ms) + moderate cavern send so he stays close & intelligible
     if (!params.soloCompare) {
-      const slap = c.createDelay(0.2);
-      slap.delayTime.value = 0.046;
+      // Distant cathedral stone slapback (68ms & 112ms) + cold cavern reverb send
+      const slap = c.createDelay(0.25);
+      slap.delayTime.value = 0.068;
       const slapLp = c.createBiquadFilter();
       slapLp.type = "lowpass";
-      slapLp.frequency.value = 2600;
+      slapLp.frequency.value = 2400;
       const slapG = c.createGain();
-      slapG.gain.value = 0.22;
+      slapG.gain.value = 0.28;
       gain.connect(slap);
       slap.connect(slapLp);
       slapLp.connect(slapG);
@@ -668,25 +681,25 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
 
       if (params.layers.reverb) {
         const revS = c.createGain();
-        revS.gain.value = 0.24 * params.reverbMix;
+        revS.gain.value = 0.52 * params.reverbMix;
         gain.connect(revS);
         revS.connect(reverbSend);
       }
 
-      // Eerie sub-octave shadow beneath the sorcerer's voice (just enough to chill the spine!)
-      if (params.subWeight > 0.05) {
+      // Very subtle eerie dark undertone (kept restrained so his raspy aged shout stays front & authentic)
+      if (params.subWeight > 0.15) {
         const subSrc = trackNode(c.createBufferSource());
         subSrc.buffer = buffer;
-        subSrc.playbackRate.value = rate * 0.72; // Dark monstrous fifth-down undertone
+        subSrc.playbackRate.value = rate * 0.75;
         const subLp = c.createBiquadFilter();
         subLp.type = "lowpass";
-        subLp.frequency.value = 390;
+        subLp.frequency.value = 340;
         const subG = c.createGain();
-        subG.gain.value = 0.24 * params.subWeight;
+        subG.gain.value = 0.10 * params.subWeight;
         subSrc.connect(subLp);
         subLp.connect(subG);
         subG.connect(sorcererBus);
-        subSrc.start(startTime + 0.014);
+        subSrc.start(startTime + 0.018);
       }
     }
 
@@ -730,7 +743,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       { delayBase: 0.225, delayJitter: 0.155, lpfHz: 2150, revSend: 0.92, gainW: 0.76, panSpread: 0.78 },
     ];
 
-    const perClusterGain = 0.96 / Math.sqrt(Math.max(1, clusterCount));
+    const perClusterGain = 1.18 / Math.sqrt(Math.max(1, clusterCount));
 
     for (let i = 0; i < clusterCount; i++) {
       const ringIdx = params.layers.tiers ? (i < clusterCount * 0.38 ? 0 : i < clusterCount * 0.74 ? 1 : 2) : 0;
@@ -907,7 +920,6 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         stemCache.get(`${phraseId}_crowd1`) || sorcererBuf,
         stemCache.get(`${phraseId}_crowd2`) || sorcererBuf,
         stemCache.get(`${phraseId}_crowd3`) || sorcererBuf,
-        sorcererBuf,
       ];
     }
 
