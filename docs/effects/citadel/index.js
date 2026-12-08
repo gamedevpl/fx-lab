@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=15";
-import { createCitadelRenderer } from "./renderer.js?v=15";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=16";
+import { createCitadelRenderer } from "./renderer.js?v=16";
 
 const CITADEL_CSS = `
 body.is-citadel-lab:not(.is-citadel-card-open) #card,
@@ -280,7 +280,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   const renderer = createCitadelRenderer(stageCanvas, {
     onAmbientBolt: (boltPos, strength) => {
       if (visible && audioEngine.isAudioRunning()) {
-        audioEngine.triggerLightningThunder(strength, null, boltPos);
+        audioEngine.triggerLightningThunder(strength, null, boltPos, { distant: true });
       }
     },
   });
@@ -707,7 +707,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         ? (pl ? "TRYB A|B — SUROWY POJEDYNCZY GŁOS" : "A|B SOLO — SINGLE DRY VOICE")
         : isMic
           ? (pl ? `CAŁY STADION (${tel.cultistCount.toLocaleString()} GŁOSÓW) POWTARZA` : `THE ENTIRE STADIUM (${tel.cultistCount.toLocaleString()} VOICES) REPEATS`)
-          : (pl ? `CAŁY STADION (${tel.cultistCount.toLocaleString()} GŁOSÓW) ODPOWIADA` : `THE ENTIRE STADIUM (${tel.cultistCount.toLocaleString()} VOICES) ANSWERS`);
+          : (pl
+            ? (ph.responseKickerPl || `CAŁY STADION (${tel.cultistCount.toLocaleString()} GŁOSÓW) ODPOWIADA`)
+            : (ph.responseKickerEn || `THE ENTIRE STADIUM (${tel.cultistCount.toLocaleString()} VOICES) ANSWERS`));
       $subWords.textContent = isMic ? (pl ? "TWOJE ZAKLĘCIE" : "YOUR DECREE") : (ph.responseLatin || ph.latin);
     }
 

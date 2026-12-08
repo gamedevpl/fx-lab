@@ -824,15 +824,14 @@ void main() {
     fragColor = vec4(vCol.rgb * a, a);
   } else if (uMode < 1.5) {
     float d = abs(vUv.x * 2.0 - 1.0);
-    // Razor-sharp blistering white plasma core + vivid electric ice-cyan & subtle violet outer corona!
-    float core = exp(-d * d * 42.0);
-    float midGlow = exp(-d * d * 8.5);
-    float halo = exp(-d * d * 1.9);
-    float shimmer = 0.86 + 0.14 * sin(vUv.y * 42.0 - uTime * 55.0);
-    vec3 outerCol = mix(vec3(0.32, 0.36, 0.98), vCol.rgb, clamp(midGlow * 1.3, 0.0, 1.0));
-    vec3 col = outerCol * (halo * 0.65 + midGlow * 1.35) + vec3(0.96, 0.99, 1.0) * core * 2.6;
-    float a = clamp((halo * 0.72 + core * 0.95) * vCol.a * shimmer, 0.0, 1.8);
-    fragColor = vec4(col * vCol.a * shimmer, a);
+    // Physically accurate dual-falloff plasma filament: razor-sharp blinding core + smooth atmospheric bloom + tapered tips!
+    float tipFade = smoothstep(0.0, 0.04, vUv.y) * smoothstep(1.0, 0.90, vUv.y);
+    float core = exp(-d * d * 55.0);
+    float inner = exp(-d * d * 11.0);
+    float halo = exp(-d * d * 2.1);
+    vec3 col = vCol.rgb * (halo * 0.45 + inner * 1.15) + vec3(0.97, 0.99, 1.0) * core * 2.8;
+    float a = clamp((halo * 0.55 + inner * 0.85 + core * 1.0) * vCol.a * tipFade, 0.0, 1.6);
+    fragColor = vec4(col * vCol.a * tipFade, a);
   } else if (uMode < 2.5) {
     vec2 c = vUv * 2.0 - 1.0;
     float a = exp(-dot(c, c) * 5.0) * vCol.a;
@@ -1140,8 +1139,8 @@ function buildCultistInstances(maxCount = 6000) {
   return { count: idx, inst0, inst1 };
 }
 
-// Build recursive fractal camera-facing 66m Exegol lightning bolts + jagged forks + overhead sheet arcs + impact spark!
-function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 13.5, -4.6]) {
+// Photorealistic Mitered Dual-Pass Fractal Lightning (razor-thin jagged 64-segment plasma filament + soft wide corona + fine branching tree!)
+function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 14.5, -5.2]) {
   let s = seed >>> 0;
   const rng = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -1149,25 +1148,42 @@ function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 13.5, -4
   };
   const verts = [];
 
-  function addRibbonSeg(p0, p1, halfW0, halfW1, alpha, r, g, b, v0, v1) {
-    const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
-    const mx = (p0[0] + p1[0]) * 0.5, my = (p0[1] + p1[1]) * 0.5, mz = (p0[2] + p1[2]) * 0.5;
-    const vx = camPos[0] - mx, vy = camPos[1] - my, vz = camPos[2] - mz;
-    // Camera-facing billboard axis = normalize(segDir x viewDir) so bolt stays luminous from EVERY angle!
-    let sx = dy * vz - dz * vy;
-    let sy = dz * vx - dx * vz;
-    let sz = dx * vy - dy * vx;
-    const sl = Math.hypot(sx, sy, sz) || 1e-5;
-    sx /= sl; sy /= sl; sz /= sl;
-    const a  = [p0[0] - sx * halfW0, p0[1] - sy * halfW0, p0[2] - sz * halfW0];
-    const b0 = [p0[0] + sx * halfW0, p0[1] + sy * halfW0, p0[2] + sz * halfW0];
-    const c  = [p1[0] + sx * halfW1, p1[1] + sy * halfW1, p1[2] + sz * halfW1];
-    const d  = [p1[0] - sx * halfW1, p1[1] - sy * halfW1, p1[2] - sz * halfW1];
-    const quad = [[a, 0, v0], [b0, 1, v0], [c, 1, v1], [a, 0, v0], [c, 1, v1], [d, 0, v1]];
-    for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, alpha);
+  // Continuous mitered camera-facing ribbon strip (ZERO cracked polygon joints at bends!)
+  function emitRibbon(pts, wStart, wEnd, alpha, r, g, b) {
+    const n = pts.length;
+    if (n < 2) return;
+    const sides = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const pPrev = pts[Math.max(0, i - 1)];
+      const pNext = pts[Math.min(n - 1, i + 1)];
+      const dx = pNext[0] - pPrev[0], dy = pNext[1] - pPrev[1], dz = pNext[2] - pPrev[2];
+      const vx = camPos[0] - pts[i][0], vy = camPos[1] - pts[i][1], vz = camPos[2] - pts[i][2];
+      let sx = dy * vz - dz * vy;
+      let sy = dz * vx - dx * vz;
+      let sz = dx * vy - dy * vx;
+      const sl = Math.hypot(sx, sy, sz) || 1e-5;
+      sides[i] = [sx / sl, sy / sl, sz / sl];
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const t0 = i / (n - 1), t1 = (i + 1) / (n - 1);
+      const p0 = pts[i], p1 = pts[i + 1];
+      // Prevent sub-pixel dotted breakup on distant hairline branches while dimming ultra-thin filaments naturally!
+      const dCam = Math.hypot(camPos[0] - p0[0], camPos[1] - p0[1], camPos[2] - p0[2]);
+      const minW = dCam * 0.0026;
+      const rawW0 = mix(wStart, wEnd, t0), rawW1 = mix(wStart, wEnd, t1);
+      const w0 = Math.max(rawW0, minW), w1 = Math.max(rawW1, minW);
+      const aaAlpha = alpha * Math.min(1.0, ((rawW0 + rawW1) * 0.5) / minW);
+      const s0 = sides[i], s1 = sides[i + 1];
+      const a  = [p0[0] - s0[0] * w0, p0[1] - s0[1] * w0, p0[2] - s0[2] * w0];
+      const b0 = [p0[0] + s0[0] * w0, p0[1] + s0[1] * w0, p0[2] + s0[2] * w0];
+      const c  = [p1[0] + s1[0] * w1, p1[1] + s1[1] * w1, p1[2] + s1[2] * w1];
+      const d  = [p1[0] - s1[0] * w1, p1[1] - s1[1] * w1, p1[2] - s1[2] * w1];
+      const quad = [[a, 0, t0], [b0, 1, t0], [c, 1, t1], [a, 0, t0], [c, 1, t1], [d, 0, t1]];
+      for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, aaAlpha);
+    }
   }
 
-  // Recursive midpoint-displaced jagged fractal plasma polyline (crisp natural high-voltage kinks!)
+  // Stepped-leader fractal displacement (crisp realistic jagged kinks, never stiff geometric sticks!)
   function makeFractalPath(pStart, pEnd, depth, dispAmt) {
     let pts = [pStart, pEnd];
     let disp = dispAmt;
@@ -1175,85 +1191,70 @@ function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 13.5, -4
       const next = [pts[0]];
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i], b = pts[i + 1];
+        // Slight asymmetric skew gives authentic stepped-leader sharp zig-zags
+        const rx = (rng() - 0.5) * 2.0;
+        const rz = (rng() - 0.5) * 2.0;
         const mid = [
-          (a[0] + b[0]) * 0.5 + (rng() - 0.5) * disp,
-          (a[1] + b[1]) * 0.5 + (rng() - 0.5) * disp * 0.34,
-          (a[2] + b[2]) * 0.5 + (rng() - 0.5) * disp * 0.68,
+          (a[0] + b[0]) * 0.5 + rx * disp * 0.56,
+          (a[1] + b[1]) * 0.5 + (rng() - 0.5) * disp * 0.22,
+          (a[2] + b[2]) * 0.5 + rz * disp * 0.44,
         ];
         next.push(mid, b);
       }
       pts = next;
-      disp *= 0.60;
+      disp *= 0.56;
     }
     return pts;
   }
 
-  function emitChain(pts, wStart, wEnd, alpha, r, g, b) {
-    const n = pts.length - 1;
-    for (let i = 0; i < n; i++) {
-      const t0 = i / n, t1 = (i + 1) / n;
-      addRibbonSeg(pts[i], pts[i + 1], mix(wStart, wEnd, t0), mix(wStart, wEnd, t1), alpha, r, g, b, t0, t1);
-    }
+  // Emit both wide soft atmospheric bloom halo + razor-thin blinding white plasma filament!
+  function emitDualPassBolt(pts, coreW0, coreW1, haloScale, alpha) {
+    // 1. Wide soft atmospheric violet-cyan scatter halo
+    emitRibbon(pts, coreW0 * haloScale, coreW1 * haloScale, alpha * 0.24, 0.34, 0.62, 1.0);
+    // 2. Razor-thin high-voltage blinding plasma core
+    emitRibbon(pts, coreW0, coreW1, alpha * 1.25, 0.72, 0.93, 1.0);
   }
 
-  // 1. Primary 66m jagged plasma trunk crashing from cathedral storm rift straight onto the obsidian spire!
-  const skyStart = [strikePos[0] + (rng() - 0.5) * 16.0, 66.0, strikePos[2] + (rng() - 0.5) * 9.0];
-  const mainPts = makeFractalPath(skyStart, strikePos, 5, 13.5); // 32 crisp jagged fractal segments!
-  emitChain(mainPts, 0.72, 0.36, intensity * 1.15, 0.48, 0.86, 1.0);
+  // 1. Primary 64-segment stepped-leader lightning bolt tearing from the 66m storm rift down to strikePos
+  const skyStart = [strikePos[0] + (rng() - 0.5) * 18.0, 66.0, strikePos[2] + (rng() - 0.5) * 10.0];
+  const mainPts = makeFractalPath(skyStart, strikePos, 6, 12.0); // 64 fine crisp segments!
+  emitDualPassBolt(mainPts, 0.14, 0.055, 8.5, intensity);
 
-  // 2. Dramatic wide-angled primary forks + hairline tertiary crackle tendrils fanning across the cathedral & throne spikes!
-  for (let i = 3; i < mainPts.length - 3; i += 3) {
-    if (rng() < 0.25) continue;
+  // 2. Organic cascading lightning branches (delicate hairline forks + tertiary crackles!)
+  for (let i = 6; i < mainPts.length - 6; i += 5) {
+    if (rng() < 0.22) continue;
     const orig = mainPts[i];
     const fracDown = i / (mainPts.length - 1);
-    const side = (i % 2 === 0 ? 1 : -1) * (rng() > 0.22 ? 1 : -1);
-    const spanX = side * (6.5 + rng() * 13.5) * (1.2 - fracDown * 0.48);
-    const dropY = -(5.5 + rng() * 13.0) * (1.05 - fracDown * 0.35);
-    const spanZ = (rng() - 0.42) * 10.0;
-    const forkEnd = [orig[0] + spanX, Math.max(2.6, orig[1] + dropY), orig[2] + spanZ];
-    const forkPts = makeFractalPath(orig, forkEnd, 3, 5.2);
-    emitChain(forkPts, 0.30 * (1.1 - fracDown * 0.38), 0.045, intensity * 0.82, 0.42, 0.80, 1.0);
+    const side = (rng() > 0.5 ? 1 : -1);
+    const spanX = side * (5.5 + rng() * 14.5) * (1.15 - fracDown * 0.45);
+    const dropY = -(6.0 + rng() * 16.0) * (1.1 - fracDown * 0.35);
+    const spanZ = (rng() - 0.45) * 10.0;
+    const forkEnd = [orig[0] + spanX, Math.max(3.5, orig[1] + dropY), orig[2] + spanZ];
+    const forkPts = makeFractalPath(orig, forkEnd, 4, 4.4);
+    emitDualPassBolt(forkPts, 0.068 * (1.1 - fracDown * 0.35), 0.014, 6.5, intensity * 0.76);
 
-    // Hairline tertiary sub-fork splitting outward
-    if (rng() > 0.34) {
-      const subOrig = forkPts[Math.floor(forkPts.length * 0.42)];
-      const subEnd = [
-        subOrig[0] + side * (2.6 + rng() * 6.0),
-        Math.max(2.0, subOrig[1] - (2.8 + rng() * 6.2)),
-        subOrig[2] + (rng() - 0.5) * 5.5,
-      ];
-      const subPts = makeFractalPath(subOrig, subEnd, 2, 2.5);
-      emitChain(subPts, 0.14, 0.028, intensity * 0.58, 0.46, 0.70, 1.0);
+    // Fine hairline tertiary sub-forks
+    for (let sf = 0; sf < 2; sf++) {
+      if (rng() > 0.52) {
+        const subIdx = Math.floor(forkPts.length * (0.28 + sf * 0.32));
+        const subOrig = forkPts[subIdx];
+        const subEnd = [
+          subOrig[0] + side * (2.2 + rng() * 6.5),
+          Math.max(2.5, subOrig[1] - (2.8 + rng() * 6.5)),
+          subOrig[2] + (rng() - 0.5) * 5.0,
+        ];
+        const subPts = makeFractalPath(subOrig, subEnd, 3, 2.2);
+        emitRibbon(subPts, 0.032, 0.008, intensity * 0.62, 0.62, 0.88, 1.0);
+      }
     }
   }
 
-  // 3. Secondary flanking monolith bolt (visible right behind the obsidian blade-crown even in low Throne close-up!)
-  const sideSign = (rng() > 0.5 ? 1 : -1);
-  const flankStart = [strikePos[0] + sideSign * (2.2 + rng() * 4.5), Math.min(36.0, strikePos[1] + 18.0), strikePos[2] - 2.0];
-  const flankEnd   = [sideSign * (3.2 + rng() * 5.2), 3.6 + rng() * 4.2, -4.6 + (rng() - 0.5) * 2.2];
-  const flankPts   = makeFractalPath(flankStart, flankEnd, 4, 4.6);
-  emitChain(flankPts, 0.24, 0.06, intensity * 0.90, 0.54, 0.88, 1.0);
-
-  // 4. Overhead horizontal cloud-to-cloud sheet-lightning forks tearing across the parted starry cathedral dome!
-  for (let a = 0; a < 2; a++) {
-    const sideA = a === 0 ? -1 : 1;
-    const arc0 = [skyStart[0] + sideA * (2.0 + rng() * 4.0), 57.0 + rng() * 8.0, skyStart[2] + (rng() - 0.5) * 10.0];
-    const arc1 = [arc0[0] + sideA * (15.0 + rng() * 14.0), 47.0 + rng() * 10.0, arc0[2] + 6.0 + (rng() - 0.5) * 16.0];
-    const arcPts = makeFractalPath(arc0, arc1, 3, 6.8);
-    emitChain(arcPts, 0.34, 0.06, intensity * 0.72, 0.46, 0.74, 1.0);
-  }
-
-  // 5. Spire impact plasma burst tendrils sizzling off the strike tip!
-  for (let k = 0; k < 4; k++) {
-    const ang = rng() * Math.PI * 2;
-    const tipEnd = [
-      strikePos[0] + Math.cos(ang) * (2.4 + rng() * 4.2),
-      Math.max(4.0, strikePos[1] - 1.5 - rng() * 4.5),
-      strikePos[2] + Math.sin(ang) * (2.4 + rng() * 4.2),
-    ];
-    const tipPts = makeFractalPath(strikePos, tipEnd, 2, 1.9);
-    emitChain(tipPts, 0.24, 0.035, intensity * 0.94, 0.72, 0.94, 1.0);
-  }
+  // 3. Distant overhead spider-lightning sheet arc crawling across the parted starry dome rift
+  const arcSide = rng() > 0.5 ? 1 : -1;
+  const arc0 = [skyStart[0] + arcSide * 2.0, 56.0 + rng() * 7.0, skyStart[2]];
+  const arc1 = [arc0[0] + arcSide * (18.0 + rng() * 14.0), 46.0 + rng() * 10.0, arc0[2] + 8.0 + (rng() - 0.5) * 16.0];
+  const arcPts = makeFractalPath(arc0, arc1, 4, 6.5);
+  emitDualPassBolt(arcPts, 0.075, 0.015, 7.5, intensity * 0.62);
 
   return new Float32Array(verts);
 }
@@ -1541,16 +1542,16 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   };
 
   const BOLT_TARGETS = [
-    [ 0.0, 14.2, -4.6],  // Main obsidian throne monolith peak
-    [-6.2, 10.6, -3.8],  // Left blade-crown spire wing
-    [ 6.2, 10.6, -3.8],  // Right blade-crown spire wing
-    [-11.5, 9.5, -1.2],  // Left abyssal rock spire
-    [ 11.5, 9.5, -1.2],  // Right abyssal rock spire
+    [-22.0, 18.0, -14.0], // Distant left cathedral rift spire
+    [ 22.0, 18.0, -14.0], // Distant right cathedral rift spire
+    [-16.0, 14.0,  -8.0], // Far left chasm crag
+    [ 16.0, 14.0,  -8.0], // Far right chasm crag
+    [  0.0, 15.2,  -5.4], // Obsidian monolith peak behind throne
   ];
-  let nextAmbientBolt = 3.8;
+  let nextAmbientBolt = 9.5;
   let manualBoltTime = -10;
   let manualBoltSeed = 101;
-  let activeBoltPos = [0.0, 14.2, -4.6];
+  let activeBoltPos = [0.0, 15.2, -5.4];
   let prevTelLightning = 0;
   let armRaiseSmooth = 0;
   let sorcSmooth = 0;
@@ -1667,11 +1668,12 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     crowdSmooth += (tel.crowdLevel - crowdSmooth) * Math.min(1, dt * 8);
 
     if (timeSec > nextAmbientBolt) {
-      nextAmbientBolt = timeSec + (storm > 0.15 ? 4.8 + Math.random() * 6.2 / Math.max(0.25, storm) : 99);
+      // Calm, atmospheric distant storm cadence (every ~12..24s, never spamming!)
+      nextAmbientBolt = timeSec + (storm > 0.15 ? 11.5 + Math.random() * 12.5 / Math.max(0.35, storm) : 99);
       if (storm > 0.15) {
         const bPos = triggerVisualBolt(timeSec);
         if (typeof onAmbientBolt === "function") {
-          onAmbientBolt(bPos, 0.72 + Math.random() * 0.35);
+          onAmbientBolt(bPos, 0.55 + Math.random() * 0.25);
         }
       }
     }
