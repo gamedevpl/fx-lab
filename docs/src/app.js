@@ -63,7 +63,7 @@ const LOADERS = {
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
-  citadel: () => import("../effects/citadel/index.js?v=21").then(m => m.createCitadelEffect),
+  citadel: () => import("../effects/citadel/index.js?v=22").then(m => m.createCitadelEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
   music: () => import("../effects/music/index.js?v=29").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),
@@ -1132,15 +1132,15 @@ window.addEventListener("keydown", ev => {
     return;
   }
   if (ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
-  if (ev.key === "e" || ev.key === "E") { ev.preventDefault(); setCatalogOpen(!catalogOpen); return; }
-  if (ev.key === "m" || ev.key === "M") { ev.preventDefault(); audio.toggleSound(); return; }
-  if (ev.key === "b" || ev.key === "B") { ev.preventDefault(); audio.toggleMusic(); return; }
-  if (catalogOpen) return;
-  if (activeEngine && typeof activeEngine.onKeyDown === "function"
+  if (!catalogOpen && activeEngine && typeof activeEngine.onKeyDown === "function"
       && activeEngine.onKeyDown(ev, currentStep())) {
     ev.preventDefault();
     return;
   }
+  if (ev.key === "e" || ev.key === "E") { ev.preventDefault(); setCatalogOpen(!catalogOpen); return; }
+  if (ev.key === "m" || ev.key === "M") { ev.preventDefault(); audio.toggleSound(); return; }
+  if (ev.key === "b" || ev.key === "B") { ev.preventDefault(); audio.toggleMusic(); return; }
+  if (catalogOpen) return;
   if (ev.key === "ArrowRight") { ev.preventDefault(); selectStep(currentStepIdx + 1); }
   else if (ev.key === "ArrowLeft") { ev.preventDefault(); selectStep(currentStepIdx - 1); }
   else if (ev.code === "BracketLeft") { ev.preventDefault(); stepEffect(-1); }

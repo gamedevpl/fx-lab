@@ -2006,6 +2006,13 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     userPitchOffset: 0,
     userDistMult: 1.0,
   };
+  const freeCam = {
+    pos: [0.0, 3.0, 5.2],
+    vel: [0.0, 0.0, 0.0],
+    yaw: Math.PI,
+    pitch: -0.05,
+    scrollVel: 0.0,
+  };
 
   const BOLT_TARGETS = [
     [-22.0, 18.0, -14.0], // Distant left cathedral rift spire
@@ -2172,6 +2179,22 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   let prevVaporized = false;
 
   function setCameraMode(mode) {
+    if (mode === "freeform" && cameraMode !== "freeform") {
+      // Seamless handoff from current camera pose — ZERO jump when entering Free Fly!
+      freeCam.pos[0] = liveCameraPose.pos[0];
+      freeCam.pos[1] = liveCameraPose.pos[1];
+      freeCam.pos[2] = liveCameraPose.pos[2];
+      freeCam.yaw = Math.atan2(liveCameraPose.fwd[0], liveCameraPose.fwd[2]);
+      freeCam.pitch = clamp(Math.asin(clamp(liveCameraPose.fwd[1], -0.99, 0.99)), -1.44, 1.44);
+      freeCam.vel[0] = freeCam.vel[1] = freeCam.vel[2] = 0;
+      freeCam.scrollVel = 0;
+    } else if (mode === "freeform" && cameraMode === "freeform") {
+      // Resetting while already in freeform drops you back to a grand central overlook
+      freeCam.pos[0] = 0.0; freeCam.pos[1] = 3.2; freeCam.pos[2] = 5.4;
+      freeCam.yaw = Math.PI; freeCam.pitch = -0.04;
+      freeCam.vel[0] = freeCam.vel[1] = freeCam.vel[2] = 0;
+      freeCam.scrollVel = 0;
+    }
     cameraMode = mode;
     cam.userYawOffset = 0;
     cam.userPitchOffset = 0;
@@ -2179,12 +2202,21 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   }
 
   function orbitBy(dx, dy) {
+    if (cameraMode === "freeform") {
+      freeCam.yaw -= dx * 0.0052;
+      freeCam.pitch = clamp(freeCam.pitch - dy * 0.0046, -1.44, 1.44);
+      return;
+    }
     cam.userYawOffset += dx * 0.0065;
     // Allow tilting down low to gaze straight UP through the parted starry stone dome!
     cam.userPitchOffset = clamp(cam.userPitchOffset + dy * 0.005, -0.78, 0.68);
   }
 
   function zoomBy(delta) {
+    if (cameraMode === "freeform") {
+      freeCam.scrollVel = clamp(freeCam.scrollVel - delta * 0.022, -26.0, 26.0);
+      return;
+    }
     // Strictly bounded zoom: prevent extreme close-ups into face polygons AND prevent escaping outside the stone cathedral!
     cam.userDistMult = clamp(cam.userDistMult * (1 + delta * 0.0012), 0.90, 1.58);
   }
@@ -2193,6 +2225,37 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     cam.userYawOffset += dYaw;
     cam.userPitchOffset = clamp(cam.userPitchOffset + dPitch, -0.78, 0.68);
     if (dZoom !== 0) cam.userDistMult = clamp(cam.userDistMult * (1 + dZoom), 0.90, 1.58);
+  }
+
+  function flyFreeCamera(fwdIn, rightIn, upIn, dt, boost = false) {
+    if (cameraMode !== "freeform") return;
+    const cp = Math.cos(freeCam.pitch), sp = Math.sin(freeCam.pitch);
+    const sy = Math.sin(freeCam.yaw), cy = Math.cos(freeCam.yaw);
+    const fx = sy * cp, fy = sp, fz = cy * cp;
+    const rx = -cy, rz = sy;
+    const spd = boost ? 26.0 : 11.5;
+    const fSpd = fwdIn * spd + freeCam.scrollVel;
+    const tx = fx * fSpd + rx * (rightIn * spd);
+    const ty = fy * fSpd + upIn * spd;
+    const tz = fz * fSpd + rz * (rightIn * spd);
+    const k = Math.min(1, dt * 10.0);
+    freeCam.vel[0] += (tx - freeCam.vel[0]) * k;
+    freeCam.vel[1] += (ty - freeCam.vel[1]) * k;
+    freeCam.vel[2] += (tz - freeCam.vel[2]) * k;
+    freeCam.pos[0] += freeCam.vel[0] * dt;
+    freeCam.pos[1] += freeCam.vel[1] * dt;
+    freeCam.pos[2] += freeCam.vel[2] * dt;
+    freeCam.scrollVel *= Math.exp(-dt * 8.5);
+    // Generous full-cathedral free exploration bounds (right up to sorcerer OR out among all 6,000 cultist tiers!)
+    freeCam.pos[1] = clamp(freeCam.pos[1], -3.0, 56.0);
+    const dx = freeCam.pos[0], dz = freeCam.pos[2] - 4.0;
+    const rad = Math.hypot(dx, dz);
+    const maxR = mix(70.0, 30.0, Math.pow(clamp((freeCam.pos[1] - 26.0) / 36.0, 0, 1), 1.25));
+    if (rad > maxR) {
+      const s = maxR / rad;
+      freeCam.pos[0] = dx * s;
+      freeCam.pos[2] = 4.0 + dz * s;
+    }
   }
 
   function pickBoltPos(seed) {
@@ -2467,57 +2530,78 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       }
     }
 
-    const lerpRate = Math.min(1, dt * directorLerp);
-    let dYaw = (targetPreset.yaw + cam.userYawOffset) - cam.yaw;
-    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-    cam.yaw += dYaw * lerpRate;
-    cam.pitch += ((targetPreset.pitch + cam.userPitchOffset) - cam.pitch) * lerpRate;
-    cam.dist += ((targetPreset.dist * cam.userDistMult) - cam.dist) * lerpRate;
-    for (let i = 0; i < 3; i++) cam.target[i] += (targetPreset.target[i] - cam.target[i]) * lerpRate;
-
-    const shake = (crowdSmooth * 0.095 + lightning * 0.065 + finaleEruptAmt * 0.15) * (audioParams?.subWeight ?? 0.6);
-    const swayYaw = cam.yaw + Math.sin(timeSec * 0.24) * 0.032;
-    const swayPitch = clamp(cam.pitch + Math.cos(timeSec * 0.19) * 0.015, -0.82, 0.72);
-    // Strict minimum distance (>= 4.4m) so viewer can never zoom too close into face/mesh seams, and max <= 44m inside cathedral!
-    const clampedDist = clamp(cam.dist, 4.4, 44.0);
-    const eye = [
-      cam.target[0] + Math.sin(swayYaw) * Math.cos(swayPitch) * clampedDist + Math.sin(timeSec * 41) * shake,
-      cam.target[1] + Math.sin(swayPitch) * clampedDist + Math.cos(timeSec * 37) * shake * 0.7,
-      cam.target[2] + Math.cos(swayYaw) * Math.cos(swayPitch) * clampedDist,
-    ];
-
-    // HARD INDOOR CAVERN + MIN-PROXIMITY CONTAINMENT: never escape cathedral walls/dome AND never clip closer than 4.1m to sorcerer's live face!
-    if (!sorcererVaporized) {
-      const sdx = eye[0] - rigSprings.bodyX.v;
-      const sdy = eye[1] - (rigSprings.bodyY.v + 1.80);
-      const sdz = eye[2] - rigSprings.bodyZ.v;
-      const sDist = Math.hypot(sdx, sdy, sdz);
-      if (sDist < 4.15 && sDist > 1e-4) {
-        const push = 4.15 / sDist;
-        eye[0] = rigSprings.bodyX.v + sdx * push;
-        eye[1] = (rigSprings.bodyY.v + 1.80) + sdy * push;
-        eye[2] = rigSprings.bodyZ.v + sdz * push;
+    let eye;
+    let lookTarget;
+    if (cameraMode === "freeform") {
+      // Decay residual scroll-dolly momentum even when no WASD keys are held
+      if (Math.abs(freeCam.scrollVel) > 0.02 || Math.hypot(...freeCam.vel) > 0.02) {
+        flyFreeCamera(0, 0, 0, dt, false);
       }
-    }
-    // 1) Clamp vertical bounds: above dais/chasm floor (>= 1.75m) and below the overarching stone vault ceiling (<= 44m)
-    eye[1] = clamp(eye[1], 1.75, 44.0);
-    // 2) Clamp radial distance inside the dome shell (tapers inward as eye climbs toward the vaulted roof!)
-    const domeHeightFrac = clamp((eye[1] - 24.0) / 40.0, 0.0, 1.0);
-    const maxCavernR = mix(58.0, 24.0, Math.pow(domeHeightFrac, 1.25));
-    const cdx = eye[0];
-    const cdz = eye[2] - 4.0;
-    const cRad = Math.hypot(cdx, cdz);
-    if (cRad > maxCavernR) {
-      const s = maxCavernR / cRad;
-      eye[0] = cdx * s;
-      eye[2] = 4.0 + cdz * s;
+      const cp = Math.cos(freeCam.pitch), sp = Math.sin(freeCam.pitch);
+      const sy = Math.sin(freeCam.yaw), cy = Math.cos(freeCam.yaw);
+      const fx = sy * cp, fy = sp, fz = cy * cp;
+      const shake = (crowdSmooth * 0.06 + lightning * 0.045 + finaleEruptAmt * 0.10) * (audioParams?.subWeight ?? 0.6);
+      eye = [
+        freeCam.pos[0] + Math.sin(timeSec * 41) * shake,
+        freeCam.pos[1] + Math.cos(timeSec * 37) * shake * 0.7,
+        freeCam.pos[2],
+      ];
+      lookTarget = [eye[0] + fx, eye[1] + fy, eye[2] + fz];
+      dynFovDeg = 54.0;
+    } else {
+      const lerpRate = Math.min(1, dt * directorLerp);
+      let dYaw = (targetPreset.yaw + cam.userYawOffset) - cam.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      cam.yaw += dYaw * lerpRate;
+      cam.pitch += ((targetPreset.pitch + cam.userPitchOffset) - cam.pitch) * lerpRate;
+      cam.dist += ((targetPreset.dist * cam.userDistMult) - cam.dist) * lerpRate;
+      for (let i = 0; i < 3; i++) cam.target[i] += (targetPreset.target[i] - cam.target[i]) * lerpRate;
+
+      const shake = (crowdSmooth * 0.095 + lightning * 0.065 + finaleEruptAmt * 0.15) * (audioParams?.subWeight ?? 0.6);
+      const swayYaw = cam.yaw + Math.sin(timeSec * 0.24) * 0.032;
+      const swayPitch = clamp(cam.pitch + Math.cos(timeSec * 0.19) * 0.015, -0.82, 0.72);
+      // Strict minimum distance (>= 4.4m) so viewer can never zoom too close into face/mesh seams, and max <= 44m inside cathedral!
+      const clampedDist = clamp(cam.dist, 4.4, 44.0);
+      eye = [
+        cam.target[0] + Math.sin(swayYaw) * Math.cos(swayPitch) * clampedDist + Math.sin(timeSec * 41) * shake,
+        cam.target[1] + Math.sin(swayPitch) * clampedDist + Math.cos(timeSec * 37) * shake * 0.7,
+        cam.target[2] + Math.cos(swayYaw) * Math.cos(swayPitch) * clampedDist,
+      ];
+
+      // HARD INDOOR CAVERN + MIN-PROXIMITY CONTAINMENT: never escape cathedral walls/dome AND never clip closer than 4.1m to sorcerer's live face!
+      if (!sorcererVaporized) {
+        const sdx = eye[0] - rigSprings.bodyX.v;
+        const sdy = eye[1] - (rigSprings.bodyY.v + 1.80);
+        const sdz = eye[2] - rigSprings.bodyZ.v;
+        const sDist = Math.hypot(sdx, sdy, sdz);
+        if (sDist < 4.15 && sDist > 1e-4) {
+          const push = 4.15 / sDist;
+          eye[0] = rigSprings.bodyX.v + sdx * push;
+          eye[1] = (rigSprings.bodyY.v + 1.80) + sdy * push;
+          eye[2] = rigSprings.bodyZ.v + sdz * push;
+        }
+      }
+      // 1) Clamp vertical bounds: above dais/chasm floor (>= 1.75m) and below the overarching stone vault ceiling (<= 44m)
+      eye[1] = clamp(eye[1], 1.75, 44.0);
+      // 2) Clamp radial distance inside the dome shell (tapers inward as eye climbs toward the vaulted roof!)
+      const domeHeightFrac = clamp((eye[1] - 24.0) / 40.0, 0.0, 1.0);
+      const maxCavernR = mix(58.0, 24.0, Math.pow(domeHeightFrac, 1.25));
+      const cdx = eye[0];
+      const cdz = eye[2] - 4.0;
+      const cRad = Math.hypot(cdx, cdz);
+      if (cRad > maxCavernR) {
+        const s = maxCavernR / cRad;
+        eye[0] = cdx * s;
+        eye[2] = 4.0 + cdz * s;
+      }
+      lookTarget = cam.target;
     }
 
     const aspect = w / h;
     const fovRad = dynFovDeg * Math.PI / 180;
     const proj = mat4Perspective(fovRad, aspect, 0.25, 280.0);
-    const view = mat4LookAt(eye, cam.target, [0, 1, 0]);
+    const view = mat4LookAt(eye, lookTarget, [0, 1, 0]);
     const viewProj = mat4Mul(proj, view);
     const camRight = [view[0], view[4], view[8]];
     const camUp    = [view[1], view[5], view[9]];
@@ -2525,6 +2609,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     liveCameraPose.pos[0] = eye[0]; liveCameraPose.pos[1] = eye[1]; liveCameraPose.pos[2] = eye[2];
     liveCameraPose.fwd[0] = camFwd[0]; liveCameraPose.fwd[1] = camFwd[1]; liveCameraPose.fwd[2] = camFwd[2];
     liveCameraPose.up[0] = camUp[0]; liveCameraPose.up[1] = camUp[1]; liveCameraPose.up[2] = camUp[2];
+    liveCameraPose.sorcPos = [rigSprings.bodyX.v, rigSprings.bodyY.v + 1.65, rigSprings.bodyZ.v];
 
     let waveRadius = 0;
     let waveStrength = 0;
@@ -3398,6 +3483,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     orbitBy,
     zoomBy,
     nudgeCamera,
+    flyFreeCamera,
     triggerVisualBolt,
     dispose,
   };

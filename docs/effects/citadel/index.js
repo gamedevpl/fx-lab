@@ -3,21 +3,19 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=21";
-import { createCitadelRenderer } from "./renderer.js?v=20";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=22";
+import { createCitadelRenderer } from "./renderer.js?v=21";
 
 const CITADEL_CSS = `
-body.is-citadel-lab:not(.is-citadel-card-open) #card,
 body.is-citadel-lab #splitUi,
 body.is-citadel-lab footer { display:none!important; }
-body.is-citadel-lab.is-citadel-card-open .stage { z-index:28!important; }
-body.is-citadel-lab.is-citadel-card-open #card {
-  position:fixed!important; left:14px!important; bottom:96px!important; z-index:26!important;
-  margin:0!important; max-width:min(440px, calc(100vw - 28px))!important;
-  animation:citCardIn .22s ease-out;
+body.is-citadel-lab .stage { z-index:28!important; }
+body.is-citadel-lab #card {
+  position:fixed!important; left:14px!important; bottom:108px!important; z-index:26!important;
+  margin:0!important; max-width:min(420px, calc(100vw - 28px))!important;
+  pointer-events:auto!important;
 }
-body.is-citadel-lab.is-citadel-card-open #card .row { display:none!important; }
-@keyframes citCardIn{ from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+body.is-citadel-lab #card .row { display:none!important; }
 body.is-citadel-lab #c { pointer-events:none!important; }
 body.is-citadel-lab .ask { bottom:82px!important; right:14px!important; z-index:11!important; }
 body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12px!important; }
@@ -327,9 +325,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   let autoLoopTimer = 0;
   let elapsed = 0;
   let drawerOpen = false;
-  let infoCardOpen = false;
   let infoCardTimer = 0;
-  let ignoreCardToggle = false;
   let micErrorMsg = "";
 
   const getLang = () => document.documentElement.lang === "pl" ? "pl" : "en";
@@ -342,6 +338,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         <button type="button" class="cit-btn" data-cit-cam="throne" aria-pressed="false">Throne</button>
         <button type="button" class="cit-btn" data-cit-cam="overlook" aria-pressed="false">Stadium</button>
         <button type="button" class="cit-btn" data-cit-cam="wide" aria-pressed="false">Cathedral</button>
+        <button type="button" class="cit-btn" data-cit-cam="freeform" aria-pressed="false" title="Free 6-DOF Fly Camera (5)">Free Fly</button>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap">
         <span class="cit-badge" id="citPhaseBadge" style="white-space:nowrap"><span class="cit-dot" id="citDot"></span><span id="citPhaseTxt">IDLE · 10,000 CULTISTS</span></span>
@@ -350,8 +347,6 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
           <button type="button" class="cit-btn" id="citBoltBtn" title="Strike Lightning (L)">⚡ Bolt</button>
           <button type="button" class="cit-btn is-finale" id="citFinaleBtn" aria-pressed="false" title="Unleash Force Lightning Finale (F)">✦ Finale</button>
           <button type="button" class="cit-btn" id="citDrawerBtn" aria-pressed="${drawerOpen}">🎛 Dissector</button>
-          <button type="button" class="cit-btn" id="citInfoBtn" aria-pressed="false" title="Toggle Info & Links">ℹ Info</button>
-          <a class="cit-btn cit-src-link" id="citSourceLink" href="https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/citadel" target="_blank" rel="noopener" title="Source code on GitHub">&lt;/&gt; Source</a>
         </div>
       </div>
     </div>
@@ -406,8 +401,6 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   const $boltBtn = hud.querySelector("#citBoltBtn");
   const $finaleBtn = hud.querySelector("#citFinaleBtn");
   const $drawerBtn = hud.querySelector("#citDrawerBtn");
-  const $infoBtn = hud.querySelector("#citInfoBtn");
-  const $sourceLink = hud.querySelector("#citSourceLink");
   const $drawer = hud.querySelector("#citDrawer");
   const $dockMain = hud.querySelector("#citDockMain");
   const $invokeBtn = hud.querySelector("#citInvokeBtn");
@@ -433,6 +426,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     hud.querySelector('[data-cit-cam="throne"]').textContent = pl ? "Tron" : "Throne";
     hud.querySelector('[data-cit-cam="overlook"]').textContent = pl ? "Stadion" : "Stadium";
     hud.querySelector('[data-cit-cam="wide"]').textContent = pl ? "Katedra" : "Cathedral";
+    hud.querySelector('[data-cit-cam="freeform"]').textContent = pl ? "Wolna" : "Free Fly";
     $soloBtn.textContent = p.soloCompare
       ? (pl ? "A|B: 1 Głos (Surowy)" : "A|B: 1 Voice (Dry)")
       : (pl ? "A|B: 10 000 Okultystów" : "A|B: 10,000 Cultists");
@@ -443,9 +437,6 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       : `✦ Finale (${completedSeals.size}/5)`;
     $drawerBtn.textContent = pl ? "🎛 Warstwy Audio" : "🎛 Dissector";
     $drawerBtn.setAttribute("aria-pressed", String(drawerOpen));
-    $infoBtn.textContent = pl ? "ℹ Opis" : "ℹ Info";
-    $infoBtn.setAttribute("aria-pressed", String(infoCardOpen));
-    $sourceLink.textContent = pl ? "</> Kod" : "</> Source";
     const isAftermathNow = audioEngine.getTelemetry().phase === "aftermath";
     $dockMain.classList.toggle("is-aftermath", isAftermathNow);
     $resetAftermathBtn.hidden = !isAftermathNow;
@@ -465,13 +456,18 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     hud.querySelector("#citLblCrowd").textContent = pl ? "STADION" : "STADIUM";
     hud.querySelector("#citLayersTitle").textContent = pl ? "6 WARSTW DŹWIĘKU (KLIKNIJ)" : "6 ACOUSTIC LAYERS (TOGGLE)";
     hud.querySelector("#citSlidersTitle").textContent = pl ? "SYNTEZA CHÓRU STADIONU" : "STADIUM VOICE SYNTHESIS";
-    $hint.textContent = micErrorMsg || (isAftermathNow
+    const isFreeCam = renderer.getCameraMode() === "freeform";
+    $hint.textContent = micErrorMsg || (isFreeCam
       ? (pl
-        ? "Przeciągnij / WASD / Strzałki: Zwiedzaj pustą katedrę · Kliknij Reset lub naciśnij R aby przywrócić"
-        : "Drag / WASD / Arrows: Explore Empty Cathedral · Click Reset or press R to restore")
-      : (pl
-        ? "Spacja: Zaklęcie · WASD / Strzałki: Obrót kamery · Q/E: Zoom · 1–4: Kamery · L: Piorun · F: Finał · R: Reset"
-        : "Space: Invoke · WASD / Arrows: Orbit · Q/E: Zoom · 1–4: Cameras · L: Lightning · F: Finale · R: Reset"));
+        ? "Wolna kamera 3D: Przeciągnij = Rozglądaj · WASD / Strzałki = Lot · Q/E = Dół/Góra · Shift = Szybciej · Scroll = Przód/Tył"
+        : "Free Fly 3D: Drag = Look · WASD / Arrows = Move · Q/E = Down/Up · Shift = Boost · Scroll = Forward/Back")
+      : isAftermathNow
+        ? (pl
+          ? "Przeciągnij / WASD / Strzałki: Zwiedzaj pustą katedrę · 5: Wolna kamera · Kliknij Reset lub R aby przywrócić"
+          : "Drag / WASD / Arrows: Explore Empty Cathedral · 5: Free Fly · Click Reset or press R to restore")
+        : (pl
+          ? "Spacja: Zaklęcie · WASD / Strzałki: Obrót · Q/E: Zoom · 1–5: Kamery (5: Wolna) · L: Piorun · F: Finał · R: Reset"
+          : "Space: Invoke · WASD / Arrows: Orbit · Q/E: Zoom · 1–5: Cameras (5: Free Fly) · L: Lightning · F: Finale · R: Reset"));
 
     // Phrase pills (first 5 ritual incantations — highlight active, queued next, and completed ✦ seals!)
     $phrases.innerHTML = RITUAL_PHRASES.slice(0, 5).map((ph) => {
@@ -632,6 +628,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       const m = btn.dataset.citCam;
       renderer.setCameraMode(m);
       hud.querySelectorAll("[data-cit-cam]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.citCam === m)));
+      renderControls();
     });
   });
 
@@ -652,13 +649,13 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     launchFinale();
   });
 
-  // Track continuous held keys (WASD / Arrow keys / Q / E) for smooth 60 FPS keyboard camera flight!
+  // Track continuous held keys (WASD / Arrow keys / Q / E / Shift / PageUp / PageDown) for smooth 60 FPS camera flight!
   const onWinKeyDown = (ev) => {
     if (!visible) return;
     if (ev.target?.closest?.("input, textarea, select")) return;
     const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
-    if (["w", "a", "s", "d", "q", "e", "-", "=", "+", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) {
-      ev.preventDefault();
+    if (["w", "a", "s", "d", "q", "e", "-", "=", "+", "Shift", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) {
+      if (k !== "Shift") ev.preventDefault();
       heldKeys.add(k);
     }
   };
@@ -671,23 +668,17 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   window.addEventListener("keyup", onWinKeyUp);
   window.addEventListener("blur", onWinBlur);
 
-  function setInfoCardOpen(open, { autoHideMs = 0 } = {}) {
+  // Use FX Lab's native bottom-left collapsible #card: open briefly on entry, then collapse to its compact Info/Source bar!
+  function collapseNativeCardAfter(ms) {
     if (infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
-    infoCardOpen = !!open;
-    document.body.classList.toggle("is-citadel-card-open", visible && infoCardOpen);
-    $infoBtn.setAttribute("aria-pressed", String(infoCardOpen));
-    if (visible && infoCardOpen) {
-      const card = document.getElementById("card");
-      if (card?.classList.contains("is-collapsed")) {
-        ignoreCardToggle = true;
-        document.getElementById("cardToggle")?.click();
-        ignoreCardToggle = false;
-      }
-      if (autoHideMs > 0) {
-        infoCardTimer = setTimeout(() => {
-          if (visible && infoCardOpen) setInfoCardOpen(false);
-        }, autoHideMs);
-      }
+    const card = document.getElementById("card");
+    const toggle = document.getElementById("cardToggle");
+    if (!card || !toggle) return;
+    if (card.classList.contains("is-collapsed")) toggle.click();
+    if (ms > 0) {
+      infoCardTimer = setTimeout(() => {
+        if (visible && !card.classList.contains("is-collapsed")) toggle.click();
+      }, ms);
     }
   }
   const hostCard = document.getElementById("card");
@@ -699,23 +690,11 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       if (visible && infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
     });
   }
-  const hostCardToggle = document.getElementById("cardToggle");
-  if (hostCardToggle) {
-    hostCardToggle.addEventListener("click", () => {
-      if (visible && infoCardOpen && !ignoreCardToggle) {
-        setInfoCardOpen(false);
-      }
-    });
-  }
 
   $drawerBtn.addEventListener("click", () => {
     drawerOpen = !drawerOpen;
     $drawer.hidden = !drawerOpen;
     $drawerBtn.setAttribute("aria-pressed", String(drawerOpen));
-  });
-
-  $infoBtn.addEventListener("click", () => {
-    setInfoCardOpen(!infoCardOpen);
   });
 
   $invokeBtn.addEventListener("click", () => {
@@ -938,11 +917,11 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         if (window.FXLAB) window.FXLAB.citadel = publicApi;
         // Preload first 2 ritual phrases silently so first click is instant!
         audioEngine.preloadPhrase(activePhraseId).catch(() => {});
-        // Briefly surface the native FX Lab info & </> Source panel on entry, then auto-hide out of the 3D view
-        setInfoCardOpen(true, { autoHideMs: 6500 });
+        // Briefly expand the native FX Lab info & </> Source panel on entry, then auto-collapse to its compact corner bar
+        collapseNativeCardAfter(6500);
         renderControls();
       } else {
-        setInfoCardOpen(false);
+        if (infoCardTimer) { clearTimeout(infoCardTimer); infoCardTimer = 0; }
         heldKeys.clear();
         queuedPhraseId = null;
         finaleQueued = false;
@@ -1009,14 +988,15 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         }
         return true;
       }
-      const camKeys = { "1": "director", "2": "throne", "3": "overlook", "4": "wide" };
+      const camKeys = { "1": "director", "2": "throne", "3": "overlook", "4": "wide", "5": "freeform" };
       if (camKeys[k]) {
         const m = camKeys[k];
         renderer.setCameraMode(m);
         hud.querySelectorAll("[data-cit-cam]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.citCam === m)));
+        renderControls();
         return true;
       }
-      if (["w", "a", "s", "d", "q", "e", "-", "=", "+", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) {
+      if (["w", "a", "s", "d", "q", "e", "-", "=", "+", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k)) {
         ev.preventDefault();
         return true;
       }
@@ -1062,8 +1042,19 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       const clampedDt = Math.min(dt, 0.05);
       elapsed += clampedDt;
 
-      // Smooth 60 FPS continuous keyboard orbit/tilt/zoom (WASD / Arrow Keys / Q-E)!
-      if (heldKeys.size) {
+      // Smooth 60 FPS continuous keyboard flight: 6-DOF Free Fly in "freeform" mode, or smooth orbit/zoom in preset modes!
+      if (renderer.getCameraMode() === "freeform") {
+        let fwd = 0, right = 0, up = 0;
+        if (heldKeys.has("w") || heldKeys.has("ArrowUp"))    fwd += 1;
+        if (heldKeys.has("s") || heldKeys.has("ArrowDown"))  fwd -= 1;
+        if (heldKeys.has("d") || heldKeys.has("ArrowRight")) right += 1;
+        if (heldKeys.has("a") || heldKeys.has("ArrowLeft"))  right -= 1;
+        if (heldKeys.has("e") || heldKeys.has("PageUp"))     up += 1;
+        if (heldKeys.has("q") || heldKeys.has("PageDown"))   up -= 1;
+        if (fwd || right || up) {
+          renderer.flyFreeCamera(fwd, right, up, clampedDt, heldKeys.has("Shift"));
+        }
+      } else if (heldKeys.size) {
         let dyaw = 0, dpitch = 0, dzoom = 0;
         if (heldKeys.has("a") || heldKeys.has("ArrowLeft"))  dyaw -= 1.45 * clampedDt;
         if (heldKeys.has("d") || heldKeys.has("ArrowRight")) dyaw += 1.45 * clampedDt;

@@ -66,7 +66,8 @@ Toggle any of the 6 layers live inside the **🎛 Dissector** drawer (with dual 
 | **Click stage** / **`Space`** | Advance sequentially to the next ritual decree (or restore ritual after Aftermath) |
 | **Drag** / **`W A S D`** / **Arrow keys** | Orbit and tilt camera smoothly inside the 70 m cathedral |
 | **Scroll wheel** / **`Q` `E`** / **`-` `+`** | Zoom camera in and out |
-| **`1` `2` `3` `4`** | Switch camera presets (`Director`, `Throne`, `Stadium`, `Cathedral`) |
+| **`1` `2` `3` `4` `5`** | Switch camera presets (`Director`, `Throne`, `Stadium`, `Cathedral`, **`Free Fly`** 6-DOF drone with live 3D HRTF audio from any spot in the cathedral) |
+| **`Shift` (in Free Fly)** | Boost flight speed across the 70 m cavern |
 | **`L`** | Strike a 66 m cathedral lightning bolt with 3D spatialized thunder |
 | **`F`** | Trigger the 5-Act Soul-Harvest & Cosmic Ascension Finale immediately |
 | **`R`** | Reset camera (or restore the Sorcerer & 10,000 Cultists after Aftermath silence) |

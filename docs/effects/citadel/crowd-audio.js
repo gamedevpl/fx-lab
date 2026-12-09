@@ -716,20 +716,30 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       }
     }
 
-    // Dynamic physical distance air-absorption & wet/dry balance for the Sorcerer!
-    const dx = pos[0] - SORCERER_WORLD_POS[0];
-    const dy = pos[1] - SORCERER_WORLD_POS[1];
-    const dz = pos[2] - SORCERER_WORLD_POS[2];
+    // Dynamic live 3D Sorcerer position + physical distance air-absorption & wet/dry balance!
+    const sp = listenerPose.sorcPos || SORCERER_WORLD_POS;
+    if (sorcPanner) {
+      if (sorcPanner.positionX) {
+        sorcPanner.positionX.setTargetAtTime(sp[0], t, 0.04);
+        sorcPanner.positionY.setTargetAtTime(sp[1], t, 0.04);
+        sorcPanner.positionZ.setTargetAtTime(sp[2], t, 0.04);
+      } else {
+        sorcPanner.setPosition(sp[0], sp[1], sp[2]);
+      }
+    }
+    const dx = pos[0] - sp[0];
+    const dy = pos[1] - sp[1];
+    const dz = pos[2] - sp[2];
     const distSorc = Math.hypot(dx, dy, dz);
     if (sorcAirLp) {
-      // Close up (3-5m): crisp bitter rasp ~6400 Hz; far cathedral view (30m+): air-absorbed ~1600 Hz!
-      const lpHz = clamp(6800 * Math.exp(-Math.max(0, distSorc - 3.8) * 0.052), 1450, 6800);
+      // Close up (1-4m): razor-crisp bitter rasp ~7200 Hz; far Tier 5 stadium (50m+): distant cavernous ~1150 Hz!
+      const lpHz = clamp(7200 * Math.exp(-Math.max(0, distSorc - 3.0) * 0.046), 1150, 7200);
       sorcAirLp.frequency.setTargetAtTime(lpHz, t, 0.05);
     }
     if (sorcDistRevGain) {
-      // Farther from throne -> sorcerer melts deeper into cathedral reverb; up close -> drier & clearer!
+      // Farther from sorcerer -> voice melts deeper into huge cathedral reverb; right next to him -> intimate & dry!
       const revScale = (!params.soloCompare && params.layers.reverb)
-        ? clamp(0.28 + Math.max(0, distSorc - 4.0) * 0.022, 0.25, 0.92) * params.reverbMix
+        ? clamp(0.22 + Math.max(0, distSorc - 3.2) * 0.024, 0.20, 0.96) * params.reverbMix
         : 0.0001;
       sorcDistRevGain.gain.setTargetAtTime(Math.max(0.0001, revScale), t, 0.06);
     }
@@ -738,7 +748,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     for (let i = 0; i < crowdSectors.length; i++) {
       const sec = crowdSectors[i];
       const sd = Math.hypot(pos[0] - sec.pos[0], pos[1] - sec.pos[1], pos[2] - sec.pos[2]);
-      const cut = clamp(6500 * Math.exp(-Math.max(0, sd - 14.0) * 0.024), 1600, 6500);
+      const cut = clamp(6800 * Math.exp(-Math.max(0, sd - 12.0) * 0.026), 1450, 6800);
       sec.lp.frequency.setTargetAtTime(cut, t, 0.06);
     }
   }
@@ -759,6 +769,9 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       listenerPose.up[0] = pose.up[0];
       listenerPose.up[1] = pose.up[1];
       listenerPose.up[2] = pose.up[2];
+    }
+    if (pose.sorcPos) {
+      listenerPose.sorcPos = pose.sorcPos;
     }
     applyListenerPose();
   }
