@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=23";
-import { createCitadelRenderer } from "./renderer.js?v=25";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=24";
+import { createCitadelRenderer } from "./renderer.js?v=26";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #splitUi,
@@ -815,10 +815,10 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     else if (tel.phase === "aftermath") phaseLbl = pl ? "CISZA" : "SILENCE";
     else if (tel.phase === "finale") {
       const fp = tel.finaleProgress || 0;
-      phaseLbl = fp < 0.250 ? (pl ? "ZEJŚCIE" : "DESCENT")
-        : fp < 0.545 ? (pl ? "ŻNIWO MOCY" : "SOUL HARVEST")
-        : fp < 0.655 ? (pl ? "RYK BESTII!" : "BEAST AWAKENS!")
-        : fp < 0.855 ? (pl ? "WYŁADOWANIE!" : "ASCENSION!")
+      phaseLbl = fp < 0.221 ? (pl ? "ZEJŚCIE" : "DESCENT")
+        : fp < 0.597 ? (pl ? "ŻNIWO MOCY" : "SOUL HARVEST")
+        : fp < 0.696 ? (pl ? "RYK BESTII!" : "BEAST AWAKENS!")
+        : fp < 0.873 ? (pl ? "WYŁADOWANIE!" : "ASCENSION!")
         : (pl ? "ODPAROWANIE" : "VAPORIZED");
     }
     else if (tel.phase === "call") phaseLbl = pl ? "WEZWANIE Z TRONU" : "SORCERER CALL";
@@ -834,20 +834,20 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
 
     // Cinematic subtitle overlay (hidden cleanly in idle, Act IV quiet drop & silent empty-cathedral aftermath!)
     const fpNow = tel.finaleProgress || 0;
-    const showSub = tel.phase !== "idle" && tel.phase !== "aftermath" && !(tel.phase === "finale" && fpNow >= 0.860);
+    const showSub = tel.phase !== "idle" && tel.phase !== "aftermath" && !(tel.phase === "finale" && fpNow >= 0.878);
     $sub.classList.toggle("is-show", showSub);
-    $sub.classList.toggle("is-crowd", tel.phase === "response" || tel.phase === "decay" || (tel.phase === "finale" && fpNow >= 0.250));
+    $sub.classList.toggle("is-crowd", tel.phase === "response" || tel.phase === "decay" || (tel.phase === "finale" && fpNow >= 0.221));
     if (tel.phase === "recording") {
       $subKicker.textContent = pl ? "MÓW DO MIKROFONU — STADION POWTÓRZY TWOJE SŁOWA" : "SPEAK INTO MIC — THE STADIUM WILL REPEAT YOU";
       $subWords.textContent = pl ? "● NAGRYWANIE…" : "● LISTENING…";
     } else if (tel.phase === "finale") {
-      if (fpNow < 0.250) {
+      if (fpNow < 0.221) {
         $subKicker.textContent = pl ? "CZARNOKSIĘŻNIK SCHODZI NA SKRAJ OTCHŁANI" : "THE SORCERER DESCENDS TO THE PRECIPICE";
         $subWords.textContent = "UMBRA · SANGUIS";
-      } else if (fpNow < 0.545) {
+      } else if (fpNow < 0.597) {
         $subKicker.textContent = pl ? "WIELKIE ŻNIWO · WIERNI ODDAJĄ SWOJĄ ENERGIĘ" : "THE GREAT HARVEST · 10,000 SOULS SURRENDERED";
         $subWords.textContent = "EX TENEBRIS · VENI DOMINUS";
-      } else if (fpNow < 0.655) {
+      } else if (fpNow < 0.696) {
         $subKicker.textContent = pl ? "PRZEMIANA · BUDZI SIĘ BESTIA DZIESIĘCIU TYSIĘCY DUSZ" : "THE BEAST AWAKENS · TEN THOUSAND SOULS COMPRESSING";
         $subWords.textContent = "MORS INVICTA · POTESTAS";
       } else {
