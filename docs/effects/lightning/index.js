@@ -126,6 +126,102 @@ export function createLightningEffect(gl) {
   let nextAutoSurge = 2.2;
   let held = false;      // Unleash button or pointer held down: the surge stays at its peak
   let heldSfxT = 0;
+
+  // --- mini game: overheat the sentinel. Holding the discharge drains Force and heats the armour;
+  // letting go recharges Force while the armour cools. Fill the heat bar to overload it.
+  const game = { force: 1, heat: 0, drained: 0, overloads: 0, runT: 0, running: false, last: 0, best: 0, burst: 0 };
+  try { game.best = Number(localStorage.getItem("fxlab.lightning.best")) || 0; } catch { /* private mode */ }
+  let hud = null;
+  function fmtT(t) { return t.toFixed(1) + " s"; }
+  function ensureHud() {
+    if (hud || typeof document === "undefined") return;
+    const q = new URLSearchParams(location.search);
+    if (q.get("hud") === "0" || q.has("director") || q.has("capture")) return;
+    const el = document.createElement("div");
+    el.id = "lightningGame";
+    el.style.cssText = "position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:5;pointer-events:none;" +
+      "width:min(78vw,340px);font:700 11px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;color:#e8eefc;" +
+      "text-shadow:0 1px 3px #000c;display:grid;gap:5px";
+    const row = (label, color) => {
+      const r = document.createElement("div");
+      r.style.cssText = "display:grid;grid-template-columns:58px 1fr;align-items:center;gap:8px";
+      const l = document.createElement("span"); l.textContent = label;
+      const track = document.createElement("div");
+      track.style.cssText = "height:9px;background:#0b1020cc;border:1px solid #ffffff33;border-radius:5px;overflow:hidden";
+      const fill = document.createElement("div");
+      fill.style.cssText = "height:100%;width:0%;background:" + color;
+      track.appendChild(fill); r.appendChild(l); r.appendChild(track); el.appendChild(r);
+      return { label: l, fill };
+    };
+    const pl = document.documentElement.lang === "pl";
+    const force = row(pl ? "MOC" : "FORCE", "#6f9bff");
+    const heatRow = row(pl ? "ŻAR" : "HEAT", "#ff8a3c");
+    const status = document.createElement("div");
+    status.style.cssText = "text-align:center;min-height:14px";
+    el.appendChild(status);
+    document.body.appendChild(el);
+    hud = { el, force, heatRow, status, pl };
+    // the lab has no "leave" hook: hide the bars as soon as another effect takes over
+    hud.timer = setInterval(() => {
+      const cur = window.FXLAB && window.FXLAB.current && window.FXLAB.current();
+      const mine = cur && cur.effect && cur.effect.id === "lightning";
+      el.style.display = mine && !document.body.classList.contains("no-hud") ? "grid" : "none";
+    }, 400);
+  }
+  function drawHud() {
+    if (!hud) return;
+    const pl = document.documentElement.lang === "pl";
+    hud.force.label.textContent = pl ? "MOC" : "FORCE";
+    hud.heatRow.label.textContent = pl ? "ŻAR" : "HEAT";
+    hud.force.fill.style.width = (game.force * 100).toFixed(1) + "%";
+    hud.force.fill.style.background = game.drained > 0 ? "#7a86a8" : "#6f9bff";
+    hud.heatRow.fill.style.width = (game.heat * 100).toFixed(1) + "%";
+    hud.heatRow.fill.style.background = game.heat > 0.8 ? "#fff1c9" : "#ff8a3c";
+    let msg;
+    if (game.burst > 0) msg = (pl ? "PRZECIĄŻENIE! " : "OVERLOAD! ") + fmtT(game.last);
+    else if (game.drained > 0) msg = pl ? "WYCZERPANIE…" : "EXHAUSTED…";
+    else if (game.running) msg = fmtT(game.runT);
+    else msg = pl ? "PRZYTRZYMAJ, BY PRZEGRZAĆ STRAŻNIKA" : "HOLD TO OVERHEAT THE SENTINEL";
+    if (game.overloads > 0 || game.best > 0) {
+      msg += "  ·  ×" + game.overloads + (game.best > 0 ? (pl ? "  ·  REKORD " : "  ·  BEST ") + fmtT(game.best) : "");
+    }
+    hud.status.textContent = msg;
+  }
+  function stepGame(dt) {
+    const firing = held && game.drained <= 0;
+    if (game.burst > 0) game.burst = Math.max(0, game.burst - dt);
+    if (game.drained > 0) game.drained = Math.max(0, game.drained - dt);
+    if (firing) {
+      game.running = true;
+      game.force = Math.max(0, game.force - dt / 3.0);
+      game.heat = Math.min(1, game.heat + dt * 0.30);
+      if (game.force <= 0) game.drained = 1.5;
+    } else {
+      if (game.drained <= 0) game.force = Math.min(1, game.force + dt / 2.0);
+      game.heat = Math.max(0, game.heat - dt * 0.12);
+      if (game.heat <= 0 && game.running) { game.running = false; game.runT = 0; }
+    }
+    if (game.running) game.runT += dt;
+    if (game.heat >= 1) {
+      game.overloads++;
+      game.last = game.runT;
+      if (!(game.best > 0) || game.last < game.best) {
+        game.best = game.last;
+        try { localStorage.setItem("fxlab.lightning.best", String(game.best)); } catch { /* ignore */ }
+      }
+      game.heat = 0; game.running = false; game.runT = 0; game.burst = 1.6; game.force = 1;
+      // shower of sparks off the armour
+      for (let k = 0; k < 70 && sparks.length < MAX_SPARKS; k++) {
+        const rng = mulberry32(sparkSeed++ * 7919);
+        const th = (rng() - 0.5) * 2.6;
+        const pt = statuePoint(th, 0.4 + rng() * 1.1, 0.02, [0, 0, 0]);
+        const sp = 3.0 + rng() * 5.0, el = rng() * 1.3 - 0.1, az = th + (rng() - 0.5) * 1.6;
+        sparks.push({ x: pt[0], y: pt[1], z: pt[2], vx: Math.sin(az) * Math.cos(el) * sp, vy: Math.sin(el) * sp + 1.2, vz: Math.cos(az) * Math.cos(el) * sp, life: 0, max: 0.5 + rng() * 0.8 });
+      }
+      fireSurge(true);
+    }
+    return firing;
+  }
   let lastDt = 1 / 60;
   const sparks = [];     // { x,y,z, vx,vy,vz, life, max }
   let sparkAcc = 0;
@@ -440,6 +536,7 @@ export function createLightningEffect(gl) {
     },
     onReset() {
       sparks.length = 0;
+      game.force = 1; game.heat = 0; game.drained = 0; game.running = false; game.runT = 0; game.burst = 0;
       fireSurge(true);
     },
     triggerAction(actionId) {
@@ -461,7 +558,8 @@ export function createLightningEffect(gl) {
       lastDt = dt;
       simTime += dt;
       if (surgeT >= 0) { surgeT += dt; if (surgeT > 2.5) surgeT = -1; }
-      if (held) {
+      const firing = stepGame(dt);
+      if (firing) {
         // keep the discharge at full strength and keep the arcs crackling while the button is down
         if (surgeT < 0 || surgeT > 0.06) surgeT = 0.06;
         nextAutoSurge = simTime + 2.6;
@@ -476,10 +574,14 @@ export function createLightningEffect(gl) {
       const sR = split.enabled ? step.compareRight : step.stage;
       curStage = sR;
       const modern = sL >= 3 || sR >= 3;
-      stepSparks(dt, modern, surgeLevel());
+      stepSparks(dt, modern || game.burst > 0, surgeLevel());
       const target = modern ? 1 : 0;
-      heat[0] += ((sL >= 3 ? target : 0) - heat[0]) * Math.min(1, dt * 0.9);
-      heat[1] += ((sR >= 3 ? target : 0) - heat[1]) * Math.min(1, dt * 0.9);
+      // the armour glow follows the game: brighter as the heat bar fills, white-hot on overload (modern eras only)
+      const glow = 1.0 + 2.2 * game.heat * game.heat + 3.0 * game.burst;
+      heat[0] += ((sL >= 3 ? target * glow : 0) - heat[0]) * Math.min(1, dt * 4.0);
+      heat[1] += ((sR >= 3 ? target * glow : 0) - heat[1]) * Math.min(1, dt * 4.0);
+      ensureHud();
+      drawHud();
     },
     getTechBadge(stepIdx) {
       return [

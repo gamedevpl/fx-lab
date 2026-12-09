@@ -59,7 +59,7 @@ const LOADERS = {
   materials: () => import("../effects/materials/index.js").then(m => m.createMaterialsEffect),
   pixelwave: () => import("../effects/pixelwave/index.js").then(m => m.createPixelwaveEffect),
   neon: () => import("../effects/neon/index.js").then(m => m.createNeonEffect),
-  lightning: () => import("../effects/lightning/index.js?v=2").then(m => m.createLightningEffect),
+  lightning: () => import("../effects/lightning/index.js?v=3").then(m => m.createLightningEffect),
   styles: () => import("../effects/styles/index.js").then(m => m.createStylesEffect),
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
