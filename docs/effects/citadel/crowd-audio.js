@@ -786,32 +786,34 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     const rng = mulberry32((Date.now() ^ Math.floor(t * 1000)) >>> 0);
     const dur = 0.75 + rng() * 0.95;
 
-    // Synthesize an eerie formant-swept whispered occult syllable cluster from a random stadium tier!
+    // Synthesize BOTH eerie sibilant whispers AND hushed feverish low-voiced occult prayers from random dark tiers!
     const src = ctx.createBufferSource();
     src.buffer = noiseBuf;
     src.loop = true;
 
     const f1 = ctx.createBiquadFilter();
     f1.type = "bandpass";
-    f1.Q.value = 3.6 + rng() * 2.2;
-    const startHz = 560 + rng() * 520;
+    f1.Q.value = 3.8 + rng() * 2.4;
+    const startHz = 520 + rng() * 540;
     f1.frequency.setValueAtTime(startHz, t);
     f1.frequency.exponentialRampToValueAtTime(1180 + rng() * 900, t + dur * 0.45);
-    f1.frequency.exponentialRampToValueAtTime(480 + rng() * 420, t + dur);
+    f1.frequency.exponentialRampToValueAtTime(460 + rng() * 400, t + dur);
 
     const sib = ctx.createBiquadFilter();
     sib.type = "peaking";
-    sib.frequency.value = 2600 + rng() * 900;
+    sib.frequency.value = 2500 + rng() * 950;
     sib.Q.value = 2.0;
     sib.gain.value = 5.5;
 
     const g = ctx.createGain();
-    const peak = (0.09 + rng() * 0.08) * params.ambient * (0.4 + params.crowdSize * 0.6);
+    const peak = (0.11 + rng() * 0.09) * params.ambient * (0.4 + params.crowdSize * 0.6);
     g.gain.setValueAtTime(0.0001, t);
-    // 2-3 whispered syllable swells ("shh-va… um-bra…")
-    g.gain.linearRampToValueAtTime(peak, t + dur * 0.18);
-    g.gain.linearRampToValueAtTime(peak * 0.25, t + dur * 0.42);
-    g.gain.linearRampToValueAtTime(peak * 0.92, t + dur * 0.64);
+    // 3-4 hurried whispered zealot prayer syllables ("shh-va… um-bra… san-guis…")
+    g.gain.linearRampToValueAtTime(peak, t + dur * 0.14);
+    g.gain.linearRampToValueAtTime(peak * 0.22, t + dur * 0.32);
+    g.gain.linearRampToValueAtTime(peak * 0.94, t + dur * 0.50);
+    g.gain.linearRampToValueAtTime(peak * 0.26, t + dur * 0.68);
+    g.gain.linearRampToValueAtTime(peak * 0.78, t + dur * 0.82);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
     const sec = crowdSectors[Math.floor(rng() * crowdSectors.length)]?.panner || masterIn;
@@ -819,6 +821,37 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     f1.connect(sib);
     sib.connect(g);
     g.connect(sec);
+
+    // 55% of the time, layer a hushed low-register muttered Gregorian zealot voice underneath the whisper!
+    if (rng() < 0.55) {
+      const vOsc = ctx.createOscillator();
+      vOsc.type = "sawtooth";
+      const baseHz = 78 + rng() * 44;
+      vOsc.frequency.setValueAtTime(baseHz, t);
+      vOsc.frequency.linearRampToValueAtTime(baseHz * (0.94 + rng() * 0.12), t + dur * 0.55);
+      vOsc.frequency.linearRampToValueAtTime(baseHz * 0.90, t + dur);
+
+      const vf1 = ctx.createBiquadFilter();
+      vf1.type = "bandpass";
+      vf1.frequency.setValueAtTime(360 + rng() * 180, t);
+      vf1.frequency.linearRampToValueAtTime(580 + rng() * 220, t + dur * 0.5);
+      vf1.Q.value = 3.2;
+
+      const vg = ctx.createGain();
+      const vPeak = peak * 0.34;
+      vg.gain.setValueAtTime(0.0001, t);
+      vg.gain.linearRampToValueAtTime(vPeak, t + dur * 0.16);
+      vg.gain.linearRampToValueAtTime(vPeak * 0.25, t + dur * 0.38);
+      vg.gain.linearRampToValueAtTime(vPeak * 0.85, t + dur * 0.58);
+      vg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+      vOsc.connect(vf1);
+      vf1.connect(vg);
+      vg.connect(sec);
+      vOsc.start(t);
+      vOsc.stop(t + dur + 0.06);
+    }
+
     if (params.layers.reverb) {
       const wr = ctx.createGain();
       wr.gain.value = 0.55 * params.reverbMix;
@@ -955,11 +988,11 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       murmurDucks: murmurConfigs.map((m) => m.secDuck),
     };
 
-    // Periodic 3D phantom cultist whispers echoing from random dark balconies every ~2.8s!
+    // Periodic 3D phantom cultist whispers & hushed Latin muttering echoing continuously across dark balconies!
     if (ambWhisperTimer) clearInterval(ambWhisperTimer);
     ambWhisperTimer = setInterval(() => {
-      if (Math.random() < 0.72) triggerAmbientPhantomWhisper();
-    }, 2600);
+      if (Math.random() < 0.80) triggerAmbientPhantomWhisper();
+    }, 1550);
   }
 
   function setAftermathSilence(silent) {
@@ -1182,6 +1215,16 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       } else {
         thunderPanner.setPosition(bx, by, bz);
       }
+    }
+    // Brief awed hushed murmur swell from the 10,000 zealots in the dark stands when a close lightning bolt flashes!
+    if (!distant && !aftermathSilence && !params.soloCompare && ambientNodes && ritualState.phase === "idle") {
+      const mBase = params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7);
+      for (const md of ambientNodes.murmurDucks) {
+        md.gain.cancelScheduledValues(tFlash);
+        md.gain.setTargetAtTime(Math.max(0.0001, mBase * 1.95), tFlash + 0.08, 0.14);
+        md.gain.setTargetAtTime(Math.max(0.0001, mBase), tFlash + 0.85, 0.55);
+      }
+      setTimeout(() => triggerAmbientPhantomWhisper(), 120);
     }
     const thunderDest = thunderPanner || thunderBus || crowdBus;
     const wideDest = thunderBus || crowdBus;

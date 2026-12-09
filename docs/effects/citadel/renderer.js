@@ -428,34 +428,92 @@ void main() {
     float sectorAng = atan(aInst0.x, aInst0.z);
     float underGaze = exp(-pow(sectorAng - zealotYaw * 1.45, 2.0) * 3.2);
 
-    // 1. ARM ANIMATION (aCloth > 0.70): skyward V-salute during chant; arms drop/part open during soul extraction,
-    //    then go COMPLETELY LIMP downward as soon as collapse begins (ZERO stiff T-pose arms sticking out while falling!)
-    float isArm = smoothstep(0.65, 0.85, aCloth);
+    // LIVING FANATICAL ZEALOT PERSONALITIES (ZERO wooden stakes when idle or illuminated by lightning!)
+    float zType = fract(phase * 1.731);
+    float zRate = 0.78 + fract(phase * 3.917) * 1.18;
+    float zBias = fract(phase * 7.133) * 2.0 - 1.0; // left/right asymmetry & neighbor-whisper side
+    float fervorWave = 0.45 + 0.55 * sin(sectorAng * 3.0 - uTime * 0.42 + tierNorm * 2.4);
     float aliveTight = alive * alive;
+    float idleWeight = aliveTight * (1.0 - clamp(max(callBow, chantRaise) * 0.85, 0.0, 0.85)) * (1.0 - soulFlash);
+    float boltAwe = clamp(uLightning * 1.35, 0.0, 1.0) * aliveTight * (1.0 - soulFlash);
+
+    // Per-archetype idle gestures: rocking prayer, supplicating raised arms, whispering to neighbor, bowed penitents, sky-gazing fanatics
+    float isRocker   = step(zType, 0.28);
+    float isSupplic  = step(0.28, zType) * step(zType, 0.54);
+    float isWhisper  = step(0.54, zType) * step(zType, 0.76);
+    float isPenitent = step(0.76, zType) * step(zType, 0.90);
+    float isFanatic  = step(0.90, zType);
+
+    // 1. ARM ANIMATION (aCloth > 0.70): fervent idle supplication/prayer + lightning awe surge + chant V-salute + limp collapse!
+    float isArm = smoothstep(0.65, 0.85, aCloth);
     float armLift = clamp((chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.65) * (1.0 - soulFlash * 0.78) * aliveTight, 0.0, 1.0);
     float armCollapseDrop = smoothstep(0.0, 0.42, collapse);
     if (isArm > 0.01) {
       float sideSign = (pos.x >= 0.0) ? 1.0 : -1.0;
       vec3 shPivot = vec3(sideSign * 0.245, 1.36, 0.005);
       vec3 rel = pos - shPivot;
+      // Asymmetric fervent idle arm motion: trembling supplication, clasped chest-prayer, or gesturing while whispering!
+      float sideMatch = (sideSign * zBias > -0.25) ? 1.0 : 0.42;
+      float supWave = 0.5 + 0.5 * sin(uTime * (0.55 + zRate * 0.45) + phase * 2.1 + sideSign * 0.7);
+      float tremor = sin(uTime * (6.8 + zRate * 3.2) + phase * 5.0 + sideSign) * 0.055;
+      float idleArmAng = (
+        isSupplic * (0.58 + 0.78 * supWave * fervorWave + tremor) * sideMatch
+        + isRocker * (0.28 + 0.24 * sin(uTime * zRate * 1.65 + phase))
+        + isWhisper * (0.22 + 0.26 * max(0.0, sin(uTime * 0.85 + phase * 1.9)) * sideMatch)
+        + isFanatic * (0.72 + 0.58 * supWave + tremor * 1.5)
+      ) * idleWeight;
+      float boltArmAng = boltAwe * (0.38 + 0.68 * fract(phase * 5.31)) * sideMatch;
       float heave = sin(uTime * 1.45 + phase * 0.30) * 0.075 * chantPulse;
-      // Rotate arms upward during chant/siphon, or tuck/droop straight downward beside torso as robe collapses!
-      float liftAng = (-(armLift * 2.38 + heave * armLift + soulFlash * 0.30 * aliveTight) + armCollapseDrop * 0.38) * isArm;
+      float liftAng = (-(armLift * 2.38 + heave * armLift + idleArmAng + boltArmAng + soulFlash * 0.30 * aliveTight) + armCollapseDrop * 0.38) * isArm;
       float cl = cos(liftAng), sl = sin(liftAng);
       float ry = rel.y * cl - rel.z * sl;
       float rz = rel.y * sl + rel.z * cl;
-      float splay = sideSign * ((armLift * 0.14 + soulFlash * 0.16 * aliveTight) - armCollapseDrop * 0.14) * smoothstep(0.0, 0.55, length(rel));
+      float splay = sideSign * ((armLift * 0.14 + soulFlash * 0.16 * aliveTight + (idleArmAng + boltArmAng) * 0.07) - armCollapseDrop * 0.14) * smoothstep(0.0, 0.55, length(rel));
       pos = shPivot + vec3(rel.x + splay, ry, rz);
       float nry = norm.y * cl - norm.z * sl;
       float nrz = norm.y * sl + norm.z * cl;
       norm = vec3(norm.x, nry, nrz);
     }
 
-    // 2. BODY BOWING (when sorcerer speaks) vs SOLEMN SURGE (when 10,000 cultists chant back or surrender souls!)
+    // 1B. INDEPENDENT HOOD / HEAD ARTICULATION (whispering sideways to neighbors, fervent muttering nods, snapping up at lightning!)
+    float headMask = smoothstep(1.44, 1.62, aPos.y) * alive;
+    if (headMask > 0.01) {
+      vec3 nPivot = vec3(0.0, 1.48, 0.0);
+      vec3 hRel = pos - nPivot;
+      // Whispering cultists periodically turn their hood sharply toward a neighbor to mutter occult oaths
+      float whCycle = sin(uTime * (0.42 + zRate * 0.22) + phase * 2.7);
+      float whTurn = smoothstep(0.15, 0.78, abs(whCycle)) * sign(whCycle);
+      float headYaw = (
+        isWhisper * whTurn * 0.54
+        + (1.0 - isWhisper) * sin(uTime * (0.35 + zRate * 0.18) + phase * 3.1) * 0.18
+        + isFanatic * sin(uTime * 2.4 + phase * 4.2) * 0.22
+      ) * idleWeight * headMask;
+      // Fervent prayer muttering nods, skyward gazes, and sudden upward awe snap when lightning flashes!
+      float mutterNod = sin(uTime * (2.6 + zRate * 2.1) + phase * 4.5) * (0.065 + 0.045 * isRocker);
+      float headPitch = (
+        (mutterNod + isPenitent * 0.20 - isFanatic * 0.30 - isSupplic * 0.14 * fervorWave) * idleWeight
+        - boltAwe * (0.28 + 0.14 * fract(phase * 2.9))
+      ) * headMask;
+      // Apply pitch then yaw around neck pivot
+      float cp = cos(headPitch), sp = sin(headPitch);
+      vec3 hp = vec3(hRel.x, hRel.y * cp - hRel.z * sp, hRel.y * sp + hRel.z * cp);
+      vec3 hn = vec3(norm.x, norm.y * cp - norm.z * sp, norm.y * sp + norm.z * cp);
+      float chy = cos(headYaw), shy = sin(headYaw);
+      pos = nPivot + vec3(hp.x * chy + hp.z * shy, hp.y, -hp.x * shy + hp.z * chy);
+      norm = vec3(hn.x * chy + hn.z * shy, hn.y, -hn.x * shy + hn.z * chy);
+    }
+
+    // 2. BODY BOWING & ZEALOT DEVOTIONAL ROCKING (living fervent crowd even between sorcerer invocations!)
     float bowAmt = callBow * (0.46 + 0.26 * underGaze) * (1.0 - armLift * 0.88);
-    float surgeArch = -(armLift * (0.12 + 0.05 * chantPulse) + soulFlash * 0.26) * alive;
-    float idleNod = sin(uTime * (0.62 + tierNorm * 0.18) + phase * 1.4) * 0.05 * alive;
-    float bendAng = (bowAmt + surgeArch + idleNod) * smoothstep(0.55, 1.45, pos.y);
+    float surgeArch = -(armLift * (0.12 + 0.05 * chantPulse) + soulFlash * 0.26 + boltAwe * 0.14) * alive;
+    float zealotRock = (
+      isRocker * (0.14 + 0.18 * (0.5 + 0.5 * sin(uTime * zRate * 1.65 + phase)))
+      + isPenitent * (0.26 + 0.10 * sin(uTime * zRate * 1.2 + phase * 1.7))
+      + isWhisper * (0.08 + 0.08 * abs(sin(uTime * 0.65 + phase * 2.3)))
+      + isSupplic * (-0.06 + 0.07 * sin(uTime * zRate * 1.1 + phase))
+      + isFanatic * (-0.10 + 0.10 * sin(uTime * 2.1 + phase * 3.3))
+    ) * idleWeight;
+    float bendAng = (bowAmt + surgeArch + zealotRock) * smoothstep(0.55, 1.45, pos.y);
     if (abs(bendAng) > 0.002) {
       vec3 wPivot = vec3(0.0, 0.72, 0.0);
       vec3 rel = pos - wPivot;
@@ -464,14 +522,15 @@ void main() {
       norm = vec3(norm.x, norm.y * cb - norm.z * sb, norm.y * sb + norm.z * cb);
     }
 
-    // 3. Heavy hypnotic sway -> ORGANIC EMPTY-CLOAK TOPPLE & DRAPE (NEVER shrinking upright like a plastic dwarf!)
+    // 3. Heavy hypnotic sway + conspiratorial neighbor lean -> ORGANIC EMPTY-CLOAK TOPPLE & DRAPE
     // Vanish recessed gaunt face (mat 3) right as the soul finishes tearing out and empty cloak collapses!
     float isFlesh = step(2.5, aMat) * step(aMat, 3.5);
     float fleshKeep = mix(1.0, 1.0 - smoothstep(0.54, 0.76, drainProg), isFlesh);
     float buildX = 0.93 + 0.15 * fract(phase * 3.17);
-    float sway = sin(uTime * 0.85 + phase * 0.75) * (0.055 + 0.025 * armLift) * alive;
-    float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse)) * smoothstep(0.35, 1.85, pos.y) * alive;
-    float crouchDrop = -bowAmt * 0.13 * smoothstep(0.2, 1.5, pos.y);
+    float whisperLean = isWhisper * sin(uTime * (0.42 + zRate * 0.22) + phase * 2.7) * 0.11 * idleWeight;
+    float sway = (sin(uTime * (0.72 + zRate * 0.35) + phase * 0.95) * (0.085 + 0.045 * fervorWave + 0.03 * armLift) + whisperLean) * alive;
+    float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse) + boltAwe * 0.05) * smoothstep(0.35, 1.85, pos.y) * alive;
+    float crouchDrop = -(bowAmt * 0.13 + zealotRock * 0.10) * smoothstep(0.2, 1.5, pos.y);
 
     pos.x = pos.x * buildX + sway * smoothstep(0.0, 1.75, pos.y);
     float standingY = pos.y * (aInst0.w + chantRise + crouchDrop);
