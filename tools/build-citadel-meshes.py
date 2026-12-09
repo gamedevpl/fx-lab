@@ -1399,13 +1399,13 @@ def build_cultist_lod():
         belt_rings.append(ring)
     mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.036, 0.044, 0.055), mat_id=2, smooth=True, cloth_ring_weights=belt_cw)
 
-    # 2. SCULPTED MONASTIC SHOULDER MANTLE / COWL CAPELET (crisp pleated wool folds + overhanging V-hem!)
+    # 2. THIN DRAPED MONASTIC SHOULDER CAPELET (clean sharp human shoulders + deep vertical cloth creases — ZERO inflated balloon!)
     mantle_levels = [
-        (1.13, 0.352, 0.248, -0.012, 0.082, 0.22),
-        (1.24, 0.358, 0.244, -0.010, 0.068, 0.24),
-        (1.37, 0.354, 0.222, -0.008, 0.050, 0.28),
-        (1.46, 0.250, 0.185, -0.006, 0.028, 0.31),
-        (1.53, 0.165, 0.152, -0.006, 0.014, 0.35),
+        (1.13, 0.305, 0.215, -0.012, 0.095, 0.22),
+        (1.24, 0.312, 0.212, -0.010, 0.078, 0.24),
+        (1.37, 0.322, 0.195, -0.008, 0.055, 0.28),
+        (1.46, 0.232, 0.168, -0.006, 0.028, 0.31),
+        (1.53, 0.148, 0.140, -0.006, 0.014, 0.35),
     ]
     m_rings = []
     m_cw = []
@@ -1414,40 +1414,42 @@ def build_cultist_lod():
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            sq = 1.0 + 0.11 * (sa * sa - ca * ca) if y >= 1.32 else 1.0
-            v_drop = -0.085 * max(0.0, ca) if y < 1.28 else 0.0
-            b_drop = -0.105 * max(0.0, -ca) if y < 1.28 else 0.0
+            sq = 1.0 + 0.14 * (sa * sa - ca * ca) if y >= 1.30 else 1.0
+            v_drop = -0.095 * max(0.0, ca) if y < 1.28 else 0.0
+            b_drop = -0.110 * max(0.0, -ca) if y < 1.28 else 0.0
             f = 1.0 + fold_amp * (0.62 * math.sin(a * 8.0) + 0.38 * math.cos(a * 6.0))
             ring.append((sa * rx * sq * f, y + v_drop + b_drop, zoff + ca * rz * f))
         m_rings.append(ring)
         m_cw.append(cw)
-    mb.add_loft(m_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.075, 0.098, 0.128), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=m_cw)
+    mb.add_loft(m_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.070, 0.092, 0.120), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=m_cw)
 
-    # 3. 100% WATER-TIGHT MANIFOLD DOUBLE-WALLED SHARP POINTED GOTHIC HOOD (crisp triangular A-frame peak — ZERO oval helmet!)
-    h_seg = 14
+    # 3. CRISP THIN-EDGED GOTHIC DRAPED HOOD (sharp cloth edge, draped cheek folds — ZERO thick rubber life-preserver ring!)
+    h_seg = 16
     # (z_top, z_bot, y_center, rx, ry_top, ry_bot, peak_add, cw, is_inner)
     hood_z_rings = [
-        (-0.230, -0.180, 1.66, 0.032, 0.042, 0.042, 0.022, 0.36, False),  # pointed back tail of hood
-        (-0.155, -0.135, 1.67, 0.165, 0.182, 0.162, 0.078, 0.37, False),  # back skull volume
-        (-0.040, -0.030, 1.68, 0.194, 0.198, 0.182, 0.102, 0.39, False),  # sharp tall Gothic A-frame ridge
-        ( 0.088,  0.076, 1.67, 0.188, 0.188, 0.172, 0.092, 0.41, False),  # forward pointed canopy
-        ( 0.168,  0.136, 1.66, 0.170, 0.172, 0.156, 0.072, 0.42, False),  # crisp pointed overhanging Gothic brow lip
-        # Rolled thick cloth rim turning cleanly INSIDE into pitch-black cowl cavity!
-        ( 0.154,  0.125, 1.66, 0.140, 0.145, 0.136, 0.045, 0.42, True),
-        ( 0.045,  0.040, 1.66, 0.132, 0.140, 0.132, 0.026, 0.40, True),
-        (-0.095, -0.090, 1.66, 0.045, 0.055, 0.055, 0.010, 0.38, True),   # closed dark interior backcap
+        (-0.215, -0.170, 1.66, 0.032, 0.042, 0.042, 0.014, 0.36, False),  # back tail of hood
+        (-0.150, -0.130, 1.67, 0.158, 0.175, 0.156, 0.044, 0.37, False),  # back skull volume
+        (-0.035, -0.025, 1.68, 0.178, 0.188, 0.172, 0.056, 0.39, False),  # Gothic hood ridge
+        ( 0.088,  0.072, 1.67, 0.170, 0.178, 0.164, 0.052, 0.41, False),  # overhanging brow canopy
+        ( 0.162,  0.128, 1.66, 0.154, 0.166, 0.150, 0.042, 0.42, False),  # thin crisp Gothic cloth rim
+        # Thin 1.1cm inner fold turning cleanly into deep dark cowl cavity (NO fat donut rim!)
+        ( 0.154,  0.122, 1.66, 0.143, 0.155, 0.140, 0.032, 0.42, True),
+        ( 0.045,  0.038, 1.66, 0.134, 0.142, 0.132, 0.018, 0.40, True),
+        (-0.095, -0.090, 1.66, 0.045, 0.055, 0.055, 0.006, 0.38, True),
     ]
     hood_rings = []
     hood_cw = []
-    for zt, zb, yc, rx, ryt, ryb, pk, cw, _ in hood_z_rings:
+    for zt, zb, yc, rx, ryt, ryb, pk, cw, is_in in hood_z_rings:
         ring = []
         for i in range(h_seg):
             a = (i / h_seg) * math.tau
             sa, ca = math.sin(a), math.cos(a)
             top_f = max(0.0, ca)
-            # Crisp Gothic A-frame triangular peak crease + slight cheek drapery folds!
-            apex = pk * (top_f ** 2.4)
-            arch_x = sa * rx * (1.0 - 0.24 * (top_f ** 1.6)) * (1.0 + 0.04 * math.sin(a * 5.0))
+            # Crisp pointed Gothic arch top + organic cloth pinch along lower cheeks!
+            apex = pk * (top_f ** 2.6)
+            cheek_pinch = 1.0 - 0.10 * max(0.0, -ca) * (sa * sa)
+            drape_fold = 1.0 + (0.048 * math.sin(a * 6.0) if not is_in else 0.0)
+            arch_x = sa * rx * (1.0 - 0.22 * (top_f ** 1.5)) * cheek_pinch * drape_fold
             ry = ryt if ca >= 0 else ryb
             y = yc + ca * ry + apex
             z = zt * (0.5 + 0.5 * ca) + zb * (0.5 - 0.5 * ca)
@@ -1457,14 +1459,14 @@ def build_cultist_lod():
 
     def hood_cavity_shade(co):
         radial = math.hypot(co.x, (co.y - 1.66) * 0.92)
-        in_cavity = (co.z > -0.10 and co.z < 0.158 and radial < 0.148)
+        in_cavity = (co.z > -0.10 and co.z < 0.152 and radial < 0.144)
         if in_cavity:
             return rgb(0.002, 0.003, 0.005)
-        h = max(0.0, min(1.0, (co.y - 1.48) / 0.48))
-        k = 0.52 + 0.48 * h
-        return rgb(0.095 * k, 0.120 * k, 0.152 * k)
+        h = max(0.0, min(1.0, (co.y - 1.48) / 0.46))
+        k = 0.48 + 0.52 * h
+        return rgb(0.092 * k, 0.116 * k, 0.148 * k)
 
-    mb.add_loft(hood_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.075, 0.098, 0.128), mat_id=2, smooth=True, shade_fn=hood_cavity_shade, cloth_ring_weights=hood_cw)
+    mb.add_loft(hood_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.072, 0.094, 0.122), mat_id=2, smooth=True, shade_fn=hood_cavity_shade, cloth_ring_weights=hood_cw)
 
     # 4. SCULPTED GAUNT SCREAMING FACE + DEEP OPEN MOUTH CAVITY (mouth center aligned EXACTLY to y=1.578, z=0.088!)
     head_levels = [
@@ -1699,53 +1701,34 @@ def build_stadium_arena():
                         color=obs_dark, mat_id=1, bevel=0.03, jitter=0.022, disp_scale=1.1
                     )
 
-    # 2B. MONUMENTAL DARK VOLCANIC CAVERN CLIFF LEDGES & CURVED BACK ROCK WALLS BEHIND/FLANKING THRONE!
-    # Replaces empty black void behind the throne spikes (Opening, Eruption III, Ascension IV-A) with atmospheric 5-12% lit cave rock!
+    # 2B. ORGANIC JAGGED VOLCANIC CAVERN CLIFF CRAGS BEHIND/FLANKING THRONE (NO blocky flat-topped cubes from above!)
+    # Sculpted craggy basalt spires & cliff ridges pushed cleanly outside the swirling chasm fog ring (r = 24..34m)!
     cav_rng = random.Random(888)
-    # Tiered rocky chasm ledges ringing the throne promontory on left/back/right (never blocking front +Z amphitheater!)
-    ledge_angles_deg = list(range(92, 270, 14))
-    for li, deg in enumerate(ledge_angles_deg):
-        a = math.radians(deg)
-        sa, ca = math.sin(a), math.cos(a)
-        r_ledge = 15.8 + cav_rng.uniform(-1.6, 2.2)
-        lx = sa * r_ledge
-        lz = -1.2 + ca * r_ledge
-        lh = cav_rng.uniform(7.5, 13.5)
-        lw = cav_rng.uniform(4.2, 6.8)
-        ld = cav_rng.uniform(4.0, 6.5)
-        top_y = cav_rng.uniform(-0.6, 1.4)
-        mb.add_chipped_block(
-            size=(lw, lh, ld),
-            pos=(lx, top_y - lh * 0.5, lz),
-            rot=(cav_rng.uniform(-0.05, 0.05), a + cav_rng.uniform(-0.18, 0.18), cav_rng.uniform(-0.05, 0.05)),
-            color=obs_dark, mat_id=1, bevel=0.22, jitter=0.48, disp_scale=0.22
-        )
-    # Curved subterranean cavern cliff wall & jagged rock buttresses arching behind the throne (r = 21..27m, y = -8..+32m)
-    wall_degs = list(range(108, 254, 12))
+    # Jagged outer chasm crag formations flanking/behind the throne (strictly outside r=22m so 360° chasm vortex fog reads cleanly!)
+    wall_degs = list(range(108, 254, 13))
     for wi, deg in enumerate(wall_degs):
         a = math.radians(deg)
         sa, ca = math.sin(a), math.cos(a)
-        r_wall = 22.5 + cav_rng.uniform(-1.8, 2.6)
+        r_wall = 27.0 + cav_rng.uniform(-2.0, 4.5)
         wx = sa * r_wall
-        wz = -1.8 + ca * r_wall
-        wh = cav_rng.uniform(28.0, 42.0)
-        ww = cav_rng.uniform(5.2, 8.2)
-        wd = cav_rng.uniform(4.4, 7.2)
-        mb.add_chipped_block(
-            size=(ww, wh, wd),
-            pos=(wx, -6.0 + wh * 0.5, wz),
-            rot=(cav_rng.uniform(-0.06, 0.06), a + cav_rng.uniform(-0.12, 0.12), cav_rng.uniform(-0.05, 0.05)),
-            color=obs_dark, mat_id=1, bevel=0.28, jitter=0.82, disp_scale=0.14
+        wz = -1.5 + ca * r_wall
+        wh = cav_rng.uniform(26.0, 44.0)
+        # Organic craggy volcanic rock ridge spire (tapered, jagged, ZERO flat cube roof!)
+        mb.add_cone(
+            r1=cav_rng.uniform(4.8, 7.6), r2=cav_rng.uniform(1.0, 2.4), depth=wh, segs=7,
+            pos=(wx, -10.0 + wh * 0.45, wz),
+            rot=(cav_rng.uniform(-0.10, 0.10), a + cav_rng.uniform(-0.4, 0.4), cav_rng.uniform(-0.10, 0.10)),
+            color=obs_dark, mat_id=1, smooth=False, displace=1.8, disp_scale=0.12
         )
-        # Upper cavern rock overhang / stalactite shelf framing the dome shaft!
-        if wi % 2 == 0:
-            r_oh = r_wall - 3.6
-            mb.add_chipped_block(
-                size=(ww * 0.82, 4.8, 5.2),
-                pos=(sa * r_oh, 16.5 + cav_rng.uniform(-2.0, 3.0), -1.8 + ca * r_oh),
-                rot=(0.14, a, cav_rng.uniform(-0.08, 0.08)),
-                color=obs_dark, mat_id=1, bevel=0.24, jitter=0.62, disp_scale=0.20
-            )
+        # Low rugged fractured cliff skirt rising out of the outer chasm mist (tapered jagged ridge, no box roofs!)
+        r_low = 21.5 + cav_rng.uniform(-1.2, 2.2)
+        lh = cav_rng.uniform(9.0, 15.0)
+        mb.add_cone(
+            r1=cav_rng.uniform(3.4, 5.2), r2=cav_rng.uniform(0.9, 1.8), depth=lh, segs=6,
+            pos=(sa * r_low, -8.5 + lh * 0.42, -1.5 + ca * r_low),
+            rot=(cav_rng.uniform(-0.14, 0.14), a, cav_rng.uniform(-0.14, 0.14)),
+            color=obs_dark, mat_id=1, smooth=False, displace=1.1, disp_scale=0.18
+        )
 
     # 3. TWELVE SOARING 50m GOTHIC-MONOLITHIC CATHEDRAL VAULT RIBS hugging the inner stone dome ceiling up to the parted starry rift!
     for i in range(12):

@@ -7,7 +7,7 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=18";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=19";
 import { createSorcererClothSim } from "./cloth-sim.js?v=22";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
@@ -1182,13 +1182,13 @@ float vnoise3(vec3 p) {
 }
 
 float domeConeF(vec3 p) {
-  const vec3 CT = vec3(0.0, 64.0, -2.0);
-  const vec3 CB = vec3(0.0, 0.0, 0.6);
+  const vec3 CT = vec3(0.0, 64.0, -2.2);
+  const vec3 CB = vec3(0.0, 0.0, 0.2);
   float along = clamp((CT.y - p.y) / (CT.y - CB.y), 0.0, 1.3);
   vec2 c = mix(CT.xz, CB.xz, along);
-  float r = mix(2.2, 5.6, along);
+  float r = mix(3.4, 7.2, along);
   float d = length(p.xz - c);
-  return 1.0 - smoothstep(r * 0.34, r, d);
+  return 1.0 - smoothstep(r * 0.28, r, d);
 }
 
 void main() {
@@ -1204,8 +1204,8 @@ void main() {
   float linearZ = (2.0 * NEAR * FAR) / (FAR + NEAR - ndcZ * (FAR - NEAR));
   float sceneDist = (depthRaw >= 0.9999) ? 110.0 : (linearZ * rayLen);
 
-  // Ground-hugging chasm vortex fog strictly below y=3.2m -> dense swirling abyss mist around dais, ZERO flat veil or horizontal band on tiers!
-  const float FOG_TOP = 3.2;
+  // Full living swirling abyssal chasm vortex (visible vividly both from above in Free Fly & from dais level, zero flat horizon on tiers!)
+  const float FOG_TOP = 3.8;
   const float FOG_BOT = -22.5;
   float tEnter = 0.0;
   float tExit  = -1.0;
@@ -1225,70 +1225,69 @@ void main() {
   float fogTrans = 1.0;
 
   if (tExit > tEnter + 0.05) {
-    const int STEPS = 16;
+    const int STEPS = 18;
     float marchLen = min(tExit - tEnter, 78.0);
     float ds = marchLen / float(STEPS);
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     float tCur = tEnter + ds * (0.15 + 0.85 * ign);
-    float phaseUp = 0.58 + 0.42 * pow(clamp(dot(rd, normalize(vec3(0.0, 0.72, -0.68))), 0.0, 1.0), 2.0);
+    float phaseUp = 0.62 + 0.38 * pow(clamp(dot(rd, normalize(vec3(0.0, 0.72, -0.68))), 0.0, 1.0), 2.0);
     vec3 drift1 = vec3(uTime * 0.14, -uTime * 0.08, -uTime * 0.11);
     vec3 drift2 = vec3(-uTime * 0.24, uTime * 0.12, uTime * 0.18);
 
     for (int i = 0; i < STEPS; i++) {
       if (tCur >= tExit || fogTrans < 0.02) break;
       vec3 p = uCamPos + rd * tCur;
-      // Height-dependent ground-hugging chasm fog: thick rolling mist low in the abyss, feathering smoothly to zero above dais level!
+      // Soft rolling noisy top around y=1.8..3.4m (dense swirling abyss below dais, zero flat line on stadium tiers!)
       float topN = vnoise3(p * vec3(0.07, 0.0, 0.07) + vec3(uTime * 0.05, 0.0, -uTime * 0.04));
-      float hTop = smoothstep(0.9 + topN * 1.9, -4.6 + topN * 1.4, p.y);
+      float hTop = smoothstep(2.2 + topN * 1.5, -2.4 + topN * 0.8, p.y);
       if (hTop > 0.002) {
-        float hDeep = smoothstep(-1.5, -10.5, p.y);
+        float hDeep = smoothstep(-1.8, -11.0, p.y);
         vec2 rel = p.xz - vec2(0.0, -1.0);
         float rad = length(rel);
         float ang = atan(rel.y, rel.x);
 
-        // Living differential-speed abyssal mist vortex spiraling briskly around the obsidian throne pillar!
+        // Living differential-speed abyssal mist vortex spiraling briskly around the obsidian throne island!
         float omega = 0.56 / (1.0 + rad * 0.065) + 0.095;
         float spiralTwist = log(rad + 3.2) * 1.45;
         float swirlAng = -(uTime * omega + spiralTwist);
         float cs = cos(swirlAng), sn = sin(swirlAng);
         vec3 q = vec3(rel.x * cs - rel.y * sn, p.y * 1.30 - uTime * 0.26, rel.x * sn + rel.y * cs);
 
-        // 2-octave vortex-advected storm billows + 3 sweeping logarithmic cyclone arms!
+        // 2-octave vortex-advected storm billows + 3 bold sweeping logarithmic cyclone arms!
         float f1 = vnoise3(q * 0.088 + drift1);
         float f2 = vnoise3((q + vec3(f1 - 0.5) * 4.8) * 0.24 + drift2);
         float fbm = f1 * 0.56 + f2 * 0.44;
         float armPhase = ang * 3.0 - log(rad + 2.8) * 5.2 - uTime * (0.72 + 0.48 / (1.0 + rad * 0.09)) + f1 * 2.4;
         float armWave = 0.5 + 0.5 * sin(armPhase);
         float secondaryArm = 0.5 + 0.5 * sin(armPhase * 1.65 + p.y * 0.45 + 1.2);
-        float vortexArms = mix(0.30, 1.45, armWave * 0.68 + secondaryArm * 0.32);
+        float vortexArms = mix(0.24, 1.55, armWave * 0.70 + secondaryArm * 0.30);
 
-        float vortexRim = smoothstep(2.2, 7.5, rad) * smoothstep(38.0, 14.0, rad);
-        float puffs = smoothstep(0.22 - hDeep * 0.10, 0.72 - hDeep * 0.10, fbm * mix(0.86, vortexArms, 0.38 + 0.62 * vortexRim));
-        float daisClear = clamp(smoothstep(2.8, 7.2, rad) + smoothstep(0.4, -2.5, p.y), 0.12, 1.0);
-        // Smooth radial fadeout before Tier 2 walls so NO sharp horizontal fog seam ever appears on left tiers (IV-A)!
-        float chasmSpan = smoothstep(42.0, 24.0, rad);
-        float dens = (puffs * (0.48 + hDeep * 0.72) + hDeep * 0.24) * hTop * daisClear * (0.28 + 0.72 * chasmSpan);
+        float vortexRim = smoothstep(2.4, 7.2, rad) * smoothstep(38.0, 16.0, rad);
+        float puffs = smoothstep(0.22 - hDeep * 0.10, 0.72 - hDeep * 0.10, fbm * mix(0.84, vortexArms, 0.40 + 0.60 * vortexRim));
+        float daisClear = clamp(smoothstep(2.6, 6.8, rad) + smoothstep(0.6, -2.5, p.y), 0.14, 1.0);
+        // Smooth radial fadeout outside the chasm (r > 32m) so stadium tiers stay crisp & band-free while chasm r=6..28m is rich!
+        float chasmSpan = smoothstep(36.0, 25.0, rad);
+        float dens = (puffs * (0.48 + hDeep * 0.68) + hDeep * 0.22) * hTop * daisClear * (0.12 + 0.88 * chasmSpan);
 
         if (dens > 0.002) {
           float roof = vnoise3(q * 0.088 + vec3(0.0, 0.30, 0.0) + drift1);
-          float skyLight = exp(-roof * 2.15 * hTop) * smoothstep(-14.5, 1.2, p.y);
-          vec2 domeOff = (p.xz - vec2(0.0, 3.0)) / vec2(26.0, 36.0);
-          float domeShaft = clamp(1.22 - dot(domeOff, domeOff) * 0.56, 0.14, 1.0);
+          float skyLight = exp(-roof * 2.05 * hTop) * smoothstep(-14.5, 1.2, p.y);
+          vec2 domeOff = (p.xz - vec2(0.0, 2.0)) / vec2(28.0, 36.0);
+          float domeShaft = clamp(1.26 - dot(domeOff, domeOff) * 0.54, 0.18, 1.0);
 
           float radThrone = length(p.xz);
           float waveRing = exp(-pow(radThrone - uWaveRadius, 2.0) * 0.035) * uWaveStrength;
           float boltDist = length(p - vec3(0.0, 6.0, -3.6));
           float boltFlash = uLightning * (1.85 / (1.0 + boltDist * 0.045));
 
-          // Restored living dark-navy swirling abyssal chasm vortex hugging the abyssal floor around the dais!
-          float coneHere = domeConeF(p);
-          vec3 shadowTint = vec3(0.0022, 0.0052, 0.0094);
-          vec3 litTint    = vec3(0.048, 0.096, 0.142) * phaseUp * (0.72 + 0.58 * armWave * vortexRim);
-          vec3 scatterCol = mix(shadowTint, litTint, clamp(skyLight * (domeShaft * 0.62 + coneHere * 0.72), 0.0, 1.0));
-          scatterCol += vec3(0.06, 0.22, 0.34) * (waveRing * 0.38 + uCrowd * 0.04 * skyLight + uSorc * 0.025 * exp(-radThrone * 0.12));
-          scatterCol += vec3(0.16, 0.36, 0.55) * boltFlash * (0.25 + 0.75 * skyLight) * 0.65;
+          // Restored v29-grade vivid swirling cold slate-blue abyssal cyclone around the throne island!
+          vec3 shadowTint = vec3(0.003, 0.010, 0.020);
+          vec3 litTint    = vec3(0.068, 0.195, 0.310) * phaseUp * (0.68 + 0.62 * armWave * vortexRim);
+          vec3 scatterCol = mix(shadowTint, litTint, clamp(skyLight * domeShaft * 1.25 + 0.12, 0.0, 1.0));
+          scatterCol += vec3(0.14, 0.44, 0.68) * (waveRing * 0.50 + uCrowd * 0.07 * skyLight + uSorc * 0.04 * exp(-radThrone * 0.12));
+          scatterCol += vec3(0.32, 0.68, 0.96) * boltFlash * (0.32 + 0.68 * skyLight);
 
-          float stepTrans = exp(-dens * ds * 0.28);
+          float stepTrans = exp(-dens * ds * 0.25);
           fogAccum += fogTrans * scatterCol * (1.0 - stepTrans);
           fogTrans *= stepTrans;
         }
@@ -1297,10 +1296,12 @@ void main() {
     }
   }
 
-  // Focused cold VOLUMETRIC LIGHT SHAFT pouring cleanly down from the parted dome onto the throne crown & Sorcerer!
-  {
-    const float CYL_R = 4.9;
-    vec2 oc = uCamPos.xz - vec2(0.0, -0.6);
+  // Soft side-viewed volumetric light shaft from the dome opening:
+  // Clamped span + angular fade (1 - |rd.y|) so it looks dramatic from horizontal/low angles & NEVER creates a bright vertical tube from top-down Free Fly!
+  float sideView = 1.0 - smoothstep(0.28, 0.68, abs(rd.y));
+  if (sideView > 0.01) {
+    const float CYL_R = 7.6;
+    vec2 oc = uCamPos.xz - vec2(0.0, -0.8);
     float a = dot(rd.xz, rd.xz);
     float b = dot(oc, rd.xz);
     float c = dot(oc, oc) - CYL_R * CYL_R;
@@ -1308,29 +1309,29 @@ void main() {
     if (a > 1e-5 && disc > 0.0) {
       float sq = sqrt(disc);
       float t0 = max(0.25, (-b - sq) / a);
-      float t1 = min(min(sceneDist, 140.0), (-b + sq) / a);
-      if (t1 > t0) {
-        const int CSTEPS = 12;
-        float cds = (t1 - t0) / float(CSTEPS);
+      float t1 = min(min(sceneDist, 120.0), (-b + sq) / a);
+      float span = min(t1 - t0, 14.0);
+      if (span > 0.1) {
+        const int CSTEPS = 10;
+        float cds = span / float(CSTEPS);
         float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.37);
         float ct = t0 + cds * jit;
         vec3 shaft = vec3(0.0);
         float phaseC = 0.55 + 0.45 * pow(max(0.0, dot(rd, vec3(0.0, 1.0, -0.06))), 2.8);
         for (int i = 0; i < CSTEPS; i++) {
           vec3 p = uCamPos + rd * ct;
-          if (p.y > -0.5 && p.y < 64.0) {
+          if (p.y > 0.0 && p.y < 64.0) {
             float m = domeConeF(p);
             if (m > 0.001) {
-              // Dramatic focused cold cathedral light shaft pouring down from the parted dome onto the throne & central spire!
-              float wisp = vnoise3(p * vec3(0.55, 0.045, 0.55) + vec3(uTime * 0.04, -uTime * 0.16, 0.0));
-              float hFade = smoothstep(-0.5, 4.0, p.y) * (1.0 - smoothstep(34.0, 64.0, p.y) * 0.35);
-              shaft += pow(m, 2.2) * (0.50 + 0.85 * wisp) * hFade;
+              float wisp = vnoise3(p * vec3(0.45, 0.04, 0.45) + vec3(uTime * 0.04, -uTime * 0.16, 0.0));
+              float hFade = smoothstep(0.0, 5.0, p.y) * (1.0 - smoothstep(34.0, 64.0, p.y) * 0.35);
+              shaft += pow(m, 2.2) * (0.48 + 0.80 * wisp) * hFade;
             }
           }
           ct += cds;
         }
-        vec3 coneCol = vec3(0.135, 0.195, 0.255) * (1.0 + uLightning * 0.85);
-        fogAccum += coneCol * shaft * cds * 0.135 * phaseC * fogTrans;
+        vec3 coneCol = vec3(0.062, 0.098, 0.138) * (1.0 + uLightning * 0.85);
+        fogAccum += coneCol * shaft * cds * 0.12 * phaseC * sideView * fogTrans;
       }
     }
   }
@@ -1497,22 +1498,25 @@ function buildFarCultistLodMesh() {
       }
     }
   };
-  // 1. Draped robe & pointed Gothic hood silhouette (6-sided, 48 tris)
+  // 1. Natural 8-sided hooded monk silhouette (broad shoulders, pinched waist, clear neck collar, rounded monastic hood — ZERO pencil/penguin!)
   addTube(
     [
-      [0.00, 0.34, 0.28, 0.0],
-      [0.78, 0.25, 0.20, 0.0],
-      [1.36, 0.31, 0.22, -0.01],
-      [1.58, 0.17, 0.16, 0.0],
-      [1.86, 0.12, 0.14, 0.02],
+      [0.00, 0.35, 0.28, -0.01],
+      [0.86, 0.23, 0.19, -0.005], // belted waist
+      [1.24, 0.32, 0.23, -0.01],  // draped shoulder mantle hem
+      [1.38, 0.33, 0.21, -0.01],  // broad human shoulders
+      [1.50, 0.15, 0.14, -0.005], // clear neck/collar indent separating shoulders from hood!
+      [1.64, 0.175, 0.17, -0.01], // lower hood draping over skull
+      [1.80, 0.155, 0.16,  0.005],// rounded upper hood crown
+      [1.88, 0.095, 0.11,  0.015],// soft natural hood top
     ],
-    6, 2, [0.02, 0.12, 0.26, 0.36, 0.42], [11, 14, 18]
+    8, 2, [0.02, 0.12, 0.22, 0.28, 0.34, 0.38, 0.41, 0.43], [13, 17, 22]
   );
-  // Pointed hood peak cap (6 tris)
-  const apex = pushV(0, 1.98, 0.03, 0, 1, 0.2, 12, 16, 21, 2, 0.44);
-  const topRingStart = 4 * 6;
-  for (let s = 0; s < 6; s++) {
-    idx.push(topRingStart + s, topRingStart + ((s + 1) % 6), apex);
+  // Soft rounded monastic hood crown cap (no tall sharp pencil point!)
+  const apex = pushV(0, 1.915, 0.015, 0, 1, 0.1, 14, 18, 24, 2, 0.44);
+  const topRingStart = 7 * 8;
+  for (let s = 0; s < 8; s++) {
+    idx.push(topRingStart + s, topRingStart + ((s + 1) % 8), apex);
   }
   // 2. Open mouth glow diamond recessed inside hood front (y=1.62, z=0.09, mat=3, aCloth=0.38 -> 4 tris)
   const mC = pushV(0.0, 1.62, 0.095, 0, 0, 1, 10, 12, 16, 3, 0.38);
@@ -2122,18 +2126,20 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
     }
   }
 
-  // Upgrade #2: Organic S-Curved Ectoplasm Rivers (dual-frequency traveling waves instead of rigid laser lines!)
-  function makeTautThread(srcPt, dstPt, bowY, spreadX, spreadY, phase, segs = 30) { // smooth 30-segment curves (no angular kinks)
+  // Upgrade #2: Silky non-linearly sampled S-Curved Ectoplasm Rivers (dense near mouth/camera -> ZERO angular 90° kinks!)
+  function makeTautThread(srcPt, dstPt, bowY, spreadX, spreadY, phase, segs = 32, denseStart = false) {
     const pts = [];
     const dist = Math.hypot(dstPt[0] - srcPt[0], dstPt[1] - srcPt[1], dstPt[2] - srcPt[2]);
-    const waveScale = clamp(dist * 0.052, 0.32, 1.85);
+    const waveScale = clamp(dist * 0.044, 0.28, 1.55);
     for (let i = 0; i <= segs; i++) {
-      const f = i / segs;
+      const u = i / segs;
+      // Non-linear parameterization puts ~18 buttery-smooth segments right near the monk's mouth & close-up camera!
+      const f = denseStart ? Math.pow(u, 1.85) : (u * u * 0.55 + u * 0.45);
       const fan = Math.pow(1.0 - f, 1.35);
       const env = Math.sin(f * Math.PI);
-      const sCurveY = (Math.sin(f * 6.8 - timeSec * 4.4 + phase) * 0.72 + Math.cos(f * 12.2 - timeSec * 6.9 + phase * 1.7) * 0.28) * waveScale * env;
-      const sCurveX = (Math.cos(f * 5.6 - timeSec * 3.8 + phase * 1.3) * 0.68 + Math.sin(f * 10.5 - timeSec * 5.8 - phase) * 0.32) * waveScale * 0.78 * env;
-      const sCurveZ = Math.sin(f * 7.4 - timeSec * 5.1 + phase * 0.8) * waveScale * 0.45 * env;
+      const sCurveY = (Math.sin(f * 5.2 - timeSec * 3.6 + phase) * 0.72 + Math.cos(f * 9.4 - timeSec * 5.4 + phase * 1.7) * 0.28) * waveScale * env;
+      const sCurveX = (Math.cos(f * 4.6 - timeSec * 3.2 + phase * 1.3) * 0.68 + Math.sin(f * 8.2 - timeSec * 4.8 - phase) * 0.32) * waveScale * 0.72 * env;
+      const sCurveZ = Math.sin(f * 5.8 - timeSec * 4.2 + phase * 0.8) * waveScale * 0.38 * env;
       const bx = mix(srcPt[0], dstPt[0], f) + spreadX * fan + sCurveX;
       const by = mix(srcPt[1], dstPt[1], f) + spreadY * fan + bowY * env + sCurveY;
       const bz = mix(srcPt[2], dstPt[2], f) + sCurveZ;
@@ -2178,19 +2184,23 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
       const dstPt = (ang < 0) ? palmL : palmR;
       const a = env * harvestAmt;
 
-      // 1. Wide soft smoky soul river (silky translucent ectoplasm veil, toned ~45% softer than v30!)
-      const veilPts = makeTautThread(srcPt, dstPt, 1.8 + ph * 1.4, 0, 0, idx * 1.7);
+      // Skip coarse sector ribbons whose origin is right next to the close-up camera (hero mouthMonks replace them smoothly!)
+      const dCamSrc = Math.hypot(srcPt[0] - camPos[0], srcPt[1] - camPos[1], srcPt[2] - camPos[2]);
+      if (dCamSrc < 11.5) continue;
+
+      // 1. Wide soft smoky soul river (silky translucent ectoplasm veil)
+      const veilPts = makeTautThread(srcPt, dstPt, 1.8 + ph * 1.4, 0, 0, idx * 1.7, 24, false);
       emitTautVeil(veilPts, 1.55, 0.14, a * 0.28);
 
       // 2. One narrower smoky wisp weaving off the main river (no 1px wires)
       const s = idx % threadOffsets.length;
-      const fPts = makeTautThread(srcPt, dstPt, 1.5 + ph * 1.3 + s * 0.25, threadOffsets[s][0], threadOffsets[s][1], idx * 2.3 + s * 1.3);
+      const fPts = makeTautThread(srcPt, dstPt, 1.5 + ph * 1.3 + s * 0.25, threadOffsets[s][0], threadOffsets[s][1], idx * 2.3 + s * 1.3, 24, false);
       if (ti < 2) emitTautVeil(fPts, 0.80, 0.18, a * 0.18);
     }
   }
 
-  // DEDICATED HERO MONK CLOSE-UP DYAD STREAMS: anchored millimeter-exact inside the open mouth (y=1.578, z=0.088)
-  // of the foreground hero cultists on Tier 2 -> wide, gentle, translucent smoky soul ribbons (ZERO angular lightning kinks!)
+  // DEDICATED HERO MONK CLOSE-UP DYAD STREAMS: anchored MILLIMETER-EXACT to the live SCENE_VS arched-back mouth!
+  // Uses exact waist-pivot rotation (bendAng = -0.26 * soulFlash around y=0.72) + denseStart=true -> ZERO chest offset, ZERO 90° kinks!
   for (let h = 0; h < heroCultists.length; h++) {
     const hc = heroCultists[h];
     const age = harvestWave - hc.drainTrigger;
@@ -2199,30 +2209,42 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
     if (env < 0.02) continue;
     const fx = Math.sin(hc.yaw), fz = Math.cos(hc.yaw);
     const rx = fz, rz = -fx;
-    const collapseDrop = smoothstepJS(0.74, 1.0, drainProg) * 0.85;
-    const mouthPt = [hc.x + fx * 0.082, hc.y + 1.578 * hc.scaleY - collapseDrop, hc.z + fz * 0.082];
+    // Exact match to SCENE_VS surgeArch = -soulFlash * 0.26 rotating local mouth (0, 1.578, 0.088) around wPivot=(0, 0.72, 0)!
+    const soulFlash = smoothstepJS(0.0, 0.14, drainProg) * (1.0 - smoothstepJS(0.72, 0.95, drainProg));
+    const bend = -0.26 * soulFlash;
+    const relY = 1.578 - 0.72, relZ = 0.088;
+    const mLocalY = 0.72 + relY * Math.cos(bend) - relZ * Math.sin(bend);
+    const mLocalZ = relY * Math.sin(bend) + relZ * Math.cos(bend);
+    const collapseDrop = smoothstepJS(0.76, 1.0, drainProg) * 0.82;
+    const mouthPt = [hc.x + fx * mLocalZ, hc.y + mLocalY * hc.scaleY - collapseDrop, hc.z + fz * mLocalZ];
     const a = env * harvestAmt;
-    // Smooth sinuous S-curve curl leaving each open mouth (32 segs -> silky curves at half the GPU upload/fill-rate!)
+    // Silky, buttery-smooth S-curved curl leaving the exact open mouth (dense near mouth via denseStart=true!)
     const riseOut = (pts, k) => {
-      for (let i = 0; i < pts.length; i++) {
-        const f = i / (pts.length - 1);
-        const r = smoothstepJS(0.0, 0.12, f) * Math.pow(1.0 - f, 0.82);
-        const curl = smoothstepJS(0.0, 0.04, f) * (1.0 - smoothstepJS(0.28, 0.72, f)) * 1.75;
-        pts[i][1] += r * (1.65 + k * 0.28) + Math.sin(f * 5.2 - timeSec * 2.0 + k * 2.0 + h) * 0.24 * curl;
-        const sw = Math.cos(f * 4.4 - timeSec * 1.7 + k * 1.6 + h * 1.3) * 0.36 * curl;
+      const n = pts.length - 1;
+      for (let i = 0; i <= n; i++) {
+        const u = i / n;
+        const f = Math.pow(u, 1.85);
+        // Smooth exit forward & upward from mouth before sweeping gracefully across the amphitheater!
+        const exitFwd = smoothstepJS(0.0, 0.04, f) * (1.0 - smoothstepJS(0.08, 0.26, f)) * 0.28;
+        const r = smoothstepJS(0.0, 0.14, f) * Math.pow(1.0 - f, 0.85);
+        const curl = smoothstepJS(0.0, 0.05, f) * (1.0 - smoothstepJS(0.28, 0.72, f)) * 1.45;
+        pts[i][0] += fx * exitFwd;
+        pts[i][2] += fz * exitFwd;
+        pts[i][1] += r * (1.45 + k * 0.24) + Math.sin(f * 4.8 - timeSec * 1.9 + k * 1.8 + h) * 0.20 * curl;
+        const sw = Math.cos(f * 4.0 - timeSec * 1.6 + k * 1.5 + h * 1.3) * 0.30 * curl;
         pts[i][0] += sw * fz;
         pts[i][2] -= sw * fx;
-        pts[i][0] += rx * r * (0.75 - k * 0.50);
-        pts[i][2] += rz * r * (0.75 - k * 0.50);
+        pts[i][0] += rx * r * (0.65 - k * 0.45);
+        pts[i][2] += rz * r * (0.65 - k * 0.45);
       }
       return pts;
     };
-    const funnelPts = riseOut(makeTautThread(mouthPt, palmR, 0.78 + h * 0.14, 0, 0, 11.3 + h * 3.1, 32), 0);
-    // Vivid braided S-curved gossamer soul ribbons pouring directly from each monk's screaming mouth!
-    emitTautVeil(funnelPts, 0.22, 0.055, a * 0.82, true);
-    const sp = [mouthPt[0] + rx * 0.018, mouthPt[1] + 0.015, mouthPt[2] + rz * 0.018];
-    const fPts = riseOut(makeTautThread(sp, palmR, 0.68 + (h % 3) * 0.18, 0, 0, 23.0 + h * 5.0, 32), 1);
-    emitTautVeil(fPts, 0.085, 0.028, a * 0.96, true);
+    const funnelPts = riseOut(makeTautThread(mouthPt, palmR, 0.75 + h * 0.12, 0, 0, 11.3 + h * 3.1, 34, true), 0);
+    // Vivid braided S-curved gossamer soul ribbons pouring cleanly out of each monk's open mouth!
+    emitTautVeil(funnelPts, 0.22, 0.055, a * 0.84, true);
+    const sp = [mouthPt[0] + rx * 0.014, mouthPt[1] + 0.012, mouthPt[2] + rz * 0.014];
+    const fPts = riseOut(makeTautThread(sp, palmR, 0.66 + (h % 3) * 0.16, 0, 0, 23.0 + h * 5.0, 34, true), 1);
+    emitTautVeil(fPts, 0.082, 0.026, a * 0.98, true);
   }
   return new Float32Array(verts);
 }
@@ -2394,8 +2416,10 @@ function buildWaveRing(radius, y, halfWidth, alpha, r, g, b, segs = 56) {
   return new Float32Array(verts);
 }
 
-// Volumetric cathedral god-ray light shafts pouring down from the 65m ceiling rift!
-function buildCathedralGodRays(camRight, t, lightning, crowdLevel) {
+// Volumetric cathedral god-ray light shafts pouring down from the 65m ceiling rift (fade smoothly when viewed top-down!)
+function buildCathedralGodRays(camRight, t, lightning, crowdLevel, camFwdY = 0) {
+  const sideView = 1.0 - smoothstepJS(0.28, 0.65, Math.abs(camFwdY));
+  if (sideView < 0.01) return new Float32Array(0);
   const shafts = [
     { top: [-6.0, 62.0, -5.0], bot: [-11.0, -6.0,  2.0], wTop: 7.5, wBot: 16.0, a: 0.10 },
     { top: [ 0.0, 65.0, -3.5], bot: [  0.0, -4.0,  0.5], wTop: 9.0, wBot: 19.0, a: 0.13 },
@@ -2414,8 +2438,8 @@ function buildCathedralGodRays(camRight, t, lightning, crowdLevel) {
     const p10 = [s.bot[0] + sway + rxB[0], s.bot[1] + rxB[1], s.bot[2] + rxB[2]];
     const p11 = [s.top[0] + rxT[0], s.top[1] + rxT[1], s.top[2] + rxT[2]];
     const p01 = [s.top[0] - rxT[0], s.top[1] - rxT[1], s.top[2] - rxT[2]];
-    // Focused atmospheric cathedral shaft accents reinforcing the volumetric dome beam!
-    const r = 0.072 * boost, g = 0.112 * boost, b = 0.155 * boost, a = s.a * (i === 1 ? 1.15 : 0.42);
+    // Natural cold cathedral shafts when viewed from eye/low angles, zero flat billboard sheet from above!
+    const r = 0.044 * boost, g = 0.074 * boost, b = 0.108 * boost, a = s.a * (i === 1 ? 0.85 : 0.36) * sideView;
     const quad = [[p00, 0, 0], [p10, 1, 0], [p11, 1, 1], [p00, 0, 0], [p11, 1, 1], [p01, 0, 1]];
     for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, a);
   }
@@ -3092,15 +3116,23 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     freeCam.pos[1] += freeCam.vel[1] * dt;
     freeCam.pos[2] += freeCam.vel[2] * dt;
     freeCam.scrollVel *= Math.exp(-dt * 8.5);
-    // Generous full-cathedral free exploration bounds (right up to sorcerer OR out among all 6,000 cultist tiers!)
+    // Generous full-cathedral free exploration bounds (zero boundary bounce jitter!)
     freeCam.pos[1] = clamp(freeCam.pos[1], -3.0, 56.0);
     const dx = freeCam.pos[0], dz = freeCam.pos[2] - 4.0;
     const rad = Math.hypot(dx, dz);
-    const maxR = mix(70.0, 30.0, Math.pow(clamp((freeCam.pos[1] - 26.0) / 36.0, 0, 1), 1.25));
+    const maxR = mix(72.0, 32.0, Math.pow(clamp((freeCam.pos[1] - 28.0) / 36.0, 0, 1), 1.25));
     if (rad > maxR) {
       const s = maxR / rad;
       freeCam.pos[0] = dx * s;
       freeCam.pos[2] = 4.0 + dz * s;
+      // Zero outward velocity & scroll momentum on wall contact so camera never vibrates against bounds!
+      const nx = dx / rad, nz = dz / rad;
+      const vn = freeCam.vel[0] * nx + freeCam.vel[2] * nz;
+      if (vn > 0) {
+        freeCam.vel[0] -= nx * vn;
+        freeCam.vel[2] -= nz * vn;
+      }
+      freeCam.scrollVel *= 0.2;
     }
   }
 
@@ -3521,12 +3553,8 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       const cp = Math.cos(freeCam.pitch), sp = Math.sin(freeCam.pitch);
       const sy = Math.sin(freeCam.yaw), cy = Math.cos(freeCam.yaw);
       const fx = sy * cp, fy = sp, fz = cy * cp;
-      const shake = (crowdSmooth * 0.06 + lightning * 0.045 + finaleEruptAmt * 0.10) * (audioParams?.subWeight ?? 0.6);
-      eye = [
-        freeCam.pos[0] + Math.sin(timeSec * 41) * shake,
-        freeCam.pos[1] + Math.cos(timeSec * 37) * shake * 0.7,
-        freeCam.pos[2],
-      ];
+      // Rock-steady tripod camera in Free Fly (ZERO 41Hz ambient shake when positioning close to cultists or throne!)
+      eye = [freeCam.pos[0], freeCam.pos[1], freeCam.pos[2]];
       lookTarget = [eye[0] + fx, eye[1] + fy, eye[2] + fz];
       dynFovDeg = 54.0;
     } else {
@@ -4442,7 +4470,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     gl.uniform2f(U.fx.uInvRes, 1.0 / w, 1.0 / h);
     gl.activeTexture(gl.TEXTURE0);
 
-    drawFxBuffer(buildCathedralGodRays(camRight, timeSec, ambientFlash, crowdSmooth), 3.0, viewProj, eye);
+    drawFxBuffer(buildCathedralGodRays(camRight, timeSec, ambientFlash, crowdSmooth, camFwd[1]), 3.0, viewProj, eye);
     drawFxBuffer(buildMistBillboards(camRight, camUp, timeSec, ambientFlash, crowdSmooth, harvestAmt, [sorcPosX, sorcPosY, sorcPosZ]), 0.0, viewProj, eye);
 
     // GRAND FINALE: Organic S-Curved Ectoplasm Siphon Veils (Mode 4) + Twin-Palm Double-Helix + Ascension Vortex + Warm Amber Stone Sparks!
