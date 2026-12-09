@@ -472,6 +472,7 @@ export function createSorcererClothSim(gl) {
     isCollapsed = next;
     if (isCollapsed) {
       const bx = bodyOrigin ? bodyOrigin[0] : 0;
+      const by = bodyOrigin ? bodyOrigin[1] : 0.28;
       const bz = bodyOrigin ? bodyOrigin[2] : 2.68;
       for (const p of panels) {
         const g = p.grid;
@@ -479,13 +480,17 @@ export function createSorcererClothSim(gl) {
         for (let i = 0; i < n; i++) {
           invMass[i] = 1.0; // Unpin hood, shoulders, sleeves & waist — empty robes fall free under gravity!
           const i3 = i * 3;
-          // Gentle outward cloth-deflation puff so the empty habit drapes organically onto the stone ledge
+          // Realistic backward-sideways tumble & deflation so the hollow skirt buckles completely flat onto the steps
+          // (ZERO standing vertical tin-can cylinder!) while hood & sleeves fold naturally across the wet basalt risers!
           const dx = pos[i3] - bx;
+          const relH = Math.max(0.0, pos[i3 + 1] - by);
           const dz = pos[i3 + 2] - bz;
-          const spread = p.kind === "hood" ? 0.016 : p.kind === "sleeve" ? 0.012 : 0.008;
-          prev[i3]     = pos[i3]     - dx * spread;
-          prev[i3 + 1] = pos[i3 + 1] + 0.004;
-          prev[i3 + 2] = pos[i3 + 2] - dz * spread + (p.kind === "hood" ? -0.006 : 0.0);
+          const spread = p.kind === "hood" ? 0.024 : p.kind === "sleeve" ? 0.020 : p.kind === "skirt" ? 0.032 : 0.014;
+          const backTumble = relH * (p.kind === "skirt" ? 0.044 : p.kind === "hood" ? 0.034 : 0.022);
+          const sideTumble = relH * (p.kind === "skirt" ? -0.024 : 0.010);
+          prev[i3]     = pos[i3]     - dx * spread - sideTumble;
+          prev[i3 + 1] = pos[i3 + 1] + 0.008;
+          prev[i3 + 2] = pos[i3 + 2] - dz * spread + backTumble;
         }
       }
     } else {
@@ -540,8 +545,8 @@ export function createSorcererClothSim(gl) {
 
     const dt2 = dtSub * dtSub;
     const invDt = 1.0 / Math.max(dtSub, 1e-4);
-    const damping = collapsed ? 0.935 : (p.kind === "hood" ? 0.945 : 0.968);
-    const gravity = collapsed ? -11.4 : (p.kind === "hood" ? -6.4 : -12.8);
+    const damping = collapsed ? (p.kind === "skirt" ? 0.88 : 0.915) : (p.kind === "hood" ? 0.945 : 0.968);
+    const gravity = collapsed ? (p.kind === "skirt" ? -24.0 : -16.2) : (p.kind === "hood" ? -6.4 : -12.8);
     const bx = bodyOrigin[0], by = bodyOrigin[1], bz = bodyOrigin[2];
 
     // Live 2-bone IK upper-arm & forearm capsule endpoints in world space!
@@ -735,6 +740,7 @@ export function createSorcererClothSim(gl) {
     }
 
     for (let iter = 0; iter < iters; iter++) {
+      const stiffScale = collapsed ? (isSkirt ? 0.26 : 0.58) : 1.0;
       for (let c = 0; c < cLen; c++) {
         const a = cA[c], b = cB[c];
         const wA = invMass[a], wB = invMass[b];
@@ -745,7 +751,7 @@ export function createSorcererClothSim(gl) {
         const dy = pos[b3 + 1] - pos[a3 + 1];
         const dz = pos[b3 + 2] - pos[a3 + 2];
         const dist = Math.hypot(dx, dy, dz) || 1e-6;
-        const diff = ((dist - cRest[c]) / dist) * cStiff[c] / wSum;
+        const diff = ((dist - cRest[c]) / dist) * (cStiff[c] * stiffScale) / wSum;
         if (wA > 0) {
           pos[a3]     += dx * diff * wA;
           pos[a3 + 1] += dy * diff * wA;
@@ -793,6 +799,14 @@ export function createSorcererClothSim(gl) {
         if (collapsed) {
           // Keep collapsed empty robes resting gracefully on the obsidian cliff step (never sliding off into the abyss!)
           if (pos[i3 + 2] > 3.04) pos[i3 + 2] = 3.04;
+          if (isSkirt) {
+            // Gently fold any remaining standing skirt wall flat backward onto the step surface!
+            const fyBase = daisStepFloorY(pos[i3 + 2]) + layerLift;
+            if (pos[i3 + 1] > fyBase + 0.08) {
+              pos[i3 + 2] -= 0.0055;
+              pos[i3 + 1] -= 0.0085;
+            }
+          }
           const fy = daisStepFloorY(pos[i3 + 2]) + layerLift;
           if (pos[i3 + 1] < fy) {
             pos[i3 + 1] = fy;
