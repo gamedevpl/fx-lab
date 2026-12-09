@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=16";
-import { createSorcererClothSim } from "./cloth-sim.js?v=18";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=17";
+import { createSorcererClothSim } from "./cloth-sim.js?v=19";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }
@@ -1641,7 +1641,7 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
   }
 
   function makeTautThread(srcPt, dstPt, bowY, spreadX, spreadY, phase) {
-    const segs = 16;
+    const segs = 12;
     const pts = [];
     for (let i = 0; i <= segs; i++) {
       const f = i / segs;
@@ -1656,43 +1656,50 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
     return pts;
   }
 
+  // Full 212-degree stadium amphitheater coverage: 5 tiers x 14 sectors = 70 converging soul-siphon clusters
+  // so EVERY single wing and tier across all 6,000 cultists visibly drains into the sorcerer's raised palms!
   const tierSpecs = [
-    { r: 29.5, y: -0.3 },
-    { r: 37.5, y:  4.6 },
-    { r: 45.8, y: 10.0 },
-    { r: 54.4, y: 15.8 },
-    { r: 63.4, y: 22.0 },
+    { rIn: 27.2, rOut: 32.1, y0: -1.6, y1:  1.0 },
+    { rIn: 35.0, rOut: 40.1, y0:  3.4, y1:  6.0 },
+    { rIn: 43.0, rOut: 48.5, y0:  8.8, y1: 11.4 },
+    { rIn: 51.4, rOut: 57.3, y0: 14.6, y1: 17.2 },
+    { rIn: 60.2, rOut: 66.6, y0: 20.8, y1: 23.4 },
   ];
-  const bundleCount = 26;
-  for (let i = 0; i < bundleCount; i++) {
-    const ti = i % 5;
-    const tierNorm = ti / 4.0;
-    const ph = ((i * 0.6180339887) % 1.0);
-    const trigger = tierNorm * 0.72 + ph * 0.22;
-    const age = harvestWave - trigger;
-    const env = smoothstepJS(-0.05, 0.14, age) * (1.0 - smoothstepJS(0.30, 0.64, age));
-    if (env < 0.02) continue;
-
+  const sectorsPerTier = 14;
+  const threadOffsets = [
+    [-1.65,  0.45],
+    [ 1.65,  0.30],
+    [ 0.00, -0.55],
+  ];
+  for (let ti = 0; ti < tierSpecs.length; ti++) {
     const ts = tierSpecs[ti];
-    const ang = mix(-1.45, 1.45, ((i + 0.5) / bundleCount + Math.sin(i * 3.7) * 0.05 + 1.0) % 1.0);
-    const srcPt = [Math.sin(ang) * ts.r, ts.y + 1.35, 4.0 + Math.cos(ang) * ts.r];
-    const dstPt = (ang < 0) ? palmL : palmR;
-    const a = env * harvestAmt;
+    const tierNorm = ti / 4.0;
+    for (let si = 0; si < sectorsPerTier; si++) {
+      const idx = ti * sectorsPerTier + si;
+      const ph = ((idx * 0.6180339887) % 1.0);
+      const trigger = tierNorm * 0.72 + ph * 0.24;
+      const age = harvestWave - trigger;
+      const env = smoothstepJS(-0.05, 0.14, age) * (1.0 - smoothstepJS(0.36, 0.78, age));
+      if (env < 0.02) continue;
 
-    // 1. Translucent smoky turquoise-cyan gossamer veil cone (wide over draining cultists -> needle-pinched at fingertips!)
-    const veilPts = makeTautThread(srcPt, dstPt, 1.6 + ph * 1.4, 0, 0, i * 1.9);
-    emitTautVeil(veilPts, 1.95, 0.10, a * 0.46);
+      const uSect = (si + 0.5 + (ph - 0.5) * 0.42) / sectorsPerTier;
+      const ang = mix(-1.78, 1.78, clamp(uSect, 0.01, 0.99));
+      const rFrac = 0.20 + 0.65 * (((idx * 0.381966) % 1.0));
+      const rad = mix(ts.rIn, ts.rOut, rFrac);
+      const yBase = mix(ts.y0, ts.y1, rFrac);
+      const srcPt = [Math.sin(ang) * rad, yBase + 1.35, 4.0 + Math.cos(ang) * rad];
+      const dstPt = (ang < 0) ? palmL : palmR;
+      const a = env * harvestAmt;
 
-    // 2. 4 razor-fine taut silky cyan gossamer filaments fanning cleanly out of the victim cluster into his fingertips!
-    const offsets = [
-      [-1.15,  0.55],
-      [ 1.15,  0.35],
-      [-0.55, -0.45],
-      [ 0.65,  0.85],
-    ];
-    for (let s = 0; s < offsets.length; s++) {
-      const fPts = makeTautThread(srcPt, dstPt, 1.4 + ph * 1.2 + s * 0.28, offsets[s][0], offsets[s][1], i * 2.7 + s * 1.3);
-      emitTautVeil(fPts, 0.14, 0.022, a * 0.72);
+      // 1. Wide silky turquoise gossamer veil cone pouring from this entire tier sector into his fingertips
+      const veilPts = makeTautThread(srcPt, dstPt, 1.5 + ph * 1.5, 0, 0, idx * 1.7);
+      emitTautVeil(veilPts, 2.55, 0.085, a * 0.38);
+
+      // 2. 3 razor-fine taut silky cyan gossamer soul filaments fanning out across the draining cultist rank
+      for (let s = 0; s < threadOffsets.length; s++) {
+        const fPts = makeTautThread(srcPt, dstPt, 1.3 + ph * 1.3 + s * 0.25, threadOffsets[s][0], threadOffsets[s][1], idx * 2.3 + s * 1.3);
+        emitTautVeil(fPts, 0.15, 0.020, a * 0.68);
+      }
     }
   }
   return new Float32Array(verts);
@@ -2799,7 +2806,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         stanceW = 0.22;
         bodyYawT = 0.0;
         headYawGoal = 0.0;
-        bodyPitchT = -0.18;
+        bodyPitchT = -0.10;
         headPitchGoal = -0.44;
       }
     } else if (isSpeaking || isRoaring) {
@@ -2956,26 +2963,26 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     const breathY = Math.sin(timeSec * 0.72) * 0.007;
     const sorcBaseMat = mat4TRS(sorcPosX + stepShiftX, sorcPosY + breathY + stepBobY, sorcPosZ, bodyPitch, zealotBodyYaw, bodyRoll, 1.06, 1.18, 1.06);
 
-    // Live Analytical 2-Bone Leg IK (true 2.15m anatomical thigh=0.54m, shin=0.53m) driving BOTH the articulated
-    // lower-leg shin bones (mat4AimBone) AND the Verlet skirt thigh/shin/ankle/instep colliders (ZERO leg clipping!)
+    // Live Analytical 2-Bone Leg IK (exact standing hip->ankle = 0.94m vs L1=0.485 + L2=0.475 = 0.96m -> tall straight
+    // imperial stance at rest, natural knee flex on steps!) driving both draped trouser shin bones & skirt colliders!
     const fwdX = Math.sin(zealotBodyYaw);
     const fwdZ = Math.cos(zealotBodyYaw);
-    const hipLW = mat4TransformPt(sorcBaseMat, [-0.14, 0.86, -0.01]);
-    const hipRW = mat4TransformPt(sorcBaseMat, [ 0.14, 0.86, -0.01]);
+    const hipLW = mat4TransformPt(sorcBaseMat, [-0.14, 0.88, -0.01]);
+    const hipRW = mat4TransformPt(sorcBaseMat, [ 0.14, 0.88, -0.01]);
     const ankleLW = [
       sorcFeet[0].x - Math.sin(sorcFeet[0].yaw) * 0.016,
-      sorcFeet[0].worldY + 0.11,
+      sorcFeet[0].worldY + 0.10,
       sorcFeet[0].z - Math.cos(sorcFeet[0].yaw) * 0.016,
     ];
     const ankleRW = [
       sorcFeet[1].x - Math.sin(sorcFeet[1].yaw) * 0.016,
-      sorcFeet[1].worldY + 0.11,
+      sorcFeet[1].worldY + 0.10,
       sorcFeet[1].z - Math.cos(sorcFeet[1].yaw) * 0.016,
     ];
     const kneePoleL = [hipLW[0] + fwdX * 0.85 - fwdZ * 0.08, hipLW[1] - 0.30, hipLW[2] + fwdZ * 0.85 + fwdX * 0.08];
     const kneePoleR = [hipRW[0] + fwdX * 0.85 + fwdZ * 0.08, hipRW[1] - 0.30, hipRW[2] + fwdZ * 0.85 - fwdX * 0.08];
-    const solLegL = solveTwoBoneIK(hipLW, ankleLW, kneePoleL, 0.54, 0.53);
-    const solLegR = solveTwoBoneIK(hipRW, ankleRW, kneePoleR, 0.54, 0.53);
+    const solLegL = solveTwoBoneIK(hipLW, ankleLW, kneePoleL, 0.485, 0.475);
+    const solLegR = solveTwoBoneIK(hipRW, ankleRW, kneePoleR, 0.485, 0.475);
     const shinLWorld = mat4AimBone(ankleLW, solLegL.elbow, [fwdX, 0.18, fwdZ]);
     const shinRWorld = mat4AimBone(ankleRW, solLegR.elbow, [fwdX, 0.18, fwdZ]);
     const legL = {

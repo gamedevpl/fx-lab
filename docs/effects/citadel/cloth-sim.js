@@ -202,11 +202,11 @@ export function createSorcererClothSim(gl) {
       const rx = 0.295 + 0.175 * flare + poolV * (0.06 + 0.09 * backMask);
       const rz = 0.235 + 0.165 * flare + poolV * (0.05 + 0.16 * backMask);
       const fold = 1.0 + 0.058 * v * (0.65 * Math.sin(ang * 8.0 + v * 0.4) + 0.35 * Math.cos(ang * 13.0));
-      // Front hem clears boot instep cleanly (+0.095) so sleek leather boot toes peek out naturally underneath,
-      // while sides & back pool softly onto the obsidian stone dais (0.016)!
-      const floorH = 0.016 + frontMask * 0.082;
+      // Front hem drapes low over the boot insteps (+0.048) so ONLY sleek boot tips peek out (never exposing shins!),
+      // while sides & back pool softly onto the obsidian stone dais (0.014)!
+      const floorH = 0.014 + frontMask * 0.042;
       const y = Math.max(floorH, 0.895 - v * (0.895 - floorH + 0.14 * (1.0 - frontMask)));
-      const zOff = -0.012 + frontMask * 0.028 * v - poolV * 0.16 * backMask;
+      const zOff = -0.012 + frontMask * 0.014 * v - poolV * 0.16 * backMask;
       return [Math.sin(ang) * rx * fold, y, zOff + Math.cos(ang) * rz * fold];
     },
     colorFn: (u, v) => {
@@ -584,16 +584,17 @@ export function createSorcererClothSim(gl) {
       let wy = collapsed ? 0.0 : (Math.cos(ph2 * 0.8) * 0.42 * windAmp) * skirtWindScale;
       let wz = collapsed ? Math.cos(ph2) * 0.14 : (((p.kind === "skirt") ? 0.04 : (-0.22 - windStrength * 0.32)) * gust + Math.cos(ph1 * 0.92 + 1.1) * windAmp * 0.95 * skirtWindScale);
 
-      // Radial vocal / storm shockwave pulsing outward from the sorcerer when speaking or during lightning!
+      // Radial vocal / storm shockwave pulsing outward (heavy floor skirt stays grounded while cape/sleeves/hood whip wildly!)
       if (!collapsed && blastStrength > 0.02) {
         const rdx = px - bx;
         const rdy = py - (by + 1.55);
         const rdz = pz - (bz + 0.15);
         const rd = Math.hypot(rdx, rdy, rdz) || 1.0;
-        const pulse = (3.0 + 2.6 * Math.sin(timeSec * 7.5 - rd * 4.2)) * blastStrength;
+        const blastScale = (p.kind === "skirt") ? 0.22 : 1.0;
+        const pulse = (3.0 + 2.6 * Math.sin(timeSec * 7.5 - rd * 4.2)) * blastStrength * blastScale;
         wx += (rdx / rd) * pulse;
-        wy += (rdy / rd) * pulse * 0.30;
-        wz += (rdz / rd) * pulse - blastStrength * 0.75;
+        wy += (p.kind === "skirt") ? 0.0 : ((rdy / rd) * pulse * 0.30);
+        wz += (rdz / rd) * pulse - blastStrength * 0.75 * blastScale;
       }
 
       // Relative wind velocity & normal-projected aerodynamic force: F_aero = N * ((w - v) · N) * dragN + (w - v) * dragT
@@ -661,13 +662,13 @@ export function createSorcererClothSim(gl) {
       if (isFront) {
         const fwdDot = dx * bFwdX + dz * bFwdZ;
         const sideDist = Math.abs(dx * bRightX + dz * bRightZ);
-        if (fwdDot < r * 0.92 && sideDist < r * 1.45 && Math.abs(dy) < 0.28) {
+        if (fwdDot < r * 0.86 && sideDist < r * 1.28 && Math.abs(dy) < 0.24) {
           // Push smoothly onto the front cylindrical surface of the leg along +bodyFwd + outward pleat direction
-          const pushNeed = Math.sqrt(Math.max(0.0, r * r - sideDist * sideDist * 0.35));
+          const pushNeed = Math.sqrt(Math.max(0.0, r * r - sideDist * sideDist * 0.38));
           const targetDot = Math.max(fwdDot, pushNeed);
           const delta = targetDot - fwdDot;
-          pos[i3]     += bFwdX * delta + outX * delta * 0.18;
-          pos[i3 + 2] += bFwdZ * delta + outZ * delta * 0.18;
+          pos[i3]     += bFwdX * delta + outX * delta * 0.14;
+          pos[i3 + 2] += bFwdZ * delta + outZ * delta * 0.14;
           return;
         }
       }
@@ -700,17 +701,17 @@ export function createSorcererClothSim(gl) {
 
       // Live 2-bone Leg IK thigh, shin, ankle-cuff & boot-instep colliders keep the pleated wool cleanly outside both legs!
       if (ll && lr) {
-        pushSkirtCapsule(i3, ll.hipW[0], ll.hipW[1], ll.hipW[2], ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], 0.165, outX, outZ, isFrontL);
-        pushSkirtCapsule(i3, ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], ll.ankleW[0], ll.ankleW[1], ll.ankleW[2], 0.145, outX, outZ, isFrontL);
-        pushOutSphere(pos, i3, ll.ankleW[0], ll.ankleW[1] + 0.04, ll.ankleW[2], 0.135);
+        pushSkirtCapsule(i3, ll.hipW[0], ll.hipW[1], ll.hipW[2], ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], 0.134, outX, outZ, isFrontL);
+        pushSkirtCapsule(i3, ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], ll.ankleW[0], ll.ankleW[1], ll.ankleW[2], 0.122, outX, outZ, isFrontL);
+        pushOutSphere(pos, i3, ll.ankleW[0], ll.ankleW[1] + 0.04, ll.ankleW[2], 0.116);
         if (instepL && pos[i3 + 1] > instepL[3]) {
-          pushOutSphere(pos, i3, instepL[0], instepL[1], instepL[2], 0.110);
+          pushOutSphere(pos, i3, instepL[0], instepL[1], instepL[2], 0.102);
         }
-        pushSkirtCapsule(i3, lr.hipW[0], lr.hipW[1], lr.hipW[2], lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], 0.165, outX, outZ, isFrontR);
-        pushSkirtCapsule(i3, lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], lr.ankleW[0], lr.ankleW[1], lr.ankleW[2], 0.145, outX, outZ, isFrontR);
-        pushOutSphere(pos, i3, lr.ankleW[0], lr.ankleW[1] + 0.04, lr.ankleW[2], 0.135);
+        pushSkirtCapsule(i3, lr.hipW[0], lr.hipW[1], lr.hipW[2], lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], 0.134, outX, outZ, isFrontR);
+        pushSkirtCapsule(i3, lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], lr.ankleW[0], lr.ankleW[1], lr.ankleW[2], 0.122, outX, outZ, isFrontR);
+        pushOutSphere(pos, i3, lr.ankleW[0], lr.ankleW[1] + 0.04, lr.ankleW[2], 0.116);
         if (instepR && pos[i3 + 1] > instepR[3]) {
-          pushOutSphere(pos, i3, instepR[0], instepR[1], instepR[2], 0.110);
+          pushOutSphere(pos, i3, instepR[0], instepR[1], instepR[2], 0.102);
         }
       }
       // Upper-pelvis cylinder tapers smoothly below mid-thigh so it never pinches cloth between striding legs

@@ -740,26 +740,27 @@ def build_sorcerer_boot():
 
 def build_sorcerer_shin():
     """
-    Articulated 2-bone IK lower leg / shin bone (origin = ankle at z=0, extends along +Z to knee at z=0.53m).
-    Driven live by mat4AimBone(ankleW, kneeW) so the leg bends anatomically inside the Verlet skirt during walking & stairs!
+    Articulated 2-bone IK lower leg / draped dark monastic trouser leg (origin = ankle at z=0, extends along +Z to knee at z=0.48m).
+    Driven live by mat4AimBone(ankleW, kneeW) with full draped trouser proportions (ZERO skinny stick legs!).
     """
     mb = MeshBuilder("sorcerer_shin")
-    shin_col = rgb(0.009, 0.012, 0.017)
+    shin_col = rgb(0.008, 0.011, 0.016)
     rings = []
-    # Smooth anatomical taper: snug ankle (r=0.047) -> sculpted calf (r=0.062) -> knee joint (r=0.055)
+    # Full dark draped monastic under-trouser leg: ankle boot tuck (r=0.072) -> pleated calf (r=0.095) -> knee (r=0.092)
     shin_profile = [
-        (-0.020, 0.046, 0.050),
-        ( 0.060, 0.047, 0.051),
-        ( 0.180, 0.054, 0.058),
-        ( 0.320, 0.061, 0.064),
-        ( 0.440, 0.057, 0.060),
-        ( 0.540, 0.052, 0.054),
+        (-0.020, 0.068, 0.074),
+        ( 0.060, 0.074, 0.080),
+        ( 0.170, 0.086, 0.092),
+        ( 0.300, 0.094, 0.098),
+        ( 0.400, 0.090, 0.094),
+        ( 0.490, 0.082, 0.086),
     ]
     for lz, rx, ry in shin_profile:
         ring = []
         for i in range(14):
             a = (i / 14.0) * math.tau
-            ring.append((math.cos(a) * rx, math.sin(a) * ry, lz))
+            fold = 1.0 + 0.04 * math.sin(a * 5.0 + lz * 6.0)
+            ring.append((math.cos(a) * rx * fold, math.sin(a) * ry * fold, lz))
         rings.append(ring)
     mb.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=shin_col, mat_id=2, smooth=True)
     return mb.export_quantized(scale_inv=4000.0)
