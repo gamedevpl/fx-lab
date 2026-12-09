@@ -461,49 +461,60 @@ class MeshBuilder:
 
         self.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=color, mat_id=mat_id, smooth=False, shade_fn=shade)
 
-    def add_cathedral_rib_arch(self, r_foot, ang, peak_r, peak_y, foot_y, width, depth, color=(0.06, 0.09, 0.13), mat_id=0):
-        """Sculpt a colossal Gothic-monolithic pointed cathedral vault rib rising 65m overhead!"""
+    def add_cathedral_rib_arch(self, r_foot, ang, peak_r, peak_y, foot_y, width, depth, color=(0.045, 0.068, 0.098), mat_id=1):
+        """Sculpt a monumental Gothic-monolithic fluted basalt vault rib arching smoothly 65m overhead (ZERO 90s segmented box look!)."""
         sa, ca = math.sin(ang), math.cos(ang)
         rad_dir = Vector((sa, 0.0, ca))
         tan_dir = Vector((ca, 0.0, -sa))
         up_dir = Vector((0.0, 1.0, 0.0))
         origin = Vector((0.0, 0.0, 4.0))
 
-        segs = 14
+        segs = 26
         rings = []
         for s in range(segs + 1):
             t = s / segs
-            # Gothic pointed arch curve: rises almost vertically, then sweeps inward gracefully to the vault rift!
-            r = r_foot - (r_foot - peak_r) * (t ** 1.85)
+            # Graceful Gothic pointed arch curve rising organically out of the cavern cliffs into the parted oculus
+            r = r_foot - (r_foot - peak_r) * (t ** 1.78)
             y = foot_y + (peak_y - foot_y) * math.sin(t * math.pi * 0.5)
             center = origin + rad_dir * r + up_dir * y
-            # Compute local tangent along arch
-            t2 = min(1.0, t + 0.02)
-            r2 = r_foot - (r_foot - peak_r) * (t2 ** 1.85)
+            t2 = min(1.0, t + 0.015)
+            r2 = r_foot - (r_foot - peak_r) * (t2 ** 1.78)
             y2 = foot_y + (peak_y - foot_y) * math.sin(t2 * math.pi * 0.5)
             c2 = origin + rad_dir * r2 + up_dir * y2
             fwd = (c2 - center).normalized()
             inward = fwd.cross(tan_dir).normalized()
 
-            w = width * (1.15 - 0.35 * t)
-            d = depth * (1.20 - 0.30 * t)
-            # Chamfered Gothic rib profile (6 points)
+            # Stepped Gothic compound-pier corbel swell at base & subtle organic stone taper toward the zenith
+            corbel = 1.0 + 0.14 * math.exp(-((t - 0.32) ** 2) * 45.0)
+            w = width * (1.28 - 0.52 * t) * corbel
+            d = depth * (1.22 - 0.38 * t) * corbel
+            # 9-point fluted Gothic compound vault rib profile (chamfered moldings + sharp inner keel)
             prof = [
-                (-w * 0.5, -d * 0.5),
-                ( w * 0.5, -d * 0.5),
-                ( w * 0.65,  0.0),
-                ( w * 0.38,  d * 0.55),
-                (-w * 0.38,  d * 0.55),
-                (-w * 0.65,  0.0),
+                (-w * 0.52, -d * 0.48),
+                ( w * 0.52, -d * 0.48),
+                ( w * 0.62, -d * 0.12),
+                ( w * 0.44,  d * 0.14),
+                ( w * 0.34,  d * 0.42),
+                ( 0.0,       d * 0.62),
+                (-w * 0.34,  d * 0.42),
+                (-w * 0.44,  d * 0.14),
+                (-w * 0.62, -d * 0.12),
             ]
-            ring = [center + tan_dir * px + inward * py for (px, py) in prof]
+            ring = []
+            for px, py in prof:
+                pt = center + tan_dir * px + inward * py
+                if 0 < s < segs:
+                    nv = noise.noise_vector(pt * 0.11)
+                    pt += nv * (0.24 * (1.0 - 0.3 * t))
+                ring.append(pt)
             rings.append(ring)
 
         def shade(co):
-            h = max(0.0, min(1.0, (co.y + 8.0) / 72.0))
-            return rgb(color[0] * (0.75 + h * 0.65), color[1] * (0.75 + h * 0.72), color[2] * (0.75 + h * 0.8))
+            h = max(0.0, min(1.0, (co.y + 12.0) / 70.0))
+            cr = 0.52 + h * 0.58
+            return rgb(color[0] * cr, color[1] * cr * 1.04, color[2] * cr * 1.10)
 
-        self.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=color, mat_id=mat_id, smooth=False, shade_fn=shade)
+        self.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=color, mat_id=mat_id, smooth=True, shade_fn=shade)
 
     def export_quantized(self, scale_inv=300.0, include_morph=False, morph_scale_inv=1800.0):
         self.bm.normal_update()
@@ -1521,6 +1532,119 @@ def build_cultist_lod():
     return mb.export_quantized(scale_inv=4000.0)
 
 
+def build_cultist_far_lod():
+    """
+    Lean (~256 tris) sculpted Gothic hooded monk LOD for Tiers 3-5 — holds up even when flying right up
+    to Tiers 3-5 in Free Fly! Features pleated monastic robe, draped shoulders, TRUE hollowed Gothic pointed
+    hood with pitch-black recessed shadow cavity (ZERO alien thumb-heads!), recessed open mouth (y=1.578,
+    mat_id=3), and flared draped monastic sleeves (aCloth=0.86..1.0).
+    """
+    mb = MeshBuilder("cultist_far_lod")
+
+    def robe_shade(co):
+        ang = math.atan2(co.x, co.z + 0.02)
+        fold_ao = 0.64 + 0.36 * (0.5 + 0.5 * math.sin(ang * 6.0 + co.y * 0.5))
+        h = max(0.0, min(1.0, co.y / 1.92))
+        v = (0.044 + (h ** 1.35) * 0.140) * fold_ao
+        return rgb(v * 0.80, v * 0.98, v * 1.22)
+
+    # 1. Pleated monastic robe + belted waist + draped shoulder mantle (10 segs x 6 rings = 100 tris)
+    n_seg = 10
+    body_levels = [
+        (0.00, 0.365, 0.295, -0.020, 0.075, 0.00),
+        (0.58, 0.295, 0.238, -0.012, 0.062, 0.04),
+        (0.92, 0.242, 0.194, -0.005, 0.040, 0.11),
+        (1.20, 0.295, 0.215, -0.004, 0.052, 0.22),
+        (1.38, 0.324, 0.206, -0.006, 0.036, 0.28),
+        (1.52, 0.148, 0.140, -0.005, 0.012, 0.34),
+    ]
+    rings = []
+    body_cw = []
+    for y, rx, rz, zoff, fold_amp, cw in body_levels:
+        ring = []
+        for i in range(n_seg):
+            a = (i / n_seg) * math.tau
+            f = 1.0 + fold_amp * (0.65 * math.sin(a * 5.0 + y * 0.5) + 0.35 * math.cos(a * 10.0))
+            ring.append((math.sin(a) * rx * f, y, zoff + math.cos(a) * rz * f))
+        rings.append(ring)
+        body_cw.append(cw)
+    mb.add_loft(rings, close_u=True, cap_start=False, cap_end=True, color=rgb(0.07, 0.09, 0.12), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=body_cw)
+
+    # 2. TRUE HOLLOWED GOTHIC POINTED HOOD (8 segs x 5 z-rings = 80 tris -> crisp dark cowl cavity, ZERO solid thumb!)
+    h_seg = 8
+    hood_z_rings = [
+        (-0.195, -0.155, 1.66, 0.055, 0.068, 0.065, 0.020, 0.36, False),
+        (-0.045, -0.035, 1.68, 0.178, 0.188, 0.172, 0.058, 0.39, False),
+        ( 0.156,  0.124, 1.66, 0.154, 0.166, 0.150, 0.042, 0.42, False),
+        ( 0.146,  0.116, 1.66, 0.140, 0.152, 0.136, 0.030, 0.42, True),
+        (-0.075, -0.070, 1.66, 0.052, 0.062, 0.060, 0.008, 0.38, True),
+    ]
+    hood_rings = []
+    hood_cw = []
+    for zt, zb, yc, rx, ryt, ryb, pk, cw, is_in in hood_z_rings:
+        ring = []
+        for i in range(h_seg):
+            a = (i / h_seg) * math.tau
+            sa, ca = math.sin(a), math.cos(a)
+            top_f = max(0.0, ca)
+            apex = pk * (top_f ** 2.4)
+            arch_x = sa * rx * (1.0 - 0.22 * (top_f ** 1.5))
+            ry = ryt if ca >= 0 else ryb
+            y = yc + ca * ry + apex
+            z = zt * (0.5 + 0.5 * ca) + zb * (0.5 - 0.5 * ca)
+            ring.append((arch_x, y, z))
+        hood_rings.append(ring)
+        hood_cw.append(cw)
+
+    def hood_cavity_shade(co):
+        radial = math.hypot(co.x, (co.y - 1.66) * 0.92)
+        if co.z > -0.085 and co.z < 0.148 and radial < 0.142:
+            return rgb(0.002, 0.003, 0.005)
+        h = max(0.0, min(1.0, (co.y - 1.48) / 0.46))
+        k = 0.46 + 0.54 * h
+        return rgb(0.090 * k, 0.114 * k, 0.146 * k)
+
+    mb.add_loft(hood_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.072, 0.094, 0.122), mat_id=2, smooth=True, shade_fn=hood_cavity_shade, cloth_ring_weights=hood_cw)
+
+    # 3. Recessed shadowed gaunt face inside the Gothic cowl (6 segs x 3 rings = 24 tris, mouth at y=1.578, z=0.084!)
+    head_levels = [
+        (1.525, 0.056, 0.068, 0.012),
+        (1.578, 0.072, 0.084, 0.012),
+        (1.685, 0.082, 0.086, 0.004),
+    ]
+    hd_rings = []
+    hd_cw = [0.36, 0.38, 0.40]
+    for hy, hrx, hrz, hz0 in head_levels:
+        ring = []
+        for i in range(6):
+            a = (i / 6.0) * math.tau
+            ring.append((math.sin(a) * hrx, hy, hz0 + math.cos(a) * hrz))
+        hd_rings.append(ring)
+    mb.add_loft(hd_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.014, 0.018, 0.024), mat_id=3, smooth=True, cloth_ring_weights=hd_cw)
+
+    # 4. Flared draped monastic sleeves (6 segs x 3 rings x 2 sides = 60 tris)
+    for side in (-1, 1):
+        arm_levels = [
+            (side * 0.255, 1.35, 0.005, 0.088, 0.088, 0.86),
+            (side * 0.395, 1.18, 0.072, 0.104, 0.114, 0.96),
+            (side * 0.515, 1.00, 0.155, 0.118, 0.136, 1.00),
+        ]
+        arm_rings = []
+        arm_cw = []
+        for idx_a, (ax, ay, az, arx, arz, acw) in enumerate(arm_levels):
+            ring = []
+            for k in range(6):
+                a = (k / 6.0) * math.tau
+                ca, sa = math.cos(a), math.sin(a)
+                drop_y = -0.055 * (max(0.0, -sa) ** 1.3) if idx_a >= 1 else 0.0
+                ring.append((ax + ca * arx * 0.82, ay + sa * arz + drop_y, az + ca * arx * 0.58))
+            arm_rings.append(ring)
+            arm_cw.append(acw)
+        mb.add_loft(arm_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.068, 0.090, 0.120), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=arm_cw)
+
+    return mb.export_quantized(scale_inv=4000.0)
+
+
 def build_sorcerer_spirit():
     """
     Crisp, proportional bare anatomical ethereal humanoid spirit for Act IV-A Ascension (~1,020 tris, 1 draw call!).
@@ -1662,22 +1786,41 @@ def build_stadium_arena():
         for s in range(arc_segs + 1):
             a = ang_min + (s / arc_segs) * (ang_max - ang_min)
             sa, ca = math.sin(a), math.cos(a)
-            ring = [(sa * rr, yy, 4.0 + ca * rr) for (rr, yy) in profile]
+            ring = []
+            for p_idx, (rr, yy) in enumerate(profile):
+                wx = sa * rr
+                wz = 4.0 + ca * rr
+                j = 0.0
+                if 1 <= p_idx <= len(profile) - 2 and 0 < s < arc_segs:
+                    nv = noise.noise_vector(Vector((wx * 0.28, yy * 0.55, wz * 0.28)))
+                    wx += nv.x * 0.045
+                    wz += nv.z * 0.045
+                    j = nv.y * 0.022
+                ring.append((wx, yy + j, wz))
             rings.append(ring)
 
         def tier_shade(co):
-            e = 0.03 if co.y > 0 else 0.0
-            return rgb(tier_col[0] + e * 0.4, tier_col[1] + e * 0.7, tier_col[2] + e)
+            r_cur = math.hypot(co.x, co.z - 4.0)
+            step_phase = ((r_cur - r_deck0) / max(0.01, step_dr)) % 1.0
+            crevice_ao = 0.62 + 0.38 * min(1.0, step_phase * 2.4)
+            parapet_ao = 0.58 if (r_cur < r_deck0 + 0.35 and co.y < yf + 0.45) else 1.0
+            k = (0.58 + 0.14 * (t_idx / 4.0)) * crevice_ao * parapet_ao
+            return rgb(tier_col[0] * k, tier_col[1] * k, tier_col[2] * k)
 
         mb.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=tier_col, mat_id=1, smooth=False, shade_fn=tier_shade)
 
-        # Weathered Gothic gallery buttress dividers along each tier (images #2, #3, #4!)
+        # Chiseled battered dark-basalt Gothic gallery piers integrated cleanly with the parapet (ZERO bright grey fence posts!)
         for k in range(13):
             a = ang_min + ((k + 0.5) / 13.0) * (ang_max - ang_min)
             sa, ca = math.sin(a), math.cos(a)
-            bx = sa * (r_in + 0.45)
-            bz = 4.0 + ca * (r_in + 0.45)
-            mb.add_box(size=(1.0, 5.2, 1.8), pos=(bx, yf - 0.8, bz), rot=(0, a, 0), color=rib_col, mat_id=0, bevel=0.08)
+            bx = sa * (r_in + 0.34)
+            bz = 4.0 + ca * (r_in + 0.34)
+            mb.add_chipped_block(
+                size=(1.12, 5.0, 1.48),
+                pos=(bx, yf - 1.15, bz),
+                rot=(0.0, a, 0.0),
+                color=obs_dark, mat_id=1, bevel=0.09, jitter=0.055, disp_scale=0.55
+            )
 
         # Sculpted individual chipped basalt coping stones along Tier 2 hero close-up parapet (Shot II-B!)
         if t_idx == 1:
@@ -1742,33 +1885,32 @@ def build_stadium_arena():
             color=obs_dark, mat_id=1, smooth=False, displace=1.1, disp_scale=0.18
         )
 
-    # 3. TWELVE SOARING 50m GOTHIC-MONOLITHIC CATHEDRAL VAULT RIBS hugging the inner stone dome ceiling up to the parted starry rift!
+    # 3. TWELVE SOARING 50m GOTHIC-MONOLITHIC FLUTED BASALT VAULT RIBS arcing smoothly up into the parted starry rift!
     for i in range(12):
         ang = (i / 12.0) * math.tau + math.radians(15)
         mb.add_cathedral_rib_arch(
-            r_foot=68.5, ang=ang, peak_r=16.5, peak_y=48.5, foot_y=-18.0,
-            width=3.0, depth=4.8, color=rib_col, mat_id=0
+            r_foot=69.5, ang=ang, peak_r=16.5, peak_y=48.5, foot_y=-18.0,
+            width=3.2, depth=4.6, color=obs_dark, mat_id=1
         )
 
-    # 4. SIX MONUMENTAL 18m ANCIENT HOODED COLOSSUS STATUES lining the cathedral flanks
+    # 4. SIX MONUMENTAL 18m ANCIENT HOODED COLOSSUS STATUES on jagged carved volcanic monolith pedestals (ZERO 90s box plinths!)
     statue_angles = [-128, -96, -64, 64, 96, 128]
     for deg in statue_angles:
         a = math.radians(deg)
-        rr = 69.0
+        rr = 70.0
         sx = math.sin(a) * rr
         sz = 4.0 + math.cos(a) * rr
         yaw = math.atan2(-sx, -sz)
-        mb.add_box(size=(5.2, 32.0, 5.2), pos=(sx, 0.0, sz), rot=(0, yaw, 0), color=obs_dark, mat_id=0, bevel=0.25)
-        mb.add_cone(r1=3.2, r2=1.4, depth=15.0, segs=7, pos=(sx, 23.0, sz), rot=(0, yaw, 0), color=stat_col, mat_id=1, smooth=False, displace=0.35, disp_scale=0.18)
-        mb.add_cone(r1=1.9, r2=0.25, depth=5.5, segs=7, pos=(sx, 32.2, sz), rot=(0.18, yaw, 0), color=stat_col, mat_id=1, smooth=False, displace=0.2, disp_scale=0.25)
+        mb.add_cone(r1=4.8, r2=3.1, depth=34.0, segs=8, pos=(sx, 0.0, sz), rot=(0, yaw, 0), color=obs_dark, mat_id=1, smooth=True, displace=0.75, disp_scale=0.09)
+        mb.add_cone(r1=3.2, r2=1.4, depth=15.0, segs=8, pos=(sx, 23.0, sz), rot=(0, yaw, 0), color=stat_col, mat_id=1, smooth=True, displace=0.38, disp_scale=0.16)
+        mb.add_cone(r1=1.9, r2=0.28, depth=5.5, segs=8, pos=(sx, 32.2, sz), rot=(0.18, yaw, 0), color=stat_col, mat_id=1, smooth=True, displace=0.22, disp_scale=0.24)
 
-    # 5. ENCLOSED 360° VOLCANIC STONE CATHEDRAL-CAVERN DOME WITH PARTED ROOF OCULUS ("rozsunięta kopuła" showing the starry sky!)
-    # Completely encloses the entire cavern from the deep abyss (-22m) up to the vaulted ceiling (+64m), parting open at the zenith!
-    dome_segs = 40
-    dome_rows = 14
+    # 5. ENCLOSED 360° STRATIFIED VOLCANIC CATHEDRAL-CAVERN DOME WITH PARTED ROOF OCULUS (smoothly sculpted rock strata — ZERO flat PS1 triangles!)
+    dome_segs = 48
+    dome_rows = 18
     dome_rings = []
     for r in range(dome_rows + 1):
-        v = r / dome_rows  # 0 = deep chasm floor (-22m), 0.50 = upper cavern cliff wall (+26m), 1.0 = parted dome rim (+63m, r~21m)!
+        v = r / dome_rows
         if v < 0.45:
             u = v / 0.45
             y = -22.0 + u * 44.0
@@ -1776,68 +1918,73 @@ def build_stadium_arena():
             rad_z = 76.0 - u * 2.0
         else:
             u = (v - 0.45) / 0.55
-            # Sweeping monolithic stone dome vault arching inward -> parts open at 49m into a dramatic jagged starry oculus!
             arch = math.sin(u * math.pi * 0.5)
             y = 22.0 + arch * 27.5
-            rad_x = 74.0 * (1.0 - (u ** 1.25) * 0.78)   # parted in X (~16.3m) like two huge stone dome halves slid apart!
-            rad_z = 74.0 * (1.0 - (u ** 1.25) * 0.64)   # elongated starry oculus along Z (~26.6m)!
+            rad_x = 74.0 * (1.0 - (u ** 1.25) * 0.78)
+            rad_z = 74.0 * (1.0 - (u ** 1.25) * 0.64)
 
+        strata = math.sin(y * 0.38) * 1.15 + math.cos(y * 0.82) * 0.45
         ring = []
         for i in range(dome_segs):
-            # Reverse angle direction so inward-facing stone cavern normals point cleanly INTO the cathedral!
             a = -(i / dome_segs) * math.tau
             sa, ca = math.sin(a), math.cos(a)
-            bx = sa * rad_x
-            bz = 4.0 + ca * rad_z
+            bx = sa * (rad_x + strata)
+            bz = 4.0 + ca * (rad_z + strata)
             by = y
-            # Rugged natural volcanic rock displacement (stronger on walls & jagged parted roof rim!)
-            nv = noise.noise_vector(Vector((bx * 0.045, by * 0.055, bz * 0.045)))
-            disp = 2.4 + (1.4 if r == dome_rows else 0.0)
-            bx += nv.x * disp
-            by += nv.y * (disp * 0.7)
-            bz += nv.z * disp
+            nv = noise.noise_vector(Vector((bx * 0.048, by * 0.068, bz * 0.048)))
+            nv2 = noise.noise_vector(Vector((bx * 0.12 + 5.1, by * 0.14, bz * 0.12)))
+            disp = 2.6 + (1.6 if r == dome_rows else 0.0)
+            bx += nv.x * disp + nv2.x * 0.75
+            by += nv.y * (disp * 0.65) + nv2.y * 0.40
+            bz += nv.z * disp + nv2.z * 0.75
             ring.append((bx, by, bz))
         dome_rings.append(ring)
 
     def dome_shade(co):
-        # Darker deep stone walls, slightly catching cold starlight/moonlight along the parted upper dome rim!
         h = max(0.0, min(1.0, (co.y + 18.0) / 84.0))
-        k = 0.55 + (h ** 1.6) * 0.75
+        strata_ao = 0.78 + 0.22 * math.sin(co.y * 0.42)
+        k = (0.48 + (h ** 1.65) * 0.68) * strata_ao
         return rgb(obs_dark[0] * k, obs_dark[1] * k, obs_dark[2] * k)
 
-    mb.add_loft(dome_rings, close_u=True, cap_start=False, cap_end=False, color=obs_dark, mat_id=1, smooth=False, shade_fn=dome_shade)
+    mb.add_loft(dome_rings, close_u=True, cap_start=False, cap_end=False, color=obs_dark, mat_id=1, smooth=True, shade_fn=dome_shade)
 
-    # Massive carved stone rim arches framing the two parted dome halves (left & right split dome shells!)
+    # Sculpted weathered volcanic basalt rim arches framing the parted starry oculus
     for side in (-1, 1):
         rim_rings = []
-        for s in range(15):
-            u = (s / 14.0) * 2.0 - 1.0  # -1..+1 along Z rift
-            rz_pos = 4.0 + u * 26.0
+        for s in range(23):
+            u = (s / 22.0) * 2.0 - 1.0
+            rz_pos = 4.0 + u * 26.5
             rx_pos = side * (16.2 + (u * u) * 14.0)
             ry_pos = 49.2 - (u * u) * 6.5
-            w, h_rim = 3.2, 4.2
-            ring = [
-                (rx_pos - side * w * 0.4, ry_pos - h_rim * 0.5, rz_pos),
-                (rx_pos + side * w * 0.8, ry_pos - h_rim * 0.3, rz_pos),
-                (rx_pos + side * w * 0.8, ry_pos + h_rim * 0.6, rz_pos),
-                (rx_pos - side * w * 0.5, ry_pos + h_rim * 0.4, rz_pos),
+            w, h_rim = 3.2, 4.0
+            pts = [
+                (rx_pos - side * w * 0.45, ry_pos - h_rim * 0.48, rz_pos),
+                (rx_pos + side * w * 0.35, ry_pos - h_rim * 0.56, rz_pos),
+                (rx_pos + side * w * 0.82, ry_pos - h_rim * 0.15, rz_pos),
+                (rx_pos + side * w * 0.76, ry_pos + h_rim * 0.52, rz_pos),
+                (rx_pos - side * w * 0.20, ry_pos + h_rim * 0.56, rz_pos),
+                (rx_pos - side * w * 0.55, ry_pos + h_rim * 0.12, rz_pos),
             ]
+            ring = []
+            for px, py, pz in pts:
+                nv = noise.noise_vector(Vector((px * 0.12, py * 0.12, pz * 0.12)))
+                ring.append((px + nv.x * 0.45, py + nv.y * 0.35, pz + nv.z * 0.45))
             rim_rings.append(ring)
-        mb.add_loft(rim_rings, close_u=True, cap_start=True, cap_end=True, color=rib_col, mat_id=0, smooth=False)
+        mb.add_loft(rim_rings, close_u=True, cap_start=True, cap_end=True, color=obs_dark, mat_id=1, smooth=True)
 
-    # 6. Rugged inner volcanic rock buttress columns around cavern perimeter (r=72m) for rich close-up rock relief!
+    # 6. Rugged inner volcanic rock buttress cliff ribs around cavern perimeter (r=72m, smooth volcanic strata)
     rng = random.Random(314)
     for i in range(20):
         a = (i / 20.0) * math.tau + 0.08
-        rr = 72.5 + rng.uniform(-1.5, 2.5)
+        rr = 73.0 + rng.uniform(-1.5, 2.5)
         x = math.sin(a) * rr
         z = 4.0 + math.cos(a) * rr
         h = rng.uniform(54.0, 68.0)
         mb.add_cone(
-            r1=rng.uniform(7.0, 11.5), r2=rng.uniform(3.2, 6.0), depth=h, segs=7,
+            r1=rng.uniform(7.2, 11.5), r2=rng.uniform(3.0, 5.8), depth=h, segs=8,
             pos=(x, -18.0 + h * 0.5, z),
             rot=(rng.uniform(-0.08, 0.08), a, rng.uniform(-0.08, 0.08)),
-            color=obs_dark, mat_id=1, smooth=False, displace=2.2, disp_scale=0.055
+            color=obs_dark, mat_id=1, smooth=True, displace=2.4, disp_scale=0.055
         )
 
     return mb.export_quantized(scale_inv=260.0)
@@ -1857,6 +2004,7 @@ def main():
         "sorcerer_hand_r":  lambda: build_sorcerer_hand(1),
         "sorcerer_spirit":  build_sorcerer_spirit,
         "cultist_lod":      build_cultist_lod,
+        "cultist_far_lod":  build_cultist_far_lod,
         "stadium_arena":    build_stadium_arena,
     }
 

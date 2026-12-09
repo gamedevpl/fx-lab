@@ -4,7 +4,7 @@
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
 import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=24";
-import { createCitadelRenderer } from "./renderer.js?v=33";
+import { createCitadelRenderer } from "./renderer.js?v=34";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #splitUi,
@@ -890,6 +890,10 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     setCamera: (m) => {
       renderer.setCameraMode(m);
       hud.querySelectorAll("[data-cit-cam]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.citCam === m)));
+    },
+    setFreeFlyPose: (pos, target) => {
+      renderer.setFreeFlyPose?.(pos, target);
+      hud.querySelectorAll("[data-cit-cam]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.citCam === "freeform")));
     },
     setParams: (patch) => {
       const res = audioEngine.setParams(patch);

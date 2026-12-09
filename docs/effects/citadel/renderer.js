@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=20";
-import { createSorcererClothSim } from "./cloth-sim.js?v=23";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=21";
+import { createSorcererClothSim } from "./cloth-sim.js?v=24";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }
@@ -438,20 +438,23 @@ void main() {
     float sectorAng = atan(aInst0.x, aInst0.z);
     float underGaze = exp(-pow(sectorAng - zealotYaw * 1.45, 2.0) * 3.2);
 
-    // 1. ARM ANIMATION (aCloth > 0.70): skyward V-salute during stadium chant; arms drop/part open in helpless
-    // surrender during soul extraction (soulFlash) so raised sleeves NEVER obscure the glowing open hood/mouth!
+    // 1. ARM ANIMATION (aCloth > 0.70): skyward V-salute during chant; arms drop/part open during soul extraction,
+    //    then go COMPLETELY LIMP downward as soon as collapse begins (ZERO stiff T-pose arms sticking out while falling!)
     float isArm = smoothstep(0.65, 0.85, aCloth);
-    float armLift = clamp((chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.65) * (1.0 - soulFlash * 0.78) * alive, 0.0, 1.0);
+    float aliveTight = alive * alive;
+    float armLift = clamp((chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.65) * (1.0 - soulFlash * 0.78) * aliveTight, 0.0, 1.0);
+    float armCollapseDrop = smoothstep(0.0, 0.42, collapse);
     if (isArm > 0.01) {
       float sideSign = (pos.x >= 0.0) ? 1.0 : -1.0;
       vec3 shPivot = vec3(sideSign * 0.245, 1.36, 0.005);
       vec3 rel = pos - shPivot;
       float heave = sin(uTime * 1.45 + phase * 0.30) * 0.075 * chantPulse;
-      float liftAng = -(armLift * 2.38 + heave * armLift + soulFlash * 0.32 * alive) * isArm;
+      // Rotate arms upward during chant/siphon, or tuck/droop straight downward beside torso as robe collapses!
+      float liftAng = (-(armLift * 2.38 + heave * armLift + soulFlash * 0.30 * aliveTight) + armCollapseDrop * 0.38) * isArm;
       float cl = cos(liftAng), sl = sin(liftAng);
       float ry = rel.y * cl - rel.z * sl;
       float rz = rel.y * sl + rel.z * cl;
-      float splay = sideSign * (armLift * 0.14 + soulFlash * 0.18 * alive) * smoothstep(0.0, 0.55, length(rel));
+      float splay = sideSign * ((armLift * 0.14 + soulFlash * 0.16 * aliveTight) - armCollapseDrop * 0.14) * smoothstep(0.0, 0.55, length(rel));
       pos = shPivot + vec3(rel.x + splay, ry, rz);
       float nry = norm.y * cl - norm.z * sl;
       float nrz = norm.y * sl + norm.z * cl;
@@ -460,7 +463,7 @@ void main() {
 
     // 2. BODY BOWING (when sorcerer speaks) vs SOLEMN SURGE (when 10,000 cultists chant back or surrender souls!)
     float bowAmt = callBow * (0.46 + 0.26 * underGaze) * (1.0 - armLift * 0.88);
-    float surgeArch = -(armLift * (0.12 + 0.05 * chantPulse) + soulFlash * 0.26);
+    float surgeArch = -(armLift * (0.12 + 0.05 * chantPulse) + soulFlash * 0.26) * alive;
     float idleNod = sin(uTime * (0.62 + tierNorm * 0.18) + phase * 1.4) * 0.05 * alive;
     float bendAng = (bowAmt + surgeArch + idleNod) * smoothstep(0.55, 1.45, pos.y);
     if (abs(bendAng) > 0.002) {
@@ -471,10 +474,10 @@ void main() {
       norm = vec3(norm.x, norm.y * cb - norm.z * sb, norm.y * sb + norm.z * cb);
     }
 
-    // 3. Heavy, monumental, unified hypnotic sway -> organic slope-hugging empty-robe collapse once drained!
-    // Vanish flesh (recessed gaunt face & hands, mat 3) right as the soul finishes tearing out and robe collapses!
+    // 3. Heavy hypnotic sway -> ORGANIC EMPTY-CLOAK TOPPLE & DRAPE (NEVER shrinking upright like a plastic dwarf!)
+    // Vanish recessed gaunt face (mat 3) right as the soul finishes tearing out and empty cloak collapses!
     float isFlesh = step(2.5, aMat) * step(aMat, 3.5);
-    float fleshKeep = mix(1.0, 1.0 - smoothstep(0.60, 0.84, drainProg), isFlesh);
+    float fleshKeep = mix(1.0, 1.0 - smoothstep(0.54, 0.76, drainProg), isFlesh);
     float buildX = 0.93 + 0.15 * fract(phase * 3.17);
     float sway = sin(uTime * 0.85 + phase * 0.75) * (0.055 + 0.025 * armLift) * alive;
     float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse)) * smoothstep(0.35, 1.85, pos.y) * alive;
@@ -483,30 +486,48 @@ void main() {
     pos.x = pos.x * buildX + sway * smoothstep(0.0, 1.75, pos.y);
     float standingY = pos.y * (aInst0.w + chantRise + crouchDrop);
 
-    // Organic empty-cloak slump resting FLAT & CLEAN on each horizontal stone amphitheater step (ZERO clipping into sloped floor!)
+    // Organic empty-cloak slump: upper hood/shoulders buckle and pitch sideways-forward along the stone step FIRST,
+    // folding down top-to-bottom into an asymmetric crumpled wool heap cleanly above the horizontal tread (y >= +0.028m)!
     float hNorm = clamp(aPos.y / 1.92, 0.0, 1.0);
     float fallAng = phase * 4.13 + tierNorm * 2.71;
-    // Bias sprawl laterally along the step (X) so fallen empty robes stay completely on their horizontal stone tread!
-    vec2 fallDir = vec2(cos(fallAng) * 0.95, sin(fallAng) * 0.40);
-    float sprawlDist = (0.28 + 0.16 * fract(phase * 1.91)) * pow(hNorm, 1.15);
-    float sideSpread = 1.0 + collapse * (0.22 * smoothstep(0.15, 1.55, aPos.y) + 0.16 * isArm);
-    float cx = pos.x * sideSpread + fallDir.x * sprawlDist * collapse;
-    float cz = pos.z * (1.0 + collapse * 0.14) + fallDir.y * sprawlDist * collapse;
-    // Keep every collapsed robe vertex cleanly ABOVE the flat horizontal step surface (y >= +0.028m -> ZERO sinking or z-fighting!)
-    float fabricFold = 0.028 + 0.052 * (0.5 + 0.5 * sin(aPos.x * 11.0 + phase * 3.0) * cos(aPos.y * 5.2 + phase))
-                     + 0.042 * smoothstep(0.30, 0.92, hNorm) * (1.0 - smoothstep(0.85, 1.0, hNorm));
-    float collapsedY = fabricFold + 0.018 * (1.0 - hNorm);
+    // Lateral-biased fall direction so fallen cloaks drape naturally along each horizontal stone step!
+    vec2 fallDir = normalize(vec2(cos(fallAng) * 0.96, sin(fallAng) * 0.34));
+    // Stage A (collapse 0..0.7): topple & fold upper cloak around knee/shin hinge so monk NEVER shrinks vertically upright!
+    float slumpAng = smoothstep(0.0, 0.68, collapse) * 1.28 * smoothstep(0.08, 0.52, hNorm);
+    vec3 slumpPos = vec3(pos.x, standingY, pos.z);
+    if (slumpAng > 0.002) {
+      float hAbove = max(0.0, standingY - 0.18);
+      float cs = cos(slumpAng), ss = sin(slumpAng);
+      // Fold upper body over along fallDir (lateral X + gentle Z) + drop knees organically
+      float along = slumpPos.x * fallDir.x + slumpPos.z * fallDir.y;
+      float perp  = -slumpPos.x * fallDir.y + slumpPos.z * fallDir.x;
+      float newAlong = along * cs + hAbove * ss * 0.56;
+      float newY = 0.18 * (1.0 - smoothstep(0.0, 0.75, collapse) * 0.68) + max(0.0, hAbove * cs - along * ss * 0.25);
+      slumpPos.x = fallDir.x * newAlong - fallDir.y * perp;
+      slumpPos.z = fallDir.y * newAlong + fallDir.x * perp;
+      slumpPos.y = max(0.032, newY);
+    }
+    // Stage B (collapse -> 1.0): settle into varied asymmetric folded wool drape cleanly above the flat stone step!
+    float localCol = smoothstep(0.0, 0.90, collapse * 1.18 - (1.0 - hNorm) * 0.20);
+    float sprawlDist = (0.40 + 0.32 * fract(phase * 1.91)) * pow(hNorm, 1.06);
+    float sideSpread = 1.0 + localCol * (0.28 * smoothstep(0.10, 1.45, aPos.y) + 0.18 * isArm);
+    float cx = pos.x * sideSpread + fallDir.x * sprawlDist;
+    float cz = pos.z * (1.0 + localCol * 0.12) + fallDir.y * (sprawlDist * 0.55);
+    float fabricFold = 0.028 + 0.056 * (0.5 + 0.5 * sin(aPos.x * 10.5 + phase * 3.1) * cos(aPos.y * 4.8 + phase))
+                     + 0.048 * smoothstep(0.32, 0.88, hNorm) * (1.0 - smoothstep(0.84, 1.0, hNorm));
+    float collapsedY = fabricFold + 0.016 * (1.0 - hNorm);
 
+    float settleMix = smoothstep(0.28, 0.96, localCol);
     float mVis = vis * fleshKeep;
-    pos.x = mix(pos.x, cx, collapse) * mVis;
-    pos.z = mix(pos.z, cz, collapse) * mVis;
-    pos.y = mix(standingY, collapsedY, collapse) * mVis;
+    pos.x = mix(slumpPos.x, cx, settleMix) * mVis;
+    pos.z = mix(slumpPos.z, cz, settleMix) * mVis;
+    pos.y = mix(slumpPos.y, collapsedY, settleMix) * mVis;
     vec3 foldNorm = normalize(vec3(
-      sin(aPos.x * 14.0 + phase) * 0.35,
+      sin(aPos.x * 13.0 + phase) * 0.36 + fallDir.x * 0.18,
       1.0,
-      cos(aPos.y * 8.0 + phase) * 0.35
+      cos(aPos.y * 7.5 + phase) * 0.36 + fallDir.y * 0.18
     ));
-    norm = normalize(mix(norm, foldNorm, collapse * 0.85));
+    norm = normalize(mix(norm, foldNorm, localCol * 0.86));
 
     vWaveGlow = (waveHit * 0.85 + armLift * (0.30 + 0.45 * isArm) + chantPulse * (0.22 + 0.45 * tierNorm)) * alive;
 
@@ -761,41 +782,60 @@ void main() {
       float texRough = mix(nrm1.a, nrm2.a, 0.42);
       float texH = mix(nrm1.b, nrm2.b, 0.40);
 
-      // Subtle weathered megalithic stone slab joints on horizontal dais & stair tops (NOT uniform bathroom tiles!)
+      // Weathered megalithic basalt slab & ashlar masonry joints across dais, amphitheater tiers, piers & vaulted ribs!
       float slabCrevice = 0.0;
-      if (!isBlade && abs(Ngeo.y) > 0.72 && length(vWorldPos.xz) < 11.0) {
-        vec2 jw = vWorldPos.xz + vec2(sin(vWorldPos.z * 0.7) * 0.14, cos(vWorldPos.x * 0.6) * 0.14);
-        vec2 jf = abs(fract(jw * vec2(0.54, 0.62) + 0.5) - 0.5);
-        float jDist = min(jf.x, jf.y);
-        slabCrevice = (1.0 - smoothstep(0.008, 0.036, jDist)) * closeFade * 0.72;
+      float rXZ = length(vWorldPos.xz - vec2(0.0, 4.0));
+      if (!isBlade) {
+        if (abs(Ngeo.y) > 0.72 && length(vWorldPos.xz) < 11.0) {
+          vec2 jw = vWorldPos.xz + vec2(sin(vWorldPos.z * 0.7) * 0.14, cos(vWorldPos.x * 0.6) * 0.14);
+          vec2 jf = abs(fract(jw * vec2(0.54, 0.62) + 0.5) - 0.5);
+          float jDist = min(jf.x, jf.y);
+          slabCrevice = (1.0 - smoothstep(0.008, 0.036, jDist)) * closeFade * 0.72;
+        } else if (rXZ > 22.0 && rXZ < 69.5 && vWorldPos.y < 26.5) {
+          // Polar megalithic ashlar masonry joints on amphitheater steps, parapets & Gothic piers (matches Nano Banana!)
+          float arcLen = atan(vWorldPos.x, vWorldPos.z - 4.0) * rXZ;
+          float rowId = floor((abs(Ngeo.y) > 0.65 ? rXZ * 0.82 : vWorldPos.y * 1.15));
+          float wob = sin(arcLen * 0.45 + vWorldPos.y * 0.9) * 0.08;
+          float fArc = abs(fract((arcLen + rowId * 1.13 + wob) * 0.42 + 0.5) - 0.5);
+          float fCourse = abs(fract((abs(Ngeo.y) > 0.65 ? rXZ * 0.82 : vWorldPos.y * 1.15) + wob * 0.5 + 0.5) - 0.5);
+          float jDist = min(fArc, fCourse);
+          slabCrevice = (1.0 - smoothstep(0.010, 0.044, jDist)) * (0.32 + 0.48 * closeFade) * 0.66;
+        } else {
+          // Stratified volcanic basalt cliff fractures on colossal cavern walls & overhead Gothic vault ribs
+          float strataN = vnoise3(vWorldPos * vec3(0.09, 0.34, 0.09));
+          float fissure = abs(fract(vWorldPos.y * 0.22 + strataN * 0.85) - 0.5);
+          slabCrevice = (1.0 - smoothstep(0.02, 0.11, fissure)) * 0.48;
+        }
       }
 
       // Tangent-space normal blend projected onto world-space triplanar basis (crisp basalt relief + micro pitting!)
-      vec2 tn = (nrm1.rg * 2.0 - 1.0) * 0.75 + (nrm2.rg * 2.0 - 1.0) * 0.42 + (nrm3.rg * 2.0 - 1.0) * 0.48 * closeFade;
+      vec2 tn = (nrm1.rg * 2.0 - 1.0) * 0.78 + (nrm2.rg * 2.0 - 1.0) * 0.48 + (nrm3.rg * 2.0 - 1.0) * 0.52 * closeFade;
       vec3 aN = abs(Ngeo);
       vec3 T = (aN.y > aN.x && aN.y > aN.z) ? vec3(1.0, 0.0, 0.0) : ((aN.x > aN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
       T = normalize(T - Ngeo * dot(T, Ngeo));
       vec3 B = cross(Ngeo, T);
-      float bumpAmt = (isBlade ? 1.05 : 1.48) * (0.36 + 0.64 * closeFade);
+      float bumpAmt = (isBlade ? 1.05 : 1.56) * (0.44 + 0.56 * closeFade);
       N = normalize(N + (T * tn.x + B * tn.y) * bumpAmt);
 
-      float macroVar = 0.80 + 0.38 * vnoise3(vWorldPos * 0.28);
+      // Multi-scale volcanic rock weathering + Blender-baked vertex AO (restores crevice shadow under steps, parapets & vault ribs!)
+      float macroVar = (0.74 + 0.44 * vnoise3(vWorldPos * 0.24)) * (0.82 + 0.32 * vnoise3(vWorldPos * 0.065 + 4.3));
+      float bakedVAO = isBlade ? 1.0 : clamp(dot(vCol, vec3(0.28, 0.38, 0.34)) * 10.5, 0.42, 1.12);
       if (isBlade) {
         vec3 hv = voronoi2(ruv * 0.95 + 3.1);
         vec3 fr = fract(hv.z * vec3(13.17, 71.31, 39.73)) - 0.5;
         vec3 facet = fr - Ngeo * dot(fr, Ngeo);
         N = normalize(N + facet * 0.28 * (0.45 + 0.55 * closeFade));
       }
-      surfaceAO = mix(0.46, 1.0, texAO) * (1.0 - slabCrevice * 0.68);
+      surfaceAO = mix(0.42, 1.0, texAO) * (1.0 - slabCrevice * 0.72) * bakedVAO;
       crackLine = clamp((1.0 - texAO) * 1.4 + slabCrevice, 0.0, 1.0);
-      // Damp subterranean basalt roughness: matte in pores/crevices (0.88), crisp wet slate specular glints on chipped ridges (0.38)!
+      // Damp subterranean basalt roughness: matte in pores/crevices (0.90), crisp wet slate specular glints on chipped ridges (0.38)!
       float ridgePolish = smoothstep(0.52, 0.88, texH) * (1.0 - slabCrevice);
       rough = isBlade
         ? clamp(texRough * 0.64 - ridgePolish * 0.14, 0.36, 0.72)
-        : clamp(texRough * 0.86 - ridgePolish * 0.20, 0.40, 0.92);
+        : clamp(texRough * 0.88 - ridgePolish * 0.22, 0.40, 0.94);
       metallic = isBlade ? 0.30 : 0.0;
-      vec3 linAlb = pow(max(texAlb, vec3(0.01)), vec3(2.2)) * 1.10 * macroVar;
-      albedo = linAlb * (isBlade ? 0.58 : 1.0) * mix(0.76, 1.16, texH) * (1.0 - slabCrevice * 0.55);
+      vec3 linAlb = pow(max(texAlb, vec3(0.01)), vec3(2.2)) * 1.05 * macroVar;
+      albedo = linAlb * (isBlade ? 0.58 : 0.96) * mix(0.74, 1.18, texH) * (1.0 - slabCrevice * 0.58) * mix(0.72, 1.08, clamp(bakedVAO, 0.0, 1.0));
     } else if (mid == 2 || mid == 7) {
       // Heavy theatrical ritual wool / deep crimson velvet inner lining (charcoal-black, subtle crimson richness!)
       float broad = vnoise3(vWorldPos * 10.0);
@@ -885,17 +925,20 @@ void main() {
   // Forged spikes radiate out of the dome light: hammered facets & bevel ridges catch crisp cold moonlight along their entire length
   if (uInstanced < 0.5 && mid == 0) keyMask = max(keyMask, 1.24 * (0.58 + 0.42 * domeShaft));
 
-  // Light 1: shadow-mapped cold moonlight through the dome opening
-  col += albedo * mix(vec3(0.44, 0.52, 0.62), vec3(0.42, 0.56, 0.72), cone) * ndlKey * (0.06 + 0.94 * shadow) * keyMask * 1.12;
-  // Cold cathedral skylight fill so background cavern cliffs, chasm ledges & left amphitheater tiers read cleanly in 3D!
+  // Light 1: shadow-mapped cold moonlight through the dome opening (temper horizontal tread over-brightness on distant bleachers!)
+  float tierTreadTemper = (isRockPre && xzDist > 22.0) ? mix(1.0, 0.52, smoothstep(0.55, 0.92, Ngeo.y)) : 1.0;
+  col += albedo * mix(vec3(0.44, 0.52, 0.62), vec3(0.42, 0.56, 0.72), cone) * ndlKey * (0.06 + 0.94 * shadow) * keyMask * tierTreadTemper * 1.12;
+  // Cold cathedral skylight fill: softly wraps vertical carved basalt risers, piers & vault ribs so steps never look like black/grey zebra stripes!
   if (isRock) {
-    float wallFill = smoothstep(6.0, 22.0, xzDist) * 0.095 + 0.042;
-    col += albedo * vec3(0.56, 0.74, 0.92) * wallFill * (0.40 + 0.60 * max(0.0, N.y * 0.65 + 0.35)) * surfaceAO;
+    float wallFill = smoothstep(6.0, 22.0, xzDist) * 0.105 + 0.045;
+    float wrapUp = 0.54 + 0.46 * max(0.0, N.y * 0.50 + 0.50);
+    col += albedo * vec3(0.52, 0.70, 0.88) * wallFill * wrapUp * surfaceAO;
   }
-  // Crisp wet-basalt grazing specular catch on chipped rock ledges, parapet tops, step lips & spike ridges!
+  // Crisp wet-basalt grazing specular catch localized to damp chipped stone ridges & central dais (NO flat grey sheet on distant tiers!)
   if (isRock) {
-    float upGlint = pow(max(0.0, dot(N, normalize(vec3(0.0, 1.0, 0.14)))), 10.0) * (1.0 - crackLine * 0.65);
-    col += vec3(0.070, 0.105, 0.142) * upGlint * max(cone, max(tierLit * 0.75, 0.38)) * (0.25 + 0.75 * shadow) * surfaceAO;
+    float upGlint = pow(max(0.0, dot(N, normalize(vec3(0.0, 1.0, 0.14)))), 14.0) * (1.0 - crackLine * 0.78);
+    float glintZone = max(cone * 1.05, smoothstep(26.0, 12.0, xzDist) * 0.45 + tierLit * 0.18 * (1.0 - rough));
+    col += vec3(0.058, 0.092, 0.128) * upGlint * glintZone * (0.25 + 0.75 * shadow) * surfaceAO;
   }
 
   // Light 3: Localized misty abyssal chasm bounce
@@ -984,20 +1027,21 @@ void main() {
     col += vec3(0.065, 0.195, 0.310) * (vWaveGlow * 0.18 * (0.25 + 0.75 * fresnel) + fresnel * (0.14 + uLightning * 0.65));
     col += vec3(0.075, 0.240, 0.380) * ringBand * (0.12 + 0.28 * fresnel);
     if (vSoulFlash > 0.004) {
-      // Open screaming vertical O-mouth inside the dark hood + dramatic cyan bounce illuminating gaunt nose/cheeks/jaw!
-      float mouthR = max(0.028, camDist * 0.00105);
-      vec2 mo = vec2(vLocal.x / (mouthR * 0.88), (vLocal.y - 1.578) / (mouthR * 1.24));
-      float mouth = (1.0 - smoothstep(0.45, 1.0, dot(mo, mo))) * smoothstep(0.025, 0.068, vLocal.z);
+      // Open screaming vertical O-mouth deep inside the hollowed Gothic cowl (tight crisp core — ZERO glowing alien forehead!)
+      float mouthR = clamp(camDist * 0.00072, 0.022, 0.042);
+      vec2 mo = vec2(vLocal.x / (mouthR * 0.85), (vLocal.y - 1.578) / (mouthR * 1.22));
+      float mouth = (1.0 - smoothstep(0.42, 1.0, dot(mo, mo))) * smoothstep(0.028, 0.068, vLocal.z);
       if (mid == 3) {
-        // Deeply shadowed horror face inside the dark Gothic hood — subtle eerie cyan rim on jaw/cheekbones ONLY (no cartoon pale oval!)
-        float faceBounce = exp(-length(vec2(vLocal.x * 1.4, (vLocal.y - 1.60) * 1.15)) * 13.0) * smoothstep(0.025, 0.075, vLocal.z);
-        col = col * 0.22 + vec3(0.10, 0.30, 0.42) * faceBounce * max(0.0, N.z) * vSoulFlash * 0.58;
+        // Pitch-dark shadowed horror face inside the hollow hood — subtle cyan rim strictly on lower jaw/cheeks + crisp O-mouth core!
+        float faceBounce = exp(-length(vec2(vLocal.x * 1.8, (vLocal.y - 1.585) * 1.55)) * 16.0) * smoothstep(0.028, 0.072, vLocal.z);
+        col = col * 0.16 + vec3(0.08, 0.26, 0.38) * faceBounce * max(0.0, N.z) * vSoulFlash * 0.44;
         float core = 1.0 - smoothstep(0.0, 0.46, dot(mo, mo));
-        col += mix(vec3(0.20, 0.74, 0.98), vec3(1.55, 2.10, 2.30), core) * mouth * vSoulFlash * 1.45;
+        col += mix(vec3(0.20, 0.74, 0.98), vec3(1.55, 2.10, 2.30), core) * mouth * vSoulFlash * 1.48;
       } else if (mid == 2) {
-        float hoodLip = smoothstep(1.46, 1.58, vLocal.y) * (1.0 - smoothstep(1.78, 1.92, vLocal.y))
-                      * smoothstep(0.08, 0.165, vLocal.z) * (1.0 - smoothstep(0.09, 0.19, abs(vLocal.x)));
-        col += vec3(0.14, 0.52, 0.76) * hoodLip * vSoulFlash * (0.35 + 0.65 * fresnel) * 0.68;
+        // Subtle cyan catchlight ONLY along the thin lower inner cowl lip right beside the screaming mouth (NEVER across forehead/crown!)
+        float hoodLip = smoothstep(1.48, 1.56, vLocal.y) * (1.0 - smoothstep(1.64, 1.72, vLocal.y))
+                      * smoothstep(0.105, 0.162, vLocal.z) * (1.0 - smoothstep(0.085, 0.145, abs(vLocal.x)));
+        col += vec3(0.11, 0.44, 0.68) * hoodLip * vSoulFlash * (0.25 + 0.75 * fresnel) * 0.34;
       }
     }
   } else {
@@ -1462,105 +1506,7 @@ function uploadMesh(gl, mesh) {
   return { vao, ic: mesh.ic, bufs };
 }
 
-// Lightweight 96-triangle hooded monk LOD for distant Tiers 3-5 (43-67m away across the chasm):
-// Identical silhouette, pointed Gothic hood, open glowing mouth point, raised arms (aCloth=1) & slope collapse,
-// slashing GPU vertex/triangle load from 4.85M -> 1.94M triangles/frame (2.6x fewer tris with ZERO close-up loss!)
-function buildFarCultistLodMesh() {
-  const pos = [], norm = [], col = [], mat = [], cloth = [], idx = [];
-  const pushV = (x, y, z, nx, ny, nz, r, g, b, m, c) => {
-    const id = pos.length / 3;
-    pos.push(x, y, z);
-    const nl = Math.hypot(nx, ny, nz) || 1;
-    norm.push(nx / nl, ny / nl, nz / nl);
-    col.push(r, g, b);
-    mat.push(m);
-    cloth.push(Math.round(c * 255));
-    return id;
-  };
-  const addTube = (rings, segs, m, cVals, rgbCol) => {
-    const base = pos.length / 3;
-    for (let r = 0; r < rings.length; r++) {
-      const [y, rx, rz, z0] = rings[r];
-      const cw = cVals[r];
-      for (let s = 0; s < segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const sa = Math.sin(a), ca = Math.cos(a);
-        pushV(sa * rx, y, z0 + ca * rz, sa, 0.15, ca, rgbCol[0], rgbCol[1], rgbCol[2], m, cw);
-      }
-    }
-    for (let r = 0; r < rings.length - 1; r++) {
-      for (let s = 0; s < segs; s++) {
-        const sn = (s + 1) % segs;
-        const a = base + r * segs + s, b = base + r * segs + sn;
-        const c = base + (r + 1) * segs + sn, d = base + (r + 1) * segs + s;
-        idx.push(a, b, c, a, c, d);
-      }
-    }
-  };
-  // 1. Natural 8-sided hooded monk silhouette (broad shoulders, pinched waist, clear neck collar, rounded monastic hood — ZERO pencil/penguin!)
-  addTube(
-    [
-      [0.00, 0.35, 0.28, -0.01],
-      [0.86, 0.23, 0.19, -0.005], // belted waist
-      [1.24, 0.32, 0.23, -0.01],  // draped shoulder mantle hem
-      [1.38, 0.33, 0.21, -0.01],  // broad human shoulders
-      [1.50, 0.15, 0.14, -0.005], // clear neck/collar indent separating shoulders from hood!
-      [1.64, 0.175, 0.17, -0.01], // lower hood draping over skull
-      [1.80, 0.155, 0.16,  0.005],// rounded upper hood crown
-      [1.88, 0.095, 0.11,  0.015],// soft natural hood top
-    ],
-    8, 2, [0.02, 0.12, 0.22, 0.28, 0.34, 0.38, 0.41, 0.43], [13, 17, 22]
-  );
-  // Soft rounded monastic hood crown cap (no tall sharp pencil point!)
-  const apex = pushV(0, 1.915, 0.015, 0, 1, 0.1, 14, 18, 24, 2, 0.44);
-  const topRingStart = 7 * 8;
-  for (let s = 0; s < 8; s++) {
-    idx.push(topRingStart + s, topRingStart + ((s + 1) % 8), apex);
-  }
-  // 2. Open mouth glow diamond recessed inside hood front (y=1.62, z=0.09, mat=3, aCloth=0.38 -> 4 tris)
-  const mC = pushV(0.0, 1.62, 0.095, 0, 0, 1, 10, 12, 16, 3, 0.38);
-  const mL = pushV(-0.042, 1.62, 0.075, -0.3, 0, 0.95, 8, 10, 14, 3, 0.38);
-  const mR = pushV( 0.042, 1.62, 0.075,  0.3, 0, 0.95, 8, 10, 14, 3, 0.38);
-  const mT = pushV(0.0, 1.675, 0.075, 0, 0.3, 0.95, 8, 10, 14, 3, 0.38);
-  const mB = pushV(0.0, 1.565, 0.075, 0, -0.3, 0.95, 8, 10, 14, 3, 0.38);
-  idx.push(mC, mR, mT, mC, mT, mL, mC, mL, mB, mC, mB, mR);
-  // 3. Twin raised monastic sleeves (aCloth=1.0 -> animates identically in SCENE_VS! 2 x 16 = 32 tris)
-  for (const side of [-1, 1]) {
-    const aBase = pos.length / 3;
-    const armR = [
-      [side * 0.24, 1.36, 0.01, 0.075],
-      [side * 0.30, 1.06, 0.06, 0.085],
-      [side * 0.28, 0.80, 0.14, 0.060],
-    ];
-    for (let r = 0; r < armR.length; r++) {
-      const [ax, ay, az, ar] = armR[r];
-      for (let s = 0; s < 4; s++) {
-        const a = (s / 4) * Math.PI * 2;
-        pushV(ax + Math.cos(a) * ar, ay, az + Math.sin(a) * ar, Math.cos(a), 0, Math.sin(a), 11, 14, 18, 2, r === 0 ? 0.86 : 1.0);
-      }
-    }
-    for (let r = 0; r < 2; r++) {
-      for (let s = 0; s < 4; s++) {
-        const sn = (s + 1) % 4;
-        const a = aBase + r * 4 + s, b = aBase + r * 4 + sn;
-        const c = aBase + (r + 1) * 4 + sn, d = aBase + (r + 1) * 4 + s;
-        idx.push(a, b, c, a, c, d);
-      }
-    }
-  }
-  return {
-    vc: pos.length / 3,
-    ic: idx.length,
-    positions: new Float32Array(pos),
-    normals: new Float32Array(norm),
-    colors: new Uint8Array(col),
-    mats: new Uint8Array(mat),
-    cloth: new Uint8Array(cloth),
-    indices: new Uint16Array(idx),
-  };
-}
-
-// Distribute 6,000 hooded cultist instances across 5 tiers split into Near LOD (Tiers 1-2, 808 tris) & Far LOD (Tiers 3-5, 90 tris)!
+// Distribute 6,000 hooded cultist instances across 5 tiers split into Near LOD (Tiers 1-2, 1070-tri Blender Monk) & Far LOD (Tiers 3-5, 280-tri Blender Hollow-Cowl Monk)!
 function buildCultistInstances(maxCount = 6000) {
   const tiers = [
     { rIn: 27.1, rOut: 32.3, rFloor0: 26.75, rFloor1: 32.8, yFloor0: -1.8, yRise: 2.8, rows: 5, share: 0.14 },
@@ -2844,7 +2790,6 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   let ready = false;
 
   const loadPromise = loadCitadelMeshes().then((meshes) => {
-    const farLodMesh = buildFarCultistLodMesh();
     gpuMeshes = {
       throne:      uploadMesh(gl, meshes.throne_spire),
       sorcBody:    uploadMesh(gl, meshes.sorcerer_body),
@@ -2858,7 +2803,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       sorcSpirit:  uploadMesh(gl, meshes.sorcerer_spirit),
       stadium:     uploadMesh(gl, meshes.stadium_arena),
       cultistNear: uploadMesh(gl, meshes.cultist_lod),
-      cultistFar:  uploadMesh(gl, farLodMesh),
+      cultistFar:  uploadMesh(gl, meshes.cultist_far_lod),
     };
 
     const instData = buildCultistInstances(6000);
@@ -3137,6 +3082,17 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       }
       freeCam.scrollVel *= 0.2;
     }
+  }
+
+  function setFreeFlyPose(pos, target) {
+    cameraMode = "freeform";
+    freeCam.active = true;
+    freeCam.pos[0] = pos[0]; freeCam.pos[1] = pos[1]; freeCam.pos[2] = pos[2];
+    freeCam.vel[0] = 0; freeCam.vel[1] = 0; freeCam.vel[2] = 0;
+    freeCam.scrollVel = 0;
+    const dx = target[0] - pos[0], dy = target[1] - pos[1], dz = target[2] - pos[2];
+    freeCam.yaw = Math.atan2(dx, dz);
+    freeCam.pitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -1.48, 1.48);
   }
 
   function pickBoltPos(seed) {
@@ -4751,6 +4707,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     zoomBy,
     nudgeCamera,
     flyFreeCamera,
+    setFreeFlyPose,
     triggerVisualBolt,
     dispose,
   };

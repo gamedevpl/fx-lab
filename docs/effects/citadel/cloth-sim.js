@@ -465,6 +465,7 @@ export function createSorcererClothSim(gl) {
   // Save original pin masks so we can release ALL pins when the sorcerer vaporizes & restore cleanly on Reset!
   const origInvMassList = panels.map((p) => new Float32Array(p.grid.invMass));
   let isCollapsed = false;
+  let isSettled = false;
   let collapseTime = 0.0;
   let collapseAnchor = [0, 0.28, 2.55];
   let prevBodyPos = null;
@@ -473,6 +474,7 @@ export function createSorcererClothSim(gl) {
     const next = !!flag;
     if (next === isCollapsed) return;
     isCollapsed = next;
+    isSettled = false;
     if (isCollapsed) {
       collapseTime = 0.0;
       const bx = bodyOrigin ? bodyOrigin[0] : 0;
@@ -500,6 +502,7 @@ export function createSorcererClothSim(gl) {
 
   function resetCloth() {
     isCollapsed = false;
+    isSettled = false;
     collapseTime = 0.0;
     prevBodyPos = null;
     for (let pi = 0; pi < panels.length; pi++) {
@@ -550,10 +553,13 @@ export function createSorcererClothSim(gl) {
     const sleeveUpness = (isSleeve && !collapsed)
       ? Math.max(0.0, Math.min(1.0, ((ik.wristW[1] - ik.shoulderW[1]) + 0.05) * 1.6))
       : 0.0;
+    const settleFade = collapsed ? Math.max(0.0, 1.0 - Math.max(0.0, collapseTime - 2.15) / 1.25) : 1.0;
     const damping = collapsed
-      ? (collapseTime > 1.8 ? 0.62 : 0.80)
+      ? (0.34 + 0.56 * settleFade)
       : (p.kind === "hood" ? 0.945 : isSleeve ? (0.968 - sleeveUpness * 0.035) : 0.968);
-    const gravity = collapsed ? (p.kind === "skirt" ? -18.0 : -14.5) : (p.kind === "hood" ? -6.4 : isSleeve ? (-12.4 + sleeveUpness * 6.8) : -12.8);
+    const gravity = collapsed
+      ? (p.kind === "skirt" ? -18.5 : -16.5) * settleFade
+      : (p.kind === "hood" ? -6.4 : isSleeve ? (-12.4 + sleeveUpness * 6.8) : -12.8);
     const bx = bodyOrigin[0], by = bodyOrigin[1], bz = bodyOrigin[2];
 
     // Live 2-bone IK upper-arm & forearm capsule endpoints in world space!
@@ -561,9 +567,9 @@ export function createSorcererClothSim(gl) {
     const elW = isSleeve ? ik.elbowW : null;
     const wrW = isSleeve ? ik.wristW : null;
 
-    // Traveling subterranean cavern air currents + radial vocal shockwave (near-zero wind once collapsed -> rock-steady robe!)
+    // Traveling subterranean cavern air currents + radial vocal shockwave (EXACT zero wind once collapsed!)
     const gust = 0.65 + 0.35 * Math.sin(timeSec * 1.15) + 0.22 * Math.sin(timeSec * 2.6 + 0.8);
-    const windAmp = collapsed ? 0.03 : (1.6 + windStrength * 2.2) * gust;
+    const windAmp = collapsed ? 0.0 : (1.6 + windStrength * 2.2) * gust;
     const dragN = p.kind === "cape" ? 4.4 : p.kind === "skirt" ? 4.2 : p.kind === "sleeve" ? 3.8 : 2.3;
     const dragT = 0.28;
 
@@ -594,9 +600,9 @@ export function createSorcererClothSim(gl) {
       const ph1 = py * 3.1 - timeSec * 4.2 + px * 2.6;
       const ph2 = px * 4.2 + timeSec * 3.3 - pz * 3.4;
       const skirtWindScale = (p.kind === "skirt") ? 0.45 : 1.0;
-      let wx = collapsed ? Math.sin(ph1) * 0.16 : (Math.sin(ph1) * windAmp + Math.cos(timeSec * 0.78) * (0.75 + windStrength * 0.65)) * skirtWindScale;
+      let wx = collapsed ? 0.0 : (Math.sin(ph1) * windAmp + Math.cos(timeSec * 0.78) * (0.75 + windStrength * 0.65)) * skirtWindScale;
       let wy = collapsed ? 0.0 : (Math.cos(ph2 * 0.8) * 0.42 * windAmp) * skirtWindScale;
-      let wz = collapsed ? Math.cos(ph2) * 0.14 : (((p.kind === "skirt") ? 0.04 : (-0.22 - windStrength * 0.32)) * gust + Math.cos(ph1 * 0.92 + 1.1) * windAmp * 0.95 * skirtWindScale);
+      let wz = collapsed ? 0.0 : (((p.kind === "skirt") ? 0.04 : (-0.22 - windStrength * 0.32)) * gust + Math.cos(ph1 * 0.92 + 1.1) * windAmp * 0.95 * skirtWindScale);
 
       // Radial vocal / storm shockwave pulsing outward (heavy floor skirt stays grounded while cape/sleeves/hood whip wildly!)
       if (!collapsed && blastStrength > 0.02) {
@@ -753,8 +759,9 @@ export function createSorcererClothSim(gl) {
       }
     }
 
+    const anchorPull = collapsed ? Math.max(0.0, 1.0 - collapseTime / 1.15) * 0.045 : 0.0;
     for (let iter = 0; iter < iters; iter++) {
-      const stiffScale = collapsed ? (isSkirt ? 0.26 : 0.58) : 1.0;
+      const stiffScale = collapsed ? ((isSkirt ? 0.24 : 0.52) * settleFade) : 1.0;
       for (let c = 0; c < cLen; c++) {
         const a = cA[c], b = cB[c];
         const wA = invMass[a], wB = invMass[b];
@@ -816,37 +823,35 @@ export function createSorcererClothSim(gl) {
         const i3 = i * 3;
 
         if (collapsed) {
-          // Keep collapsed empty robe united as ONE coherent garment (sleeves, hood, cape & skirt stay tethered together!)
-          if (i < g.cols) {
-            // Original seam row (waist / collar / shoulder-ring): softly hold toward unified robe center so pieces NEVER split apart!
+          // Gently keep seams united ONLY during initial drop (fades to 0 by 1.15s -> NEVER fights distance springs after landing!)
+          if (iter === 0 && anchorPull > 0.001 && i < g.cols) {
             const sideOff = (p.bone === "ikL") ? -0.24 : (p.bone === "ikR") ? 0.24 : 0.0;
-            const zOff = isHood ? -0.28 : isCape ? -0.22 : isSleeve ? -0.14 : 0.0;
+            const zOff = isHood ? -0.26 : isCape ? -0.20 : isSleeve ? -0.14 : 0.0;
             const tx = collapseAnchor[0] + sideOff;
             const tz = collapseAnchor[2] + zOff;
-            pos[i3]     += (tx - pos[i3]) * 0.06;
-            pos[i3 + 2] += (tz - pos[i3 + 2]) * 0.06;
+            pos[i3]     += (tx - pos[i3]) * anchorPull;
+            pos[i3 + 2] += (tz - pos[i3 + 2]) * anchorPull;
           }
           if (pos[i3 + 2] > 2.98) pos[i3 + 2] = 2.98;
           if (pos[i3 + 2] < 1.12) pos[i3 + 2] = 1.12;
-          if (isSkirt) {
+          if (isSkirt && settleFade > 0.05) {
             const fyBase = daisStepFloorY(pos[i3 + 2]) + layerLift;
             if (pos[i3 + 1] > fyBase + 0.06) {
-              pos[i3 + 2] -= 0.004;
-              pos[i3 + 1] -= 0.012;
+              pos[i3 + 2] -= 0.003 * settleFade;
+              pos[i3 + 1] -= 0.010 * settleFade;
             }
           }
           const fy = daisStepFloorY(pos[i3 + 2]) + layerLift;
           if (pos[i3 + 1] < fy) {
             pos[i3 + 1] = fy;
-            // Strong static stone friction + sleep threshold -> ZERO jitter or sliding once settled!
-            const fric = collapseTime > 1.6 ? 0.78 : 0.52;
+            const fric = 0.65 + 0.34 * (1.0 - settleFade);
             prev[i3]     = prev[i3]     * (1.0 - fric) + pos[i3]     * fric;
             prev[i3 + 1] = prev[i3 + 1] * (1.0 - fric) + pos[i3 + 1] * fric;
             prev[i3 + 2] = prev[i3 + 2] * (1.0 - fric) + pos[i3 + 2] * fric;
           }
-          if (collapseTime > 2.2) {
+          if (collapseTime > 1.8) {
             const md = Math.abs(pos[i3] - prev[i3]) + Math.abs(pos[i3 + 1] - prev[i3 + 1]) + Math.abs(pos[i3 + 2] - prev[i3 + 2]);
-            if (md < 0.0018) {
+            if (md < 0.0035) {
               prev[i3] = pos[i3]; prev[i3 + 1] = pos[i3 + 1]; prev[i3 + 2] = pos[i3 + 2];
             }
           }
@@ -897,6 +902,8 @@ export function createSorcererClothSim(gl) {
   function update(bones, timeSec, dt, windStrength = 0.65, blastStrength = 0.0, collapsed = false) {
     const bodyOrigin = [bones.body[12], bones.body[13], bones.body[14]];
     setCollapsed(collapsed, bodyOrigin);
+    // Once the empty robe has come to rest in the aftermath silence, freeze completely (0 jitter, 0 CPU/GPU cost!)
+    if (isCollapsed && isSettled) return;
     if (isCollapsed) collapseTime += Math.min(Math.max(dt, 0.004), 0.05);
 
     // AAA Inertial Body-Frame Advection: when the sorcerer walks down stairs, carry free cloth vertices
@@ -958,6 +965,9 @@ export function createSorcererClothSim(gl) {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, allPos);
     gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, allNorm);
+    if (isCollapsed && collapseTime >= 3.45) {
+      isSettled = true;
+    }
   }
 
   function dispose() {
