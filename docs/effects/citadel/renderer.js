@@ -417,21 +417,21 @@ void main() {
     float yaw = aInst1.x;
     float tierNorm = aInst1.z;
 
-    // Slow-burn Soul-Harvest Wave (Tier 1 -> Tier 5): each cultist stands arched back for ~3-4 full seconds
-    // while bright turquoise-white soul energy streams OUT of their dark open hood & chest before collapsing!
-    float drainTrigger = tierNorm * 0.72 + fract(phase * 1.37) * 0.24;
-    float drainProg = clamp((uHarvestState.x - drainTrigger) * 1.85, 0.0, 1.0);
-    float collapse = smoothstep(0.62, 1.0, drainProg);
+    // Slow-burn Soul-Harvest Wave across all 5 tiers: ALL tiers stay standing & visibly draining through Shot II-A
+    // and the first half of Shot II-B before collapsing gradually row-by-row right in front of the lens!
+    float drainTrigger = 0.14 + tierNorm * 0.34 + fract(phase * 1.37) * 0.20;
+    float drainProg = clamp((uHarvestState.x - drainTrigger) * 1.18, 0.0, 1.0);
+    float collapse = smoothstep(0.66, 0.96, drainProg);
     float alive = 1.0 - collapse;
-    float soulFlash = smoothstep(0.0, 0.14, drainProg) * (1.0 - smoothstep(0.60, 0.90, drainProg));
+    float soulFlash = smoothstep(0.0, 0.14, drainProg) * (1.0 - smoothstep(0.68, 0.92, drainProg));
     float isFleshMat = step(2.5, aMat) * step(aMat, 3.5);
-    float isSurpliceMat = step(6.5, aMat) * step(aMat, 7.5);
-    float hoodCavity = smoothstep(1.44, 1.62, aPos.y) * smoothstep(1.88, 1.72, aPos.y)
-                     * smoothstep(0.01, 0.09, aPos.z) * smoothstep(0.15, 0.05, abs(aPos.x));
-    float cuffMouth = smoothstep(0.90, 0.99, aCloth) * smoothstep(0.98, 0.84, aPos.y);
-    // Only inner openings & dissolving face/chest ignite bright cyan; outer wool stays ominous black with subtle spill!
-    float innerOpening = clamp(isFleshMat * 1.25 + isSurpliceMat * 0.98 + hoodCavity * 0.86 + cuffMouth * 0.48, 0.0, 1.25);
-    vSoulFlash = soulFlash * (0.040 * smoothstep(0.85, 1.75, aPos.y) + innerOpening);
+    // Strictly ONLY the gaunt face recessed INSIDE the hood (aCloth < 0.55, y > 1.50) ignites — NEVER hands or boxy chest strip!
+    float isFaceFlesh = isFleshMat * step(aCloth, 0.55) * smoothstep(1.50, 1.57, aPos.y);
+    float hoodCavity = smoothstep(1.48, 1.62, aPos.y) * smoothstep(1.84, 1.72, aPos.y)
+                     * smoothstep(0.02, 0.10, aPos.z) * smoothstep(0.13, 0.04, abs(aPos.x));
+    // Ethereal turquoise light pours strictly out of the dark shadowed hood cavity & dissolving face; outer wool stays pitch-black!
+    float innerOpening = clamp(isFaceFlesh * 1.45 + hoodCavity * 0.78, 0.0, 1.45);
+    vSoulFlash = soulFlash * (0.014 * smoothstep(1.15, 1.78, aPos.y) + innerOpening);
 
     float dist = length(aInst0.xz);
     float ringDist = abs(dist - uWaveRadius);
@@ -447,19 +447,20 @@ void main() {
     float sectorAng = atan(aInst0.x, aInst0.z);
     float underGaze = exp(-pow(sectorAng - zealotYaw * 1.45, 2.0) * 3.2);
 
-    // 1. ARM ANIMATION (aCloth > 0.70): heavy, solemn skyward V-salute during stadium chant & ecstatic surrender!
+    // 1. ARM ANIMATION (aCloth > 0.70): skyward V-salute during stadium chant; arms drop/part open in helpless
+    // surrender during soul extraction (soulFlash) so raised sleeves NEVER obscure the glowing open hood/mouth!
     float isArm = smoothstep(0.65, 0.85, aCloth);
-    float armLift = clamp((chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.65 + soulFlash * 0.9) * alive, 0.0, 1.0);
+    float armLift = clamp((chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.65) * (1.0 - soulFlash * 0.78) * alive, 0.0, 1.0);
     if (isArm > 0.01) {
       float sideSign = (pos.x >= 0.0) ? 1.0 : -1.0;
       vec3 shPivot = vec3(sideSign * 0.245, 1.36, 0.005);
       vec3 rel = pos - shPivot;
       float heave = sin(uTime * 1.45 + phase * 0.30) * 0.075 * chantPulse;
-      float liftAng = -(armLift * 2.38 + heave * armLift) * isArm;
+      float liftAng = -(armLift * 2.38 + heave * armLift + soulFlash * 0.32 * alive) * isArm;
       float cl = cos(liftAng), sl = sin(liftAng);
       float ry = rel.y * cl - rel.z * sl;
       float rz = rel.y * sl + rel.z * cl;
-      float splay = sideSign * armLift * 0.14 * smoothstep(0.0, 0.55, length(rel));
+      float splay = sideSign * (armLift * 0.14 + soulFlash * 0.18 * alive) * smoothstep(0.0, 0.55, length(rel));
       pos = shPivot + vec3(rel.x + splay, ry, rz);
       float nry = norm.y * cl - norm.z * sl;
       float nrz = norm.y * sl + norm.z * cl;
@@ -480,9 +481,9 @@ void main() {
     }
 
     // 3. Heavy, monumental, unified hypnotic sway -> organic slope-hugging empty-robe collapse once drained!
-    // Vanish flesh (recessed gaunt face & hands, mat 3) cleanly into soul light right as their essence rips out!
+    // Vanish flesh (recessed gaunt face & hands, mat 3) right as the soul finishes tearing out and robe collapses!
     float isFlesh = step(2.5, aMat) * step(aMat, 3.5);
-    float fleshKeep = mix(1.0, 1.0 - smoothstep(0.42, 0.72, drainProg), isFlesh);
+    float fleshKeep = mix(1.0, 1.0 - smoothstep(0.60, 0.84, drainProg), isFlesh);
     float buildX = 0.93 + 0.15 * fract(phase * 3.17);
     float sway = sin(uTime * 0.85 + phase * 0.75) * (0.055 + 0.025 * armLift) * alive;
     float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse)) * smoothstep(0.35, 1.85, pos.y) * alive;
@@ -1248,8 +1249,12 @@ function buildCultistInstances(maxCount = 6000) {
       const radBase = mix(tr.rIn, tr.rOut, rf);
       for (let c = 0; c < perRow && idx < maxCount; c++) {
         const cf = (c + 0.15 + rng() * 0.7) / perRow;
-        const ang = mix(angMin, angMax, cf);
+        let ang = mix(angMin, angMax, cf);
         const rad = clamp(radBase + (rng() - 0.5) * 0.65, tr.rFloor0 + 0.25, tr.rFloor1 - 0.35);
+        // Keep a clean 1.25m personal foreground clearing around Tier 2 Hero Monk #0 (ang=0.460, rad=34.90) so no neighbor clips into him!
+        if (t === 1 && Math.abs(ang - 0.460) < 0.036 && rad < 36.15) {
+          ang += (ang >= 0.460 ? 0.042 : -0.042);
+        }
         const wx = Math.sin(ang) * rad;
         const wz = 4.0 + Math.cos(ang) * rad;
         // Exact stone ramp height at this cultist's actual radius (ZERO floating or sinking on the 25-deg slope!)
@@ -1274,7 +1279,37 @@ function buildCultistInstances(maxCount = 6000) {
       }
     }
   }
-  return { count: idx, inst0, inst1 };
+  // Designate 3 exact Hero Cultists at the front edge of the wide-open Tier 2 bay (ang = +0.460 rad, clear of buttresses)
+  // so Shot II-B cuts out over the chasm in a clean 30-deg front-3/4 close-up of Hero Monk #0's dark open hood & mouth!
+  const heroSpecs = [
+    { ang: 0.460, rad: 34.90, scaleY: 1.12, phase: 0.25 }, // Front-row hero monk (drainTrigger ~ 0.294: blazing at 13.1s, collapses live 16.8..18.8s!)
+    { ang: 0.415, rad: 36.15, scaleY: 1.04, phase: 0.42 }, // Flanking monk left-back (drainTrigger ~ 0.340: collapses right after #0)
+    { ang: 0.508, rad: 36.05, scaleY: 1.05, phase: 0.18 }, // Flanking monk right-back (drainTrigger ~ 0.274: collapses slightly before #0)
+  ];
+  const heroCultists = [];
+  const trHero = tiers[1];
+  for (let h = 0; h < heroSpecs.length && h < idx; h++) {
+    const hs = heroSpecs[h];
+    const slot = idx - 1 - h;
+    const wx = Math.sin(hs.ang) * hs.rad;
+    const wz = 4.0 + Math.cos(hs.ang) * hs.rad;
+    const rfSlope = clamp((hs.rad - trHero.rFloor0) / (trHero.rFloor1 - trHero.rFloor0), 0, 1);
+    const wy = trHero.yFloor0 + rfSlope * trHero.yRise - 0.05;
+    const yaw = Math.atan2(-wx, 2.68 - wz);
+    const tierNorm = 1 / (tiers.length - 1);
+    inst0[slot * 4 + 0] = wx;
+    inst0[slot * 4 + 1] = wy;
+    inst0[slot * 4 + 2] = wz;
+    inst0[slot * 4 + 3] = hs.scaleY;
+    inst1[slot * 4 + 0] = yaw;
+    inst1[slot * 4 + 1] = hs.phase;
+    inst1[slot * 4 + 2] = tierNorm;
+    inst1[slot * 4 + 3] = 0.0; // Always visible!
+    const fracPh = (hs.phase * 1.37) % 1.0;
+    const drainTrigger = 0.14 + tierNorm * 0.34 + fracPh * 0.20;
+    heroCultists.push({ x: wx, y: wy, z: wz, scaleY: hs.scaleY, yaw, phase: hs.phase, drainTrigger });
+  }
+  return { count: idx, inst0, inst1, heroCultists };
 }
 
 // Photorealistic Mitered Dual-Pass Fractal Lightning (razor-thin jagged 64-segment plasma filament + soft wide corona + fine branching tree!)
@@ -1644,11 +1679,11 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
 // EXEGOL DYAD LIFE-FORCE SIPHON VEILS (Rendered with Mode 4 Shader!):
 // Taut converging cones of silky translucent turquoise-cyan gossamer filaments fanning gently out of
 // draining cultists across the amphitheater and pinching razor-taut straight into the Sorcerer's fingertips!
-function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWave, harvestAmt, camPos) {
+function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWave, harvestAmt, camPos, heroCultists = []) {
   if (harvestAmt < 0.02) return new Float32Array(0);
   const verts = [];
 
-  function emitTautVeil(pts, wStart, wEnd, alpha) {
+  function emitTautVeil(pts, wStart, wEnd, alpha, closeUpBloom = false) {
     const n = pts.length;
     if (n < 2) return;
     const sides = new Array(n);
@@ -1664,8 +1699,14 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
     for (let i = 0; i < n - 1; i++) {
       const t0 = i / (n - 1), t1 = (i + 1) / (n - 1);
       const p0 = pts[i], p1 = pts[i + 1];
-      // Pinched tight inside the cultist's open hood/chest (t=0) -> blooms into silky ethereal veil (t~0.18) -> pinches taut into palms (t=1)!
+      // Pinched tight inside the cultist's open hood/mouth (t=0) -> blooms into silky ethereal veil -> pinches taut into palms (t=1)!
       const prof = (t) => {
+        if (closeUpBloom) {
+          // Rapid near-mouth bloom (0..1.5m right outside the monk's face) so close-up Shot II-B shows luminous mist pouring out of his mouth!
+          const bloom = Math.sin(Math.min(1.0, t / 0.065) * Math.PI * 0.5);
+          const taper = Math.pow(1.0 - t, 0.75);
+          return wEnd + (wStart - wEnd) * (0.28 + 0.72 * bloom) * taper;
+        }
         const bloom = Math.sin(Math.min(1.0, t / 0.22) * Math.PI * 0.5);
         const taper = Math.pow(1.0 - t, 0.82);
         return wEnd + (wStart - wEnd) * (0.14 + 0.86 * bloom) * taper;
@@ -1719,9 +1760,9 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
     for (let si = 0; si < sectorsPerTier; si++) {
       const idx = ti * sectorsPerTier + si;
       const ph = ((idx * 0.6180339887) % 1.0);
-      const trigger = tierNorm * 0.72 + ph * 0.24;
-      const age = harvestWave - trigger;
-      const env = smoothstepJS(-0.05, 0.14, age) * (1.0 - smoothstepJS(0.36, 0.78, age));
+      const trigger = 0.14 + tierNorm * 0.34 + ph * 0.20;
+      const drainP = clamp((harvestWave - trigger) * 1.18, 0, 1);
+      const env = smoothstepJS(0.0, 0.14, drainP) * (1.0 - smoothstepJS(0.72, 0.96, drainP));
       if (env < 0.02) continue;
 
       const uSect = (si + 0.5 + (ph - 0.5) * 0.42) / sectorsPerTier;
@@ -1736,13 +1777,52 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
 
       // 1. Ethereal turquoise gossamer veil erupting tight from inside the hood/chest -> blooming -> pinching taut into his palms!
       const veilPts = makeTautThread(srcPt, dstPt, 1.8 + ph * 1.4, 0, 0, idx * 1.7);
-      emitTautVeil(veilPts, 1.85, 0.075, a * 0.50);
+      emitTautVeil(veilPts, 1.85, 0.075, a * 0.46);
 
       // 2. 3 crisp taut silky cyan soul filaments ripping out of individual cultist hoods in this rank straight into his hands!
       for (let s = 0; s < threadOffsets.length; s++) {
         const fPts = makeTautThread(srcPt, dstPt, 1.5 + ph * 1.3 + s * 0.25, threadOffsets[s][0], threadOffsets[s][1], idx * 2.3 + s * 1.3);
-        emitTautVeil(fPts, 0.18, 0.022, a * 0.84);
+        emitTautVeil(fPts, 0.18, 0.022, a * 0.80);
       }
+    }
+  }
+
+  // DEDICATED HERO MONK CLOSE-UP DYAD STREAMS: anchored millimeter-exact inside the arched-back open hood/mouth & chest
+  // of the 3 foreground hero cultists on Tier 2 so Shot II-B shows luminous Exegol gossamer streams RIPPING OUT OF HIS MOUTH!
+  for (let h = 0; h < heroCultists.length; h++) {
+    const hc = heroCultists[h];
+    const age = harvestWave - hc.drainTrigger;
+    const drainProg = clamp(age * 1.18, 0, 1);
+    const env = smoothstepJS(0.0, 0.14, drainProg) * (1.0 - smoothstepJS(0.76, 0.98, drainProg));
+    if (env < 0.02) continue;
+    const fx = Math.sin(hc.yaw), fz = Math.cos(hc.yaw);
+    const rx = fz, rz = -fx;
+    // Account for torso arching backward (~0.16m along -forward) during soul extraction so streams anchor INSIDE his dark hood!
+    const collapseDrop = smoothstepJS(0.74, 1.0, drainProg) * 0.85;
+    const mouthPt = [hc.x - fx * 0.08, hc.y + 1.62 * hc.scaleY - collapseDrop, hc.z - fz * 0.08];
+    const chestPt = [hc.x - fx * 0.02, hc.y + 1.35 * hc.scaleY - collapseDrop * 0.8, hc.z - fz * 0.02];
+    const a = env * harvestAmt;
+    // Translucent smoky turquoise cones erupting straight out of his open hood & chest across the close-up frame!
+    const funnelPts = makeTautThread(mouthPt, palmR, 0.85 + h * 0.22, 0, 0, 11.3 + h * 3.1);
+    emitTautVeil(funnelPts, 0.56, 0.065, a * 0.82, true);
+    const chestFunnel = makeTautThread(chestPt, palmR, 0.65 + h * 0.18, 0, 0, 17.7 + h * 2.3);
+    emitTautVeil(chestFunnel, 0.42, 0.055, a * 0.58, true);
+    // 8 crisp taut Exegol gossamer filaments ripping directly out of his open mouth, brow-shadow & chest!
+    const heroOffsets = [
+      [ 0.00,  0.00, mouthPt],
+      [ 0.03,  0.04, mouthPt],
+      [-0.03,  0.04, mouthPt],
+      [ 0.04, -0.04, mouthPt],
+      [-0.04, -0.03, mouthPt],
+      [ 0.00,  0.07, mouthPt],
+      [ 0.06,  0.03, chestPt],
+      [-0.06, -0.03, chestPt],
+    ];
+    for (let s = 0; s < heroOffsets.length; s++) {
+      const [ox, oy, basePt] = heroOffsets[s];
+      const sp = [basePt[0] + rx * ox, basePt[1] + oy, basePt[2] + rz * ox];
+      const fPts = makeTautThread(sp, palmR, 0.72 + (s % 3) * 0.22, rx * ox * 1.8, oy * 1.8, 23.0 + h * 5.0 + s * 1.7);
+      emitTautVeil(fPts, 0.068, 0.014, a * 1.18, true);
     }
   }
   return new Float32Array(verts);
@@ -2045,6 +2125,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
 
   let gpuMeshes = null;
   let cultistCount = 0;
+  let heroCultists = [];
   let cultistInstBuf0 = null, cultistInstBuf1 = null;
   let ready = false;
 
@@ -2065,6 +2146,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
 
     const instData = buildCultistInstances(6000);
     cultistCount = instData.count;
+    heroCultists = instData.heroCultists || [];
     gl.bindVertexArray(gpuMeshes.cultist.vao);
 
     cultistInstBuf0 = gl.createBuffer();
@@ -2178,17 +2260,30 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     { side:  1, u0: 0.885, u1: 1.000, toX:  0.220, toY: 0.28, toZ:  2.68, toYaw:  0.16 },
   ];
 
-  // True foot-driven Euphoria biped stair-descent evaluator: double-support weight shift -> riser clearance swing ->
-  // toe-down stair reach -> continuous pelvis descent -> heel-strike knee absorption & spinal counter-torque!
+  // Regal, Gliding Imperial Stair Descent Evaluator (Palpatine / Darth Vader gravitas!):
+  // Smooth continuous forward & downward COM glide (ZERO waddling duck-roll, ZERO jogging arm-swing, ZERO stop-lunge-stop!),
+  // rock-steady level shoulders & chin-up imperial poise as feet stride gracefully underneath the flowing black wool robe!
   function evaluateStairDescentPose(uNorm) {
     const fL = { x: -0.155, y: 1.14, z: -0.45, yaw: -0.14, pitch: 0 };
     const fR = { x:  0.155, y: 1.14, z: -0.45, yaw:  0.14, pitch: 0 };
+    // Smooth continuous regal forward progression (ease-in at start, gentle deceleration into cliff-edge halt!)
+    const uSmooth = uNorm * uNorm * (3.0 - 2.0 * uNorm);
+    const uGlide = mix(uNorm, uSmooth, 0.45);
+    const comZ = mix(-0.45, 2.68, uGlide);
+    // Smooth continuous sloped stair-glide height matching all 4 obsidian risers (zero abrupt stair-drop jerks!)
+    let comY;
+    if (comZ <= 0.72) comY = 1.14;
+    else if (comZ <= 2.48) {
+      const s = clamp((comZ - 0.72) / (2.48 - 0.72), 0, 1);
+      comY = mix(1.14, 0.28, s * s * (3.0 - 2.0 * s));
+    } else {
+      comY = 0.28;
+    }
+
     let comX = 0.0;
-    let comY = 1.14;
-    let comZ = -0.45;
     let stepYaw = 0.0;
     let stepRoll = 0.0;
-    let stepPitch = 0.05;
+    let stepPitch = 0.018;
     let armSwing = 0.0;
     let bounceGoal = 0.0;
 
@@ -2196,73 +2291,30 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       const st = STAIR_DESCENT_STEPS[i];
       const moving = st.side < 0 ? fL : fR;
       const stance = st.side < 0 ? fR : fL;
-      const prevMidX = (fL.x + fR.x) * 0.5;
-      const prevMidZ = (fL.z + fR.z) * 0.5;
-      const prevBaseY = Math.min(fL.y, fR.y) * 0.65 + Math.max(fL.y, fR.y) * 0.35;
-
       if (uNorm >= st.u1) {
         moving.x = st.toX; moving.y = st.toY; moving.z = st.toZ; moving.yaw = st.toYaw; moving.pitch = 0;
-        comX = (fL.x + fR.x) * 0.5;
-        comZ = (fL.z + fR.z) * 0.5;
-        comY = Math.min(fL.y, fR.y) * 0.65 + Math.max(fL.y, fR.y) * 0.35;
         continue;
       }
       if (uNorm >= st.u0) {
         const lt = clamp((uNorm - st.u0) / Math.max(1e-4, st.u1 - st.u0), 0, 1);
         const fromX = moving.x, fromY = moving.y, fromZ = moving.z, fromYaw = moving.yaw;
-        const nextMidX = (stance.x + st.toX) * 0.5;
-        const nextMidZ = (stance.z + st.toZ) * 0.5;
-        const nextBaseY = Math.min(stance.y, st.toY) * 0.65 + Math.max(stance.y, st.toY) * 0.35;
         const dropH = Math.max(0, fromY - st.toY);
+        const su = lt * lt * (3.0 - 2.0 * lt);
+        const arc = Math.sin(Math.PI * lt);
+        moving.x = mix(fromX, st.toX, su);
+        moving.z = mix(fromZ, st.toZ, su);
+        moving.yaw = mix(fromYaw, st.toYaw, su);
+        const yDesc = mix(fromY, st.toY, smoothstepJS(0.18, 0.94, lt));
+        moving.y = yDesc + arc * (0.062 + dropH * 0.08);
+        moving.pitch = arc * 0.14 - clamp(dropH * 0.55, 0, 0.16) * Math.sin(Math.PI * clamp((lt - 0.15) / 0.85, 0, 1));
 
-        // Continuous fluid biped gait wave (smooth hip-shoulder counter-torque & knee cushion, ZERO robotic stops!)
-        const gaitWave = Math.sin(lt * Math.PI);
-        const strikeDip = Math.exp(-Math.pow((lt - 0.86) / 0.14, 2));
-        bounceGoal = 0.022 * Math.sin(lt * Math.PI * 1.15) - (0.042 + dropH * 0.085) * strikeDip;
-
-        if (lt < 0.18) {
-          // Phase 1: Organic double-support lateral hip shift onto stance leg
-          const sU = smoothstepJS(0.0, 0.18, lt);
-          comX = mix(prevMidX, stance.x * 0.62, sU);
-          comZ = mix(prevMidZ, mix(prevMidZ, nextMidZ, 0.16), sU);
-          comY = prevBaseY;
-          stepRoll = -st.side * 0.068 * sU;
-          stepYaw = -st.side * 0.065 * sU;
-          stepPitch = 0.065 + dropH * 0.24 * sU;
-          armSwing = st.side * 0.28 * sU;
-        } else if (lt < 0.85) {
-          // Phase 2: Fluid riser-clearing swing with natural shoulder counter-rotation & buoyant hip transfer
-          const sw = (lt - 0.18) / 0.67;
-          const su = sw * sw * (3 - 2 * sw);
-          const arc = Math.sin(Math.PI * sw);
-          moving.x = mix(fromX, st.toX, su);
-          moving.z = mix(fromZ, st.toZ, su);
-          moving.yaw = mix(fromYaw, st.toYaw, su);
-          const yDesc = mix(fromY, st.toY, smoothstepJS(0.22, 0.96, sw));
-          moving.y = yDesc + arc * (0.095 + dropH * 0.13);
-          const toeReach = clamp(dropH * 0.86, 0, 0.26) * Math.sin(Math.PI * clamp((sw - 0.16) / 0.84, 0, 1));
-          moving.pitch = arc * 0.24 - toeReach;
-
-          const latShift = Math.sin(Math.PI * (0.5 + sw * 0.5));
-          comX = mix(nextMidX, stance.x * 0.62, latShift * 0.85);
-          comZ = mix(mix(prevMidZ, nextMidZ, 0.16), nextMidZ, su);
-          comY = mix(prevBaseY, nextBaseY, smoothstepJS(0.14, 0.94, sw));
-          stepRoll = -st.side * 0.088 * (0.35 + 0.65 * arc);
-          stepYaw = -st.side * 0.148 * Math.sin(Math.PI * clamp(sw * 1.05, 0, 1));
-          stepPitch = 0.075 + dropH * 0.28 * (0.35 + 0.65 * arc);
-          armSwing = st.side * (0.28 + 0.82 * gaitWave);
-        } else {
-          // Phase 3: Heavy cushioned heel-strike absorption flowing right into the next stride!
-          const ld = (lt - 0.85) / 0.15;
-          moving.x = st.toX; moving.y = st.toY; moving.z = st.toZ; moving.yaw = st.toYaw; moving.pitch = 0;
-          comX = mix(stance.x * 0.16, nextMidX, smoothstepJS(0.0, 1.0, ld));
-          comZ = nextMidZ;
-          comY = nextBaseY;
-          stepRoll = -st.side * 0.032 * (1.0 - ld);
-          stepYaw = -st.side * 0.025 * (1.0 - ld);
-          stepPitch = 0.070 + (0.045 + dropH * 0.10) * Math.sin(Math.PI * ld);
-          armSwing = st.side * 0.22 * (1.0 - ld);
-        }
+        // Imperceptible, dignified imperial weight breath (NO side-to-side duck waddle, NO heavy bobbing!)
+        comX = stance.x * 0.14 * arc;
+        stepRoll = -st.side * 0.016 * arc;
+        stepYaw = -st.side * 0.032 * arc;
+        stepPitch = 0.016 + dropH * 0.055 * arc;
+        armSwing = st.side * 0.35 * arc;
+        bounceGoal = -0.010 * Math.exp(-Math.pow((lt - 0.88) / 0.14, 2));
         break;
       }
     }
@@ -2487,13 +2539,14 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       manualFlash = Math.max(0.45, storm) * 1.25 * Math.min(1.45, Math.max(s1, s2, s3) + glow);
     }
 
-    // Harvest wave sweeps -0.5 -> 0.0..1.62 slowly across 14.5s Act II (0.221 -> 0.585) so every cultist stands & drains
-    // visibly for 3-4 seconds before their hollow robe collapses, finishing cleanly BEFORE Act II-B!
+    // Harvest wave sweeps -0.04 -> 1.48 smoothly across 14.5s Act II (0.221 -> 0.585):
+    // ALL 5 tiers stay standing & visibly siphoning through Shot II-A and the start of Shot II-B, then collapse
+    // right in front of the lens during the second half of Shot II-B & Shot II-C!
     const harvestWave = isAftermath
-      ? 1.65
+      ? 1.62
       : finaleHarvesting
-        ? mix(-0.04, 1.62, clamp((fProg - 0.221) / 0.360, 0, 1))
-        : (finalePreparing || finaleErupting || finaleVaporizing) ? 1.65 : -0.5;
+        ? mix(0.0, 1.56, clamp((fProg - 0.221) / 0.376, 0, 1))
+        : (finalePreparing || finaleErupting || finaleVaporizing) ? 1.62 : -0.5;
     const harvestAmt = finaleHarvesting
       ? smoothstepJS(0.221, 0.270, fProg) * (1.0 - smoothstepJS(0.555, 0.597, fProg))
       : 0;
@@ -2562,51 +2615,53 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         dynFovDeg = 46.0;
       } else if (fProg < 0.221) {
         cutTag = "finale_walk";
-        // ACT I (0.0 -> 8.5s): Slow, deliberate side-tracking dolly walking step-by-step beside him down all 4 obsidian stairs!
+        // ACT I (0.0 -> 8.5s): Heroic low upward side-3/4 dolly framing his tall regal silhouette gliding down the obsidian stairs!
         const u = clamp(fProg / 0.221, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(1.06, 0.56, ue),
-          pitch: mix(0.01, -0.06, ue),
-          dist: mix(6.4, 5.8, ue),
-          target: [0.0, liveSY + 1.42, liveSZ + 0.10],
+          yaw: mix(0.82, 0.44, ue),
+          pitch: mix(-0.07, -0.10, ue),
+          dist: mix(7.6, 6.8, ue),
+          target: [0.0, liveSY + 1.55, liveSZ + 0.15],
         };
-        directorLerp = 2.4;
-        dynFovDeg = mix(49.0, 47.0, ue);
+        directorLerp = 2.0;
+        dynFovDeg = mix(48.0, 46.0, ue);
       } else if (fProg < 0.340) {
         cutTag = "finale_harvest_wide";
-        // ACT II-A (8.5 -> 13.1s): Wide Exegol side-diagonal chasm profile framing Sorcerer's palms (right) & waking Tier 1 streams (left)!
+        // ACT II-A (8.5 -> 13.1s): Wide Exegol side-diagonal chasm profile framing Sorcerer's palms (right) & ALL standing tiers waking (left)!
         const u = clamp((fProg - 0.221) / 0.119, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(1.05, 1.98, ue),
+          yaw: mix(1.10, 1.98, ue),
           pitch: mix(0.01, 0.09, ue),
-          dist: mix(8.4, 14.2, ue),
+          dist: mix(8.6, 14.4, ue),
           target: [0.0, mix(liveSY + 1.55, 3.65, ue), mix(liveSZ + 1.2, 9.8, ue)],
         };
         directorLerp = 2.6;
         dynFovDeg = mix(50.0, 56.0, ue);
-      } else if (fProg < 0.495) {
+      } else if (fProg < 0.505) {
         cutTag = "finale_tier_profile";
-        // ACT II-B (13.1 -> 19.1s, 6.0 FULL SECONDS!): HARD CINEMA CUT to a CLOSE SIDE-PROFILE TRACKING SHOT RIGHT BESIDE TIER 3!
-        // Camera glides 5..10m beside the active standing dark hooded cultists on Tier 3 (foreground left/center) looking diagonally
-        // across their open hoods toward the glowing Sorcerer across the chasm (background right) as energy rips out & robes drop!
+        // ACT II-B (13.1 -> 19.4s, 6.3 FULL SECONDS!): HARD CINEMA CUT OUT OVER THE CHASM TO A 2.85m 30-DEG FRONT-3/4
+        // EXEGOL CLOSE-UP OF HERO MONK #0 ON TIER 2 (ZERO PARAPET OBSTRUCTION!):
+        // Hero Monk #0 stands in the right third as luminous turquoise streams rip STRAIGHT OUT OF HIS OPEN DARK HOOD/MOUTH
+        // across the frame, then his face dissolves and his empty dark habit crumples live before the lens!
         if (lastCutTag !== "finale_tier_profile") hardCut = true;
-        const u = clamp((fProg - 0.340) / 0.155, 0, 1);
+        const u = clamp((fProg - 0.340) / 0.165, 0, 1);
         const ue = u * u * (3 - 2 * u);
+        const h0 = heroCultists[0] || { x: 15.50, y: 3.29, z: 35.28, scaleY: 1.12 };
         targetPreset = {
-          yaw: mix(0.76, 1.04, ue),
-          pitch: mix(0.19, 0.15, ue),
-          dist: mix(17.2, 15.4, ue),
-          target: [mix(12.0, 8.2, ue), mix(9.6, 9.1, ue), mix(29.8, 27.2, ue)],
+          yaw: mix(-2.06, -2.26, ue),
+          pitch: mix(0.11, 0.24, ue),
+          dist: mix(2.90, 3.85, ue),
+          target: [h0.x - 0.38 * (1.0 - ue * 0.25), h0.y + mix(1.56, 0.86, smoothstepJS(0.58, 1.0, ue)), h0.z - 0.62 * (1.0 - ue * 0.25)],
         };
         directorLerp = 2.2;
-        dynFovDeg = mix(46.0, 50.0, ue);
+        dynFovDeg = mix(44.0, 48.0, ue);
       } else if (fProg < 0.597) {
         cutTag = "finale_harvest_sorc";
-        // ACT II-C (19.1 -> 23.0s): HARD CUT back behind the Sorcerer's glowing shoulder as the last upper tiers pour into his hands!
+        // ACT II-C (19.4 -> 23.0s): HARD CUT back behind the Sorcerer's glowing shoulder as the last upper tiers pour into his hands!
         if (lastCutTag === "finale_tier_profile") hardCut = true;
-        const u = clamp((fProg - 0.495) / 0.102, 0, 1);
+        const u = clamp((fProg - 0.505) / 0.092, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
           yaw: mix(2.14, 2.48, ue),
@@ -2779,8 +2834,9 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       const shake = (crowdSmooth * 0.095 + lightning * 0.065 + finaleEruptAmt * 0.15) * (audioParams?.subWeight ?? 0.6);
       const swayYaw = cam.yaw + Math.sin(timeSec * 0.24) * 0.032;
       const swayPitch = clamp(cam.pitch + Math.cos(timeSec * 0.19) * 0.015, -0.82, 0.72);
-      // Strict minimum distance (>= 4.4m) so viewer can never zoom too close into face/mesh seams, and max <= 44m inside cathedral!
-      const clampedDist = clamp(cam.dist, 4.4, 44.0);
+      // Allow close Hero Monk Shot II-B (3.3m) while preventing clipping on Sorcerer shots (>= 4.4m)!
+      const minCamDist = (cutTag === "finale_tier_profile") ? 2.8 : 4.4;
+      const clampedDist = clamp(cam.dist, minCamDist, 44.0);
       eye = [
         cam.target[0] + Math.sin(swayYaw) * Math.cos(swayPitch) * clampedDist + Math.sin(timeSec * 41) * shake,
         cam.target[1] + Math.sin(swayPitch) * clampedDist + Math.cos(timeSec * 37) * shake * 0.7,
@@ -2918,16 +2974,16 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     let stairPose = null;
     if (isFinale || isAftermath) {
       if (finaleWalking) {
-        // ACT I (0.000 -> 0.221, 8.5s): Loose, weighty Euphoria 7-step stair descent down Steps 4 -> 3 -> 2 -> 1!
+        // ACT I (0.000 -> 0.221, 8.5s): Tall, regal chin-up imperial descent (Palpatine / Vader gravitas — ZERO staring at shoes!)
         const walkU = clamp(fProg / 0.221, 0, 1);
         stairPose = evaluateStairDescentPose(walkU);
         goalX = stairPose.comX;
         goalZ = stairPose.comZ;
-        stanceW = mix(0.155, 0.220, walkU);
+        stanceW = mix(0.155, 0.215, walkU);
         bodyYawT = stairPose.stepYaw;
-        headYawGoal = Math.sin(walkU * Math.PI * 2.0) * 0.18 - stairPose.stepYaw * 0.55;
+        headYawGoal = Math.sin(walkU * Math.PI * 1.5) * 0.14;
         bodyPitchT = stairPose.stepPitch;
-        headPitchGoal = 0.08 + stairPose.bounceGoal * 0.9;
+        headPitchGoal = -0.05; // Chin held high, cold commanding gaze locked straight ahead across the legion!
       } else if (finaleHarvesting) {
         // ACT II (0.221 -> 0.597, 14.5s): Planted wide at cliff precipice (z = +2.68, y = 0.28) draining ALL 10,000 souls!
         stairPose = evaluateStairDescentPose(1.0);
@@ -3174,17 +3230,20 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
 
     if (isFinale) {
       if (finaleWalking) {
-        // ACT I DESCENT: Loose, weighty pendulum counterweight arm & trailing wrist swing synced to his stair stride!
-        const walkSw = stairPose ? stairPose.armSwing : 0;
-        const surge = clamp(sorcSmooth * 0.70, 0, 1);
-        tLX = -0.37 - Math.abs(walkSw) * 0.055 - surge * 0.06;
-        tLY =  0.94 + Math.max(0, walkSw) * 0.075 + surge * 0.12;
-        tLZ =  0.17 + walkSw * 0.21;
-        tRX =  0.37 + Math.abs(walkSw) * 0.055 + surge * 0.06;
-        tRY =  0.94 + Math.max(0, -walkSw) * 0.075 + surge * 0.12;
-        tRZ =  0.17 - walkSw * 0.21;
-        tLWP = -0.18 - walkSw * 0.22; tLWR = -1.24 + walkSw * 0.18;
-        tRWP = -0.18 + walkSw * 0.22; tRWR =  1.24 + walkSw * 0.18;
+        // ACT I DESCENT: Regal, commanding imperial preaching poise (slow rising ceremonial hands as he glides down the stairs —
+        // ZERO jogging arm-swing!)
+        const walkU = clamp(fProg / 0.221, 0, 1);
+        const preach = smoothstepJS(0.15, 0.95, walkU);
+        const surge = clamp(sorcSmooth * 0.65, 0, 1);
+        const breath = Math.sin(timeSec * 1.2) * 0.018;
+        tLX = mix(-0.30, -0.40, preach) - surge * 0.05;
+        tLY = mix( 1.02,  1.24, preach) + surge * 0.11 + breath;
+        tLZ = mix( 0.24,  0.40, preach) + surge * 0.04;
+        tRX = mix( 0.30,  0.40, preach) + surge * 0.05;
+        tRY = mix( 1.00,  1.22, preach) + surge * 0.11 - breath;
+        tRZ = mix( 0.24,  0.40, preach) + surge * 0.04;
+        tLWP = mix(-0.14, -0.32, preach); tLWR = mix(-1.26, -0.58, preach);
+        tRWP = mix(-0.14, -0.32, preach); tRWR = mix( 1.26,  0.58, preach);
       } else if (finaleHarvesting) {
         // ACT II SOUL HARVEST (0.221 -> 0.597): Outstretched forward palms siphoning Exegol turquoise life-force cones
         // from all 70 sectors across 5 tiers until the very last soul drains in!
@@ -3602,7 +3661,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       const palmLW = mat4TransformPt(handLWorld, [0.0, 0.02, 0.14]);
       const palmRW = mat4TransformPt(handRWorld, [0.0, 0.02, 0.14]);
       if (finaleHarvesting && harvestAmt > 0.02) {
-        drawFxBuffer(buildExegolSoulSiphonVeils(timeSec, palmLW, palmRW, [sorcPosX, sorcPosY, sorcPosZ], harvestWave, harvestAmt, eye), 4.0, viewProj);
+        drawFxBuffer(buildExegolSoulSiphonVeils(timeSec, palmLW, palmRW, [sorcPosX, sorcPosY, sorcPosZ], harvestWave, harvestAmt, eye, heroCultists), 4.0, viewProj);
       }
       drawFxBuffer(buildHandForceLightning(timeSec, palmLW, palmRW, clamp(finaleAmt * 1.25, 0, 1.45), fProg, eye, [sorcPosX, sorcPosY, sorcPosZ], harvestWave), 1.0, viewProj);
 
