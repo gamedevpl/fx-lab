@@ -1638,14 +1638,26 @@ def build_stadium_arena():
         (59.0, 67.5, 20.6, 1.65),
     ]
     for t_idx, (r_in, r_out, yf, ph) in enumerate(tier_specs):
+        # Monumental 5-step horizontal carved basalt amphitheater seating per tier (25 crisp stone steps total — ZERO sloped ramp!)
+        r_deck0 = r_in + 0.75
+        n_steps = 5
+        step_dr = (r_out - r_deck0) / n_steps
+        step_dy = 2.8 / n_steps
         profile = [
-            (r_in,        yf - 4.8),
-            (r_in,        yf + ph),
-            (r_in + 0.75, yf + ph),
-            (r_in + 0.75, yf),
-            (r_out,       yf + 2.8),
-            (r_out,       yf - 4.8),
+            (r_in,    yf - 4.8),
+            (r_in,    yf + ph),
+            (r_deck0, yf + ph),
+            (r_deck0, yf),
         ]
+        for st in range(n_steps):
+            r_a = r_deck0 + st * step_dr
+            r_b = r_deck0 + (st + 1) * step_dr
+            y_s = yf + st * step_dy
+            if st > 0:
+                profile.append((r_a, y_s))
+            profile.append((r_b, y_s))
+        profile.append((r_out, yf + 2.8))
+        profile.append((r_out, yf - 4.8))
         rings = []
         for s in range(arc_segs + 1):
             a = ang_min + (s / arc_segs) * (ang_max - ang_min)

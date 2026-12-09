@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=19";
-import { createSorcererClothSim } from "./cloth-sim.js?v=22";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=20";
+import { createSorcererClothSim } from "./cloth-sim.js?v=23";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }
@@ -483,20 +483,19 @@ void main() {
     pos.x = pos.x * buildX + sway * smoothstep(0.0, 1.75, pos.y);
     float standingY = pos.y * (aInst0.w + chantRise + crouchDrop);
 
-    // Organic empty-cloak slump: each cultist's hollow robe falls in a unique direction, sprawling flat across
-    // the exact 25-deg amphitheater stone slope (dy/dr) with crumpled fabric folds (ZERO uniform hexagonal pucks!)
+    // Organic empty-cloak slump resting FLAT & CLEAN on each horizontal stone amphitheater step (ZERO clipping into sloped floor!)
     float hNorm = clamp(aPos.y / 1.92, 0.0, 1.0);
     float fallAng = phase * 4.13 + tierNorm * 2.71;
-    vec2 fallDir = vec2(cos(fallAng), sin(fallAng) * 0.75 + 0.25);
-    float sprawlDist = (0.48 + 0.28 * fract(phase * 1.91)) * pow(hNorm, 1.15);
-    float sideSpread = 1.0 + collapse * (0.32 * smoothstep(0.15, 1.55, aPos.y) + 0.22 * isArm);
+    // Bias sprawl laterally along the step (X) so fallen empty robes stay completely on their horizontal stone tread!
+    vec2 fallDir = vec2(cos(fallAng) * 0.95, sin(fallAng) * 0.40);
+    float sprawlDist = (0.28 + 0.16 * fract(phase * 1.91)) * pow(hNorm, 1.15);
+    float sideSpread = 1.0 + collapse * (0.22 * smoothstep(0.15, 1.55, aPos.y) + 0.16 * isArm);
     float cx = pos.x * sideSpread + fallDir.x * sprawlDist * collapse;
-    float cz = pos.z * (1.0 + collapse * 0.24) + fallDir.y * sprawlDist * collapse;
-    // Match exact amphitheater tier ramp slope (local +Z faces downhill toward throne -> floor drops by -cz * slope!)
-    float tierSlope = mix(0.46, 0.36, tierNorm);
-    float fabricFold = 0.022 + 0.045 * (0.5 + 0.5 * sin(aPos.x * 11.0 + phase * 3.0) * cos(aPos.y * 5.2 + phase))
-                     + 0.032 * smoothstep(0.35, 0.95, hNorm) * (1.0 - smoothstep(0.85, 1.0, hNorm));
-    float collapsedY = -cz * tierSlope + fabricFold;
+    float cz = pos.z * (1.0 + collapse * 0.14) + fallDir.y * sprawlDist * collapse;
+    // Keep every collapsed robe vertex cleanly ABOVE the flat horizontal step surface (y >= +0.028m -> ZERO sinking or z-fighting!)
+    float fabricFold = 0.028 + 0.052 * (0.5 + 0.5 * sin(aPos.x * 11.0 + phase * 3.0) * cos(aPos.y * 5.2 + phase))
+                     + 0.042 * smoothstep(0.30, 0.92, hNorm) * (1.0 - smoothstep(0.85, 1.0, hNorm));
+    float collapsedY = fabricFold + 0.018 * (1.0 - hNorm);
 
     float mVis = vis * fleshKeep;
     pos.x = mix(pos.x, cx, collapse) * mVis;
@@ -505,7 +504,7 @@ void main() {
     vec3 foldNorm = normalize(vec3(
       sin(aPos.x * 14.0 + phase) * 0.35,
       1.0,
-      tierSlope + cos(aPos.y * 8.0 + phase) * 0.35
+      cos(aPos.y * 8.0 + phase) * 0.35
     ));
     norm = normalize(mix(norm, foldNorm, collapse * 0.85));
 
@@ -1587,21 +1586,23 @@ function buildCultistInstances(maxCount = 6000) {
     const perRow = Math.max(1, Math.ceil(target / tr.rows));
     const dst0 = (t <= 1) ? near0 : far0;
     const dst1 = (t <= 1) ? near1 : far1;
+    const stepDr = (tr.rFloor1 - tr.rFloor0) / tr.rows;
+    const stepDy = tr.yRise / tr.rows;
     for (let r = 0; r < tr.rows && total < maxCount; r++) {
-      const rf = (r + 0.5) / tr.rows;
-      const radBase = mix(tr.rIn, tr.rOut, rf);
+      // Seat each row squarely on the flat center of its horizontal basalt step!
+      const stepMidR = tr.rFloor0 + (r + 0.52) * stepDr;
+      const stepY = tr.yFloor0 + r * stepDy;
       for (let c = 0; c < perRow && total < maxCount; c++) {
         const cf = (c + 0.15 + rng() * 0.7) / perRow;
         let ang = mix(angMin, angMax, cf);
-        const rad = clamp(radBase + (rng() - 0.5) * 0.65, tr.rFloor0 + 0.25, tr.rFloor1 - 0.35);
-        // Keep a clean 1.25m personal foreground clearing around Tier 2 Hero Monk #0 (ang=0.460, rad=34.90) so no neighbor clips into him!
-        if (t === 1 && Math.abs(ang - 0.460) < 0.036 && rad < 36.15) {
+        const rad = clamp(stepMidR + (rng() - 0.5) * (stepDr * 0.36), tr.rFloor0 + r * stepDr + 0.28, tr.rFloor0 + (r + 1) * stepDr - 0.28);
+        // Keep a clean 1.25m personal foreground clearing around Tier 2 Hero Monk #0 (ang=0.460, row=0) so no neighbor clips into him!
+        if (t === 1 && Math.abs(ang - 0.460) < 0.036 && r === 0) {
           ang += (ang >= 0.460 ? 0.042 : -0.042);
         }
         const wx = Math.sin(ang) * rad;
         const wz = 4.0 + Math.cos(ang) * rad;
-        const rfSlope = clamp((rad - tr.rFloor0) / (tr.rFloor1 - tr.rFloor0), 0, 1);
-        const wy = tr.yFloor0 + rfSlope * tr.yRise - 0.05;
+        const wy = stepY;
         const scaleY = 0.88 + rng() * 0.30;
         const yaw = Math.atan2(-wx, -0.5 - wz) + (rng() - 0.5) * 0.22;
         const phase = rng() * Math.PI * 2;
@@ -1614,22 +1615,24 @@ function buildCultistInstances(maxCount = 6000) {
       }
     }
   }
-  // Designate 3 exact Hero Cultists in Near LOD (Tier 2 front row, ang = +0.460 rad, clear of buttresses)
+  // Designate 3 exact Hero Cultists in Near LOD (Tier 2 front horizontal step 0 & step 1, clear of buttresses)
   const heroSpecs = [
-    { ang: 0.460, rad: 34.90, scaleY: 1.12, phase: 0.25 },
-    { ang: 0.415, rad: 36.15, scaleY: 1.04, phase: 0.42 },
-    { ang: 0.508, rad: 36.05, scaleY: 1.05, phase: 0.18 },
+    { ang: 0.460, row: 0, scaleY: 1.12, phase: 0.25 },
+    { ang: 0.415, row: 1, scaleY: 1.04, phase: 0.42 },
+    { ang: 0.508, row: 1, scaleY: 1.05, phase: 0.18 },
   ];
   const heroCultists = [];
   const trHero = tiers[1];
+  const hStepDr = (trHero.rFloor1 - trHero.rFloor0) / trHero.rows;
+  const hStepDy = trHero.yRise / trHero.rows;
   const nearCount = near0.length / 4;
   for (let h = 0; h < heroSpecs.length && h < nearCount; h++) {
     const hs = heroSpecs[h];
     const slot = nearCount - 1 - h;
-    const wx = Math.sin(hs.ang) * hs.rad;
-    const wz = 4.0 + Math.cos(hs.ang) * hs.rad;
-    const rfSlope = clamp((hs.rad - trHero.rFloor0) / (trHero.rFloor1 - trHero.rFloor0), 0, 1);
-    const wy = trHero.yFloor0 + rfSlope * trHero.yRise - 0.05;
+    const hRad = trHero.rFloor0 + (hs.row + 0.48) * hStepDr;
+    const wx = Math.sin(hs.ang) * hRad;
+    const wz = 4.0 + Math.cos(hs.ang) * hRad;
+    const wy = trHero.yFloor0 + hs.row * hStepDy;
     const yaw = Math.atan2(-wx, 2.68 - wz);
     const tierNorm = 1 / (tiers.length - 1);
     near0[slot * 4 + 0] = wx;
