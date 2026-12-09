@@ -63,7 +63,7 @@ const LOADERS = {
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
-  citadel: () => import("../effects/citadel/index.js?v=24").then(m => m.createCitadelEffect),
+  citadel: () => import("../effects/citadel/index.js?v=25").then(m => m.createCitadelEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
   music: () => import("../effects/music/index.js?v=29").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),

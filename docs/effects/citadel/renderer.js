@@ -8,7 +8,7 @@
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
 import { loadCitadelMeshes } from "./citadel-meshes.js?v=17";
-import { createSorcererClothSim } from "./cloth-sim.js?v=19";
+import { createSorcererClothSim } from "./cloth-sim.js?v=20";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }
@@ -1478,36 +1478,68 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
   const sx = sorcOrigin[0], sy = sorcOrigin[1], sz = sorcOrigin[2];
   const chestW = [sx, sy + 1.48, sz + 0.14];
 
-  // --- ACT I: SLOW IMPERIAL STAIR DESCENT (0.00 -> 0.275) — Restraint; faint turquoise static only near cliff edge ---
-  if (finaleProgress < 0.275) {
-    const pre = smoothstepJS(0.18, 0.275, finaleProgress);
+  // --- ACT I: SLOW IMPERIAL STAIR DESCENT (0.00 -> 0.250) — Restraint; faint turquoise static only near cliff edge ---
+  if (finaleProgress < 0.250) {
+    const pre = smoothstepJS(0.16, 0.250, finaleProgress);
     if (pre < 0.02) return new Float32Array(0);
     const br = makeLivingBolt(palmL, palmR, 12, 0.06, 12.0, 0.07, 1.2);
     emitForceBolt(br, 0.008, 0.008, intensity * pre * 0.45, 0.25);
     return new Float32Array(verts);
   }
 
-  // --- ACT II: THE GREAT SOUL HARVEST (0.275 -> 0.630) — Local turquoise palm arcs + tightening energy vortex ---
-  // (Main converging turquoise-cyan gossamer siphon cones are drawn in dedicated Mode 4 shader!)
-  if (finaleProgress < 0.630) {
-    const chg = clamp((finaleProgress - 0.275) / 0.355, 0, 1);
-    // Subtle crackling turquoise-cyan threads condensing between his palms & building into the Beast climax!
-    if (chg > 0.18) {
-      const kPow = smoothstepJS(0.18, 0.95, chg);
+  // --- ACT II: THE GREAT SOUL HARVEST (0.250 -> 0.545) — Local turquoise palm arcs + tightening energy vortex ---
+  // (Main converging 70-sector turquoise-cyan gossamer siphon cones are drawn in dedicated Mode 4 shader!)
+  if (finaleProgress < 0.545) {
+    const chg = clamp((finaleProgress - 0.250) / 0.295, 0, 1);
+    if (chg > 0.14) {
+      const kPow = smoothstepJS(0.14, 0.95, chg);
       for (let k = 0; k < 2; k++) {
         const br = makeLivingBolt(palmL, palmR, 14, 0.09 + kPow * 0.08, 15.0, 0.08 + kPow * 0.09, k * 2.4);
         emitForceBolt(br, 0.012 + kPow * 0.018, 0.012 + kPow * 0.018, intensity * kPow * 0.85, 0.22);
       }
-      // Contracting turquoise energy vortex halo around his cliff-edge stance!
-      const vortexR = mix(3.4, 0.82, kPow);
+      const vortexR = mix(3.4, 1.05, kPow);
       emitPlasmaRing(sx, sy + 0.12, sz, vortexR, 0.04 + kPow * 0.05, intensity * kPow * 0.65, 0.12, 0.78, 0.94, 28);
     }
     return new Float32Array(verts);
   }
 
-  // --- ACT IV: VAPORIZATION BURST & BEAM RECOILING INTO OUTER SPACE (0.840 -> 0.960) ---
-  if (finaleProgress >= 0.840) {
-    const vAge = clamp((finaleProgress - 0.840) / 0.11, 0, 1);
+  // --- ACT II-B: CHEST GATHERING & PRIMAL BEAST-ROAR WIND-UP (0.545 -> 0.655) ---
+  // Siphoning is 100% finished: he compresses 10,000 souls tightly between his palms, then throws his head back
+  // ROARING LIKE A BEAST while thrusting his electrified hands upward as twin pre-ignition whips launch skyward!
+  if (finaleProgress < 0.655) {
+    const prepU = clamp((finaleProgress - 0.545) / 0.110, 0, 1);
+    const roarU = smoothstepJS(0.46, 1.0, prepU); // 0.595 -> 0.655: roaring & lifting arms toward sky!
+    // Intense braided plasma arcs compressing between both palms & chest
+    for (let k = 0; k < 3; k++) {
+      const br = makeLivingBolt(palmL, palmR, 14, 0.12 + prepU * 0.10, 18.0 + k * 4.0, 0.14, k * 2.1);
+      emitForceBolt(br, 0.020 + prepU * 0.018, 0.020 + prepU * 0.018, intensity * (0.85 + prepU * 0.55), k * 0.35);
+    }
+    // Tightening electrical compression halo around his cliff-edge stance
+    emitPlasmaRing(sx, sy + 0.12, sz, mix(1.05, 0.62, Math.sin(prepU * Math.PI * 0.5)), 0.07 + prepU * 0.06, intensity * (0.82 + prepU * 0.45), 0.28, 0.86, 1.0, 28);
+    // Crackling ground discharge tendrils snapping off his trembling palms onto the stone ledge
+    for (const pm of palms) {
+      const gPts = makeLivingBolt(pm.pos, [sx + pm.side * 1.9, sy + 0.05, sz + 0.25], 12, 0.18, 14.0, 0.24, pm.side * 1.7);
+      emitForceBolt(gPts, 0.018, 0.008, intensity * (0.55 + prepU * 0.45), 0.45);
+    }
+    // Once the Beast Roar begins (prepU > 0.46), twin furious pre-ignition lightning whips climb skyward out of his rising palms!
+    if (roarU > 0.02) {
+      const preTopY = mix(sy + 3.4, 24.0, roarU * roarU);
+      for (const pm of palms) {
+        const tip = [
+          sx + pm.side * mix(0.6, 2.2, roarU) + Math.sin(timeSec * 11.0 + pm.side) * 0.9,
+          preTopY,
+          mix(sz, 1.6, roarU * 0.5) + Math.cos(timeSec * 9.0) * 0.8,
+        ];
+        const whip = makeLivingBolt(pm.pos, tip, 24, 0.45 + roarU * 0.55, 16.0, 0.65, pm.side * 1.4);
+        emitForceBolt(whip, 0.028 + roarU * 0.020, 0.016 + roarU * 0.045, intensity * roarU * 1.25, 0.25);
+      }
+    }
+    return new Float32Array(verts);
+  }
+
+  // --- ACT IV: VAPORIZATION BURST & BEAM RECOILING INTO OUTER SPACE (0.855 -> 0.970) ---
+  if (finaleProgress >= 0.855) {
+    const vAge = clamp((finaleProgress - 0.855) / 0.11, 0, 1);
     if (vAge >= 0.99) return new Float32Array(0);
     const fade = Math.pow(1.0 - vAge, 1.55);
     const tailBotY = mix(sy + 2.2, 66.0, Math.pow(vAge, 0.65));
@@ -1523,9 +1555,10 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
     return new Float32Array(verts);
   }
 
-  // --- ACT III: COLOSSAL COSMIC DISCHARGE INTO OUTER SPACE (0.630 -> 0.840) ---
-  const eruptAge = (finaleProgress - 0.630) / 0.210;
-  const climbFrac = clamp((finaleProgress - 0.630) / 0.028, 0.06, 1.0); // rockets from palms -> 65m dome in ~0.8s!
+  // --- ACT III: COLOSSAL COSMIC DISCHARGE INTO OUTER SPACE (0.655 -> 0.855) ---
+  // Seamlessly continues from Act II-B's 24m pre-ignition whips -> rockets to 66m cathedral oculus & dome spiderweb!
+  const eruptAge = (finaleProgress - 0.655) / 0.200;
+  const climbFrac = clamp(0.32 + ((finaleProgress - 0.655) / 0.032) * 0.68, 0.32, 1.0);
   const beamTopY = mix(sy + 3.2, 66.0, climbFrac);
   const pulse = 0.88 + 0.24 * Math.sin(timeSec * 33.0);
   const power = intensity * pulse * (1.05 + eruptAge * 0.30);
@@ -1873,16 +1906,18 @@ function buildAshMotes(camRight, camUp, t, sorcLevel, crowdLevel, count = 110, f
 
 // Cinematic camera presets framed for the 70m Gothic Cathedral Cavern!
 const CAMERA_PRESETS = {
-  // Epic low-angle monastic hero shot matching reference photo (looking slightly UP at hooded sorcerer & obsidian blades — min distance locked!)
-  throne:   { yaw: 0.22,  pitch: -0.10, dist: 4.85, target: [0.0, 2.72, -0.44] },
-  // Over-the-shoulder abyssal view looking past the throne spikes across the 6,000-cultist cathedral amphitheater
+  // Grand dramatic opening establishing shot: full obsidian fan-spire crown, swirling chasm vortex & monumental hooded silhouette!
+  opening:  { yaw: 0.34,  pitch: 0.05,  dist: 12.6, target: [0.0, 3.35, -0.55] },
+  // Theatrical monastic hero shot framing the full sorcerer + obsidian blade crown (never cramped on mesh seams!)
+  throne:   { yaw: 0.24,  pitch: -0.06, dist: 7.8,  target: [0.0, 3.05, -0.45] },
+  // Over-the-shoulder abyssal view looking past the sorcerer's hooded silhouette across the 6,000-cultist cathedral amphitheater
   overlook: { yaw: 3.04,  pitch: 0.12,  dist: 14.5, target: [0.0, 7.2,  14.0] },
   // Grand 50m Stone Cathedral Cavern establishing shot tilted UP to frame the parted stone dome & starry night sky!
   wide:     { yaw: 0.14,  pitch: -0.36, dist: 23.0, target: [0.0, 21.5, 0.0] },
-  // Atmospheric low three-quarter hero shot showing monastic habit, billowing Verlet cloak & cavern depth
-  ritual:   { yaw: -0.34, pitch: -0.08, dist: 7.4,  target: [0.0, 2.95, -0.45] },
+  // Sweeping three-quarter cathedral shot balancing monastic habit, obsidian blades & swirling chasm depth
+  ritual:   { yaw: -0.38, pitch: 0.03,  dist: 10.6, target: [0.0, 3.20, -0.50] },
   // Epic low-angle upward Grand Finale shot framing BOTH the sorcerer's raised hands AND the lightning erupting into the dome!
-  finale:   { yaw: 0.08,  pitch: -0.18, dist: 8.6,  target: [0.0, 3.55, -0.45] },
+  finale:   { yaw: 0.08,  pitch: -0.18, dist: 9.2,  target: [0.0, 3.55, -0.45] },
 };
 
 export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
@@ -2040,11 +2075,12 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   });
 
   let cameraMode = "director";
+  let lastCutTag = "idle";
   const cam = {
-    yaw: CAMERA_PRESETS.throne.yaw,
-    pitch: CAMERA_PRESETS.throne.pitch,
-    dist: CAMERA_PRESETS.throne.dist,
-    target: [...CAMERA_PRESETS.throne.target],
+    yaw: CAMERA_PRESETS.opening.yaw,
+    pitch: CAMERA_PRESETS.opening.pitch,
+    dist: CAMERA_PRESETS.opening.dist,
+    target: [...CAMERA_PRESETS.opening.target],
     userYawOffset: 0,
     userPitchOffset: 0,
     userDistMult: 1.0,
@@ -2384,11 +2420,13 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     const finaleAmt = isFinale ? clamp(tel.finaleStrength ?? 1.0, 0, 1) : 0;
     const fProg = isFinale ? clamp(tel.finaleProgress ?? 0, 0, 1) : (isAftermath ? 1.0 : 0);
 
-    // 5-Act 31s Slow-Burn Soul-Harvest, Beast Transformation & Cosmic Ascension phase flags!
-    const finaleWalking    = isFinale && fProg < 0.275;
-    const finaleHarvesting = isFinale && fProg >= 0.275 && fProg < 0.630;
-    const finaleErupting   = isFinale && fProg >= 0.630 && fProg < 0.840;
-    const finaleVaporizing = isFinale && fProg >= 0.840;
+    // 6-Act 34s Slow-Burn Soul-Harvest -> Chest Gathering & Beast-Roar Wind-Up -> Cosmic Ascension phase flags!
+    const finaleWalking    = isFinale && fProg < 0.250;
+    const finaleHarvesting = isFinale && fProg >= 0.250 && fProg < 0.545;
+    const finalePreparing  = isFinale && fProg >= 0.545 && fProg < 0.655;
+    const finaleRoaring    = isFinale && fProg >= 0.595 && fProg < 0.690;
+    const finaleErupting   = isFinale && fProg >= 0.655 && fProg < 0.855;
+    const finaleVaporizing = isFinale && fProg >= 0.855;
     const sorcererVaporized = isAftermath || finaleVaporizing;
 
     // Clean restoration when exiting silent aftermath back to active ritual!
@@ -2432,44 +2470,47 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       manualFlash = Math.max(0.45, storm) * 1.25 * Math.min(1.45, Math.max(s1, s2, s3) + glow);
     }
 
-    // Harvest wave sweeps -0.5 (normal) -> 0.0..1.35 slowly across 11s Act II -> 1.5 (all 6,000 cultist robes collapsed!)
+    // Harvest wave sweeps -0.5 (normal) -> 0.0..1.50 completely across Act II (0.250 -> 0.525) so siphoning FINISHES before Act II-B!
     const harvestWave = isAftermath
       ? 1.5
       : finaleHarvesting
-        ? mix(-0.04, 1.32, clamp((fProg - 0.275) / 0.34, 0, 1))
-        : (finaleErupting || finaleVaporizing) ? 1.5 : -0.5;
+        ? mix(-0.04, 1.52, clamp((fProg - 0.250) / 0.275, 0, 1))
+        : (finalePreparing || finaleErupting || finaleVaporizing) ? 1.5 : -0.5;
     const harvestAmt = finaleHarvesting
-      ? smoothstepJS(0.275, 0.340, fProg) * (1.0 - smoothstepJS(0.585, 0.630, fProg) * 0.25)
+      ? smoothstepJS(0.250, 0.305, fProg) * (1.0 - smoothstepJS(0.505, 0.545, fProg))
       : 0;
-    const finaleChargeAmt = finaleHarvesting
-      ? smoothstepJS(0.275, 0.630, fProg)
-      : (finaleWalking ? smoothstepJS(0.18, 0.275, fProg) * 0.18 : 0);
+    const prepProg = finalePreparing ? clamp((fProg - 0.545) / 0.110, 0, 1) : 0;
+    const finaleChargeAmt = finalePreparing
+      ? 1.0 + prepProg * 0.32
+      : finaleHarvesting
+        ? smoothstepJS(0.250, 0.545, fProg)
+        : (finaleWalking ? smoothstepJS(0.16, 0.250, fProg) * 0.18 : 0);
     const finaleEruptAmt = finaleErupting
-      ? clamp((fProg - 0.630) / 0.028, 0, 1)
-      : 0;
+      ? clamp(0.28 + ((fProg - 0.655) / 0.032) * 0.72, 0.28, 1)
+      : (finalePreparing ? smoothstepJS(0.595, 0.655, fProg) * 0.28 : 0);
     const vaporFlash = finaleVaporizing
-      ? Math.exp(-Math.max(0, fProg - 0.840) * 26.0) * 1.85
+      ? Math.exp(-Math.max(0, fProg - 0.855) * 26.0) * 1.85
       : 0;
     const vaporBurst = finaleVaporizing
-      ? clamp(1.0 - (fProg - 0.840) / 0.11, 0, 1)
+      ? clamp(1.0 - (fProg - 0.855) / 0.11, 0, 1)
       : 0;
     const sorcGlow = sorcererVaporized
       ? 0.0
-      : clamp(finaleChargeAmt * 1.05 + finaleEruptAmt * 1.30, 0, 1.35);
+      : clamp(finaleChargeAmt * 1.05 + finaleEruptAmt * 1.30, 0, 1.45);
 
-    // Slow, suspenseful crowd ecstasy ramp across 8.5s Descent -> 11s Soul Harvest -> ghostly silence!
+    // Slow, suspenseful crowd ecstasy ramp across 8.5s Descent -> 10s Soul Harvest -> ghostly silence before Beast Roar!
     const finaleEcstasy = isFinale
-      ? (fProg < 0.275
-        ? mix(0.02, 0.28, smoothstepJS(0.0, 0.275, fProg))
-        : fProg < 0.630
-          ? mix(0.28, 1.00, smoothstepJS(0.275, 0.490, fProg))
+      ? (fProg < 0.250
+        ? mix(0.02, 0.28, smoothstepJS(0.0, 0.250, fProg))
+        : fProg < 0.545
+          ? mix(0.28, 1.00, smoothstepJS(0.250, 0.440, fProg)) * (1.0 - smoothstepJS(0.500, 0.545, fProg))
           : 0.0)
       : 0;
     const finaleSurge = finaleVaporizing
       ? vaporFlash
       : finaleErupting
-        ? Math.exp(-Math.max(0, fProg - 0.630) * 5.0) * 1.25 + finaleEruptAmt * 0.44
-        : finaleChargeAmt * 0.28;
+        ? Math.exp(-Math.max(0, fProg - 0.655) * 5.0) * 1.25 + finaleEruptAmt * 0.44
+        : finaleChargeAmt * 0.32;
     // Random ambient bolts stay silent during Aftermath, but manual ⚡ Bolt / L strikes ALWAYS render!
     const lightning = isAftermath
       ? clamp(manualFlash, 0, 1.65)
@@ -2481,83 +2522,93 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         vaporFlash
       ), 0, 1.65);
 
-    // --- PER-SEQUENCE CINEMATIC DIRECTOR CAMERAS + 31s SLOW-BURN 5-ACT CHOREOGRAPHY ---
-    let targetPreset = CAMERA_PRESETS[cameraMode] || CAMERA_PRESETS.throne;
+    // --- PER-SEQUENCE CINEMATIC DIRECTOR CAMERAS + HARD CINEMA CUTS + 34s 6-ACT CHOREOGRAPHY ---
+    let targetPreset = CAMERA_PRESETS[cameraMode] || CAMERA_PRESETS.opening;
     let directorLerp = (cameraMode === "director" ? 1.85 : 5.5);
     let dynFovDeg = 52.0;
+    let cutTag = lastCutTag;
+    let hardCut = false;
 
     if ((isFinale || isAftermath) && cameraMode === "director") {
       const liveSY = rigSprings.bodyY.v;
       const liveSZ = rigSprings.bodyZ.v;
       if (isAftermath) {
+        cutTag = "finale_aftermath";
         // ACT V (Aftermath Silence): Slow haunting orbital drift around the empty crumpled robes on the cliff precipice!
         targetPreset = {
           yaw: 0.58 + Math.sin(timeSec * 0.11) * 0.42,
           pitch: 0.34 + Math.cos(timeSec * 0.09) * 0.04,
-          dist: 5.0 + Math.sin(timeSec * 0.08) * 0.55,
+          dist: 5.4 + Math.sin(timeSec * 0.08) * 0.55,
           target: [0.0, 0.40, 2.62],
         };
         directorLerp = 1.1;
         dynFovDeg = 46.0;
-      } else if (fProg < 0.275) {
-        // ACT I (0.0 -> 8.5s): Slow, deliberate low side-tracking dolly walking step-by-step beside him down all 4 obsidian stairs!
-        const u = clamp(fProg / 0.275, 0, 1);
+      } else if (fProg < 0.250) {
+        cutTag = "finale_walk";
+        // ACT I (0.0 -> 8.5s): Slow, deliberate side-tracking dolly walking step-by-step beside him down all 4 obsidian stairs!
+        const u = clamp(fProg / 0.250, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(1.08, 0.56, ue),
-          pitch: mix(-0.01, -0.08, ue),
-          dist: mix(5.4, 4.9, ue),
-          target: [0.0, liveSY + 1.38, liveSZ + 0.10],
+          yaw: mix(1.06, 0.56, ue),
+          pitch: mix(0.01, -0.06, ue),
+          dist: mix(6.4, 5.8, ue),
+          target: [0.0, liveSY + 1.42, liveSZ + 0.10],
         };
         directorLerp = 2.4;
         dynFovDeg = mix(49.0, 47.0, ue);
-      } else if (fProg < 0.505) {
-        // ACT IIa-b (8.5 -> 15.6s): Unhurried Exegol sweep past his outstretched hands framing turquoise gossamer cones & collapsing tiers!
-        const u = clamp((fProg - 0.275) / 0.230, 0, 1);
+      } else if (fProg < 0.545) {
+        cutTag = "finale_harvest";
+        // ACT II (8.5 -> 18.5s): Unhurried Exegol sweep behind his outstretched hands framing ALL 70 turquoise cones & collapsing tiers!
+        const u = clamp((fProg - 0.250) / 0.295, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(0.56, 2.65, ue),
-          pitch: mix(-0.08, 0.12, ue),
-          dist: mix(5.0, 13.8, ue),
-          target: [0.0, mix(liveSY + 1.48, 5.8, ue), mix(liveSZ, 16.5, ue)],
+          yaw: mix(0.56, 2.95, ue),
+          pitch: mix(-0.06, 0.11, ue),
+          dist: mix(5.8, 15.2, ue),
+          target: [0.0, mix(liveSY + 1.48, 6.2, ue), mix(liveSZ, 17.5, ue)],
         };
         directorLerp = 1.85;
-        dynFovDeg = mix(47.0, 57.0, ue);
-      } else if (fProg < 0.630) {
-        // ACT IIc (15.6 -> 19.5s): Slow terrifying orbit back around his front silhouette as his voice morphs into the BEAST!
-        const u = clamp((fProg - 0.505) / 0.125, 0, 1);
+        dynFovDeg = mix(48.0, 58.0, ue);
+      } else if (fProg < 0.655) {
+        cutTag = "finale_prep";
+        // ACT II-B (18.5 -> 22.3s): HARD CUT to heroic low front-3/4 shot as siphoning finishes, he compresses 10,000 souls
+        // at his chest, throws his head back ROARING LIKE A BEAST and thrusts his electrified hands skyward!
+        if (lastCutTag === "finale_harvest") hardCut = true;
+        const u = clamp((fProg - 0.545) / 0.110, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(2.65, Math.PI * 2 - 0.36, ue),
-          pitch: mix(0.08, -0.24, ue),
-          dist: mix(13.8, 4.75, ue),
-          target: [0.0, mix(5.0, liveSY + 1.65, ue), mix(11.5, liveSZ, ue)],
-        };
-        directorLerp = 2.5;
-        dynFovDeg = mix(56.0, 44.0, ue);
-      } else if (fProg < 0.840) {
-        // ACT III (19.5 -> 26.0s): Explosive whip-pullback + majestic 6.5s upward crane orbit staring UP the cosmic pillar into space!
-        const u = clamp((fProg - 0.630) / 0.210, 0, 1);
-        const ue = u * u * (3 - 2 * u);
-        targetPreset = {
-          yaw: mix(-0.36, 1.90, ue),
-          pitch: mix(-0.28, -0.44, Math.sin(u * Math.PI)),
-          dist: mix(6.8, 16.5, ue),
-          target: [0.0, mix(liveSY + 2.6, 14.4, ue), mix(liveSZ, 1.4, ue)],
+          yaw: mix(-0.38, -0.08, ue),
+          pitch: mix(-0.10, -0.26, ue),
+          dist: mix(6.4, 5.4, ue),
+          target: [0.0, mix(liveSY + 1.52, liveSY + 1.88, ue), liveSZ],
         };
         directorLerp = 2.8;
-        dynFovDeg = mix(55.0, 68.0, Math.sin(u * Math.PI * 0.85));
+        dynFovDeg = mix(46.0, 52.0, ue);
+      } else if (fProg < 0.855) {
+        cutTag = "finale_erupt";
+        // ACT III (22.3 -> 29.1s): Explosive smooth pullback + majestic 6.8s upward crane orbit staring UP the cosmic pillar into space!
+        const u = clamp((fProg - 0.655) / 0.200, 0, 1);
+        const ue = u * u * (3 - 2 * u);
+        targetPreset = {
+          yaw: mix(-0.08, 1.92, ue),
+          pitch: mix(-0.28, -0.44, Math.sin(u * Math.PI)),
+          dist: mix(7.2, 16.8, ue),
+          target: [0.0, mix(liveSY + 2.8, 14.8, ue), mix(liveSZ, 1.4, ue)],
+        };
+        directorLerp = 2.4;
+        dynFovDeg = mix(54.0, 68.0, Math.sin(u * Math.PI * 0.85));
       } else {
-        // ACT IV (26.0 -> 31.0s): Smooth solemn descent right to the cliff precipice watching his empty robes crumple onto the stone!
-        const u = clamp((fProg - 0.840) / 0.160, 0, 1);
+        cutTag = "finale_vapor";
+        // ACT IV (29.1 -> 34.0s): Smooth solemn descent right to the cliff precipice watching his empty robes crumple onto the stone!
+        const u = clamp((fProg - 0.855) / 0.145, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
           yaw: mix(0.90, 0.56, ue),
           pitch: mix(0.20, 0.34, ue),
-          dist: mix(6.9, 4.85, ue),
+          dist: mix(7.0, 5.1, ue),
           target: [0.0, mix(0.95, 0.40, ue), 2.62],
         };
-        directorLerp = mix(4.6, 1.6, ue);
+        directorLerp = mix(4.2, 1.6, ue);
         dynFovDeg = mix(52.0, 45.0, ue);
       }
     } else if (cameraMode === "director") {
@@ -2565,50 +2616,77 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       const cp = clamp(tel.callProgress ?? 0, 0, 1);
       const wp = clamp(tel.waveProgress ?? 0, 0, 1);
       if (tel.phase === "call" || tel.phase === "recording") {
-        // Each of the 5 rituals gets its own distinct Director shot during Call!
-        if (pid === "sanguis") {
-          // Sanguis (Haka): Tight heroic profile push from front-right
-          targetPreset = { yaw: mix(-0.56, -0.22, cp), pitch: -0.13, dist: mix(5.2, 4.6, cp), target: [0.0, 2.75, -0.35] };
-        } else if (pid === "ignis") {
-          // Ex Tenebris (Storm): Extreme worm's-eye low-angle tilt UPWARD toward blades & sky rift
-          targetPreset = { yaw: mix(0.18, -0.14, cp), pitch: mix(-0.24, -0.36, cp), dist: mix(5.8, 5.2, cp), target: [0.0, 3.15, -0.45] };
-        } else if (pid === "dominus") {
-          // Veni Dominus: Wide imperial crane sweeping right -> left across throne spire
-          targetPreset = { yaw: mix(-0.68, 0.56, cp), pitch: 0.03, dist: 6.8, target: [0.0, 2.85, -0.40] };
-        } else if (pid === "mors") {
-          // Mors Invicta: Slow intimate straight push-in toward shadowed hood
-          targetPreset = { yaw: mix(0.08, -0.06, cp), pitch: -0.06, dist: mix(6.4, 4.5, cp), target: [0.0, 2.80, -0.40] };
+        // Right before the Sorcerer finishes his final syllable & vowel (cp >= 0.76), HARD CUT behind his back so the
+        // seemingly empty pitch-dark amphitheater ahead suddenly AWAKENS with 10,000 roaring hooded cultists!
+        if (tel.phase === "call" && cp >= 0.76) {
+          cutTag = "stadium_reveal";
+          if (lastCutTag !== "stadium_reveal") hardCut = true;
+          const revU = clamp((cp - 0.76) / 0.24, 0, 1);
+          const sideSign = (pid === "sanguis" || pid === "mors") ? -1.0 : 1.0;
+          // Tight over-the-shoulder right behind his hooded back (eye.z ~ -3.8, x ~ +-0.95) so his dark hood & shoulder
+          // sit in the foreground third looking straight out into the pitch-dark stadium right before it erupts!
+          targetPreset = {
+            yaw: Math.PI + sideSign * mix(0.048, 0.040, revU),
+            pitch: -0.025,
+            dist: mix(21.4, 20.8, revU),
+            target: [0.0, 3.85, 17.5],
+          };
+          directorLerp = 2.6;
+          dynFovDeg = 54.0;
         } else {
-          // Umbra Aeterna: Classic regal low dolly from front-left
-          targetPreset = { yaw: mix(0.38, 0.14, cp), pitch: -0.10, dist: mix(5.8, 4.7, cp), target: [0.0, 2.74, -0.35] };
+          cutTag = "call_front";
+          if (lastCutTag === "stadium_reveal") hardCut = true;
+          // Distinct theatrical mid-wide Director shots (7.4..9.8m — grand obsidian blades & dramatic silhouette, ZERO cramped seams!)
+          if (pid === "sanguis") {
+            targetPreset = { yaw: mix(-0.56, -0.26, cp), pitch: -0.06, dist: mix(8.6, 7.6, cp), target: [0.0, 3.05, -0.40] };
+          } else if (pid === "ignis") {
+            targetPreset = { yaw: mix(0.20, -0.14, cp), pitch: mix(-0.18, -0.28, cp), dist: mix(9.4, 8.4, cp), target: [0.0, 3.45, -0.45] };
+          } else if (pid === "dominus") {
+            targetPreset = { yaw: mix(-0.62, 0.48, cp), pitch: 0.03, dist: 9.8, target: [0.0, 3.15, -0.45] };
+          } else if (pid === "mors") {
+            targetPreset = { yaw: mix(0.12, -0.08, cp), pitch: -0.04, dist: mix(9.2, 7.6, cp), target: [0.0, 3.05, -0.45] };
+          } else {
+            targetPreset = { yaw: mix(0.42, 0.18, cp), pitch: -0.02, dist: mix(9.6, 8.2, cp), target: [0.0, 3.15, -0.45] };
+          }
+          directorLerp = 2.1;
         }
-        directorLerp = 2.2;
       } else if (tel.phase === "wave") {
-        targetPreset = (pid === "ignis")
-          ? { yaw: 0.12, pitch: -0.38, dist: 21.0, target: [0.0, 22.0, 0.0] }
-          : CAMERA_PRESETS.wide;
+        // Hold smoothly behind his hooded silhouette as the shockwave ripples out across the dark chasm & wakes the tiers!
+        cutTag = "stadium_reveal";
+        if (lastCutTag !== "stadium_reveal") hardCut = true;
+        const sideSign = (pid === "sanguis" || pid === "mors") ? -1.0 : 1.0;
+        targetPreset = {
+          yaw: Math.PI + sideSign * 0.040,
+          pitch: -0.015,
+          dist: 20.0,
+          target: [0.0, 4.35, 17.5],
+        };
+        directorLerp = 2.0;
+        dynFovDeg = 54.0;
       } else if (tel.phase === "response" || tel.phase === "decay") {
-        // Each of the 5 rituals gets its own distinct Director stadium response shot!
+        cutTag = "stadium_reveal";
+        // Seamless sweeping motion continuing right out of the behind-the-back reveal across the awakening 10,000-cultist stadium!
         if (pid === "sanguis") {
-          // Aggressive dive & wide sweep across all 6,000 roaring Haka cultists!
-          targetPreset = { yaw: mix(2.78, 3.38, wp), pitch: mix(0.16, 0.08, wp), dist: mix(15.5, 11.8, wp), target: [0.0, 6.8, 15.0] };
+          targetPreset = { yaw: mix(2.96, 3.36, wp), pitch: mix(0.06, 0.12, wp), dist: mix(17.5, 12.6, wp), target: [0.0, 6.6, 16.0] };
         } else if (pid === "ignis") {
-          // Colossal vaulted Cathedral view capturing both distant ceiling lightning & roaring rim!
-          targetPreset = { yaw: mix(0.24, -0.22, wp), pitch: -0.34, dist: mix(24.0, 19.5, wp), target: [0.0, 19.5, 2.0] };
+          targetPreset = { yaw: mix(3.18, 2.86, wp), pitch: mix(-0.04, -0.18, wp), dist: mix(18.5, 15.0, wp), target: [0.0, 12.5, 18.0] };
         } else if (pid === "dominus") {
-          // Dead-center imperial over-the-shoulder right past the sorcerer's hood facing the kneeling legion!
-          targetPreset = { yaw: Math.PI, pitch: 0.07, dist: mix(8.6, 10.2, wp), target: [0.0, 4.4, 12.0] };
+          targetPreset = { yaw: Math.PI, pitch: mix(-0.02, 0.08, wp), dist: mix(18.2, 13.5, wp), target: [0.0, 5.2, 16.5] };
         } else if (pid === "mors") {
-          // Ascending colossal spiral crane climbing high over the dark amphitheater!
-          targetPreset = { yaw: mix(2.45, 3.65, wp), pitch: mix(0.10, 0.26, wp), dist: mix(14.0, 25.0, wp), target: [0.0, 9.5, 14.0] };
+          targetPreset = { yaw: mix(3.04, 3.48, wp), pitch: mix(0.04, 0.22, wp), dist: mix(17.8, 22.5, wp), target: [0.0, 8.8, 15.5] };
         } else {
-          // Umbra Aeterna: Sweeping diagonal stadium overlook
-          targetPreset = { yaw: mix(2.90, 3.22, wp), pitch: 0.12, dist: 14.5, target: [0.0, 7.2, 14.0] };
+          targetPreset = { yaw: mix(3.22, 2.94, wp), pitch: mix(-0.01, 0.11, wp), dist: mix(18.2, 14.5, wp), target: [0.0, 6.8, 15.5] };
         }
+        directorLerp = 1.65;
       } else {
-        targetPreset = (Math.sin(timeSec * 0.16) > 0.15) ? CAMERA_PRESETS.ritual : CAMERA_PRESETS.throne;
+        // Grand dramatic cathedral establishing idle shot (10.6..12.6m) framing full obsidian fan, chasm vortex & dark silhouette!
+        cutTag = "idle";
+        if (lastCutTag === "stadium_reveal") hardCut = true;
+        targetPreset = (Math.sin(timeSec * 0.14) > 0.20) ? CAMERA_PRESETS.ritual : CAMERA_PRESETS.opening;
+        directorLerp = 1.25;
       }
     }
+    lastCutTag = cutTag;
 
     let eye;
     let lookTarget;
@@ -2629,14 +2707,27 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       lookTarget = [eye[0] + fx, eye[1] + fy, eye[2] + fz];
       dynFovDeg = 54.0;
     } else {
-      const lerpRate = Math.min(1, dt * directorLerp);
-      let dYaw = (targetPreset.yaw + cam.userYawOffset) - cam.yaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      cam.yaw += dYaw * lerpRate;
-      cam.pitch += ((targetPreset.pitch + cam.userPitchOffset) - cam.pitch) * lerpRate;
-      cam.dist += ((targetPreset.dist * cam.userDistMult) - cam.dist) * lerpRate;
-      for (let i = 0; i < 3; i++) cam.target[i] += (targetPreset.target[i] - cam.target[i]) * lerpRate;
+      if (hardCut) {
+        // Instant cinematic camera cut (no dizzying 180-degree spin across the throne spikes!)
+        cam.userYawOffset = 0;
+        cam.userPitchOffset = 0;
+        cam.userDistMult = 1.0;
+        cam.yaw = targetPreset.yaw;
+        cam.pitch = targetPreset.pitch;
+        cam.dist = targetPreset.dist;
+        cam.target[0] = targetPreset.target[0];
+        cam.target[1] = targetPreset.target[1];
+        cam.target[2] = targetPreset.target[2];
+      } else {
+        const lerpRate = Math.min(1, dt * directorLerp);
+        let dYaw = (targetPreset.yaw + cam.userYawOffset) - cam.yaw;
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        cam.yaw += dYaw * lerpRate;
+        cam.pitch += ((targetPreset.pitch + cam.userPitchOffset) - cam.pitch) * lerpRate;
+        cam.dist += ((targetPreset.dist * cam.userDistMult) - cam.dist) * lerpRate;
+        for (let i = 0; i < 3; i++) cam.target[i] += (targetPreset.target[i] - cam.target[i]) * lerpRate;
+      }
 
       const shake = (crowdSmooth * 0.095 + lightning * 0.065 + finaleEruptAmt * 0.15) * (audioParams?.subWeight ?? 0.6);
       const swayYaw = cam.yaw + Math.sin(timeSec * 0.24) * 0.032;
@@ -2725,11 +2816,14 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       }
       peakSyllable = Math.max(peakSyllable, clamp(pk * 3.6, 0, 1));
     }
-    const isSpeaking = (tel.phase === "call" || tel.phase === "recording" || (isFinale && fProg < 0.625));
+    const isSpeaking = (tel.phase === "call" || tel.phase === "recording" || (isFinale && fProg < 0.545));
     // 0..1 morph weight driving the anatomical lower-jaw blendshape smoothly on the real CC0 human head!
-    const targetJaw = isSpeaking
-      ? clamp(0.10 + peakSyllable * 0.90 + Math.sin(timeSec * 17.0) * 0.12 * peakSyllable, 0.04, 1.0)
-      : 0.0;
+    // Opens WIDE roaring like an ancient beast during Act II-B wind-up & launch (0.595 -> 0.690)!
+    const targetJaw = finaleRoaring
+      ? clamp(0.84 + 0.16 * Math.sin(timeSec * 21.0), 0.72, 1.0)
+      : isSpeaking
+        ? clamp(0.10 + peakSyllable * 0.90 + Math.sin(timeSec * 17.0) * 0.12 * peakSyllable, 0.04, 1.0)
+        : 0.0;
     jawOpenSmooth += (targetJaw - jawOpenSmooth) * Math.min(1, dt * (targetJaw > jawOpenSmooth ? 22.0 : 11.0));
     const targetEmph = isSpeaking ? (0.35 + sorcSmooth * 0.65) : 0.0;
     headEmphSmooth += (targetEmph - headEmphSmooth) * Math.min(1, dt * 6.5);
@@ -2777,8 +2871,8 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     let stairPose = null;
     if (isFinale || isAftermath) {
       if (finaleWalking) {
-        // ACT I (0.000 -> 0.275, 8.5s): True foot-driven 7-step biomechanical stair descent down Steps 4 -> 3 -> 2 -> 1!
-        const walkU = clamp(fProg / 0.275, 0, 1);
+        // ACT I (0.000 -> 0.250, 8.5s): True foot-driven 7-step biomechanical stair descent down Steps 4 -> 3 -> 2 -> 1!
+        const walkU = clamp(fProg / 0.250, 0, 1);
         stairPose = evaluateStairDescentPose(walkU);
         goalX = stairPose.comX;
         goalZ = stairPose.comZ;
@@ -2788,18 +2882,32 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         bodyPitchT = stairPose.stepPitch;
         headPitchGoal = 0.06;
       } else if (finaleHarvesting) {
-        // ACT II (0.275 -> 0.630, 11.0s): Planted wide at cliff precipice (z = +2.68, y = 0.28) draining 10,000 souls!
+        // ACT II (0.250 -> 0.545, 10.0s): Planted wide at cliff precipice (z = +2.68, y = 0.28) draining ALL 10,000 souls!
         stairPose = evaluateStairDescentPose(1.0);
-        const chU = clamp((fProg - 0.275) / 0.355, 0, 1);
+        const chU = clamp((fProg - 0.250) / 0.295, 0, 1);
         goalX = 0.0;
         goalZ = 2.68;
         stanceW = 0.22;
         bodyYawT = Math.sin(timeSec * 0.72) * 0.12 * (1.0 - chU * 0.75);
         headYawGoal = bodyYawT * 1.35;
-        bodyPitchT = mix(0.08, -0.09, chU);
-        headPitchGoal = mix(0.04, -0.24, chU);
+        bodyPitchT = mix(0.08, 0.04, chU);
+        headPitchGoal = mix(0.04, -0.06, chU);
+      } else if (finalePreparing) {
+        // ACT II-B (0.545 -> 0.655, 3.8s): Siphoning finished -> coils forward compressing power into chest (0.545..0.595),
+        // then throws head way back ROARING LIKE A BEAST while aiming skyward for the lightning eruption (0.595..0.655)!
+        stairPose = evaluateStairDescentPose(1.0);
+        const pU = clamp((fProg - 0.545) / 0.110, 0, 1);
+        const coilU = smoothstepJS(0.0, 0.42, pU);
+        const roarU = smoothstepJS(0.45, 0.96, pU);
+        goalX = 0.0;
+        goalZ = 2.68;
+        stanceW = 0.22;
+        bodyYawT = 0.0;
+        headYawGoal = Math.sin(timeSec * 14.0) * 0.025 * roarU;
+        bodyPitchT = mix(0.04, mix(0.14, -0.10, roarU), coilU);
+        headPitchGoal = mix(-0.04, mix(0.18, -0.46, roarU), coilU);
       } else {
-        // ACT III & IV (0.630 -> 1.000): Thrown back at cliff edge discharging everything into space -> robes stay at z = 2.68!
+        // ACT III & IV (0.655 -> 1.000): Head thrown back at cliff edge discharging everything into space -> robes stay at z = 2.68!
         stairPose = evaluateStairDescentPose(1.0);
         goalX = 0.0;
         goalZ = 2.68;
@@ -3013,19 +3121,36 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         tLWP = -0.14; tLWR = -1.18;
         tRWP = -0.14; tRWR =  1.18;
       } else if (finaleHarvesting) {
-        // ACT II SOUL HARVEST: Outstretched forward palms siphoning Exegol turquoise life-force cones from all 5 tiers,
-        // gradually drawing inward as the Beast voice peaks right before cosmic launch!
-        const chg = clamp((fProg - 0.275) / 0.355, 0, 1);
-        const reachOut = smoothstepJS(0.0, 0.18, chg);
-        const pullIn = smoothstepJS(0.76, 1.0, chg);
-        tLX = mix(-0.36, mix(-0.48, -0.20, pullIn), reachOut);
-        tLY = mix( 1.04, mix( 1.44,  1.28, pullIn), reachOut) + Math.sin(timeSec * 2.0) * 0.025;
-        tLZ = mix( 0.24, mix( 0.56,  0.36, pullIn), reachOut);
-        tRX = mix( 0.36, mix( 0.48,  0.20, pullIn), reachOut);
-        tRY = mix( 1.04, mix( 1.44,  1.28, pullIn), reachOut) + Math.cos(timeSec * 1.9) * 0.025;
-        tRZ = mix( 0.24, mix( 0.56,  0.36, pullIn), reachOut);
-        tLWP = -0.36; tLWR = mix(-1.10, mix(-0.35, -1.25, pullIn), reachOut);
-        tRWP = -0.36; tRWR = mix( 1.10, mix( 0.35,  1.25, pullIn), reachOut);
+        // ACT II SOUL HARVEST (0.250 -> 0.545): Outstretched forward palms siphoning Exegol turquoise life-force cones
+        // from all 70 sectors across 5 tiers until the very last soul drains in!
+        const chg = clamp((fProg - 0.250) / 0.295, 0, 1);
+        const reachOut = smoothstepJS(0.0, 0.16, chg);
+        tLX = mix(-0.36, -0.48, reachOut);
+        tLY = mix( 1.04,  1.45, reachOut) + Math.sin(timeSec * 2.0) * 0.025;
+        tLZ = mix( 0.24,  0.56, reachOut);
+        tRX = mix( 0.36,  0.48, reachOut);
+        tRY = mix( 1.04,  1.45, reachOut) + Math.cos(timeSec * 1.9) * 0.025;
+        tRZ = mix( 0.24,  0.56, reachOut);
+        tLWP = -0.36; tLWR = mix(-1.10, -0.35, reachOut);
+        tRWP = -0.36; tRWR = mix( 1.10,  0.35, reachOut);
+      } else if (finalePreparing) {
+        // ACT II-B GATHERING & PRIMAL BEAST ROAR (0.545 -> 0.655):
+        // Draws both palms tightly inward over his chest compressing 10,000 souls (0.545..0.595),
+        // then thrusts BOTH trembling electrified arms powerfully skyward while roaring like a beast (0.595..0.655)!
+        const pU = clamp((fProg - 0.545) / 0.110, 0, 1);
+        const pullU = smoothstepJS(0.0, 0.40, pU);
+        const liftU = smoothstepJS(0.45, 0.98, pU);
+        const tremor = Math.sin(timeSec * 28.0) * 0.016 * (0.4 + liftU * 0.6);
+        tLX = mix(-0.48, mix(-0.18, -0.42, liftU), pullU) + tremor;
+        tLY = mix( 1.45, mix( 1.22,  1.98, liftU), pullU);
+        tLZ = mix( 0.56, mix( 0.34,  0.24, liftU), pullU);
+        tRX = mix( 0.48, mix( 0.18,  0.42, liftU), pullU) - tremor;
+        tRY = mix( 1.45, mix( 1.22,  1.98, liftU), pullU);
+        tRZ = mix( 0.56, mix( 0.34,  0.24, liftU), pullU);
+        tLWP = mix(-0.36, mix(-0.22, -0.68, liftU), pullU);
+        tLWR = mix(-0.35, mix(-1.35, -0.25, liftU), pullU);
+        tRWP = mix(-0.36, mix(-0.22, -0.68, liftU), pullU);
+        tRWR = mix( 0.35, mix( 1.35,  0.25, liftU), pullU);
       } else {
         // ACT III COSMIC DISCHARGE: BOTH ARMS THROWN HIGH ABOVE HEAD BLASTING ALL 10,000 SOULS INTO OUTER SPACE!
         const surge = 0.6 + finaleEruptAmt * 0.4;
@@ -3431,9 +3556,10 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
             for (const [pt, u, v] of q) orbVerts.push(pt[0], pt[1], pt[2], u, v, 0.58, 0.88, 1.0, palmGlowAmt);
           }
         }
-        // Growing radiant soul-vortex core condensing inside his chest as 10,000 cultists pour into him!
-        if (finaleHarvesting && finaleChargeAmt > 0.12) {
-          const cSz = 0.45 + finaleChargeAmt * 1.45;
+        // Growing radiant soul-vortex core condensing inside his chest through Harvest & Beast-Roar Gathering!
+        if ((finaleHarvesting || finalePreparing) && finaleChargeAmt > 0.12) {
+          const pulseC = finalePreparing ? (1.0 + 0.18 * Math.sin(timeSec * 26.0)) : 1.0;
+          const cSz = (0.45 + finaleChargeAmt * 1.45) * pulseC;
           const rxC = [camRight[0] * cSz, camRight[1] * cSz, camRight[2] * cSz];
           const uxC = [camUp[0] * cSz, camUp[1] * cSz, camUp[2] * cSz];
           const ch = [sorcPosX, sorcPosY + 1.48, sorcPosZ + 0.16];

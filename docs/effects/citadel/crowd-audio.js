@@ -1916,6 +1916,115 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   //   - Act III (19.53-> 26.04s, fProg 0.630..0.840): 6.5s Cosmic Sky Discharge straight out into outer space!
   //   - Act IV  (26.04-> 31.00s, fProg 0.840..1.000): Vaporization flash + vacuum implosion + empty robes dropping onto stone!
   //   - Act V   (31.0s -> inf, phase="aftermath"):    Permanent eerie wind-only silence until explicit Reset!
+  // Synthesized + vocal-morphed Colossal Primal Beast Roar (layered pitch-dropped roar + guttural formant growl
+  // + 31 Hz throat-rattle + cavern reverb tail) fired during Act II-B wind-up right into the skyward lightning launch!
+  function scheduleBeastRoar(startTime, durSec = 3.2, vocalBuf = null) {
+    const c = ctx;
+    const endTime = startTime + durSec;
+    const roarMaster = c.createGain();
+    roarMaster.gain.setValueAtTime(0.0001, startTime);
+    roarMaster.gain.linearRampToValueAtTime(0.95, startTime + 0.35);
+    roarMaster.gain.setValueAtTime(1.05, startTime + durSec * 0.62);
+    roarMaster.gain.exponentialRampToValueAtTime(0.0001, endTime);
+
+    const sat = c.createWaveShaper();
+    sat.curve = makeSoftClipCurve(5.8, 1024);
+    sat.oversample = "2x";
+
+    // Throat-rattle vocal-fry amplitude modulation (31 Hz demonic tremor)
+    const rattleG = c.createGain();
+    rattleG.gain.value = 0.82;
+    const rattleLfo = trackNode(c.createOscillator());
+    rattleLfo.type = "sine";
+    rattleLfo.frequency.setValueAtTime(34, startTime);
+    rattleLfo.frequency.linearRampToValueAtTime(27, endTime);
+    const rattleDepth = c.createGain();
+    rattleDepth.gain.value = 0.34;
+    rattleLfo.connect(rattleDepth);
+    rattleDepth.connect(rattleG.gain);
+    rattleLfo.start(startTime);
+    rattleLfo.stop(endTime + 0.1);
+
+    // 1. Pitch-dropped vocal roar layers from real voice stem (0.44x, 0.56x, 0.72x)
+    if (vocalBuf) {
+      const vLayers = [
+        { rate: 0.44, gain: 0.85, pan: -0.30, lp: 950,  off: 0.08 },
+        { rate: 0.56, gain: 0.92, pan:  0.30, lp: 1550, off: 0.02 },
+        { rate: 0.72, gain: 0.58, pan:  0.00, lp: 2400, off: 0.12 },
+      ];
+      for (const vl of vLayers) {
+        const src = trackNode(c.createBufferSource());
+        src.buffer = vocalBuf;
+        src.playbackRate.setValueAtTime(vl.rate * 0.92, startTime);
+        src.playbackRate.linearRampToValueAtTime(vl.rate * 1.12, startTime + durSec * 0.48);
+        src.playbackRate.linearRampToValueAtTime(vl.rate * 0.76, endTime);
+        const lp = c.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = vl.lp;
+        const pan = c.createStereoPanner();
+        pan.pan.value = vl.pan;
+        const g = c.createGain();
+        g.gain.value = vl.gain;
+        src.connect(lp); lp.connect(pan); pan.connect(g); g.connect(sat);
+        src.start(startTime, Math.min(vl.off, Math.max(0, vocalBuf.duration - 0.6)), Math.min(vocalBuf.duration, durSec * vl.rate + 0.4));
+      }
+    }
+
+    // 2. Primal beast chest/throat formant sawtooth growl (54 Hz -> 84 Hz roaring climax -> 40 Hz drop!)
+    for (const [f0, fPeak, fEnd, amp] of [[54, 82, 41, 0.38], [81, 124, 62, 0.24], [108, 162, 84, 0.14]]) {
+      const osc = trackNode(c.createOscillator());
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(f0, startTime);
+      osc.frequency.exponentialRampToValueAtTime(fPeak, startTime + durSec * 0.46);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, endTime);
+      const form1 = c.createBiquadFilter();
+      form1.type = "bandpass";
+      form1.frequency.setValueAtTime(280, startTime);
+      form1.frequency.exponentialRampToValueAtTime(680, startTime + durSec * 0.48);
+      form1.frequency.exponentialRampToValueAtTime(240, endTime);
+      form1.Q.value = 1.9;
+      const og = c.createGain();
+      og.gain.value = amp;
+      osc.connect(form1); form1.connect(og); og.connect(sat);
+      osc.start(startTime);
+      osc.stop(endTime + 0.08);
+    }
+
+    // 3. Feral breathy roar air-rasp (band-passed noise roaring through throat cavity)
+    if (noiseBuf) {
+      const nSrc = trackNode(c.createBufferSource());
+      nSrc.buffer = noiseBuf;
+      nSrc.loop = true;
+      const nBp = c.createBiquadFilter();
+      nBp.type = "bandpass";
+      nBp.frequency.setValueAtTime(520, startTime);
+      nBp.frequency.exponentialRampToValueAtTime(1450, startTime + durSec * 0.50);
+      nBp.frequency.exponentialRampToValueAtTime(480, endTime);
+      nBp.Q.value = 1.4;
+      const nG = c.createGain();
+      nG.gain.value = 0.26;
+      nSrc.connect(nBp); nBp.connect(nG); nG.connect(sat);
+      nSrc.start(startTime, 0, durSec + 0.06);
+    }
+
+    sat.connect(rattleG);
+    rattleG.connect(roarMaster);
+    roarMaster.connect(sorcDryBus);
+    if (params.layers.reverb && !params.soloCompare) {
+      const revG = c.createGain();
+      revG.gain.value = 0.85;
+      roarMaster.connect(revG);
+      revG.connect(reverbSend);
+    }
+  }
+
+  // Grand Finale: 34s Slow-Burn 6-Act Cinematic Sequence:
+  //   - Act I    (0.00 -> 8.50s, fProg 0.000..0.250): 7-step biomechanical stair descent + continuous incantation
+  //   - Act II   (8.50 -> 18.53s, fProg 0.250..0.545): Full 70-sector Soul Harvest -> crowd drains to 0 empty robes!
+  //   - Act II-B (18.53 -> 22.27s, fProg 0.545..0.655): Siphon complete -> chest compression -> Primal Beast Roar wind-up!
+  //   - Act III  (22.27 -> 29.07s, fProg 0.655..0.855): Smooth skyward Force Lightning column & dome discharge!
+  //   - Act IV   (29.07 -> 34.00s, fProg 0.855..1.000): Vaporization burst + empty robes crumple onto cliff ledge!
+  //   - Act V    (34.00s+): Permanent ghostly aftermath silence until user clicks Reset.
   async function triggerFinale() {
     const c = ensureContext();
     preloadSfx();
@@ -1930,21 +2039,24 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     ]);
 
     const now = c.currentTime + 0.08;
-    const dur = 31.0;
-    const walkEnd  = now + 8.525; // fProg = 0.275 (7th step planted firmly at cliff precipice!)
-    const eruptAt  = now + 19.53; // fProg = 0.630 (breathless 0.45s pause -> sky-splitting detonation!)
-    const vaporAt  = now + 26.04; // fProg = 0.840 (sorcerer vaporizes -> empty robes drop straight down!)
+    const dur = 34.0;
+    const walkEnd    = now + 8.50;  // fProg = 0.250 (7th step planted firmly at cliff precipice!)
+    const harvestEnd = now + 18.53; // fProg = 0.545 (all 10,000 souls fully siphoned & stadium silent!)
+    const roarAt     = now + 20.30; // fProg = 0.597 (throws head back & roars like an ancient beast!)
+    const eruptAt    = now + 22.27; // fProg = 0.655 (sky-splitting Force Lightning unleashed mid-roar!)
+    const vaporAt    = now + 29.07; // fProg = 0.855 (sorcerer vaporizes -> empty robes drop straight down!)
     const crowdScale = 0.35 + params.crowdSize * 0.65;
 
-    // 1. CONTINUOUS NON-STOP INCANTATION MORPHING SMOOTHLY FROM OLD SORCERER -> COLOSSAL DEMONIC BEAST (0.35s -> 19.10s)!
+    // 1. CONTINUOUS INCANTATION MORPHING SMOOTHLY FROM OLD SORCERER -> COLOSSAL DEMONIC BEAST (0.35s -> 18.4s),
+    //    FOLLOWED BY PRIMAL BEAST ROAR (20.3s -> 23.6s) AS HE UNLEASHES LIGHTNING SKYWARD!
     if (params.layers.sorcerer) {
       const chantSeq = [
         { id: "umbra",   dt:  0.35, rate: 1.00, gain: 1.15, maxDur: 3.70, beast: 0.00 }, // Frail bitter voice on top deck
         { id: "sanguis", dt:  4.10, rate: 0.96, gain: 1.24, maxDur: 2.75, beast: 0.08 }, // Stepping slowly down stairs
-        { id: "ignis",   dt:  6.95, rate: 0.91, gain: 1.36, maxDur: 3.30, beast: 0.24 }, // Reaching cliff edge, first strands wake
-        { id: "dominus", dt: 10.35, rate: 0.82, gain: 1.52, maxDur: 3.45, beast: 0.54 }, // Soul harvest roaring, voice deepens darkly
-        { id: "mors",    dt: 13.75, rate: 0.72, gain: 1.68, maxDur: 3.25, beast: 0.84 }, // Inhuman sub-octave throat-rattle surging
-        { id: "umbra",   dt: 16.55, rate: 0.62, gain: 1.88, maxDur: 2.55, beast: 1.00 }, // FULL COLOSSAL BEAST VOICE OF 10,000 SOULS!
+        { id: "ignis",   dt:  6.95, rate: 0.91, gain: 1.36, maxDur: 3.25, beast: 0.24 }, // Reaching cliff edge, first strands wake
+        { id: "dominus", dt: 10.25, rate: 0.82, gain: 1.52, maxDur: 3.30, beast: 0.54 }, // Soul harvest roaring, voice deepens darkly
+        { id: "mors",    dt: 13.55, rate: 0.72, gain: 1.68, maxDur: 3.00, beast: 0.84 }, // Inhuman sub-octave throat-rattle surging
+        { id: "umbra",   dt: 16.20, rate: 0.62, gain: 1.82, maxDur: 2.25, beast: 1.00 }, // Final words as last souls drain into chest!
       ];
       for (const ch of chantSeq) {
         const sBuf = stemCache.get(`${ch.id}_sorcerer`);
@@ -1957,6 +2069,9 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
           });
         }
       }
+      // Primal multi-throat BEAST ROAR building out of the chest compression and tearing into the lightning launch!
+      const roarStem = stemCache.get("sanguis_sorcerer") || stemCache.get("mors_sorcerer") || ecstasyBuf;
+      scheduleBeastRoar(roarAt, 3.35, roarStem);
     }
 
     // 2. ACT I (0.0 -> 8.53s): 7 heavy obsidian stone footsteps synced to the EXACT heel-strike frames of STAIR_DESCENT_STEPS!
@@ -2023,11 +2138,11 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       }
 
       if (ecstasyBuf) {
-        // 3 staggered ecstatic crowd waves building gradually over 7s -> peaking at 14..16.2s -> thinning & dying by 18.9s!
+        // 3 staggered ecstatic crowd waves building gradually over 7s -> peaking at 14..15.8s -> dying completely by 18.3s!
         const waves = [
-          { startOff:  6.8, rate: 1.00, pan: -0.34, peakGain: 0.92, rev: 0.68, endOff: 15.2 },
-          { startOff: 10.6, rate: 0.96, pan:  0.44, peakGain: 1.12, rev: 0.88, endOff: 18.8 },
-          { startOff: 12.4, rate: 1.03, pan: -0.52, peakGain: 0.95, rev: 1.02, endOff: 19.0 },
+          { startOff:  6.8, rate: 1.00, pan: -0.34, peakGain: 0.92, rev: 0.68, endOff: 15.0 },
+          { startOff: 10.4, rate: 0.96, pan:  0.44, peakGain: 1.12, rev: 0.88, endOff: 18.1 },
+          { startOff: 12.2, rate: 1.03, pan: -0.52, peakGain: 0.95, rev: 1.02, endOff: 18.3 },
         ];
         for (const wv of waves) {
           const src = trackNode(c.createBufferSource());
@@ -2074,18 +2189,18 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       }
     }
 
-    // 4. ACT II SOUL-HARVEST VORTEX (8.0s -> 19.2s): 2 overlapping ghostly turquoise soul-siphon sweeps!
+    // 4. ACT II SOUL-HARVEST VORTEX (8.0s -> 18.5s): finishes cleanly BEFORE the chest-compression & Beast Roar wind-up!
     if (siphonBuf) {
-      for (const [off, pk, rate] of [[8.0, 0.68, 0.96], [11.6, 1.05, 1.02]]) {
+      for (const [off, pk, rate] of [[8.0, 0.68, 0.96], [11.4, 1.05, 1.02]]) {
         const sSrc = trackNode(c.createBufferSource());
         sSrc.buffer = siphonBuf;
         sSrc.playbackRate.value = rate;
         const sStart = now + off;
-        const sDur = Math.min(siphonBuf.duration / rate, (eruptAt - 0.15) - sStart);
+        const sDur = Math.min(siphonBuf.duration / rate, (harvestEnd + 0.10) - sStart);
         if (sDur <= 0.3) continue;
         const sg = c.createGain();
         sg.gain.setValueAtTime(0.0001, sStart);
-        sg.gain.linearRampToValueAtTime(pk, sStart + Math.min(3.5, sDur * 0.65));
+        sg.gain.linearRampToValueAtTime(pk, sStart + Math.min(3.2, sDur * 0.62));
         sg.gain.exponentialRampToValueAtTime(0.0001, sStart + sDur);
         sSrc.connect(sg);
         sg.connect(thunderBus || crowdBus);
@@ -2097,29 +2212,31 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       }
     }
 
-    // Long rising plasma tension oscillator building slowly across 7 seconds -> sudden 0.3s vacuum intake before blast!
-    const chgStart = now + 12.2;
+    // Act II-B Chest-Compression Plasma Charge (17.8s -> 22.25s): swells steadily through Gathering & Beast Roar into blast!
+    const chgStart = now + 17.6;
     const chgOsc = trackNode(c.createOscillator());
     chgOsc.type = "sawtooth";
-    chgOsc.frequency.setValueAtTime(44, chgStart);
-    chgOsc.frequency.exponentialRampToValueAtTime(295, eruptAt - 0.18);
+    chgOsc.frequency.setValueAtTime(42, chgStart);
+    chgOsc.frequency.exponentialRampToValueAtTime(115, roarAt);
+    chgOsc.frequency.exponentialRampToValueAtTime(340, eruptAt - 0.08);
     const chgBp = c.createBiquadFilter();
     chgBp.type = "bandpass";
-    chgBp.frequency.setValueAtTime(135, chgStart);
-    chgBp.frequency.exponentialRampToValueAtTime(2500, eruptAt - 0.18);
-    chgBp.Q.value = 2.8;
+    chgBp.frequency.setValueAtTime(130, chgStart);
+    chgBp.frequency.exponentialRampToValueAtTime(780, roarAt);
+    chgBp.frequency.exponentialRampToValueAtTime(2800, eruptAt - 0.08);
+    chgBp.Q.value = 2.6;
     const chgG = c.createGain();
     chgG.gain.setValueAtTime(0.0001, chgStart);
-    chgG.gain.linearRampToValueAtTime(0.18, now + 16.0);
-    chgG.gain.exponentialRampToValueAtTime(0.54, eruptAt - 0.20);
-    chgG.gain.exponentialRampToValueAtTime(0.0001, eruptAt - 0.02); // Chilling breath-intake silence right before thunderclap!
+    chgG.gain.linearRampToValueAtTime(0.24, roarAt);
+    chgG.gain.exponentialRampToValueAtTime(0.58, eruptAt - 0.10);
+    chgG.gain.exponentialRampToValueAtTime(0.0001, eruptAt + 0.08);
     chgOsc.connect(chgBp); chgBp.connect(chgG);
     chgG.connect(thunderBus || crowdBus);
     if (params.layers.reverb && !params.soloCompare) chgG.connect(reverbSend);
     chgOsc.start(chgStart);
-    chgOsc.stop(eruptAt + 0.05);
+    chgOsc.stop(eruptAt + 0.14);
 
-    // 5. ACT III COSMIC DISCHARGE INTO OUTER SPACE (+19.53s -> +26.04s, 6.5 FULL SECONDS!)
+    // 5. ACT III COSMIC DISCHARGE INTO OUTER SPACE (+22.27s -> +29.07s, 6.8 FULL SECONDS!)
     triggerLightningThunder(1.30, eruptAt, [0, 14, 2.6], { distant: false });
 
     if (lightningBuf) {
@@ -2283,7 +2400,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       const rem = ritualState.finaleEnd - now;
       finaleProgress = clamp(age / tot, 0, 1);
       finaleStrength = clamp(Math.min(age / 0.45, rem / 0.85), 0, 1);
-      if (finaleProgress >= 0.56 && !aftermathSilence) {
+      if (finaleProgress >= 0.53 && !aftermathSilence) {
         setAftermathSilence(true);
       }
     } else if (ritualState.finaleEnd > 0 && now >= ritualState.finaleEnd) {
@@ -2359,8 +2476,8 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       hasMicBuffer: !!micBuffer,
       cultistCount: ritualState.phase === "aftermath"
         ? 0
-        : (ritualState.phase === "finale" && finaleProgress > 0.29)
-          ? Math.max(0, Math.round((params.soloCompare ? 1 : (50 + params.crowdSize * 9950)) * clamp(1.0 - (finaleProgress - 0.29) / 0.32, 0, 1)))
+        : (ritualState.phase === "finale" && finaleProgress > 0.265)
+          ? Math.max(0, Math.round((params.soloCompare ? 1 : (50 + params.crowdSize * 9950)) * clamp(1.0 - (finaleProgress - 0.265) / 0.27, 0, 1)))
           : (params.soloCompare ? 1 : Math.round(50 + params.crowdSize * 9950)),
     };
   }

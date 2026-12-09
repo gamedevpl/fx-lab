@@ -197,16 +197,16 @@ export function createSorcererClothSim(gl) {
       const frontMask = Math.pow(Math.max(0.0, Math.cos(ang)), 2.5); // 1.0 straight ahead over boot toes
       const backMask  = Math.max(0.0, -Math.cos(ang));               // 1.0 behind heels
       const flare = Math.pow(v, 1.05);
-      // Extra pooling spread on sides & back where the over-long robe settles onto the stone dais!
-      const poolV = Math.max(0.0, (v - 0.78) / 0.22);
-      const rx = 0.295 + 0.175 * flare + poolV * (0.06 + 0.09 * backMask);
-      const rz = 0.235 + 0.165 * flare + poolV * (0.05 + 0.16 * backMask);
+      // Clean tailored monastic bell drape: moves smoothly down every obsidian step with his legs
+      // (while the separate outer cape creates the dramatic 0.55m trailing stair train behind him!)
+      const poolV = Math.max(0.0, (v - 0.82) / 0.18);
+      const rx = 0.295 + 0.175 * flare + poolV * (0.04 + 0.05 * backMask);
+      const rz = 0.235 + 0.165 * flare + poolV * (0.03 + 0.06 * backMask);
       const fold = 1.0 + 0.058 * v * (0.65 * Math.sin(ang * 8.0 + v * 0.4) + 0.35 * Math.cos(ang * 13.0));
-      // Front hem drapes low over the boot insteps (+0.048) so ONLY sleek boot tips peek out (never exposing shins!),
-      // while sides & back pool softly onto the obsidian stone dais (0.014)!
-      const floorH = 0.014 + frontMask * 0.042;
-      const y = Math.max(floorH, 0.895 - v * (0.895 - floorH + 0.14 * (1.0 - frontMask)));
-      const zOff = -0.012 + frontMask * 0.014 * v - poolV * 0.16 * backMask;
+      // Full floor-length hem (front clears boot toes cleanly at +0.032, sides/back brush the step at +0.012)
+      const floorH = 0.012 + frontMask * 0.022;
+      const y = Math.max(floorH, 0.895 - v * (0.895 - floorH + 0.05 * (1.0 - frontMask)));
+      const zOff = -0.008 + frontMask * 0.016 * v - poolV * 0.05 * backMask;
       return [Math.sin(ang) * rx * fold, y, zOff + Math.cos(ang) * rz * fold];
     },
     colorFn: (u, v) => {
@@ -464,6 +464,7 @@ export function createSorcererClothSim(gl) {
   // Save original pin masks so we can release ALL pins when the sorcerer vaporizes & restore cleanly on Reset!
   const origInvMassList = panels.map((p) => new Float32Array(p.grid.invMass));
   let isCollapsed = false;
+  let prevBodyPos = null;
 
   function setCollapsed(flag, bodyOrigin) {
     const next = !!flag;
@@ -494,6 +495,7 @@ export function createSorcererClothSim(gl) {
 
   function resetCloth() {
     isCollapsed = false;
+    prevBodyPos = null;
     for (let pi = 0; pi < panels.length; pi++) {
       const g = panels[pi].grid;
       g.invMass.set(origInvMassList[pi]);
@@ -684,12 +686,16 @@ export function createSorcererClothSim(gl) {
       }
     }
 
-    function collideSkirtVertex(i3) {
-      const fy = daisStepFloorY(pos[i3 + 2]);
+    function collideSkirtVertex(i3, applyFriction) {
+      // Skirt floor tracks current stance step height cleanly (prevents hem from snagging on higher upper risers behind him!)
+      const stepFy = daisStepFloorY(pos[i3 + 2]);
+      const fy = Math.min(stepFy, by + 0.16);
       if (pos[i3 + 1] < fy) {
         pos[i3 + 1] = fy;
-        prev[i3]     = prev[i3]     * 0.82 + pos[i3] * 0.18;
-        prev[i3 + 2] = prev[i3 + 2] * 0.82 + pos[i3 + 2] * 0.18;
+        if (applyFriction) {
+          prev[i3]     = prev[i3]     * 0.94 + pos[i3] * 0.06;
+          prev[i3 + 2] = prev[i3 + 2] * 0.94 + pos[i3 + 2] * 0.06;
+        }
       }
       const lx = restLocal[i3], lz = restLocal[i3 + 2];
       const lLen = Math.hypot(lx, lz) || 1.0;
@@ -799,14 +805,16 @@ export function createSorcererClothSim(gl) {
         }
 
         if (isSkirt) {
-          collideSkirtVertex(i3);
+          collideSkirtVertex(i3, iter === 0);
         } else if (isCape) {
           const fy = daisStepFloorY(pos[i3 + 2]);
           if (pos[i3 + 1] < fy) {
             pos[i3 + 1] = fy;
-            // Realistic dais stone drag friction so the long cloak train sweeps & cascades step-by-step behind him!
-            prev[i3]     = prev[i3]     * 0.72 + pos[i3] * 0.28;
-            prev[i3 + 2] = prev[i3 + 2] * 0.72 + pos[i3 + 2] * 0.28;
+            // Gentle stone drag only once per substep so the long cloak train glides down every step without snagging!
+            if (iter === 0) {
+              prev[i3]     = prev[i3]     * 0.88 + pos[i3] * 0.12;
+              prev[i3 + 2] = prev[i3 + 2] * 0.88 + pos[i3 + 2] * 0.12;
+            }
           }
           // Tapered back collider hugs nape/shoulders smoothly (NO upper-back hump!) while staying outside the skirt
           const relY = Math.max(0, Math.min(1.8, pos[i3 + 1] - by));
@@ -840,6 +848,31 @@ export function createSorcererClothSim(gl) {
   function update(bones, timeSec, dt, windStrength = 0.65, blastStrength = 0.0, collapsed = false) {
     const bodyOrigin = [bones.body[12], bones.body[13], bones.body[14]];
     setCollapsed(collapsed, bodyOrigin);
+
+    // AAA Inertial Body-Frame Advection: when the sorcerer walks down stairs, carry free cloth vertices
+    // along with his body translation (leaving ~15-30% organic inertia lag) so a 16-row Verlet skirt NEVER
+    // lags behind his legs or floats above Step 1 even under heavy frame-rate dips!
+    if (!isCollapsed && prevBodyPos) {
+      const dBx = bodyOrigin[0] - prevBodyPos[0];
+      const dBy = bodyOrigin[1] - prevBodyPos[1];
+      const dBz = bodyOrigin[2] - prevBodyPos[2];
+      if (Math.abs(dBx) + Math.abs(dBy) + Math.abs(dBz) > 1e-5) {
+        for (const p of panels) {
+          const g = p.grid;
+          if (!g.initialized) continue;
+          const carry = p.kind === "hood" ? 0.92 : p.kind === "skirt" ? 0.86 : p.kind === "sleeve" ? 0.84 : 0.70;
+          const sx = dBx * carry, sy = dBy * carry, sz = dBz * carry;
+          const { pos, prev, invMass, n } = g;
+          for (let i = 0; i < n; i++) {
+            if (invMass[i] === 0) continue;
+            const i3 = i * 3;
+            pos[i3]      += sx; pos[i3 + 1]  += sy; pos[i3 + 2]  += sz;
+            prev[i3]     += sx; prev[i3 + 1] += sy; prev[i3 + 2] += sz;
+          }
+        }
+      }
+    }
+    prevBodyPos = [bodyOrigin[0], bodyOrigin[1], bodyOrigin[2]];
     // Transform live 2-sphere skull & shoulder colliders into world space once per frame
     const headMat = bones.head || bones.body;
     if (bones.head) {
