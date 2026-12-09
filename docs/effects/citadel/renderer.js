@@ -378,6 +378,7 @@ uniform float uUseGpuWave;
 uniform float uMorphWeight;
 uniform vec4 uRitualState; // (callBow 0..1, chantRaise 0..1, zealotYaw rad, chantPulse 0..1)
 uniform vec4 uHarvestState; // (harvestWave -0.5..1.5, sorcGlow 0..1, vaporFlash 0..1, sorcBaseY)
+uniform float uBoltAwe;     // Smoothly damped crowd awe reaction to lightning (ZERO 1-frame snap/jumping!)
 
 out vec3 vWorldPos;
 out vec3 vNorm;
@@ -435,7 +436,7 @@ void main() {
     float fervorWave = 0.45 + 0.55 * sin(sectorAng * 3.0 - uTime * 0.42 + tierNorm * 2.4);
     float aliveTight = alive * alive;
     float idleWeight = aliveTight * (1.0 - clamp(max(callBow, chantRaise) * 0.85, 0.0, 0.85)) * (1.0 - soulFlash);
-    float boltAwe = clamp(uLightning * 1.35, 0.0, 1.0) * aliveTight * (1.0 - soulFlash);
+    float boltAwe = clamp(uBoltAwe, 0.0, 1.0) * aliveTight * (1.0 - soulFlash);
 
     // Per-archetype idle gestures: rocking prayer, supplicating raised arms, whispering to neighbor, bowed penitents, sky-gazing fanatics
     float isRocker   = step(zType, 0.28);
@@ -462,7 +463,7 @@ void main() {
         + isWhisper * (0.22 + 0.26 * max(0.0, sin(uTime * 0.85 + phase * 1.9)) * sideMatch)
         + isFanatic * (0.72 + 0.58 * supWave + tremor * 1.5)
       ) * idleWeight;
-      float boltArmAng = boltAwe * (0.38 + 0.68 * fract(phase * 5.31)) * sideMatch;
+      float boltArmAng = boltAwe * (0.24 + 0.42 * fract(phase * 5.31)) * sideMatch;
       float heave = sin(uTime * 1.45 + phase * 0.30) * 0.075 * chantPulse;
       float liftAng = (-(armLift * 2.38 + heave * armLift + idleArmAng + boltArmAng + soulFlash * 0.30 * aliveTight) + armCollapseDrop * 0.38) * isArm;
       float cl = cos(liftAng), sl = sin(liftAng);
@@ -492,7 +493,7 @@ void main() {
       float mutterNod = sin(uTime * (2.6 + zRate * 2.1) + phase * 4.5) * (0.065 + 0.045 * isRocker);
       float headPitch = (
         (mutterNod + isPenitent * 0.20 - isFanatic * 0.30 - isSupplic * 0.14 * fervorWave) * idleWeight
-        - boltAwe * (0.28 + 0.14 * fract(phase * 2.9))
+        - boltAwe * (0.20 + 0.10 * fract(phase * 2.9))
       ) * headMask;
       // Apply pitch then yaw around neck pivot
       float cp = cos(headPitch), sp = sin(headPitch);
@@ -505,7 +506,7 @@ void main() {
 
     // 2. BODY BOWING & ZEALOT DEVOTIONAL ROCKING (living fervent crowd even between sorcerer invocations!)
     float bowAmt = callBow * (0.46 + 0.26 * underGaze) * (1.0 - armLift * 0.88);
-    float surgeArch = -(armLift * (0.12 + 0.05 * chantPulse) + soulFlash * 0.26 + boltAwe * 0.14) * alive;
+    float surgeArch = -(armLift * (0.12 + 0.05 * chantPulse) + soulFlash * 0.26 + boltAwe * 0.08) * alive;
     float zealotRock = (
       isRocker * (0.14 + 0.18 * (0.5 + 0.5 * sin(uTime * zRate * 1.65 + phase)))
       + isPenitent * (0.26 + 0.10 * sin(uTime * zRate * 1.2 + phase * 1.7))
@@ -529,7 +530,7 @@ void main() {
     float buildX = 0.93 + 0.15 * fract(phase * 3.17);
     float whisperLean = isWhisper * sin(uTime * (0.42 + zRate * 0.22) + phase * 2.7) * 0.11 * idleWeight;
     float sway = (sin(uTime * (0.72 + zRate * 0.35) + phase * 0.95) * (0.085 + 0.045 * fervorWave + 0.03 * armLift) + whisperLean) * alive;
-    float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse) + boltAwe * 0.05) * smoothstep(0.35, 1.85, pos.y) * alive;
+    float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse)) * smoothstep(0.35, 1.85, pos.y) * alive;
     float crouchDrop = -(bowAmt * 0.13 + zealotRock * 0.10) * smoothstep(0.2, 1.5, pos.y);
 
     pos.x = pos.x * buildX + sway * smoothstep(0.0, 1.75, pos.y);
@@ -2831,7 +2832,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     scene: getLocs(sceneProg, [
       "uViewProj", "uLightViewProj", "uCamPos", "uKeyDir", "uBoltPos", "uTime", "uLightning",
       "uSorcLevel", "uCrowdLevel", "uWaveRadius", "uWaveStrength", "uCrowdRatio", "uClothEnergy",
-      "uRitualState", "uHarvestState", "uEnergyLight", "uGhostAscend", "uGhostParams",
+      "uRitualState", "uHarvestState", "uBoltAwe", "uEnergyLight", "uGhostAscend", "uGhostParams",
       "uShadowMap", "uRockCells", "uBasaltAlb", "uBasaltNorm", "uModel", "uInstanced", "uUseGpuWave", "uMorphWeight",
     ]),
     fx: getLocs(fxProg, ["uViewProj", "uTime", "uMode", "uCamPos", "uSceneDepth", "uInvRes"]),
@@ -3149,6 +3150,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   let cultistBowSmooth = 0;
   let cultistChantSmooth = 0;
   let cultistSwellSmooth = 0;
+  let cultistBoltAwe = 0;
   let prevLightning = 0;
   // Euphoria-style second-order spring-damper physics states for spine, stance, head & 2-bone IK hand targets!
   const rigSprings = {
@@ -4401,6 +4403,8 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     cultistBowSmooth   += (targetCallBow - cultistBowSmooth) * Math.min(1, dt * 2.1);
     cultistChantSmooth += (targetChantRaise - cultistChantSmooth) * Math.min(1, dt * (targetChantRaise > cultistChantSmooth ? 1.75 : 1.25));
     cultistSwellSmooth += (Math.max(crowdSmooth, finaleEcstasy) - cultistSwellSmooth) * Math.min(1, dt * 1.55);
+    const targetBoltAwe = isFinale ? 0.0 : clamp(lightning * 1.1, 0, 1);
+    cultistBoltAwe     += (targetBoltAwe - cultistBoltAwe) * Math.min(1, dt * (targetBoltAwe > cultistBoltAwe ? 3.8 : 0.85));
 
     // Step full-habit aerodynamic Verlet cloth physics — with live 2-bone Leg IK knee colliders & Vaporization collapse!
     clothSim.update(
@@ -4552,6 +4556,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       gl.uniform1f(U.scene.uClothEnergy, clothEnergy);
       gl.uniform4f(U.scene.uRitualState, cultistBowSmooth, cultistChantSmooth, zealotHeadYaw, clamp(cultistSwellSmooth * 1.35, 0, 1));
       gl.uniform4f(U.scene.uHarvestState, harvestWave, sorcGlow, vaporFlash, sorcPosY);
+      gl.uniform1f(U.scene.uBoltAwe, cultistBoltAwe);
       gl.uniform4f(U.scene.uEnergyLight, energyLightPos[0], energyLightPos[1], energyLightPos[2], energyLightPower);
       gl.uniform1f(U.scene.uGhostAscend, 0.0);
 
