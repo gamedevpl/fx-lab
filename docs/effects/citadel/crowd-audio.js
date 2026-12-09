@@ -759,10 +759,12 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     applyListenerPose();
   }
 
+  let aftermathSilence = false;
+
   function triggerAmbientPhantomWhisper() {
-    if (!ctx || !ambientNodes || !ambActive || params.ambient < 0.08 || params.soloCompare) return;
-    // Stay hushed while the sorcerer is speaking so the entire cathedral freezes in fear!
-    if (ritualState.phase === "call" || ritualState.phase === "recording") return;
+    if (!ctx || !ambientNodes || !ambActive || aftermathSilence || params.ambient < 0.08 || params.soloCompare) return;
+    // Stay hushed while the sorcerer is speaking or during Finale/Aftermath!
+    if (ritualState.phase === "call" || ritualState.phase === "recording" || ritualState.phase === "finale" || ritualState.phase === "aftermath") return;
     const t = ctx.currentTime + 0.02;
     const rng = mulberry32((Date.now() ^ Math.floor(t * 1000)) >>> 0);
     const dur = 0.75 + rng() * 0.95;
@@ -943,13 +945,39 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     }, 2600);
   }
 
+  function setAftermathSilence(silent) {
+    aftermathSilence = !!silent;
+    if (!ambientNodes || !ctx) return;
+    const t = ctx.currentTime;
+    const mBase = (ambActive && !aftermathSilence && !params.soloCompare)
+      ? params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7)
+      : 0.0001;
+    for (const md of ambientNodes.murmurDucks) {
+      md.gain.cancelScheduledValues(t);
+      md.gain.setTargetAtTime(Math.max(0.0001, mBase), t, aftermathSilence ? 0.35 : 0.45);
+    }
+    // Keep hollow cathedral wind gently breathing through the empty stone vault!
+    const windBase = ambActive ? params.ambient * (aftermathSilence ? 0.28 : 0.22) : 0.0001;
+    ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, windBase), t, 0.35);
+  }
+
+  function resetAftermath() {
+    ritualState.aftermath = false;
+    ritualState.finaleStart = 0;
+    ritualState.finaleEnd = 0;
+    if (ritualState.phase === "aftermath") ritualState.phase = "idle";
+    setAftermathSilence(false);
+  }
+
   function setAmbienceActive(active) {
     ambActive = !!active;
     if (!ambientNodes || !ctx) return;
     const t = ctx.currentTime;
-    const base = active ? params.ambient * 0.22 : 0.0001;
+    const base = active ? params.ambient * (aftermathSilence ? 0.28 : 0.22) : 0.0001;
     ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, base), t, 0.25);
-    const mBase = active ? params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7) : 0.0001;
+    const mBase = (active && !aftermathSilence && !params.soloCompare)
+      ? params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7)
+      : 0.0001;
     for (const md of ambientNodes.murmurDucks) {
       md.gain.setTargetAtTime(Math.max(0.0001, mBase), t, 0.25);
     }
@@ -967,8 +995,8 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       stadiumSlapWet.gain.setTargetAtTime(Math.max(0.0001, slap), t, 0.04);
     }
     if (ambientNodes && ambActive) {
-      ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, params.ambient * 0.22), t, 0.12);
-      const mBase = params.soloCompare ? 0.0001 : params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7);
+      ambientNodes.ambGain.gain.setTargetAtTime(Math.max(0.0001, params.ambient * (aftermathSilence ? 0.28 : 0.22)), t, 0.12);
+      const mBase = (params.soloCompare || aftermathSilence) ? 0.0001 : params.ambient * 0.34 * (0.3 + params.crowdSize * 0.7);
       for (const md of ambientNodes.murmurDucks) {
         md.gain.setTargetAtTime(Math.max(0.0001, mBase), t, 0.12);
       }
@@ -980,6 +1008,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     "electric_arc_1", "electric_arc_2",
     "haka_crowd_sfx", "stadium_roar_bed",
     "finale_ecstasy", "finale_force_lightning",
+    "finale_soul_siphon", "finale_vaporize",
   ];
   const PHRASE_STADIUM_SFX = {
     umbra:   ["umbra_stadium"],
@@ -1243,12 +1272,10 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     boom.start(t, Math.random() * 1.0, 2.6);
   }
 
-  // Schedule the Ancient Bitter Shouting Sorcerer Call (frail, raspy, cavernous & noticeably quieter
-  // than the colossal 10,000-cultist stadium response so the stadium eruption hits like a tidal wave!)
-  function scheduleSorcererCall(buffer, startTime) {
+  // Schedule the Ancient Bitter Shouting Sorcerer Call (supports optional rate, gainScale & maxDur for non-stop Finale chant!)
+  function scheduleSorcererCall(buffer, startTime, { rate = 1.02, gainScale = 1.0, maxDur = null } = {}) {
     const c = ctx;
     const dur = buffer.duration;
-    const rate = 1.02;
 
     const src = trackNode(c.createBufferSource());
     src.buffer = buffer;
@@ -1281,7 +1308,12 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
 
     // Routed through 3D HRTF Sorcerer Spatial Panner: lonely & intimate so the 10,000-voice stadium erupts +10 dB wider & louder!
     const gain = c.createGain();
-    gain.gain.value = params.soloCompare ? 0.72 : 0.34;
+    const baseGain = (params.soloCompare ? 0.72 : 0.34) * gainScale;
+    gain.gain.value = baseGain;
+    if (maxDur && maxDur < dur / rate) {
+      gain.gain.setValueAtTime(baseGain, startTime + Math.max(0.05, maxDur - 0.16));
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + maxDur);
+    }
 
     src.connect(oldHp);
     oldHp.connect(raspMid);
@@ -1314,16 +1346,18 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         subLp.type = "lowpass";
         subLp.frequency.value = 340;
         const subG = c.createGain();
-        subG.gain.value = 0.10 * params.subWeight;
+        subG.gain.value = 0.10 * params.subWeight * gainScale;
         subSrc.connect(subLp);
         subLp.connect(subG);
         subG.connect(sorcDryBus);
         subSrc.start(startTime + 0.018);
+        if (maxDur) subSrc.stop(startTime + maxDur + 0.04);
       }
     }
 
     src.start(startTime);
-    return dur / rate;
+    if (maxDur) src.stop(startTime + maxDur + 0.04);
+    return maxDur ? Math.min(dur / rate, maxDur) : (dur / rate);
   }
 
   // Schedule the COLOSSAL 46-Cluster Time-Locked 2-Wave Stadium Crowd Eruption!
@@ -1372,16 +1406,21 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
         sm = norm > sm ? (sm * 0.35 + norm * 0.65) : (sm * 0.62 + norm * 0.38);
         env[k] = floor + (1.0 - floor) * sm;
       }
-      // Smooth clean fade-in & fade-out edges
+      // Smooth organic stadium swell-in (first 6 bins roll outward across tiers instead of snapping 100% on ms 0!)
       env[0] = 0.001;
-      env[1] *= 0.65;
+      if (nPts > 5) {
+        env[1] *= 0.24;
+        env[2] *= 0.50;
+        env[3] *= 0.74;
+        env[4] *= 0.90;
+      }
       env[nPts - 2] *= 0.45;
       env[nPts - 1] = 0.001;
       return env;
     }
 
     // 0. PRIMARY 10,000-VOICE REAL STADIUM CROWD WALL:
-    //    - On Sanguis Noctis: full untamed primal rugby-Haka stadium roar!
+    //    - On Sanguis Noctis: full untamed primal rugby-Haka stadium roar building organically across tiers!
     //    - On spoken Latin decrees (Umbra / Ignis / Dominus / Mors): SYLLABLE-GATED by the spoken words + -6 dB vocal
     //      intelligibility pocket @ 1.85 kHz so 10,000 throats literally ROAR THE EXACT WORDS instead of drowning them out!
     const isHakaRoar = (phraseId === "sanguis");
@@ -1395,34 +1434,35 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       const hakaExtra = isHakaRoar ? stemCache.get("sfx_haka_crowd_sfx") : null;
       const sylCurve = isHakaRoar ? null : buildSyllableGateCurve(64, 0.16);
 
-      // Subtle pre-roar stadium crowd swell (-180ms) so you feel 10,000 people inhale & rise right before the wall hits!
+      // Organic pre-roar stadium crowd swell (-360ms) with opening LPF so you hear 10,000 throats inhale & build!
       const swellBuf = stemCache.get("sfx_stadium_roar_bed") || mainBuf;
       if (swellBuf) {
         const sw = trackNode(c.createBufferSource());
         sw.buffer = swellBuf;
         const swLp = c.createBiquadFilter();
         swLp.type = "lowpass";
-        swLp.frequency.value = 540;
+        const tSw = Math.max(c.currentTime, responseStart - 0.36);
+        swLp.frequency.setValueAtTime(340, tSw);
+        swLp.frequency.exponentialRampToValueAtTime(920, responseStart + 0.14);
         const swG = c.createGain();
-        const tSw = Math.max(c.currentTime, responseStart - 0.22);
         swG.gain.setValueAtTime(0.0001, tSw);
-        swG.gain.linearRampToValueAtTime(0.24 * crowdScale, responseStart + 0.04);
-        swG.gain.exponentialRampToValueAtTime(0.0001, responseStart + 0.42);
+        swG.gain.linearRampToValueAtTime(0.28 * crowdScale, responseStart + 0.10);
+        swG.gain.exponentialRampToValueAtTime(0.0001, responseStart + 0.56);
         sw.connect(swLp);
         swLp.connect(swG);
         swG.connect(crowdStadiumIn);
-        sw.start(tSw, 0.15, 0.68);
+        sw.start(tSw, 0.15, 0.96);
       }
 
-      // 3 Multi-Tier Stadium Crowd Waves (Lower Pit -> Mid Balconies -> Far Cathedral Rim!)
+      // 3 Multi-Tier Stadium Crowd Waves (Lower Pit -> Mid Balconies -> Far Cathedral Rim rolling in gradually!)
       const crowdWaves = isHakaRoar ? [
-        { buf: mainBuf,           dt: 0.000,                              rate: 1.00,  lpf: 4200, pan: -0.18, gain: 1.08, rev: 0.58 },
-        { buf: secBuf || mainBuf, dt: params.layers.tiers ? 0.088 : 0.015, rate: 0.965, lpf: 2650, pan:  0.62, gain: 0.80, rev: 0.82 },
-        { buf: hakaExtra || mainBuf, dt: params.layers.tiers ? 0.195 : 0.032, rate: 1.032, lpf: 1650, pan: -0.68, gain: 0.62, rev: 1.12 },
+        { buf: mainBuf,              dt: 0.000,                              rate: 1.00,  lpf: 4200, pan: -0.18, gain: 1.08, rev: 0.58 },
+        { buf: secBuf || mainBuf,    dt: params.layers.tiers ? 0.115 : 0.020, rate: 0.965, lpf: 2650, pan:  0.62, gain: 0.80, rev: 0.84 },
+        { buf: hakaExtra || mainBuf, dt: params.layers.tiers ? 0.255 : 0.042, rate: 1.032, lpf: 1650, pan: -0.68, gain: 0.64, rev: 1.15 },
       ] : [
-        { buf: mainBuf,           dt: 0.000,                              rate: 1.00,  lpf: 2400, pan: -0.22, gain: 0.72, rev: 0.62 },
-        { buf: secBuf || mainBuf, dt: params.layers.tiers ? 0.082 : 0.015, rate: 0.965, lpf: 1750, pan:  0.64, gain: 0.52, rev: 0.86 },
-        { buf: mainBuf,           dt: params.layers.tiers ? 0.185 : 0.030, rate: 1.032, lpf: 1200, pan: -0.68, gain: 0.40, rev: 1.15 },
+        { buf: mainBuf,              dt: 0.000,                              rate: 1.00,  lpf: 2400, pan: -0.22, gain: 0.72, rev: 0.62 },
+        { buf: secBuf || mainBuf,    dt: params.layers.tiers ? 0.105 : 0.018, rate: 0.965, lpf: 1750, pan:  0.64, gain: 0.52, rev: 0.88 },
+        { buf: mainBuf,              dt: params.layers.tiers ? 0.235 : 0.036, rate: 1.032, lpf: 1200, pan: -0.68, gain: 0.42, rev: 1.18 },
       ];
       for (const cw of crowdWaves) {
         if (!cw.buf) continue;
@@ -1459,9 +1499,11 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
           for (let k = 0; k < sylCurve.length; k++) scaled[k] = sylCurve[k] * mul;
           g.gain.setValueCurveAtTime(scaled, ts, dur);
         } else {
+          // Gradual two-stage Haka crescendo: swells smoothly across 0.65s instead of slamming at 100% instantly!
           g.gain.setValueAtTime(0.0001, ts);
-          g.gain.linearRampToValueAtTime(cw.gain * crowdScale, ts + 0.09);
-          g.gain.setValueAtTime(cw.gain * crowdScale * 0.92, ts + Math.max(0.25, dur - 0.55));
+          g.gain.linearRampToValueAtTime(cw.gain * crowdScale * 0.52, ts + 0.26);
+          g.gain.linearRampToValueAtTime(cw.gain * crowdScale, ts + 0.65);
+          g.gain.setValueAtTime(cw.gain * crowdScale * 0.92, ts + Math.max(0.75, dur - 0.58));
           g.gain.exponentialRampToValueAtTime(0.0001, ts + dur);
         }
         src.connect(hp);
@@ -1718,6 +1760,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       return { busy: true, phraseId };
     }
     if (allowInterrupt) stopScheduledRitual();
+    resetAftermath();
     ritualState.activePhraseId = phraseId;
     ritualState.invokeCount++;
     ritualState.finaleStart = 0;
@@ -1795,107 +1838,286 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     };
   }
 
-  // GRAND FINALE CLIMAX: Twin-Hand Force Lightning surging into the 65m dome + 50,000 Cultists erupting in ecstasy!
+  // GRAND FINALE CLIMAX (17.5s 5-ACT SOUL-HARVEST & COSMIC ASCENSION -> SILENT WIND-ONLY AFTERMATH!):
+  //   - Act I   (0.0  -> 3.5s, fProg 0.00..0.20): Sorcerer descends the 4 steps CHANTING NON-STOP; crowd swells in rising awe
+  //   - Act II  (3.5  -> 9.8s, fProg 0.20..0.56): Drains all 10,000 cultists into glowing energy streams; crowd hits peak frenzy
+  //                                               then thins & vanishes into silence as their empty robes drop onto the stone tiers!
+  //   - Act III (9.8  -> 14.35s, fProg 0.56..0.82): Unleashes all absorbed energy straight into outer space (cosmic plasma pillar!)
+  //   - Act IV  (14.35-> 17.5s, fProg 0.82..1.00): Sorcerer vaporizes in blinding flash -> robes drop onto stone -> total silence!
+  //   - Act V   (17.5s -> inf, phase="aftermath"): Empty silent cathedral — ONLY hollow wind & abyssal draft (zero voices!)
   async function triggerFinale() {
     const c = ensureContext();
     preloadSfx();
-    const [ecstasyBuf, lightningBuf] = await Promise.all([
+    resetAftermath();
+    // Ensure all 5 sorcerer incantation stems + Finale SFX are loaded so he chants NON-STOP!
+    await Promise.all(["umbra", "sanguis", "ignis", "dominus", "mors"].map((id) => preloadPhrase(id)));
+    const [ecstasyBuf, lightningBuf, siphonBuf, vaporBuf, roarBedBuf] = await Promise.all([
       loadSfxStem("finale_ecstasy"),
       loadSfxStem("finale_force_lightning"),
+      loadSfxStem("finale_soul_siphon"),
+      loadSfxStem("finale_vaporize"),
+      loadSfxStem("stadium_roar_bed"),
     ]);
 
-    const now = c.currentTime + 0.06;
-    const dur = 8.4;
+    const now = c.currentTime + 0.08;
+    const dur = 17.5;
+    const walkEnd  = now + 3.50;  // fProg = 0.20 (reaches cliff precipice edge!)
+    const eruptAt  = now + 9.80;  // fProg = 0.56 (all 10,000 souls absorbed -> cosmic sky discharge!)
+    const vaporAt  = now + 14.35; // fProg = 0.82 (sorcerer vaporizes -> empty robes collapse -> silence!)
     const crowdScale = 0.35 + params.crowdSize * 0.65;
 
-    // 1. 50,000-Cultist Ecstatic Roar & Frenzied Cheering in wide 360° stadium surround + cathedral reverb!
-    if (ecstasyBuf && params.layers.crowd && !params.soloCompare) {
-      const waves = [
-        { dt: 0.00, rate: 1.00, pan: -0.35, gain: 1.05, rev: 0.68 },
-        { dt: 0.12, rate: 0.96, pan:  0.48, gain: 0.78, rev: 0.95 },
+    // 1. CONTINUOUS NON-STOP SORCERER INCANTATION (0.05s -> 9.80s): All 5 dark seals chained seamlessly in escalating frenzy!
+    if (params.layers.sorcerer) {
+      const chantSeq = [
+        { id: "umbra",   dt: 0.05, rate: 1.12, gain: 1.25, maxDur: 2.85 },
+        { id: "sanguis", dt: 2.55, rate: 1.10, gain: 1.35, maxDur: 2.35 },
+        { id: "ignis",   dt: 4.55, rate: 1.14, gain: 1.48, maxDur: 2.65 },
+        { id: "dominus", dt: 6.75, rate: 1.18, gain: 1.62, maxDur: 2.40 },
+        { id: "mors",    dt: 8.55, rate: 1.24, gain: 1.80, maxDur: 1.32 },
       ];
-      for (const wv of waves) {
-        const src = trackNode(c.createBufferSource());
-        src.buffer = ecstasyBuf;
-        src.playbackRate.value = wv.rate;
-        const hp = c.createBiquadFilter();
-        hp.type = "highpass";
-        hp.frequency.value = 95;
-        const pan = c.createStereoPanner();
-        pan.pan.value = wv.pan;
-        const g = c.createGain();
-        const ts = now + wv.dt;
-        const playDur = Math.min(ecstasyBuf.duration / wv.rate, dur);
-        g.gain.setValueAtTime(0.0001, ts);
-        g.gain.linearRampToValueAtTime(wv.gain * crowdScale, ts + 0.45);
-        g.gain.setValueAtTime(wv.gain * crowdScale * 0.95, ts + Math.max(0.6, playDur - 1.35));
-        g.gain.exponentialRampToValueAtTime(0.0001, ts + playDur);
-        src.connect(hp);
-        hp.connect(pan);
-        pan.connect(g);
-        g.connect(crowdStadiumIn);
-        if (params.layers.reverb) {
-          const rs = c.createGain();
-          rs.gain.value = wv.rev;
-          g.connect(rs);
-          rs.connect(reverbSend);
+      for (const ch of chantSeq) {
+        const sBuf = stemCache.get(`${ch.id}_sorcerer`);
+        if (sBuf) {
+          scheduleSorcererCall(sBuf, now + ch.dt, { rate: ch.rate, gainScale: ch.gain, maxDur: ch.maxDur });
         }
-        src.start(ts, 0, playDur + 0.08);
       }
     }
 
-    // 2. Sustained Twin-Hand Force Lightning Plasma Surge shooting skyward into the dome!
+    // 2. ACT I (0.0 -> 3.4s): Heavy resonant obsidian stair footsteps echoing down all 4 stone risers!
+    const stepTimes = [0.34, 0.88, 1.42, 1.96, 2.50, 3.02];
+    for (let i = 0; i < stepTimes.length; i++) {
+      const ts = now + stepTimes[i];
+      const fOsc = trackNode(c.createOscillator());
+      fOsc.type = "sine";
+      fOsc.frequency.setValueAtTime(86 - i * 3, ts);
+      fOsc.frequency.exponentialRampToValueAtTime(34, ts + 0.16);
+      const fg = c.createGain();
+      fg.gain.setValueAtTime(0.0001, ts);
+      fg.gain.linearRampToValueAtTime(0.24, ts + 0.014);
+      fg.gain.exponentialRampToValueAtTime(0.0001, ts + 0.22);
+      fOsc.connect(fg);
+      fg.connect(crowdBus);
+      if (params.layers.reverb && !params.soloCompare) {
+        const fr = c.createGain(); fr.gain.value = 0.55;
+        fg.connect(fr); fr.connect(reverbSend);
+      }
+      fOsc.start(ts);
+      fOsc.stop(ts + 0.25);
+
+      if (noiseBuf) {
+        const sc = trackNode(c.createBufferSource());
+        sc.buffer = noiseBuf;
+        const bp = c.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 420 + (i % 2) * 90;
+        bp.Q.value = 1.6;
+        const ng = c.createGain();
+        ng.gain.setValueAtTime(0.0001, ts);
+        ng.gain.linearRampToValueAtTime(0.09, ts + 0.015);
+        ng.gain.exponentialRampToValueAtTime(0.0001, ts + 0.14);
+        sc.connect(bp); bp.connect(ng); ng.connect(crowdBus);
+        if (params.layers.reverb && !params.soloCompare) ng.connect(reverbSend);
+        sc.start(ts, i * 0.31, 0.18);
+      }
+    }
+
+    // 3. ACT I -> II GRADUAL CROWD ECSTASY CRESCENDO -> GHOSTLY DRAIN SILENCE (0.15s -> 10.0s)!
+    //    Starts as hushed tension while he walks, surges into delirious screaming ecstasy as he begins draining them,
+    //    then hollows out & dies completely as the last cultist tiers collapse into empty robes!
+    if (params.layers.crowd && !params.soloCompare) {
+      const bedBuf = roarBedBuf || ecstasyBuf;
+      if (bedBuf) {
+        const bSrc = trackNode(c.createBufferSource());
+        bSrc.buffer = bedBuf;
+        bSrc.loop = true;
+        const bLp = c.createBiquadFilter();
+        bLp.type = "lowpass";
+        bLp.frequency.setValueAtTime(380, now + 0.15);
+        bLp.frequency.exponentialRampToValueAtTime(1650, walkEnd + 0.8);
+        bLp.frequency.exponentialRampToValueAtTime(2800, now + 6.4);
+        const bG = c.createGain();
+        bG.gain.setValueAtTime(0.0001, now + 0.15);
+        bG.gain.linearRampToValueAtTime(0.24 * crowdScale, walkEnd);         // Gradual swell during descent
+        bG.gain.linearRampToValueAtTime(0.55 * crowdScale, walkEnd + 1.8);   // Rising awe as souls start pouring out
+        bG.gain.exponentialRampToValueAtTime(0.0001, now + 7.2);
+        bSrc.connect(bLp); bLp.connect(bG); bG.connect(crowdStadiumIn);
+        if (params.layers.reverb) {
+          const br = c.createGain(); br.gain.value = 0.72;
+          bG.connect(br); br.connect(reverbSend);
+        }
+        bSrc.start(now + 0.15, 0.1, 7.25);
+      }
+
+      if (ecstasyBuf) {
+        // Two overlapping ecstatic crowd waves peaking at t = 6.2..8.1s, then thinning out eerily to ZERO by 9.95s!
+        const waves = [
+          { startOff: 1.40, rate: 1.00, pan: -0.34, peakGain: 1.12, rev: 0.70 },
+          { startOff: 2.85, rate: 0.96, pan:  0.46, peakGain: 0.96, rev: 0.95 },
+        ];
+        for (const wv of waves) {
+          const src = trackNode(c.createBufferSource());
+          src.buffer = ecstasyBuf;
+          src.playbackRate.value = wv.rate;
+          const ts = now + wv.startOff;
+          const endT = eruptAt + 0.18;
+          const playDur = Math.min(ecstasyBuf.duration / wv.rate, endT - ts);
+          // Filter opens wide into full stadium screaming, then hollows/thins out high as their bodies vanish!
+          const hp = c.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.setValueAtTime(95, ts);
+          hp.frequency.setValueAtTime(110, now + 7.6);
+          hp.frequency.exponentialRampToValueAtTime(1400, endT);
+          const lp = c.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.setValueAtTime(920, ts);
+          lp.frequency.exponentialRampToValueAtTime(4800, now + 6.4);
+          lp.frequency.exponentialRampToValueAtTime(1850, endT);
+          const pan = c.createStereoPanner();
+          pan.pan.value = wv.pan;
+          const g = c.createGain();
+          g.gain.setValueAtTime(0.0001, ts);
+          g.gain.linearRampToValueAtTime(wv.peakGain * crowdScale * 0.36, walkEnd + 0.3);
+          g.gain.linearRampToValueAtTime(wv.peakGain * crowdScale * 0.85, now + 5.8);
+          g.gain.linearRampToValueAtTime(wv.peakGain * crowdScale,        now + 7.4); // Peak ecstatic frenzy!
+          g.gain.linearRampToValueAtTime(wv.peakGain * crowdScale * 0.38, now + 8.9); // Tiers collapsing into empty robes!
+          g.gain.exponentialRampToValueAtTime(0.0001, ts + playDur);                   // Total silence — all 10,000 drained!
+          src.connect(hp); hp.connect(lp); lp.connect(pan); pan.connect(g);
+          g.connect(crowdStadiumIn);
+          if (params.layers.reverb) {
+            const rs = c.createGain(); rs.gain.value = wv.rev;
+            g.connect(rs); rs.connect(reverbSend);
+          }
+          src.start(ts, 0, playDur + 0.06);
+        }
+      }
+    }
+
+    // Mute background ambient cultist murmur right as the harvest completes (t = 8.4s -> silent empty hall!)
+    if (ambientNodes && ambActive) {
+      for (const md of ambientNodes.murmurDucks) {
+        md.gain.cancelScheduledValues(now);
+        md.gain.setTargetAtTime(0.0001, now + 7.8, 0.55);
+      }
+    }
+
+    // 4. ACT II SOUL-HARVEST VORTEX (2.8s -> 9.95s): Thousands of souls tearing across the abyss into his chest!
+    if (siphonBuf) {
+      const sSrc = trackNode(c.createBufferSource());
+      sSrc.buffer = siphonBuf;
+      const sStart = now + 2.50;
+      const sDur = Math.min(siphonBuf.duration, eruptAt - sStart + 0.25);
+      const sg = c.createGain();
+      sg.gain.setValueAtTime(0.0001, sStart);
+      sg.gain.linearRampToValueAtTime(0.45, now + 5.2);
+      sg.gain.linearRampToValueAtTime(1.08, eruptAt - 0.15);
+      sg.gain.exponentialRampToValueAtTime(0.0001, sStart + sDur);
+      sSrc.connect(sg);
+      sg.connect(thunderBus || crowdBus);
+      if (params.layers.reverb && !params.soloCompare) {
+        const sr = c.createGain(); sr.gain.value = 0.65;
+        sg.connect(sr); sr.connect(reverbSend);
+      }
+      sSrc.start(sStart, 0, sDur + 0.05);
+    }
+
+    // Rising dark-energy plasma charge oscillator building into the cosmic discharge (+5.5s -> +9.80s)
+    const chgStart = now + 5.4;
+    const chgOsc = trackNode(c.createOscillator());
+    chgOsc.type = "sawtooth";
+    chgOsc.frequency.setValueAtTime(48, chgStart);
+    chgOsc.frequency.exponentialRampToValueAtTime(285, eruptAt);
+    const chgBp = c.createBiquadFilter();
+    chgBp.type = "bandpass";
+    chgBp.frequency.setValueAtTime(150, chgStart);
+    chgBp.frequency.exponentialRampToValueAtTime(2400, eruptAt);
+    chgBp.Q.value = 2.8;
+    const chgG = c.createGain();
+    chgG.gain.setValueAtTime(0.0001, chgStart);
+    chgG.gain.linearRampToValueAtTime(0.22, now + 7.6);
+    chgG.gain.exponentialRampToValueAtTime(0.54, eruptAt - 0.04);
+    chgG.gain.exponentialRampToValueAtTime(0.0001, eruptAt + 0.14);
+    chgOsc.connect(chgBp); chgBp.connect(chgG);
+    chgG.connect(thunderBus || crowdBus);
+    if (params.layers.reverb && !params.soloCompare) chgG.connect(reverbSend);
+    chgOsc.start(chgStart);
+    chgOsc.stop(eruptAt + 0.18);
+
+    // 5. ACT III COSMIC DISCHARGE INTO OUTER SPACE (+9.80s -> +14.35s): Thunderclap + blazing skyward Force-Lightning!
+    triggerLightningThunder(1.28, eruptAt, [0, 14, 2.6], { distant: false });
+
     if (lightningBuf) {
       const lSrc = trackNode(c.createBufferSource());
       lSrc.buffer = lightningBuf;
       const lp = c.createBiquadFilter();
       lp.type = "lowpass";
-      lp.frequency.value = 4600;
+      lp.frequency.value = 5200;
       const lg = c.createGain();
-      const playDur = Math.min(lightningBuf.duration, dur);
-      lg.gain.setValueAtTime(0.0001, now);
-      lg.gain.linearRampToValueAtTime(0.88, now + 0.35);
-      lg.gain.setValueAtTime(0.84, now + Math.max(0.5, playDur - 1.2));
-      lg.gain.exponentialRampToValueAtTime(0.0001, now + playDur);
-      lSrc.connect(lp);
-      lp.connect(lg);
+      const lStart = eruptAt - 0.05;
+      const lDur = Math.min(lightningBuf.duration, vaporAt - lStart + 0.25);
+      lg.gain.setValueAtTime(0.0001, lStart);
+      lg.gain.linearRampToValueAtTime(1.05, eruptAt + 0.14);
+      lg.gain.setValueAtTime(0.98, vaporAt - 0.12);
+      // SUDDEN VACUUM CUT as the sorcerer vaporizes into light!
+      lg.gain.exponentialRampToValueAtTime(0.0001, vaporAt + 0.16);
+      lSrc.connect(lp); lp.connect(lg);
       lg.connect(thunderBus || crowdBus);
       if (params.layers.reverb && !params.soloCompare) {
-        const lr = c.createGain();
-        lr.gain.value = 0.65;
-        lg.connect(lr);
-        lr.connect(reverbSend);
+        const lr = c.createGain(); lr.gain.value = 0.68;
+        lg.connect(lr); lr.connect(reverbSend);
       }
-      lSrc.start(now, 0, playDur + 0.08);
+      lSrc.start(lStart, 0, lDur + 0.08);
     }
 
-    // 3. Seismic Stone Throne Sub-Bass Power Drone (51.9 Hz + 77.8 Hz rising harmonic power!)
+    // 6. ACT IV SORCERER VAPORIZATION + VACUUM IMPLOSION + EMPTY ROBES FALLING ONTO COLD STONE (+14.15s -> +17.5s)!
+    if (vaporBuf) {
+      const vSrc = trackNode(c.createBufferSource());
+      vSrc.buffer = vaporBuf;
+      const vStart = vaporAt - 0.22;
+      const vDur = Math.min(vaporBuf.duration, (now + dur) - vStart + 0.4);
+      const vg = c.createGain();
+      vg.gain.setValueAtTime(0.0001, vStart);
+      vg.gain.linearRampToValueAtTime(1.12, vaporAt + 0.05);
+      vg.gain.setValueAtTime(0.85, vaporAt + 1.4);
+      vg.gain.exponentialRampToValueAtTime(0.0001, vStart + vDur);
+      vSrc.connect(vg);
+      vg.connect(thunderBus || crowdBus);
+      if (params.layers.reverb && !params.soloCompare) {
+        const vr = c.createGain(); vr.gain.value = 0.42;
+        vg.connect(vr); vr.connect(reverbSend);
+      }
+      vSrc.start(vStart, 0, vDur + 0.06);
+    }
+
+    // 7. Seismic Throne Sub-Bass (rises across Walk & Soul Harvest -> peaks during Cosmic Blast -> cuts DEAD at Vaporization!)
     if (params.layers.rumble) {
-      for (const [freq, amp] of [[51.91, 0.36], [77.78, 0.22]]) {
+      for (const [freq, amp] of [[51.91, 0.40], [77.78, 0.25]]) {
         const osc = trackNode(c.createOscillator());
         osc.type = freq < 60 ? "sine" : "triangle";
-        osc.frequency.setValueAtTime(freq * 0.92, now);
-        osc.frequency.linearRampToValueAtTime(freq * 1.04, now + dur * 0.7);
+        osc.frequency.setValueAtTime(freq * 0.88, now);
+        osc.frequency.linearRampToValueAtTime(freq * 0.98, walkEnd);
+        osc.frequency.linearRampToValueAtTime(freq * 1.08, eruptAt);
         const lp = c.createBiquadFilter();
         lp.type = "lowpass";
-        lp.frequency.value = 160;
+        lp.frequency.value = 175;
         const sg = c.createGain();
+        const peakSub = amp * (0.4 + params.subWeight * 0.6);
         sg.gain.setValueAtTime(0.0001, now);
-        sg.gain.linearRampToValueAtTime(amp * (0.4 + params.subWeight * 0.6), now + 0.6);
-        sg.gain.setValueAtTime(amp * (0.4 + params.subWeight * 0.6), now + dur - 1.3);
-        sg.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-        osc.connect(lp);
-        lp.connect(sg);
-        sg.connect(crowdBus);
+        sg.gain.linearRampToValueAtTime(peakSub * 0.34, walkEnd);
+        sg.gain.linearRampToValueAtTime(peakSub * 0.78, eruptAt);
+        sg.gain.linearRampToValueAtTime(peakSub,        eruptAt + 0.35);
+        sg.gain.setValueAtTime(peakSub * 0.96, vaporAt - 0.12);
+        sg.gain.exponentialRampToValueAtTime(0.0001, vaporAt + 0.20);
+        osc.connect(lp); lp.connect(sg); sg.connect(crowdBus);
         osc.start(now);
-        osc.stop(now + dur + 0.1);
+        osc.stop(vaporAt + 0.28);
       }
     }
 
     ritualState.invokeAt = now;
     ritualState.finaleStart = now;
     ritualState.finaleEnd = now + dur;
-    ritualState.decayEnd = now + dur + 2.4;
+    ritualState.decayEnd = now + dur;
+    ritualState.aftermath = false;
     ritualState.phase = "finale";
     return { dur };
   }
@@ -1975,17 +2197,28 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
   function getTelemetry() {
     const now = ctx ? ctx.currentTime : 0;
     let finaleStrength = 0;
+    let finaleProgress = 0;
     if (isRecordingMic) {
       ritualState.phase = "recording";
     } else if (ritualState.finaleEnd > 0 && now < ritualState.finaleEnd) {
       ritualState.phase = "finale";
       const age = now - ritualState.finaleStart;
+      const tot = Math.max(0.1, ritualState.finaleEnd - ritualState.finaleStart);
       const rem = ritualState.finaleEnd - now;
-      finaleStrength = clamp(Math.min(age / 0.55, rem / 1.25), 0, 1);
+      finaleProgress = clamp(age / tot, 0, 1);
+      finaleStrength = clamp(Math.min(age / 0.45, rem / 0.85), 0, 1);
+      if (finaleProgress >= 0.48 && !aftermathSilence) {
+        setAftermathSilence(true);
+      }
+    } else if (ritualState.finaleEnd > 0 && now >= ritualState.finaleEnd) {
+      // Permanent eerie silent aftermath: empty robes on the obsidian step & collapsed stadium, wind-only ambience!
+      ritualState.aftermath = true;
+      ritualState.phase = "aftermath";
+      finaleProgress = 1.0;
+      finaleStrength = 0.0;
+      if (!aftermathSilence) setAftermathSilence(true);
     } else if (ritualState.invokeAt > 0) {
-      if (ritualState.finaleEnd > 0 && now >= ritualState.finaleEnd) {
-        ritualState.phase = now < ritualState.decayEnd ? "decay" : "idle";
-      } else if (now < ritualState.callEnd) ritualState.phase = "call";
+      if (now < ritualState.callEnd) ritualState.phase = "call";
       else if (now < ritualState.responseStart) ritualState.phase = "wave";
       else if (now < ritualState.responseEnd) ritualState.phase = "response";
       else if (now < ritualState.decayEnd) ritualState.phase = "decay";
@@ -2005,6 +2238,10 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       masterAnalyser.getFloatTimeDomainData(masterTimeBuf);
       masterRms = clamp(rmsOf(masterTimeBuf) * 3.6, 0, 1);
     }
+
+    const callProgress = ritualState.phase === "call"
+      ? clamp((now - ritualState.callStart) / Math.max(0.1, ritualState.callEnd - ritualState.callStart), 0, 1)
+      : (ritualState.phase === "idle" ? 0 : 1);
 
     const waveProgress = ritualState.phase === "wave"
       ? clamp((now - ritualState.callEnd) / Math.max(0.05, ritualState.responseStart - ritualState.callEnd), 0, 1)
@@ -2033,16 +2270,22 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
       sorcLevel: sorcRms,
       crowdLevel: crowdRms,
       masterLevel: masterRms,
+      callProgress,
       waveProgress,
       totalProgress,
       lightningFlash: clamp(lightningFlash, 0, 1.3),
       finaleStrength,
+      finaleProgress,
       sorcWave: sorcTimeBuf,
       crowdWave: crowdTimeBuf,
       masterWave: masterTimeBuf,
       isRecordingMic,
       hasMicBuffer: !!micBuffer,
-      cultistCount: params.soloCompare ? 1 : Math.round(50 + params.crowdSize * 9950),
+      cultistCount: ritualState.phase === "aftermath"
+        ? 0
+        : (ritualState.phase === "finale" && finaleProgress > 0.22)
+          ? Math.max(0, Math.round((params.soloCompare ? 1 : (50 + params.crowdSize * 9950)) * clamp(1.0 - (finaleProgress - 0.22) / 0.34, 0, 1)))
+          : (params.soloCompare ? 1 : Math.round(50 + params.crowdSize * 9950)),
     };
   }
 
@@ -2089,6 +2332,7 @@ export function createCitadelAudioEngine({ hostAudio } = {}) {
     preloadPhrase,
     invokeRitual,
     triggerFinale,
+    resetAftermath,
     triggerLightningThunder,
     startMicRecording,
     stopMicRecordingAndInvoke,

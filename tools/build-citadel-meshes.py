@@ -334,23 +334,27 @@ def build_throne_spire():
     # Narrow ceremonial obsidian causeway bridge reaching back into the cathedral gloom (-Z)
     mb.add_box(size=(4.6, 1.6, 26.0), pos=(0, -0.7, -16.5), color=stone, mat_id=1, bevel=0.14, displace=0.18, disp_scale=0.35)
 
-    # Weathered ancient stepped altar dais (y = 0 -> 1.15)
+    # Weathered ancient stepped altar dais (y = 0 -> 1.14; top altar deck perfectly level for grounded boots & flush rune ring!)
     steps = [
-        (8.6, 0.28, 8.2, 0.14, -1.0),
-        (7.1, 0.28, 6.7, 0.42, -1.2),
-        (5.7, 0.28, 5.4, 0.70, -1.4),
-        (4.5, 0.30, 4.3, 0.99, -1.55),
+        (8.6, 0.28, 8.2, 0.14, -1.0,  0.06),
+        (7.1, 0.28, 6.7, 0.42, -1.15, 0.05),
+        (5.7, 0.28, 5.5, 0.70, -1.25, 0.04),
+        (4.8, 0.30, 4.7, 0.99, -1.35, 0.00),
     ]
-    for sx, sy, sz, py, pz in steps:
-        mb.add_box(size=(sx, sy, sz), pos=(0, py, pz), color=obs_mid, mat_id=1, bevel=0.05, displace=0.06, disp_scale=0.8)
+    for sx, sy, sz, py, pz, disp in steps:
+        mb.add_box(size=(sx, sy, sz), pos=(0, py, pz), color=obs_mid, mat_id=1, bevel=0.05, displace=disp, disp_scale=0.8)
 
-    # Subtle carved recessed dark stone ritual ring inlaid on the dais (non-emissive weathered basalt, no arcade glow!)
-    ring0, ring1 = [], []
-    for i in range(32):
-        a = (i / 32) * math.tau
-        ring0.append((math.cos(a) * 1.48, 1.154, -0.45 + math.sin(a) * 1.48))
-        ring1.append((math.cos(a) * 1.56, 1.154, -0.45 + math.sin(a) * 1.56))
-    mb.add_loft([ring0, ring1], close_u=True, cap_start=False, cap_end=False, color=rgb(0.032, 0.048, 0.068), mat_id=0, smooth=True)
+    # Flush, crisp 64-segment inlaid dark obsidian ritual circle embedded cleanly inside the level top dais (ZERO overhang or throne clipping!)
+    ring_in, ring_mid0, ring_mid1, ring_out = [], [], [], []
+    rc_z = -0.28
+    for i in range(64):
+        a = (i / 64) * math.tau
+        ca, sa = math.cos(a), math.sin(a)
+        ring_in.append((ca * 0.94, 1.141, rc_z + sa * 0.94))
+        ring_mid0.append((ca * 0.96, 1.145, rc_z + sa * 0.96))
+        ring_mid1.append((ca * 1.02, 1.145, rc_z + sa * 1.02))
+        ring_out.append((ca * 1.04, 1.141, rc_z + sa * 1.04))
+    mb.add_loft([ring_in, ring_mid0, ring_mid1, ring_out], close_u=True, cap_start=False, cap_end=False, color=rgb(0.024, 0.036, 0.052), mat_id=0, smooth=True)
 
     # 2. CLEAN, GENUINELY SITTABLE BLACK FORGED-SWORDS THRONE (Iron-Throne aesthetic, zero spikes on the seat!)
     # Human-proportioned behind the 2.15m sorcerer: clear flat-beveled seat at y=1.66 (0.52m above dais),

@@ -450,6 +450,46 @@ export function createSorcererClothSim(gl) {
   const tmpCapA = new Float32Array(3);
   const tmpCapB = new Float32Array(3);
 
+  // Save original pin masks so we can release ALL pins when the sorcerer vaporizes & restore cleanly on Reset!
+  const origInvMassList = panels.map((p) => new Float32Array(p.grid.invMass));
+  let isCollapsed = false;
+
+  function setCollapsed(flag, bodyOrigin) {
+    const next = !!flag;
+    if (next === isCollapsed) return;
+    isCollapsed = next;
+    if (isCollapsed) {
+      const bx = bodyOrigin ? bodyOrigin[0] : 0;
+      const bz = bodyOrigin ? bodyOrigin[2] : 2.68;
+      for (const p of panels) {
+        const g = p.grid;
+        const { pos, prev, invMass, n } = g;
+        for (let i = 0; i < n; i++) {
+          invMass[i] = 1.0; // Unpin hood, shoulders, sleeves & waist — empty robes fall free under gravity!
+          const i3 = i * 3;
+          // Gentle outward cloth-deflation puff so the empty habit drapes organically onto the stone ledge
+          const dx = pos[i3] - bx;
+          const dz = pos[i3 + 2] - bz;
+          const spread = p.kind === "hood" ? 0.016 : p.kind === "sleeve" ? 0.012 : 0.008;
+          prev[i3]     = pos[i3]     - dx * spread;
+          prev[i3 + 1] = pos[i3 + 1] + 0.004;
+          prev[i3 + 2] = pos[i3 + 2] - dz * spread + (p.kind === "hood" ? -0.006 : 0.0);
+        }
+      }
+    } else {
+      resetCloth();
+    }
+  }
+
+  function resetCloth() {
+    isCollapsed = false;
+    for (let pi = 0; pi < panels.length; pi++) {
+      const g = panels[pi].grid;
+      g.invMass.set(origInvMassList[pi]);
+      g.initialized = false;
+    }
+  }
+
   function transformSleevePt(ik, L1, lx, ly, lz, out, off) {
     if (lz <= L1) {
       transformPt(ik.upperMat, lx, ly, lz, out, off);
@@ -458,7 +498,7 @@ export function createSorcererClothSim(gl) {
     }
   }
 
-  function stepPanel(p, bones, timeSec, dtSub, windStrength, blastStrength, bodyOrigin, headFront, headBack, faceShield, shL, shR, chestC) {
+  function stepPanel(p, bones, timeSec, dtSub, windStrength, blastStrength, bodyOrigin, headFront, headBack, faceShield, shL, shR, chestC, collapsed) {
     const g = p.grid;
     const isSleeve = (p.kind === "sleeve");
     const ik = isSleeve ? bones[p.bone] : null;
@@ -487,8 +527,8 @@ export function createSorcererClothSim(gl) {
 
     const dt2 = dtSub * dtSub;
     const invDt = 1.0 / Math.max(dtSub, 1e-4);
-    const damping = p.kind === "hood" ? 0.945 : 0.968;
-    const gravity = p.kind === "hood" ? -6.4 : -12.8;
+    const damping = collapsed ? 0.935 : (p.kind === "hood" ? 0.945 : 0.968);
+    const gravity = collapsed ? -11.4 : (p.kind === "hood" ? -6.4 : -12.8);
     const bx = bodyOrigin[0], by = bodyOrigin[1], bz = bodyOrigin[2];
 
     // Live 2-bone IK upper-arm & forearm capsule endpoints in world space!
@@ -498,7 +538,7 @@ export function createSorcererClothSim(gl) {
 
     // Traveling subterranean cavern air currents + radial vocal shockwave!
     const gust = 0.65 + 0.35 * Math.sin(timeSec * 1.15) + 0.22 * Math.sin(timeSec * 2.6 + 0.8);
-    const windAmp = (1.6 + windStrength * 2.2) * gust;
+    const windAmp = collapsed ? (0.35 + windStrength * 0.45) * gust : (1.6 + windStrength * 2.2) * gust;
     const dragN = p.kind === "cape" ? 4.4 : p.kind === "skirt" ? 4.2 : p.kind === "sleeve" ? 3.8 : 2.3;
     const dragT = 0.28;
 
@@ -525,15 +565,15 @@ export function createSorcererClothSim(gl) {
       const vz = dzv * invDt;
       prev[i3] = px; prev[i3 + 1] = py; prev[i3 + 2] = pz;
 
-      // Multi-frequency traveling spatial eddies (ripples travel visibly DOWN the habit folds!)
+      // Multi-frequency traveling spatial eddies (when collapsed: zero backward wind push so robes drop straight onto Step 1!)
       const ph1 = py * 3.1 - timeSec * 4.2 + px * 2.6;
       const ph2 = px * 4.2 + timeSec * 3.3 - pz * 3.4;
-      let wx = Math.sin(ph1) * windAmp + Math.cos(timeSec * 0.78) * (0.75 + windStrength * 0.65);
-      let wy = Math.cos(ph2 * 0.8) * 0.42 * windAmp;
-      let wz = (-0.22 - windStrength * 0.32) * gust + Math.cos(ph1 * 0.92 + 1.1) * windAmp * 0.95;
+      let wx = collapsed ? Math.sin(ph1) * 0.16 : (Math.sin(ph1) * windAmp + Math.cos(timeSec * 0.78) * (0.75 + windStrength * 0.65));
+      let wy = collapsed ? 0.0 : (Math.cos(ph2 * 0.8) * 0.42 * windAmp);
+      let wz = collapsed ? Math.cos(ph2) * 0.14 : ((-0.22 - windStrength * 0.32) * gust + Math.cos(ph1 * 0.92 + 1.1) * windAmp * 0.95);
 
       // Radial vocal / storm shockwave pulsing outward from the sorcerer when speaking or during lightning!
-      if (blastStrength > 0.02) {
+      if (!collapsed && blastStrength > 0.02) {
         const rdx = px - bx;
         const rdy = py - (by + 1.55);
         const rdz = pz - (bz + 0.15);
@@ -558,8 +598,15 @@ export function createSorcererClothSim(gl) {
       pos[i3 + 2] = pz + dzv + az * dt2;
     }
 
-    // 2. Iterative Constraint Relaxation + Soft Shape Tethers + Live Body/IK-Arm/Head/Floor Colliders
-    const floorY = 1.17;
+    // 2. Iterative Constraint Relaxation + Soft Shape Tethers + Live Body/IK-Arm/Head/Stair-Aware Floor Colliders
+    // Matches Blender's 4 stepped obsidian altar stairs so the trailing cloak cascades naturally down every riser!
+    function daisStepFloorY(z) {
+      if (z <= 1.02) return 1.155;
+      if (z <= 1.52) return 0.855;
+      if (z <= 2.22) return 0.575;
+      if (z <= 3.12) return 0.295;
+      return -0.20;
+    }
     const isSkirt = (p.kind === "skirt");
     const isCape = (p.kind === "cape");
     const isHood = (p.kind === "hood");
@@ -588,8 +635,8 @@ export function createSorcererClothSim(gl) {
         }
       }
 
-      // Soft shape-retention springs (hood top arch follows head yaw smoothly so face never turns INTO the hood!)
-      if (isHood || isSleeve) {
+      // Soft shape-retention springs (disabled when collapsed so empty hood & sleeves deflate limp onto the stone!)
+      if (!collapsed && (isHood || isSleeve)) {
         const headMat = bones.head || mat4Bone;
         for (let i = 0; i < n; i++) {
           const ts = tetherStiff[i];
@@ -614,14 +661,30 @@ export function createSorcererClothSim(gl) {
         }
       }
 
-      // Physical Colliders
+      // Physical Colliders (when collapsed, body has vaporized -> ALL garments settle directly onto the cold obsidian steps!)
+      const layerLift = p.kind === "hood" ? 0.038 : p.kind === "sleeve" ? 0.026 : p.kind === "cape" ? 0.015 : 0.004;
       for (let i = 0; i < n; i++) {
         if (invMass[i] === 0) continue;
         const i3 = i * 3;
 
+        if (collapsed) {
+          // Keep collapsed empty robes resting gracefully on the obsidian cliff step (never sliding off into the abyss!)
+          if (pos[i3 + 2] > 3.04) pos[i3 + 2] = 3.04;
+          const fy = daisStepFloorY(pos[i3 + 2]) + layerLift;
+          if (pos[i3 + 1] < fy) {
+            pos[i3 + 1] = fy;
+            // Heavy stone-floor friction so the empty crumpled garments settle peacefully onto the ledge!
+            prev[i3]     = prev[i3]     * 0.56 + pos[i3]     * 0.44;
+            prev[i3 + 1] = prev[i3 + 1] * 0.50 + pos[i3 + 1] * 0.50;
+            prev[i3 + 2] = prev[i3 + 2] * 0.56 + pos[i3 + 2] * 0.44;
+          }
+          continue;
+        }
+
         if (isSkirt) {
-          if (pos[i3 + 1] < floorY) {
-            pos[i3 + 1] = floorY;
+          const fy = daisStepFloorY(pos[i3 + 2]);
+          if (pos[i3 + 1] < fy) {
+            pos[i3 + 1] = fy;
             prev[i3]     = prev[i3]     * 0.82 + pos[i3] * 0.18;
             prev[i3 + 2] = prev[i3 + 2] * 0.82 + pos[i3 + 2] * 0.18;
           }
@@ -636,9 +699,10 @@ export function createSorcererClothSim(gl) {
             pos[i3 + 2] = bz + dz * push;
           }
         } else if (isCape) {
-          if (pos[i3 + 1] < floorY) {
-            pos[i3 + 1] = floorY;
-            // Realistic dais stone drag friction so the long cloak train sweeps & curves behind him as he turns!
+          const fy = daisStepFloorY(pos[i3 + 2]);
+          if (pos[i3 + 1] < fy) {
+            pos[i3 + 1] = fy;
+            // Realistic dais stone drag friction so the long cloak train sweeps & cascades step-by-step behind him!
             prev[i3]     = prev[i3]     * 0.72 + pos[i3] * 0.28;
             prev[i3 + 2] = prev[i3 + 2] * 0.72 + pos[i3 + 2] * 0.28;
           }
@@ -671,8 +735,9 @@ export function createSorcererClothSim(gl) {
     }
   }
 
-  function update(bones, timeSec, dt, windStrength = 0.65, blastStrength = 0.0) {
+  function update(bones, timeSec, dt, windStrength = 0.65, blastStrength = 0.0, collapsed = false) {
     const bodyOrigin = [bones.body[12], bones.body[13], bones.body[14]];
+    setCollapsed(collapsed, bodyOrigin);
     // Transform live 2-sphere skull & shoulder colliders into world space once per frame
     const headMat = bones.head || bones.body;
     if (bones.head) {
@@ -694,7 +759,7 @@ export function createSorcererClothSim(gl) {
     for (let s = 0; s < 2; s++) {
       const tSub = timeSec + s * dtSub;
       for (const p of panels) {
-        stepPanel(p, bones, tSub, dtSub, windStrength, blastStrength, bodyOrigin, tmpHeadFront, tmpHeadBack, tmpFace, tmpShL, tmpShR, tmpChest);
+        stepPanel(p, bones, tSub, dtSub, windStrength, blastStrength, bodyOrigin, tmpHeadFront, tmpHeadBack, tmpFace, tmpShL, tmpShR, tmpChest, isCollapsed);
       }
     }
 
@@ -724,6 +789,7 @@ export function createSorcererClothSim(gl) {
     vao,
     ic: totalIndices,
     update,
+    resetCloth,
     dispose,
   };
 }
