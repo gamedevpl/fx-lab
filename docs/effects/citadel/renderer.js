@@ -1135,16 +1135,20 @@ void main() {
     fragColor = vec4(vCol.rgb * a, a);
   } else if (uMode < 1.5) {
     float nearFade = smoothstep(0.45, 1.5, camDist);
-    float d = abs(vUv.x * 2.0 - 1.0);
-    // Razor-sharp 2-3px white-hot plasma core + saturated cobalt/violet corona (branches keep vivid violet color!)
-    float tipFade = smoothstep(0.0, 0.035, vUv.y) * smoothstep(1.0, 0.90, vUv.y);
-    float edge = 1.0 - smoothstep(0.50, 1.0, d);
-    float core = exp(-d * d * 115.0);
-    float inner = exp(-d * d * 16.0) * edge;
-    float halo = exp(-d * d * 3.2) * edge * edge;
-    vec3 coreTint = mix(vec3(0.96, 0.99, 1.0), vec3(0.86, 0.82, 1.0), clamp((vCol.r - vCol.g) * 1.8, 0.0, 1.0));
-    vec3 col = vCol.rgb * (halo * 0.42 + inner * 1.30) + coreTint * core * 2.45;
-    float a = clamp((halo * 0.45 + inner * 0.88 + core * 1.0) * vCol.a * tipFade * nearFade, 0.0, 1.5);
+    // Living high-voltage Force Lightning: rapid upward-racing ionized surges + per-pixel fractal micro-crackle!
+    float nJag = noise(vec2(vUv.y * 44.0 - uTime * 26.0, vWorldPos.x * 2.1 + vWorldPos.z * 1.7));
+    float nFlow = noise(vec2(vUv.y * 16.0 - uTime * 32.0, vWorldPos.y * 0.45));
+    float microShift = (nJag - 0.5) * 0.28 * smoothstep(0.0, 0.08, vUv.y);
+    float d = abs((vUv.x * 2.0 - 1.0) + microShift);
+    float surge = 0.68 + 0.56 * sin(vUv.y * 26.0 - uTime * 38.0 + vWorldPos.x * 2.4) * (0.55 + 0.45 * nFlow);
+    float tipFade = smoothstep(0.0, 0.025, vUv.y) * smoothstep(1.0, 0.91, vUv.y);
+    float edge = 1.0 - smoothstep(0.48, 1.0, d);
+    float core = exp(-d * d * 92.0) * (0.78 + 0.45 * nFlow);
+    float inner = exp(-d * d * 13.5) * edge;
+    float halo = exp(-d * d * 2.6) * edge * edge;
+    vec3 coreTint = mix(vec3(0.96, 0.99, 1.0), vec3(0.84, 0.78, 1.0), clamp((vCol.r - vCol.g) * 1.7, 0.0, 1.0));
+    vec3 col = (vCol.rgb * (halo * 0.52 + inner * 1.48) + coreTint * core * 3.15) * clamp(surge, 0.55, 1.45);
+    float a = clamp((halo * 0.48 + inner * 0.92 + core * 1.15) * vCol.a * tipFade * nearFade, 0.0, 1.8);
     fragColor = vec4(col * vCol.a * tipFade * nearFade, a);
   } else if (uMode < 2.5) {
     float nearFade = smoothstep(0.55, 1.8, camDist) * softParticleFade(0.45);
@@ -1214,6 +1218,8 @@ uniform vec3 uCamRight;
 uniform vec3 uCamUp;
 uniform float uAspect;
 uniform float uTanHalfFov;
+uniform vec4 uEruptCenter; // (sorcX, sorcY, sorcZ, eruptPower 0..1.3)
+uniform vec4 uEruptExtra;  // (prepPower, ascendAge, climbFrac, harvestAmt)
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -1381,6 +1387,114 @@ void main() {
         }
         vec3 coneCol = vec3(0.062, 0.098, 0.138) * (1.0 + uLightning * 0.85);
         fogAccum += coneCol * shaft * cds * 0.12 * phaseC * sideView * fogTrans;
+      }
+    }
+  }
+
+  // --- TRUE 3D RAYMARCHED VOLUMETRIC COSMIC PLASMA COLUMN, CYCLONE VORTEX RINGS & SPIRIT FUNNEL (Acts II-D, III & IV-A) ---
+  // 100% volumetric from EVERY camera angle (low Director or top-down Free Fly), physically depth-occluded by throne spikes & sorcerer!
+  float eruptPow = uEruptCenter.w;
+  float prepPow  = uEruptExtra.x;
+  float ascAge   = uEruptExtra.y;
+  float climbF   = uEruptExtra.z;
+  float ascFade  = (ascAge > 0.005 && ascAge < 0.995)
+    ? sin(min(1.0, ascAge / 0.14) * 1.5708) * pow(1.0 - ascAge, 1.15)
+    : 0.0;
+  float volEnergy = max(eruptPow, max(prepPow * 0.85, ascFade));
+  if (volEnergy > 0.01) {
+    float ECYL_R = (eruptPow > 0.05) ? 9.2 : 5.6;
+    vec2 eCenter = uEruptCenter.xz - vec2(0.0, 0.25);
+    vec2 eoc = uCamPos.xz - eCenter;
+    float ea = dot(rd.xz, rd.xz);
+    float eb = dot(eoc, rd.xz);
+    float ec = dot(eoc, eoc) - ECYL_R * ECYL_R;
+    float edisc = eb * eb - ea * ec;
+    if (ea > 1e-5 && edisc > 0.0) {
+      float esq = sqrt(edisc);
+      float et0 = max(0.25, (-eb - esq) / ea);
+      float et1 = min(min(sceneDist, 120.0), (-eb + esq) / ea);
+      float espan = min(et1 - et0, 22.0);
+      if (espan > 0.05) {
+        const int ESTEPS = 24;
+        float eds = espan / float(ESTEPS);
+        float ejit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.61);
+        float et = et0 + eds * ejit;
+        vec3 plasmaAccum = vec3(0.0);
+        float baseY = uEruptCenter.y + 1.55;
+        float maxH = mix(13.0, 64.0, climbF);
+        for (int i = 0; i < ESTEPS; i++) {
+          vec3 p = uCamPos + rd * et;
+          float yRel = p.y - baseY;
+          if (yRel > -1.4 && yRel < maxH + 2.0) {
+            vec2 rel = p.xz - eCenter;
+            float r = length(rel);
+            float ang = atan(rel.y, rel.x);
+
+            if (eruptPow > 0.01 && yRel > -0.8) {
+              // Fast upward-roaring helical 3D turbulent plasma field!
+              float tw = yRel * 0.44 - uTime * 5.6;
+              float ct = cos(tw), st = sin(tw);
+              vec3 q = vec3(rel.x * ct - rel.y * st, yRel * 0.26 - uTime * 13.5, rel.x * st + rel.y * ct);
+              float n1 = vnoise3(q * 0.48);
+              float n2 = vnoise3(q * 1.25 + vec3(n1 * 1.8, -uTime * 4.5, n1 * 1.4));
+              float turb = n1 * 0.58 + n2 * 0.42;
+
+              // Roaring upward-surging plasma column (pinched above raised palms, expanding organically up through the spikes!)
+              float hMask = smoothstep(-0.5, 1.4, yRel) * smoothstep(maxH + 1.5, maxH - 4.0, yRel);
+              float coreR = mix(0.65, 1.55, smoothstep(0.0, 14.0, yRel)) * (0.78 + 0.44 * turb);
+              float helixWob = 0.22 * sin(yRel * 0.62 - uTime * 9.5 + ang);
+              float rEff = max(0.0, r + helixWob);
+              float surgeWave = 0.62 + 0.58 * sin(yRel * 0.72 - uTime * 23.0 + n1 * 3.8);
+
+              // Blazing white-cyan roaring ionized core + turbulent electric cobalt sheath + wide volumetric spike-scattering aura!
+              float coreVol = exp(-(rEff * rEff) / max(0.18, coreR * coreR * 0.48)) * (0.45 + 0.85 * turb) * surgeWave;
+              float sheathVol = exp(-rEff * 0.68) * smoothstep(0.24, 0.80, turb) * (0.55 + 0.45 * surgeWave);
+              float auraVol = exp(-r * 0.24) * (0.28 + 0.72 * n1) * smoothstep(26.0, 0.0, yRel);
+
+              // Radial palm-merge energy burst flooding light right between the obsidian throne spikes!
+              float dBurst = length(vec3(rel.x, (yRel - 1.35) * 1.15, rel.y));
+              float palmBurst = exp(-dBurst * dBurst * 0.16) * (0.65 + 0.45 * n2);
+
+              // Twin TRUE 3D RAYMARCHED swirling plasma cyclone rings at yRel=4.4m & 9.6m (ZERO flat 2D hula-hoops!)
+              float dRing1 = length(vec2(r - (2.15 + (n1 - 0.5) * 0.55), (yRel - 4.35) * 2.1));
+              float dRing2 = length(vec2(r - (3.10 + (n2 - 0.5) * 0.70), (yRel - 9.40) * 1.8));
+              float sw1 = 0.5 + 0.5 * sin(ang * 3.0 - uTime * 4.8 + n1 * 3.2);
+              float sw2 = 0.5 + 0.5 * sin(ang * 2.0 + uTime * 3.6 + n2 * 3.0);
+              float ringVol = (exp(-dRing1 * dRing1 * 1.55) * (0.45 + 0.75 * sw1)
+                             + exp(-dRing2 * dRing2 * 1.15) * (0.35 + 0.65 * sw2) * 0.78) * smoothstep(0.22, 0.78, turb);
+
+              vec3 colCore  = vec3(0.62, 0.94, 1.0);
+              vec3 colCyan  = vec3(0.14, 0.66, 1.0);
+              vec3 colVio   = vec3(0.28, 0.22, 0.98);
+              vec3 sampleCol = colCore * (coreVol * 0.42 + palmBurst * 0.24)
+                             + colCyan * (sheathVol * 0.28 + ringVol * 0.24 + auraVol * 0.075)
+                             + colVio  * (sheathVol * 0.14 * (1.0 - n2) + ringVol * 0.14 + auraVol * 0.055);
+              plasmaAccum += sampleCol * hMask * eruptPow * eds * 0.36;
+            }
+
+            if (prepPow > 0.01 && yRel > -0.6 && yRel < 6.5) {
+              float dPrep = length(vec3(rel.x, (yRel - 0.85) * 1.1, rel.y));
+              float nP = vnoise3(p * 0.85 - vec3(0.0, uTime * 5.2, 0.0));
+              float pVol = exp(-dPrep * dPrep * 0.28) * (0.42 + 0.78 * nP);
+              plasmaAccum += mix(vec3(0.16, 0.55, 1.0), vec3(0.50, 0.88, 1.0), pVol) * pVol * prepPow * eds * 0.24;
+            }
+
+            if (ascFade > 0.01 && yRel > -0.4 && yRel < 16.0) {
+              // True 3D volumetric swirling turquoise-cobalt spirit ascension funnel (Act IV-A!)
+              float twA = yRel * 0.62 - uTime * 3.4;
+              float cta = cos(twA), sta = sin(twA);
+              vec3 qA = vec3(rel.x * cta - rel.y * sta, yRel * 0.38 - uTime * 5.5, rel.x * sta + rel.y * cta);
+              float nA = vnoise3(qA * 0.65) * 0.6 + vnoise3(qA * 1.55) * 0.4;
+              float rFunnel = mix(0.45, 2.35, smoothstep(0.0, 12.0, yRel));
+              float dFunnel = abs(r - rFunnel * (0.65 + 0.45 * nA));
+              float fMask = smoothstep(-0.3, 1.2, yRel) * smoothstep(15.5, 4.0, yRel);
+              float funVol = (exp(-dFunnel * dFunnel * 1.4) * 0.72 + exp(-r * r * 0.45) * 0.45) * smoothstep(0.26, 0.80, nA);
+              plasmaAccum += mix(vec3(0.14, 0.70, 0.92), vec3(0.42, 0.86, 1.0), nA) * funVol * fMask * ascFade * eds * 0.30;
+            }
+          }
+          et += eds;
+        }
+        fogAccum += plasmaAccum;
       }
     }
   }
@@ -1743,8 +1857,18 @@ function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 14.5, -5
 //                             swirling plasma disk overhead (disk = Mode 4 smoke) + violet/cobalt branches
 //                             + grounding strikes onto the stairs (warm sparks drawn separately)
 //   - Act IV-A(0.873..0.960): a few short cobalt crackles around the ascending spirit (no long vertical strings)
+// Synchronized intermittent high-voltage grounding strike gate (replaces static planted "zimne ognie" sparklers!)
+function groundingStrikeGate(timeSec, idx) {
+  const rate = 2.6 + (idx % 3) * 0.75;
+  const phase = (timeSec * rate + idx * 1.618) % 1.0;
+  // Brief violent crackle bursts (~38% duty cycle) with rapid high-voltage re-strike flicker
+  const burst = smoothstepJS(0.0, 0.04, phase) * (1.0 - smoothstepJS(0.28, 0.42, phase));
+  const flick = 0.55 + 0.45 * Math.sin(timeSec * (52.0 + idx * 11.0));
+  return burst * flick;
+}
+
 function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgress, camPos, sorcOrigin = [0, 0.28, 2.68], harvestWave = 0) {
-  let s = (Math.floor(timeSec * 16) * 2654435761) >>> 0;
+  let s = (Math.floor(timeSec * 24) * 2654435761) >>> 0;
   const rng = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
@@ -1768,7 +1892,7 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
       const t0 = i / (n - 1), t1 = (i + 1) / (n - 1);
       const p0 = pts[i], p1 = pts[i + 1];
       const dCam = Math.hypot(camPos[0] - p0[0], camPos[1] - p0[1], camPos[2] - p0[2]);
-      const minW = dCam * 0.0024;
+      const minW = dCam * 0.0020;
       const rawW0 = mix(wStart, wEnd, t0), rawW1 = mix(wStart, wEnd, t1);
       const w0 = Math.max(rawW0, minW), w1 = Math.max(rawW1, minW);
       const aa = alpha * Math.min(1.0, ((rawW0 + rawW1) * 0.5) / minW);
@@ -1782,8 +1906,8 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
     }
   }
 
-  // Stepped-leader midpoint displacement: sharp zig-zag kinks proportional to segment length (never smooth tubes)
-  function jagged(p0, p1, depth, rough = 0.20) {
+  // Stepped-leader midpoint displacement: crisp multi-scale fractal kinks (NEVER coarse 3-meter triangles!)
+  function jagged(p0, p1, depth, rough = 0.19) {
     let pts = [p0, p1];
     for (let d = 0; d < depth; d++) {
       const next = [pts[0]];
@@ -1793,7 +1917,7 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
         const amp = len * rough;
         next.push([
           (a[0] + b[0]) * 0.5 + (rng() - 0.5) * 2.0 * amp,
-          (a[1] + b[1]) * 0.5 + (rng() - 0.5) * 0.9 * amp,
+          (a[1] + b[1]) * 0.5 + (rng() - 0.5) * 0.7 * amp,
           (a[2] + b[2]) * 0.5 + (rng() - 0.5) * 2.0 * amp,
         ], b);
       }
@@ -1801,7 +1925,6 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
     }
     return pts;
   }
-  // Join several jagged legs into one continuous strand (no seams)
   function strand(points, depth, rough) {
     const out = [];
     for (let i = 0; i < points.length - 1; i++) {
@@ -1810,30 +1933,28 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
     }
     return out;
   }
-  // Razor-sharp 2-3px white-hot core + separate saturated cyan/violet-cobalt corona!
+  // Vivid blazing white-cyan core + wide saturated electric cobalt/violet plasma corona
   function emitBolt(pts, w0, w1, alpha, violet = 0.0) {
-    // Wide outer electric corona (pushed firmly into electric violet-cobalt #5d32ff when violet > 0.5!)
-    emitRibbon(pts, w0 * 4.4, w1 * 4.4, alpha * 0.22, mix(0.18, 0.56, violet), mix(0.66, 0.20, violet), 1.0);
-    // Razor-crisp bright jagged inner core
-    emitRibbon(pts, w0 * 0.68, w1 * 0.68, alpha * 1.40, mix(0.76, 0.80, violet), mix(0.95, 0.62, violet), 1.0);
+    emitRibbon(pts, w0 * 5.2, w1 * 5.2, alpha * 0.24, mix(0.14, 0.54, violet), mix(0.62, 0.18, violet), 1.0);
+    emitRibbon(pts, w0 * 0.78, w1 * 0.78, alpha * 1.55, mix(0.78, 0.80, violet), mix(0.96, 0.60, violet), 1.0);
   }
   function emitBranches(pts, side, count, reach, alpha, violet) {
     for (let k = 0; k < count; k++) {
       const i = 2 + Math.floor(rng() * Math.max(1, pts.length - 4));
       const o = pts[i];
-      const len = reach * (0.45 + rng() * 0.75);
+      const len = reach * (0.45 + rng() * 0.80);
       const e = [
-        o[0] + side * len * (0.55 + rng() * 0.6) + (rng() - 0.5) * len * 0.5,
-        o[1] + len * (rng() * 0.9 - 0.25),
-        o[2] + (rng() - 0.5) * len * 0.9,
+        o[0] + side * len * (0.55 + rng() * 0.65) + (rng() - 0.5) * len * 0.55,
+        o[1] + len * (rng() * 0.95 - 0.28),
+        o[2] + (rng() - 0.5) * len * 0.95,
       ];
       const b = jagged(o, e, 4, 0.24);
-      emitBolt(b, 0.010, 0.003, alpha * (0.55 + rng() * 0.45), violet);
-      if (rng() < 0.45) {
+      emitBolt(b, 0.011, 0.0025, alpha * (0.55 + rng() * 0.45), violet);
+      if (rng() < 0.52) {
         const j = 3 + Math.floor(rng() * (b.length - 5));
         const o2 = b[Math.min(b.length - 1, j)];
-        const e2 = [o2[0] + side * len * 0.45 * rng(), o2[1] + (rng() - 0.4) * len * 0.5, o2[2] + (rng() - 0.5) * len * 0.4];
-        emitBolt(jagged(o2, e2, 3, 0.26), 0.006, 0.002, alpha * 0.55, Math.min(1, violet + 0.2));
+        const e2 = [o2[0] + side * len * 0.48 * rng(), o2[1] + (rng() - 0.4) * len * 0.5, o2[2] + (rng() - 0.5) * len * 0.45];
+        emitBolt(jagged(o2, e2, 3, 0.26), 0.006, 0.0018, alpha * 0.58, Math.min(1, violet + 0.22));
       }
     }
   }
@@ -1859,151 +1980,169 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
     return new Float32Array(verts);
   }
 
-  // Grounding strike points on the stair lips (shared with the warm spark emitter)
+  // Grounding strike points on the stair lips (synchronized with intermittent electrical arc bursts!)
   const strikes = (side) => [
-    [sx + side * 2.25, sy + 0.04, sz + 0.22],
-    [sx + side * 1.65, 0.86, 1.30],
+    { pt: [sx + side * 2.25, sy + 0.04, sz + 0.22], id: side < 0 ? 0 : 1 },
+    { pt: [sx + side * 1.65, 0.86, 1.30],           id: side < 0 ? 2 : 3 },
   ];
 
   // --- ACT II-D: compression + beast-roar wind-up ---
   if (finaleProgress < 0.696) {
     const prepU = clamp((finaleProgress - 0.597) / 0.099, 0, 1);
     const roarU = smoothstepJS(0.42, 1.0, prepU);
-    for (let k = 0; k < 3; k++) emitBolt(jagged(palmL, palmR, 5, 0.26), 0.010 + prepU * 0.008, 0.010, intensity * (0.8 + prepU * 0.4), 0.25 + k * 0.3);
+    for (let k = 0; k < 3; k++) emitBolt(jagged(palmL, palmR, 5, 0.26), 0.011 + prepU * 0.010, 0.011, intensity * (0.85 + prepU * 0.45), 0.25 + k * 0.3);
     for (const pm of palms) {
-      for (const tgt of strikes(pm.side)) {
-        const mid = [mix(pm.pos[0], tgt[0], 0.5) + pm.side * 0.35, mix(pm.pos[1], tgt[1], 0.45) + 0.25, mix(pm.pos[2], tgt[2], 0.5)];
-        const g = strand([pm.pos, mid, tgt], 4, 0.22);
-        emitBolt(g, 0.014, 0.006, intensity * (0.6 + prepU * 0.45), 0.45);
-        emitBranches(g, pm.side, 1, 0.9, intensity * 0.5, 0.8);
+      for (const st of strikes(pm.side)) {
+        const gate = groundingStrikeGate(timeSec, st.id);
+        if (gate < 0.06) continue;
+        const tgt = st.pt;
+        const mid = [mix(pm.pos[0], tgt[0], 0.5) + pm.side * 0.42, mix(pm.pos[1], tgt[1], 0.45) + 0.28, mix(pm.pos[2], tgt[2], 0.5)];
+        const g = strand([pm.pos, mid, tgt], 4, 0.24);
+        emitBolt(g, 0.015, 0.006, intensity * (0.65 + prepU * 0.5) * gate, 0.50);
+        emitBranches(g, pm.side, 2, 1.1, intensity * 0.55 * gate, 0.85);
       }
       if (roarU > 0.02) {
         const tip = [sx + pm.side * mix(0.5, 1.8, roarU), mix(sy + 3.0, sy + 14.0, roarU), sz - 0.3 * roarU];
         const mid = [sx + pm.side * 0.4, mix(pm.pos[1] + 1.2, sy + 6.0, roarU), sz];
-        const w = strand([pm.pos, mid, tip], 5, 0.18);
-        emitBolt(w, 0.020 + roarU * 0.012, 0.010, intensity * roarU * 1.1, 0.3);
-        emitBranches(w, pm.side, 3, 1.8, intensity * roarU * 0.7, 0.85);
+        const w = strand([pm.pos, mid, tip], 5, 0.20);
+        emitBolt(w, 0.024 + roarU * 0.016, 0.012, intensity * roarU * 1.2, 0.25);
+        emitBranches(w, pm.side, 4, 2.0, intensity * roarU * 0.78, 0.88);
       }
     }
     return new Float32Array(verts);
   }
 
-  // --- ACT IV-A: delicate electric cobalt-violet crackles weaving up the ascending spirit vortex! ---
+  // --- ACT IV-A: electric cobalt-violet lightning tendrils weaving violently up the ascending spirit vortex! ---
   if (finaleProgress >= 0.873) {
     const vAge = clamp((finaleProgress - 0.873) / 0.082, 0, 1);
     if (vAge >= 0.98) return new Float32Array(0);
-    const fade = Math.sin(Math.min(1, vAge / 0.12) * Math.PI * 0.5) * Math.pow(1.0 - vAge, 1.2);
+    const fade = Math.sin(Math.min(1, vAge / 0.12) * Math.PI * 0.5) * Math.pow(1.0 - vAge, 1.15);
     const lift = 0.35 + Math.pow(vAge, 0.78) * 3.45;
     const cy = sy + 1.45 + lift;
-    for (let k = 0; k < 5; k++) {
-      if (rng() < 0.22) continue;
-      const a0 = k * 1.26 + timeSec * 1.8 + rng() * 0.4;
-      const r0 = 0.85 + rng() * 0.75;
-      const p0 = [sx + Math.cos(a0) * r0, cy - 0.8 + rng() * 2.4, sz + Math.sin(a0) * r0];
-      const a1 = a0 + (rng() - 0.5) * 1.3;
-      const r1 = r0 + 0.3 + rng() * 0.65;
-      const p1 = [sx + Math.cos(a1) * r1, p0[1] + 0.8 + rng() * 1.6, sz + Math.sin(a1) * r1];
-      emitBolt(jagged(p0, p1, 4, 0.26), 0.009, 0.003, fade * 0.92, 0.96);
+    for (let k = 0; k < 8; k++) {
+      if (rng() < 0.18) continue;
+      const a0 = k * 0.95 + timeSec * 2.4 + rng() * 0.35;
+      const r0 = 0.75 + rng() * 0.85;
+      const p0 = [sx + Math.cos(a0) * r0, cy - 1.1 + rng() * 2.8, sz + Math.sin(a0) * r0];
+      const a1 = a0 + (rng() - 0.5) * 1.4;
+      const r1 = r0 + 0.35 + rng() * 0.75;
+      const p1 = [sx + Math.cos(a1) * r1, p0[1] + 1.4 + rng() * 2.4, sz + Math.sin(a1) * r1];
+      emitBolt(jagged(p0, p1, 4, 0.27), 0.010, 0.003, fade * 1.05, k % 3 === 0 ? 0.35 : 0.96);
     }
     return new Float32Array(verts);
   }
 
-  // --- ACT III: multi-strand high-subdivision fractal Force Lightning braiding straight from BOTH palms (ZERO stiff center billboard bar!) ---
+  // --- ACT III: LIVING, VIOLENT, UPWARD-SURGING BRAIDED FORCE LIGHTNING STORM FROM BOTH PALMS (matches Nano Banana!) ---
   const eruptAge = (finaleProgress - 0.696) / 0.177;
   const climbFrac = clamp(0.32 + ((finaleProgress - 0.696) / 0.028) * 0.68, 0.32, 1.0);
-  const pulse = 0.92 + 0.16 * Math.sin(timeSec * 33.0);
-  const power = intensity * pulse * (1.0 + eruptAge * 0.22);
+  const pulse = 0.90 + 0.20 * Math.sin(timeSec * 36.0);
+  const power = intensity * pulse * (1.05 + eruptAge * 0.25);
   const conv = [sx, sy + 3.45, sz - 0.14];
   const diskC = [sx, sy + 5.72, sz - 0.4];
   const topY = mix(sy + 14.0, 64.0, climbFrac);
-  const top = [sx + Math.sin(timeSec * 1.4) * 0.55, topY, mix(sz - 0.4, 0.4, climbFrac)];
+  const top = [sx + Math.sin(timeSec * 1.6) * 0.55, topY, mix(sz - 0.4, 0.4, climbFrac)];
 
-  // Helper: build an organic spiraling high-resolution lightning column from palm -> convergence -> vortex -> dome oculus
-  function buildBraidedTrunk(startPos, side, phaseOff, radiusScale, depth, rough) {
+  // Smoothly writhing, upward-advecting high-density fractal plasma trunk (18 waypoints x depth 3 = 144 crisp segments!)
+  function buildLivingTrunk(startPos, side, phaseOff, radiusScale, rough, freqMul = 1.0) {
     const waypoints = [startPos];
-    const nWay = 11;
+    const nWay = 18;
     for (let wi = 1; wi <= nWay; wi++) {
       const f = wi / nWay;
-      const y = mix(startPos[1], top[1], Math.pow(f, 1.32));
-      const baseX = mix(mix(startPos[0], conv[0], clamp(f * 3.8, 0, 1)), top[0], Math.pow(f, 1.35));
-      const baseZ = mix(mix(startPos[2], conv[2], clamp(f * 3.8, 0, 1)), top[2], Math.pow(f, 1.35));
-      // Tight organic braided helix: pinches near convergence, widens slightly through the plasma vortex, stays crackling all the way up!
-      const pinch = 0.22 + 0.55 * Math.sin(f * Math.PI) + 0.42 * f;
-      const ang = f * 12.5 * side + phaseOff - timeSec * 7.5 * side;
+      const y = mix(startPos[1], top[1], Math.pow(f, 1.24));
+      const merge = smoothstepJS(0.0, 0.22, f);
+      const baseX = mix(mix(startPos[0], conv[0], merge), top[0], Math.pow(f, 1.32));
+      const baseZ = mix(mix(startPos[2], conv[2], merge), top[2], Math.pow(f, 1.32));
+      // Bow naturally outward from palms, slam violently together above head, then braid turbulently skyward!
+      const palmBow = Math.sin(Math.min(1.0, f / 0.16) * Math.PI) * 0.36 * side;
+      const pinch = 0.18 + 0.62 * Math.sin(f * Math.PI) + 0.35 * f;
+      const ang = f * 15.0 * side * freqMul + phaseOff - timeSec * 11.5 * side;
       const rHelix = radiusScale * pinch;
+      const wave = Math.sin(f * 22.0 - timeSec * 18.0 + phaseOff) * 0.18 * pinch;
       waypoints.push([
-        baseX + Math.cos(ang) * rHelix + (rng() - 0.5) * 0.22 * pinch,
+        baseX + palmBow + Math.cos(ang) * rHelix + wave + (rng() - 0.5) * 0.16 * pinch,
         y,
-        baseZ + Math.sin(ang) * rHelix + (rng() - 0.5) * 0.22 * pinch,
+        baseZ + Math.sin(ang) * rHelix - wave * 0.7 + (rng() - 0.5) * 0.16 * pinch,
       ]);
     }
-    return strand(waypoints, depth, rough);
+    return strand(waypoints, 3, rough);
   }
 
   for (const pm of palms) {
-    // 1. TWO tightly intertwined razor-crisp white-cyan primary fractal trunks per palm (4 braiding lightning bolts total — NO blunt sprite bar!)
-    const mainA = buildBraidedTrunk(pm.pos, pm.side, 0.0, 0.48, 3, 0.21);
-    emitBolt(mainA, 0.024, 0.032, power * 1.48, 0.10);
-    emitBranches(mainA.slice(0, Math.floor(mainA.length * 0.72)), pm.side, 8, 2.2, power * 0.85, 0.94);
+    // 1. Blazing thick white-cyan primary palm discharge braiding violently upward (2 intertwined trunks per hand!)
+    const mainA = buildLivingTrunk(pm.pos, pm.side, 0.0, 0.46, 0.20, 1.0);
+    emitBolt(mainA, 0.036, 0.048, power * 1.65, 0.06);
+    emitBranches(mainA.slice(0, Math.floor(mainA.length * 0.72)), pm.side, 9, 2.6, power * 0.90, 0.92);
 
-    const mainB = buildBraidedTrunk(pm.pos, -pm.side, Math.PI * 0.85, 0.36, 3, 0.24);
-    emitBolt(mainB, 0.017, 0.022, power * 1.18, 0.22);
+    const mainB = buildLivingTrunk(pm.pos, -pm.side, Math.PI * 0.85, 0.34, 0.23, 1.18);
+    emitBolt(mainB, 0.024, 0.032, power * 1.35, 0.16);
 
-    // 2. Electric violet-cobalt (#6434ff) crackling plasma filaments coiling wildly around the braided column!
-    const vioA = buildBraidedTrunk(pm.pos, pm.side, 1.9, 0.78, 3, 0.28);
-    emitBolt(vioA, 0.012, 0.015, power * 1.05, 0.98);
-    emitBranches(vioA.slice(0, Math.floor(vioA.length * 0.65)), pm.side, 5, 2.6, power * 0.65, 1.0);
+    // 2. Electric violet-cobalt (#5c2eff) whip-arcs coiling widely & crackling around the volumetric plasma column!
+    const vioA = buildLivingTrunk(pm.pos, pm.side, 1.85, 0.92, 0.26, 0.85);
+    emitBolt(vioA, 0.014, 0.018, power * 1.15, 0.98);
+    emitBranches(vioA.slice(0, Math.floor(vioA.length * 0.65)), pm.side, 6, 3.0, power * 0.72, 1.0);
 
-    // 3. Dramatic grounding strikes snapping from raised hands & sleeves onto the wet basalt steps (with golden sparks!)
-    for (const tgt of strikes(pm.side)) {
-      if (rng() < 0.08) continue;
-      const mid = [mix(pm.pos[0], tgt[0], 0.48) + pm.side * (0.45 + rng() * 0.40), mix(pm.pos[1], tgt[1], 0.44) + 0.32, mix(pm.pos[2], tgt[2], 0.5)];
-      const g = strand([pm.pos, mid, tgt], 5, 0.24);
-      emitBolt(g, 0.015, 0.006, power * 1.05, 0.68);
-      emitBranches(g, pm.side, 2, 1.2, power * 0.60, 0.90);
+    // 3. Palm-fan micro-lightning arcing directly out of his fingers into the air!
+    for (let f = 0; f < 3; f++) {
+      const fEnd = [
+        pm.pos[0] + pm.side * (0.65 + rng() * 1.15),
+        pm.pos[1] + (rng() - 0.25) * 1.45,
+        pm.pos[2] + (rng() - 0.5) * 1.1,
+      ];
+      emitBolt(jagged(pm.pos, fEnd, 4, 0.28), 0.008, 0.002, power * 0.78, 0.75);
+    }
+
+    // 4. Intermittent violent grounding arcs snapping onto the wet basalt steps (synchronized with arc-spatter sparks!)
+    for (const st of strikes(pm.side)) {
+      const gate = groundingStrikeGate(timeSec, st.id);
+      if (gate < 0.06) continue;
+      const tgt = st.pt;
+      const mid = [mix(pm.pos[0], tgt[0], 0.48) + pm.side * (0.48 + rng() * 0.45), mix(pm.pos[1], tgt[1], 0.44) + 0.35, mix(pm.pos[2], tgt[2], 0.5)];
+      const g = strand([pm.pos, mid, tgt], 5, 0.25);
+      emitBolt(g, 0.020, 0.008, power * 1.25 * gate, 0.55);
+      emitBranches(g, pm.side, 3, 1.5, power * 0.72 * gate, 0.90);
     }
   }
 
-  // Crisp orbiting concentric jagged plasma arcs around the tilted overhead vortex ring
+  // Erratic electric crackles skimming the twin 3D volumetric cyclone vortex rings
   for (let k = 0; k < 8; k++) {
-    const rr = (k < 4) ? (1.62 + (k % 2) * 0.22) : (2.72 + (k % 2) * 0.30);
-    const a0 = timeSec * (k % 2 ? -2.6 : 3.2) + k * 1.57;
-    const span = 1.9 + rng() * 1.5;
+    const ringY = (k < 4) ? (sy + 5.85) : (sy + 10.90);
+    const rr = (k < 4) ? (2.05 + (k % 2) * 0.32) : (3.05 + (k % 2) * 0.42);
+    const a0 = timeSec * (k % 2 ? -2.9 : 3.5) + k * 1.57;
+    const span = 1.6 + rng() * 1.4;
     const arc = [];
-    for (let i = 0; i <= 8; i++) {
-      const a = a0 + span * (i / 8);
-      const tiltY = Math.sin(a) * 0.18;
-      arc.push([diskC[0] + Math.cos(a) * rr, diskC[1] + tiltY + (rng() - 0.5) * 0.08, diskC[2] + Math.sin(a) * rr]);
+    for (let i = 0; i <= 9; i++) {
+      const a = a0 + span * (i / 9);
+      const tiltY = Math.sin(a) * 0.24;
+      arc.push([diskC[0] + Math.cos(a) * rr, ringY + tiltY + (rng() - 0.5) * 0.14, diskC[2] + Math.sin(a) * rr]);
     }
-    emitBolt(strand(arc, 2, 0.18), 0.011, 0.008, power * 0.88, k < 4 ? 0.20 : 0.94);
+    emitBolt(strand(arc, 2, 0.22), 0.011, 0.006, power * 0.82, k < 4 ? 0.28 : 0.96);
   }
 
-  // Dome spiderweb once the braided storm reaches the parted cavern roof
-  if (climbFrac > 0.82) {
-    const domePow = clamp((climbFrac - 0.82) / 0.18, 0, 1) * power;
-    for (let k = 0; k < 9; k++) {
-      const ang = (k / 9.0) * Math.PI * 2 + rng() * 0.4;
-      const reach = 18.0 + rng() * 20.0;
+  // Dome spiderweb once the braided storm slams into the parted cavern roof
+  if (climbFrac > 0.80) {
+    const domePow = clamp((climbFrac - 0.80) / 0.20, 0, 1) * power;
+    for (let k = 0; k < 10; k++) {
+      const ang = (k / 10.0) * Math.PI * 2 + rng() * 0.4;
+      const reach = 18.0 + rng() * 22.0;
       const dEnd = [Math.cos(ang) * reach, 44.0 + rng() * 14.0, 4.0 + Math.sin(ang) * reach];
-      emitBolt(jagged(top, dEnd, 5, 0.22), 0.036, 0.009, domePow * 0.85, 0.80);
+      emitBolt(jagged(top, dEnd, 5, 0.23), 0.042, 0.010, domePow * 0.90, 0.82);
     }
   }
   return new Float32Array(verts);
 }
 
-// Crisp concentric tilted perspective plasma vortex rings above the sorcerer during Act III (ZERO blobby smeared-face disk!)
+// Delicate fragmented smoky ionization tendrils riding the 3D volumetric cyclone rings (NO flat 2D glowing hula-hoops!)
 function buildPlasmaDisk(timeSec, sorcOrigin, power, camPos) {
-  if (power < 0.03) return new Float32Array(0);
+  if (power < 0.04) return new Float32Array(0);
   const [sx, sy, sz] = sorcOrigin;
-  const c = [sx, sy + 5.72, sz - 0.4];
+  const c = [sx, sy + 5.85, sz - 0.35];
   const verts = [];
-  // 2 concentric tilted glowing horizontal vortex rings: crisp bright inner ring (r=1.70) + cobalt-violet outer ring (r=2.80)
+  // Soft feathery turbulent wisps gently augmenting the 3D raymarched volumetric vortex tori
   const rings = [
-    { rIn: 1.42, rOut: 1.92, yOff: 0.0,  spd:  2.2, alpha: 0.95, col: [0.46, 0.86, 1.0] },
-    { rIn: 2.38, rOut: 3.12, yOff: 0.12, spd: -1.6, alpha: 0.62, col: [0.44, 0.34, 1.0] },
-    { rIn: 0.88, rOut: 1.38, yOff: -0.75, spd: 3.1, alpha: 0.55, col: [0.34, 0.78, 1.0] },
+    { rIn: 1.55, rOut: 2.65, yOff: 0.0,  spd:  2.4, alpha: 0.32, col: [0.36, 0.82, 1.0] },
+    { rIn: 2.45, rOut: 3.75, yOff: 5.05, spd: -1.8, alpha: 0.26, col: [0.38, 0.42, 1.0] },
   ];
-  const segs = 40;
+  const segs = 36;
   for (let ri = 0; ri < rings.length; ri++) {
     const rg = rings[ri];
     const aRot = timeSec * rg.spd;
@@ -2013,23 +2152,21 @@ function buildPlasmaDisk(timeSec, sorcOrigin, power, camPos) {
       const a1 = t1 * Math.PI * 2 + aRot;
       const c0 = Math.cos(a0), s0 = Math.sin(a0);
       const c1 = Math.cos(a1), s1 = Math.sin(a1);
-      // Slight gentle tilt toward camera so the concentric oval ring perspective reads unmistakably!
-      const y0 = c[1] + rg.yOff + s0 * 0.16;
-      const y1 = c[1] + rg.yOff + s1 * 0.16;
+      const y0 = c[1] + rg.yOff + s0 * 0.24 + Math.sin(a0 * 3.0 - timeSec * 3.2) * 0.14;
+      const y1 = c[1] + rg.yOff + s1 * 0.24 + Math.sin(a1 * 3.0 - timeSec * 3.2) * 0.14;
       const pIn0  = [c[0] + c0 * rg.rIn,  y0, c[2] + s0 * rg.rIn];
       const pOut0 = [c[0] + c0 * rg.rOut, y0, c[2] + s0 * rg.rOut];
       const pOut1 = [c[0] + c1 * rg.rOut, y1, c[2] + s1 * rg.rOut];
       const pIn1  = [c[0] + c1 * rg.rIn,  y1, c[2] + s1 * rg.rIn];
-      // Modulate ring opacity slightly around azimuth for swirling smoky energy breaks
-      const w0 = (0.62 + 0.38 * Math.sin(a0 * 3.0 - timeSec * 4.0 + ri)) * power * rg.alpha;
-      const w1 = (0.62 + 0.38 * Math.sin(a1 * 3.0 - timeSec * 4.0 + ri)) * power * rg.alpha;
+      const w0 = Math.pow(0.5 + 0.5 * Math.sin(a0 * 2.0 - timeSec * 4.5 + ri * 2.1), 1.6) * power * rg.alpha;
+      const w1 = Math.pow(0.5 + 0.5 * Math.sin(a1 * 2.0 - timeSec * 4.5 + ri * 2.1), 1.6) * power * rg.alpha;
       const quad = [
-        [pIn0,  0.22, t0 * 6.0, w0],
-        [pOut0, 0.92, t0 * 6.0, w0],
-        [pOut1, 0.92, t1 * 6.0, w1],
-        [pIn0,  0.22, t0 * 6.0, w0],
-        [pOut1, 0.92, t1 * 6.0, w1],
-        [pIn1,  0.22, t1 * 6.0, w1],
+        [pIn0,  0.15, t0 * 5.0, w0],
+        [pOut0, 0.95, t0 * 5.0, w0],
+        [pOut1, 0.95, t1 * 5.0, w1],
+        [pIn0,  0.15, t0 * 5.0, w0],
+        [pOut1, 0.95, t1 * 5.0, w1],
+        [pIn1,  0.15, t1 * 5.0, w1],
       ];
       for (const [pt, u, v, al] of quad) verts.push(pt[0], pt[1], pt[2], u, v, rg.col[0], rg.col[1], rg.col[2], al);
     }
@@ -2344,30 +2481,25 @@ function buildStoneImpactSparks(camPos, timeSec, sorcOrigin, intensity) {
     for (const [pt, u, v] of q) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, a);
   };
   for (let p = 0; p < strikePts.length; p++) {
+    // Sparks ONLY burst when a real grounding lightning arc is striking this basalt step (ZERO continuous "zimne ognie" sparklers!)
+    const gate = groundingStrikeGate(timeSec, p);
+    if (gate < 0.05) continue;
     const [bx, by, bz] = strikePts[p];
-    for (let k = 0; k < 36; k++) {
+    for (let k = 0; k < 20; k++) {
       const id = p * 37 + k;
-      const rate = 1.8 + (k % 4) * 0.50;
+      const rate = 2.6 + (k % 4) * 0.65;
       const life = ((timeSec * rate + id * 0.377) % 1.0);
-      const ang = id * 2.39996 + Math.floor(timeSec * rate + id * 0.377) * 1.7;
-      const spd = 1.2 + (k % 5) * 0.42;
-      const up = 1.3 + (k % 3) * 0.55;
-      const tt = life * 0.58;
-      const pos = (t) => [bx + Math.cos(ang) * spd * t, by + up * t - 4.9 * t * t, bz + Math.sin(ang) * spd * t];
+      const ang = id * 2.39996 + Math.floor(timeSec * rate + id * 0.377) * 2.3;
+      const spd = 1.6 + (k % 5) * 0.62;
+      const up = 0.8 + (k % 4) * 0.65;
+      const tt = life * 0.44;
+      const pos = (t) => [bx + Math.cos(ang) * spd * t, by + up * t - 6.2 * t * t, bz + Math.sin(ang) * spd * t];
       const head = pos(tt);
       if (head[1] < by - 0.02) continue;
-      const tail = pos(Math.max(0, tt - 0.055));
+      const tail = pos(Math.max(0, tt - 0.042));
       const heat = 1.0 - life;
-      // Razor-crisp hot gold-orange (#ff9933) pyrotechnic spark shower streaks (ZERO blurry yellow blobs!)
-      emitStreak(head, tail, 0.009, 1.0, mix(0.38, 0.62, heat), mix(0.05, 0.16, heat), heat * intensity * 2.5);
-    }
-    // Tight crisp star-shaped strike point core
-    const flick = 0.65 + 0.35 * Math.sin(timeSec * 47.0 + p * 2.1);
-    for (let k = 0; k < 4; k++) {
-      const a = k * 0.785 + timeSec * 4.0 + p;
-      const L = 0.16 * flick;
-      emitStreak([bx + Math.cos(a) * L, by + 0.04 + Math.sin(a) * L * 0.55, bz], [bx - Math.cos(a) * L, by + 0.04 - Math.sin(a) * L * 0.55, bz],
-        0.011, 1.0, 0.72, 0.28, intensity * flick * 1.8);
+      // Chaotic electrical basalt-shatter micro-sparks (hot white-amber core cooling to ember orange, NO spinning star asterisk!)
+      emitStreak(head, tail, 0.006, 1.0, mix(0.42, 0.78, heat), mix(0.08, 0.35, heat), heat * intensity * gate * 2.2);
     }
   }
   return new Float32Array(verts);
@@ -2600,6 +2732,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     volFog: getLocs(volFogProg, [
       "uDepth", "uTime", "uLightning", "uCrowd", "uSorc", "uWaveRadius", "uWaveStrength",
       "uCamPos", "uCamFwd", "uCamRight", "uCamUp", "uAspect", "uTanHalfFov",
+      "uEruptCenter", "uEruptExtra",
     ]),
     fogComp: getLocs(fogCompProg, ["uVolFog", "uDepth"]),
     post: getLocs(postProg, ["uScene", "uTexel", "uTime", "uLightning", "uCrowd", "uFinaleSurge", "uBloomThresh"]),
@@ -4461,6 +4594,11 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     gl.uniform3fv(U.volFog.uCamUp, camUp);
     gl.uniform1f(U.volFog.uAspect, aspect);
     gl.uniform1f(U.volFog.uTanHalfFov, Math.tan(fovRad * 0.5));
+    const eruptVolPow = finaleErupting ? clamp(finaleEruptAmt * (0.95 + 0.20 * Math.sin(timeSec * 29.0)), 0, 1.35) : 0.0;
+    const prepVolPow = finalePreparing ? clamp(prepProg * 1.15, 0, 1.15) : 0.0;
+    const eruptClimb = finaleErupting ? clamp(0.32 + ((fProg - 0.696) / 0.028) * 0.68, 0.32, 1.0) : 0.0;
+    gl.uniform4f(U.volFog.uEruptCenter, sorcPosX, sorcPosY, sorcPosZ, eruptVolPow);
+    gl.uniform4f(U.volFog.uEruptExtra, prepVolPow, ascendAge, eruptClimb, harvestAmt);
     gl.bindVertexArray(emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     perfStats.drawCalls++;
