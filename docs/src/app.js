@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=45";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=46";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=3";
 import { createAudioEngine } from "./audio.js?v=13";
@@ -59,7 +59,7 @@ const LOADERS = {
   materials: () => import("../effects/materials/index.js").then(m => m.createMaterialsEffect),
   pixelwave: () => import("../effects/pixelwave/index.js").then(m => m.createPixelwaveEffect),
   neon: () => import("../effects/neon/index.js").then(m => m.createNeonEffect),
-  lightning: () => import("../effects/lightning/index.js?v=3").then(m => m.createLightningEffect),
+  lightning: () => import("../effects/lightning/index.js?v=4").then(m => m.createLightningEffect),
   styles: () => import("../effects/styles/index.js").then(m => m.createStylesEffect),
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
@@ -1115,7 +1115,7 @@ $("actionBtn").addEventListener("click", () => {
   updateCard();
 });
 // Hold-to-fire: effects that implement setActionHeld keep their action running while the button
-// (or the canvas) is pressed. The click that follows the release still triggers the normal action.
+// (or a key) is pressed. The click that follows the release still triggers the normal action.
 function setHeld(on) {
   const st = currentStep();
   if (!st.action || !activeEngine || typeof activeEngine.setActionHeld !== "function") return;
@@ -1203,7 +1203,6 @@ canvas.addEventListener("pointerdown", ev => {
   if (ev.button !== 0 && ev.pointerType === "mouse") return;
   canvas.setPointerCapture(ev.pointerId);
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  setHeld(true);
   if (pointers.size === 1 || (activeEngine && activeEngine.supportsMultiTouch)) {
     const [ndcX, ndcY] = pointerToNdc(ev);
     if (activeEngine && typeof activeEngine.onPointerDown === "function"
@@ -1263,7 +1262,6 @@ function endCanvasPointer(ev) {
   const wasEffect = draggingEffect;
   pointers.delete(ev.pointerId);
   if (pointers.size === 0) {
-    setHeld(false);
     draggingCam = false;
     draggingEffect = false;
     canvas.classList.remove("dragging");

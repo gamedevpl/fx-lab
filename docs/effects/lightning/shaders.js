@@ -13,6 +13,7 @@ export const STATUE = { x: 0.0, z: -3.0, y0: 0.9, r: 0.34, k: 1.55 };
 const CAMERA_UNIFORMS = `
 uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd;
 uniform float uTanHalfFov, uAspect, uTime;
+uniform float uCast; // 0 = arms hanging, 1 = arms thrown forward
 `;
 
 export const SCENE_FS = `#version 300 es
@@ -90,24 +91,29 @@ float sdFigure(vec3 p, out float skin) {
   skin = length(b - vec3(0.0, 1.685, -0.075)) - 0.092;
   // arms thrown forward and apart; bell sleeves widen to the wrist and droop to a point below it
   vec3 a = vec3(abs(b.x), b.y, b.z);
-  const vec3 S = vec3(0.29, 1.46, -0.02), E = vec3(0.56, 1.42, -0.26), W = vec3(0.62, 1.68, -0.52);
+  // the pose blends from arms hanging in front of the robe to arms thrown forward and apart
+  float ck = uCast * uCast * (3.0 - 2.0 * uCast);
+  const vec3 S = vec3(0.29, 1.46, -0.02);
+  vec3 E = mix(vec3(0.37, 1.13, -0.10), vec3(0.56, 1.42, -0.26), ck);
+  vec3 W = mix(vec3(0.27, 0.86, -0.27), vec3(0.62, 1.68, -0.52), ck);
   float arm = sdCapsule(a, S, E, 0.090);
   vec3 ew = W - E;
   float tw = clamp(dot(a - E, ew) / dot(ew, ew), 0.0, 1.0);
   float sleeve = length(a - E - ew * tw) - mix(0.082, 0.105, tw);
-  vec3 sa = vec3((a.x - 0.62) * 2.2, a.y - 1.60, a.z + 0.46);
+  vec3 sa = vec3((a.x - W.x) * 2.2, a.y - (W.y - 0.08), a.z - (W.z + 0.06));
   float droop = clamp(-sa.y / 0.46, 0.0, 1.0);
   float cuff = (length(sa - vec3(0.0, -0.46 * droop, 0.10 * droop)) - mix(0.095, 0.012, droop)) * 0.42;
   sleeve = smin(sleeve, cuff, 0.05);
   d = smin(d, smin(arm, sleeve, 0.05), 0.05);
   // hands: palm, four splayed fingers, thumb
-  const vec3 P = vec3(0.63, 1.725, -0.61);
+  vec3 P = W + mix(vec3(0.0, -0.10, -0.03), vec3(0.01, 0.045, -0.09), ck);
+  vec3 fd = mix(vec3(0.0, -1.0, -0.25), vec3(0.0, 0.0, -1.0), ck); // finger direction
   float hand = (length((a - P) * vec3(1.0, 1.7, 1.0)) - 0.050) * 0.6;
   for (int i = 0; i < 4; i++) {
     float f = float(i) - 1.5;
-    hand = min(hand, sdCapsule(a, P + vec3(f * 0.022, 0.0, -0.03), P + vec3(f * 0.042, 0.05 - 0.015 * abs(f), -0.14), 0.013));
+    hand = min(hand, sdCapsule(a, P + vec3(f * 0.022, 0.0, 0.0) + fd * 0.03, P + vec3(f * 0.042, (0.05 - 0.015 * abs(f)) * ck, 0.0) + fd * 0.14, 0.013));
   }
-  hand = min(hand, sdCapsule(a, P + vec3(-0.035, 0.0, 0.0), P + vec3(-0.095, 0.035, -0.06), 0.0135));
+  hand = min(hand, sdCapsule(a, P + vec3(-0.035, 0.0, 0.0), P + vec3(-0.095, 0.035 * ck, 0.0) + fd * 0.06, 0.0135));
   skin = min(skin, hand);
   return d;
 }
@@ -198,9 +204,12 @@ float mapOcc(vec3 p) {
   vec3 f = vec3(abs(p.x), p.y, p.z - 2.3);
   d = min(d, sdCapsule(f, vec3(0.0, 0.25, 0.0), vec3(0.0, 1.35, -0.10), 0.30));
   d = min(d, length(f - vec3(0.0, 1.74, -0.19)) - 0.19);
-  d = min(d, sdCapsule(f, vec3(0.29, 1.46, -0.15), vec3(0.56, 1.42, -0.40), 0.09));
-  d = min(d, sdCapsule(f, vec3(0.56, 1.42, -0.40), vec3(0.62, 1.68, -0.67), 0.10));
-  d = min(d, sdCapsule(f, vec3(0.62, 1.55, -0.62), vec3(0.62, 1.20, -0.54), 0.05));
+  float ck = uCast * uCast * (3.0 - 2.0 * uCast);
+  vec3 oe = mix(vec3(0.37, 1.13, -0.22), vec3(0.56, 1.42, -0.40), ck);
+  vec3 ow = mix(vec3(0.27, 0.86, -0.30), vec3(0.62, 1.68, -0.67), ck);
+  d = min(d, sdCapsule(f, vec3(0.29, 1.46, -0.15), oe, 0.09));
+  d = min(d, sdCapsule(f, oe, ow, 0.10));
+  d = min(d, sdCapsule(f, ow + vec3(0.0, -0.13, 0.05), ow + vec3(0.0, -0.48, 0.13), 0.05));
   vec3 q = (p - vec3(0.0, 0.9, -3.0)) / STATUE_K;
   float st = sdCapsule(q, vec3(0.0, 0.2, 0.0), vec3(0.0, 1.35, 0.0), 0.30);
   st = min(st, length(q - vec3(0.0, 1.84, 0.0)) - 0.17);

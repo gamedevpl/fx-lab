@@ -7,7 +7,7 @@ import {
 } from "../../src/gl-utils.js";
 import {
   SCENE_FS, BOLT_VS, BOLT_FS, ACCUM_FS, BLUR_FS, FINAL_FS, NL, HAND_L, HAND_R, STATUE,
-} from "./shaders.js";
+} from "./shaders.js?v=2";
 
 const MAX_SEGS = 2048;
 const SEG_FLOATS = 10; // ax ay az bx by bz width intensity kind pad
@@ -126,6 +126,34 @@ export function createLightningEffect(gl) {
   let nextAutoSurge = 2.2;
   let held = false;      // Unleash button or pointer held down: the surge stays at its peak
   let heldSfxT = 0;
+  // Casting: the figure stands with its arms down until asked. Holding the pointer on the sentinel
+  // (or the Unleash button) raises the arms and throws the bolts at the aimed spot.
+  const autoCast = typeof location !== "undefined" && /[?&](director|capture)\b/.test(location.search);
+  let cast = autoCast ? 1 : 0;   // arm pose, 0..1
+  let castT = 0;                 // seconds of casting left after a tap or a step change
+  let pointerCast = false;       // pointer is down on the sentinel
+  let splitOn = false;
+  let aim = null;                // { th, h } on the statue, or null for the roaming default
+  let camBasis = null, camTan = 0.4, camAspect = 0.5625;
+  function pickStatue(ndcX, ndcY) {
+    if (!camBasis) return null;
+    const b = camBasis;
+    const dx = b.fwd[0] + b.right[0] * ndcX * camTan * camAspect + b.up[0] * ndcY * camTan;
+    const dy = b.fwd[1] + b.right[1] * ndcX * camTan * camAspect + b.up[1] * ndcY * camTan;
+    const dz = b.fwd[2] + b.right[2] * ndcX * camTan * camAspect + b.up[2] * ndcY * camTan;
+    // vertical cylinder around the sentinel (wide enough for shield and spear)
+    const ox = b.pos[0] - STATUE.x, oz = b.pos[2] - STATUE.z, R = 1.15;
+    const A = dx * dx + dz * dz, B = ox * dx + oz * dz, C = ox * ox + oz * oz - R * R;
+    const disc = B * B - A * C;
+    if (disc < 0 || A < 1e-6) return null;
+    const t = (-B - Math.sqrt(disc)) / A;
+    if (t <= 0) return null;
+    const y = b.pos[1] + dy * t;
+    if (y < STATUE.y0 - 0.1 || y > STATUE.y0 + 2.35 * STATUE.k) return null;
+    const hx = ox + dx * t, hz = oz + dz * t;
+    return { th: clamp(Math.atan2(hx, hz), -1.25, 1.25), h: clamp((y - STATUE.y0) / STATUE.k, 0.12, 2.0) };
+  }
+  const casting = () => cast > 0.9;
 
   // --- mini game: overheat the sentinel. Holding the discharge drains Force and heats the armour;
   // letting go recharges Force while the armour cools. Fill the heat bar to overload it.
@@ -181,14 +209,14 @@ export function createLightningEffect(gl) {
     if (game.burst > 0) msg = (pl ? "PRZECIĄŻENIE! " : "OVERLOAD! ") + fmtT(game.last);
     else if (game.drained > 0) msg = pl ? "WYCZERPANIE…" : "EXHAUSTED…";
     else if (game.running) msg = fmtT(game.runT);
-    else msg = pl ? "PRZYTRZYMAJ, BY PRZEGRZAĆ STRAŻNIKA" : "HOLD TO OVERHEAT THE SENTINEL";
+    else msg = pl ? "PRZYTRZYMAJ NA STRAŻNIKU, BY GO PRZEGRZAĆ" : "HOLD ON THE SENTINEL TO OVERHEAT IT";
     if (game.overloads > 0 || game.best > 0) {
       msg += "  ·  ×" + game.overloads + (game.best > 0 ? (pl ? "  ·  REKORD " : "  ·  BEST ") + fmtT(game.best) : "");
     }
     hud.status.textContent = msg;
   }
   function stepGame(dt) {
-    const firing = held && game.drained <= 0;
+    const firing = (held || pointerCast) && casting() && game.drained <= 0;
     if (game.burst > 0) game.burst = Math.max(0, game.burst - dt);
     if (game.drained > 0) game.drained = Math.max(0, game.drained - dt);
     if (firing) {
@@ -323,6 +351,11 @@ export function createLightningEffect(gl) {
     const hands = [HAND_L, HAND_R];
     const impact = tmpC;
     side.flash = 0;
+    if (!casting()) {
+      side.lights.fill(0);
+      side.stage = stage; side.start = start; side.count = 0;
+      return;
+    }
 
     if (stage <= 1) {
       // 1997 / 2002: a completely new shape every tick, no memory between frames.
@@ -331,7 +364,8 @@ export function createLightningEffect(gl) {
       const mids = [[0, 0, 0], [0, 0, 0]];
       for (let h = 0; h < 2; h++) {
         const rng = mulberry32(tick * 31 + h * 977 + stage * 13);
-        statuePoint((rng() - 0.5) * 1.6, 0.45 + rng() * 0.95, 0.0, impact);
+        if (aim) statuePoint(aim.th + (rng() - 0.5) * 0.7, aim.h + (rng() - 0.5) * 0.45, 0.0, impact);
+        else statuePoint((rng() - 0.5) * 1.6, 0.45 + rng() * 0.95, 0.0, impact);
         if (stage === 0) {
           midpointBolt(hands[h], impact, tick * 131 + h * 17 + 3, 3, 0.085, 0.72, 0.02, 0.4 + rng(), KIND_BOLT);
           mdPoint(4, mids[h]);
@@ -355,7 +389,8 @@ export function createLightningEffect(gl) {
       const mids = [[0, 0, 0], [0, 0, 0]];
       for (let h = 0; h < 2; h++) {
         const rng = mulberry32(tick * 53 + h * 811 + 7);
-        statuePoint((rng() - 0.5) * 1.7, 0.4 + rng() * 1.0, 0.0, impact);
+        if (aim) statuePoint(aim.th + (rng() - 0.5) * 0.7, aim.h + (rng() - 0.5) * 0.45, 0.0, impact);
+        else statuePoint((rng() - 0.5) * 1.7, 0.4 + rng() * 1.0, 0.0, impact);
         midpointBolt(hands[h], impact, tick * 197 + h * 29 + 11, 5, 0.11, 0.55, 0.012, flick, KIND_BOLT);
         mdPoint(16, mids[h]);
         const forks = 3 + Math.floor(rng() * 2) + Math.round(surge * 3);
@@ -386,8 +421,9 @@ export function createLightningEffect(gl) {
     const mids = [[0, 0, 0], [0, 0, 0]];
     const hits = [[0, 0, 0], [0, 0, 0]];
     for (let h = 0; h < 2; h++) {
-      const th = 0.95 * vnoise(t * 0.9 + h * 31.7, 1.5, 41) + (h ? 0.25 : -0.25);
-      const hh = 0.95 + 0.62 * vnoise(t * 0.7, 9.1 + h * 4.0, 43);
+      let th = 0.95 * vnoise(t * 0.9 + h * 31.7, 1.5, 41) + (h ? 0.25 : -0.25);
+      let hh = 0.95 + 0.62 * vnoise(t * 0.7, 9.1 + h * 4.0, 43);
+      if (aim) { th = aim.th + 0.32 * (th - (h ? 0.25 : -0.25)) + (h ? 0.10 : -0.10); hh = aim.h + 0.30 * (hh - 0.95); }
       statuePoint(th, hh, 0.0, hits[h]);
       flowBolt(hands[h], hits[h], t, 3 + h * 5, 44, amp, 0.011, flick * (1 + surge * 0.5), KIND_BOLT);
       flowPoint(22, mids[h]);
@@ -532,6 +568,7 @@ export function createLightningEffect(gl) {
     },
     enterStep(stepIdx) {
       if (typeof stepIdx === "number") curStage = stepIdx;
+      castT = 2.2; // a short demonstration, then the arms come down
       fireSurge(true);
     },
     onReset() {
@@ -540,13 +577,25 @@ export function createLightningEffect(gl) {
       fireSurge(true);
     },
     triggerAction(actionId) {
-      if (actionId === "surge") fireSurge(true);
+      if (actionId === "surge") { castT = Math.max(castT, 1.6); fireSurge(true); }
     },
     isActionActive(actionId) {
       return actionId === "surge" && (held || (surgeT >= 0 && surgeT < 0.9));
     },
-    onCanvasClick() {
-      fireSurge(true);
+    // a press on the sentinel aims the bolts there and keeps casting until release
+    onPointerDown(ndcX, ndcY) {
+      const hit = pickStatue(ndcX, ndcY);
+      if (!hit) return false;
+      aim = hit; pointerCast = true; castT = Math.max(castT, 1.4);
+      if (cast > 0.9) fireSurge(true);
+      return true;
+    },
+    onPointerMove(ndcX, ndcY) {
+      const hit = pickStatue(ndcX, ndcY);
+      if (hit) aim = hit;
+    },
+    onPointerUp() {
+      pointerCast = false;
     },
     setActionHeld(actionId, on) {
       if (actionId !== "surge") return;
@@ -558,6 +607,13 @@ export function createLightningEffect(gl) {
       lastDt = dt;
       simTime += dt;
       if (surgeT >= 0) { surgeT += dt; if (surgeT > 2.5) surgeT = -1; }
+      splitOn = !!split.enabled;
+      const want = autoCast || held || pointerCast || castT > 0 || splitOn;
+      if (castT > 0) castT = Math.max(0, castT - dt);
+      const before = cast;
+      cast = clamp(cast + (want ? dt / 0.32 : -dt / 0.55), 0, 1);
+      if (before <= 0.9 && cast > 0.9) fireSurge(true);   // the bolts leap out as the arms lock
+      if (!want && !pointerCast && cast < 0.05) aim = null;
       const firing = stepGame(dt);
       if (firing) {
         // keep the discharge at full strength and keep the arcs crackling while the button is down
@@ -569,11 +625,11 @@ export function createLightningEffect(gl) {
           window.dispatchEvent(new CustomEvent("fxlab:sfx", { detail: { type: "forceLightning", stage: curStage, manual: false } }));
         }
       }
-      if (simTime >= nextAutoSurge) fireSurge();
+      if (simTime >= nextAutoSurge) { if (casting()) fireSurge(); else nextAutoSurge = simTime + 1.0; }
       const sL = split.enabled ? step.compareLeft : step.stage;
       const sR = split.enabled ? step.compareRight : step.stage;
       curStage = sR;
-      const modern = sL >= 3 || sR >= 3;
+      const modern = (sL >= 3 || sR >= 3) && casting();
       stepSparks(dt, modern || game.burst > 0, surgeLevel());
       const target = modern ? 1 : 0;
       // the armour glow follows the game: brighter as the heat bar fills, white-hot on overload (modern eras only)
@@ -614,6 +670,7 @@ export function createLightningEffect(gl) {
       const wideDrop = 0.7 * clamp((aspect - 0.95) / 0.5, 0.0, 1.0);
       const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist * portraitScale, cam.lookY - wideDrop);
       const tanHalfFov = Math.tan(((cam.fovDeg * Math.PI) / 180) * 0.5);
+      camBasis = basis; camTan = tanHalfFov; camAspect = aspect;
       const pixelBlock = Math.max(2, Math.round(h / 200));
 
       const setCam = (prog) => {
@@ -624,6 +681,7 @@ export function createLightningEffect(gl) {
         gl.uniform1f(U(prog, "uTanHalfFov"), tanHalfFov);
         gl.uniform1f(U(prog, "uAspect"), aspect);
         gl.uniform1f(U(prog, "uTime"), simTime);
+        gl.uniform1f(U(prog, "uCast"), cast);
       };
 
       gl.disable(gl.DEPTH_TEST);
