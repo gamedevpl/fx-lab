@@ -124,6 +124,8 @@ export function createLightningEffect(gl) {
   let simTime = 0;
   let surgeT = -1;       // seconds since the last manual/auto surge, -1 = idle
   let nextAutoSurge = 2.2;
+  let held = false;      // Unleash button or pointer held down: the surge stays at its peak
+  let heldSfxT = 0;
   let lastDt = 1 / 60;
   const sparks = [];     // { x,y,z, vx,vy,vz, life, max }
   let sparkAcc = 0;
@@ -444,16 +446,31 @@ export function createLightningEffect(gl) {
       if (actionId === "surge") fireSurge(true);
     },
     isActionActive(actionId) {
-      return actionId === "surge" && surgeT >= 0 && surgeT < 0.9;
+      return actionId === "surge" && (held || (surgeT >= 0 && surgeT < 0.9));
     },
     onCanvasClick() {
       fireSurge(true);
+    },
+    setActionHeld(actionId, on) {
+      if (actionId !== "surge") return;
+      if (on && !held) { fireSurge(true); heldSfxT = 0; }
+      held = !!on;
     },
     update(dt, paused, step, split) {
       if (paused) return;
       lastDt = dt;
       simTime += dt;
       if (surgeT >= 0) { surgeT += dt; if (surgeT > 2.5) surgeT = -1; }
+      if (held) {
+        // keep the discharge at full strength and keep the arcs crackling while the button is down
+        if (surgeT < 0 || surgeT > 0.06) surgeT = 0.06;
+        nextAutoSurge = simTime + 2.6;
+        heldSfxT += dt;
+        if (heldSfxT > 0.42 && typeof window !== "undefined") {
+          heldSfxT = 0;
+          window.dispatchEvent(new CustomEvent("fxlab:sfx", { detail: { type: "forceLightning", stage: curStage, manual: false } }));
+        }
+      }
       if (simTime >= nextAutoSurge) fireSurge();
       const sL = split.enabled ? step.compareLeft : step.stage;
       const sR = split.enabled ? step.compareRight : step.stage;

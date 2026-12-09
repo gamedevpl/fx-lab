@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=44";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=45";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=3";
 import { createAudioEngine } from "./audio.js?v=13";
@@ -59,7 +59,7 @@ const LOADERS = {
   materials: () => import("../effects/materials/index.js").then(m => m.createMaterialsEffect),
   pixelwave: () => import("../effects/pixelwave/index.js").then(m => m.createPixelwaveEffect),
   neon: () => import("../effects/neon/index.js").then(m => m.createNeonEffect),
-  lightning: () => import("../effects/lightning/index.js").then(m => m.createLightningEffect),
+  lightning: () => import("../effects/lightning/index.js?v=2").then(m => m.createLightningEffect),
   styles: () => import("../effects/styles/index.js").then(m => m.createStylesEffect),
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
@@ -1114,6 +1114,22 @@ $("actionBtn").addEventListener("click", () => {
   audio.playUi("action", st.action.id, actOn);
   updateCard();
 });
+// Hold-to-fire: effects that implement setActionHeld keep their action running while the button
+// (or the canvas) is pressed. The click that follows the release still triggers the normal action.
+function setHeld(on) {
+  const st = currentStep();
+  if (!st.action || !activeEngine || typeof activeEngine.setActionHeld !== "function") return;
+  activeEngine.setActionHeld(st.action.id, on);
+}
+{
+  const btn = $("actionBtn");
+  btn.addEventListener("pointerdown", ev => { if (ev.button === 0 || ev.pointerType !== "mouse") setHeld(true); });
+  for (const type of ["pointerup", "pointercancel", "pointerleave", "blur"]) btn.addEventListener(type, () => setHeld(false));
+  btn.addEventListener("keydown", ev => { if ((ev.key === " " || ev.key === "Enter") && !ev.repeat) setHeld(true); });
+  btn.addEventListener("keyup", () => setHeld(false));
+  btn.addEventListener("contextmenu", ev => { if (activeEngine && typeof activeEngine.setActionHeld === "function") ev.preventDefault(); });
+  window.addEventListener("blur", () => setHeld(false));
+}
 $("pauseBtn").addEventListener("click", () => {
   paused = !paused;
   audio.setPaused(paused);
@@ -1187,6 +1203,7 @@ canvas.addEventListener("pointerdown", ev => {
   if (ev.button !== 0 && ev.pointerType === "mouse") return;
   canvas.setPointerCapture(ev.pointerId);
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  setHeld(true);
   if (pointers.size === 1 || (activeEngine && activeEngine.supportsMultiTouch)) {
     const [ndcX, ndcY] = pointerToNdc(ev);
     if (activeEngine && typeof activeEngine.onPointerDown === "function"
@@ -1246,6 +1263,7 @@ function endCanvasPointer(ev) {
   const wasEffect = draggingEffect;
   pointers.delete(ev.pointerId);
   if (pointers.size === 0) {
+    setHeld(false);
     draggingCam = false;
     draggingEffect = false;
     canvas.classList.remove("dragging");
