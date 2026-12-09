@@ -480,6 +480,21 @@ const ICONS = {
     `<rect x="6" y="6" width="3" height="2" fill="#70422b"/>` +
     `<rect x="5" y="8" width="2" height="1" fill="#70422b"/>`,
 
+  // Evolution of Force Lightning: forked blue-white bolt from a hooded hand across a dark hall
+  lightning:
+    `<rect x="1" y="1" width="10" height="10" fill="#0b1024"/>` +
+    `<rect x="2" y="7" width="2" height="3" fill="#1b1830"/>` +
+    `<rect x="2" y="6" width="2" height="1" fill="#2a2548"/>` +
+    `<rect x="4" y="7" width="1" height="1" fill="#e8f1ff"/>` +
+    `<rect x="5" y="6" width="1" height="1" fill="#e8f1ff"/>` +
+    `<rect x="6" y="6" width="1" height="1" fill="#9fc0ff"/>` +
+    `<rect x="7" y="5" width="1" height="1" fill="#e8f1ff"/>` +
+    `<rect x="8" y="4" width="1" height="1" fill="#e8f1ff"/>` +
+    `<rect x="9" y="3" width="1" height="2" fill="#9fc0ff"/>` +
+    `<rect x="7" y="7" width="1" height="1" fill="#5f86f2"/>` +
+    `<rect x="8" y="8" width="1" height="1" fill="#5f86f2"/>` +
+    `<rect x="6" y="4" width="1" height="1" fill="#5f86f2"/>`,
+
   // Evolution of Neon Lights: Vice City pink-to-cyan neon bar reflecting across a wet dark alley puddle
   neon:
     `<rect x="1" y="1" width="10" height="10" fill="#130e24"/>` +

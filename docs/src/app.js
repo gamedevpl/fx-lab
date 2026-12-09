@@ -59,6 +59,7 @@ const LOADERS = {
   materials: () => import("../effects/materials/index.js").then(m => m.createMaterialsEffect),
   pixelwave: () => import("../effects/pixelwave/index.js").then(m => m.createPixelwaveEffect),
   neon: () => import("../effects/neon/index.js").then(m => m.createNeonEffect),
+  lightning: () => import("../effects/lightning/index.js").then(m => m.createLightningEffect),
   styles: () => import("../effects/styles/index.js").then(m => m.createStylesEffect),
   metaballs: () => import("../effects/metaballs/index.js").then(m => m.createMetaballsEffect),
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
@@ -922,6 +923,7 @@ function updateCard() {
   const isMaterials = currentEffect.id === "materials";
   const isPixelwave = currentEffect.id === "pixelwave";
   const isNeon = currentEffect.id === "neon";
+  const isLightning = currentEffect.id === "lightning";
   const isStyles = currentEffect.id === "styles";
   const isMetaballs = currentEffect.id === "metaballs";
   const isBorderlands = currentEffect.id === "borderlands";
@@ -934,7 +936,7 @@ function updateCard() {
   const isTexgraph = currentEffect.id === "texgraph";
   $("hintLine").textContent = isWaterLive
     ? u.waterClickHint
-    : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : (isMetaballs ? u.metaballsClickHint : (isBorderlands ? u.borderlandsClickHint : (isSfxgen ? u.sfxgenClickHint : (isCitadel ? u.citadelClickHint : (isRotoscope ? u.rotoscopeClickHint : (isMusic ? u.musicClickHint : (isShadergraph ? u.shadergraphClickHint : (isCompositor ? u.compositorClickHint : (isTexgraph ? u.texgraphClickHint : u.dragHint))))))))))))))))))))))))))))))))))))));
+    : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : (isMetaballs ? u.metaballsClickHint : (isBorderlands ? u.borderlandsClickHint : (isSfxgen ? u.sfxgenClickHint : (isCitadel ? u.citadelClickHint : (isRotoscope ? u.rotoscopeClickHint : (isMusic ? u.musicClickHint : (isShadergraph ? u.shadergraphClickHint : (isCompositor ? u.compositorClickHint : (isTexgraph ? u.texgraphClickHint : (isLightning ? u.lightningClickHint : u.dragHint)))))))))))))))))))))))))))))))))))))));
   const isChannelOnly = !currentEffect.videoLabelKey || currentEffect.videoLabelKey === "channelLink";
   const linkLabel = u[currentEffect.videoLabelKey] || u.channelLink;
   const hasShort = !isChannelOnly && Boolean(currentEffect.videoUrl);

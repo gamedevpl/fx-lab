@@ -121,6 +121,7 @@ const SCENE_AMBIENCE = {
   materials:    { kind: "gallery",    baseFreq: 246.94, q: 2.8, gain: 0.10, detail: "shimmer" },
   pixelwave:    { kind: "meadow",     baseFreq: 523.25, q: 1.5, gain: 0.11, detail: "coastal" },
   neon:         { kind: "neon",       baseFreq: 116.54, q: 4.8, gain: 0.13, detail: "rain" },
+  lightning:    { kind: "cathedral",  baseFreq: 73.42, q: 3.6, gain: 0.12, detail: "crt" },
   styles:       { kind: "clearing",   baseFreq: 420,    q: 1.2, gain: 0.16, detail: "clearing" },
   metaballs:    { kind: "water",      baseFreq: 310,    q: 1.5, gain: 0.14, detail: "droplet" },
   borderlands:  { kind: "clearing",   baseFreq: 164.81, q: 1.8, gain: 0.13, detail: "desert" },

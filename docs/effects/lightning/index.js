@@ -1,0 +1,613 @@
+// Evolution of Force Lightning — WebGL2 renderer.
+// CPU builds the bolt polylines (deterministic, seeded by simulation time), the GPU draws each
+// segment as one instanced screen-space quad and lights the raymarched hall from five bolt points.
+
+import {
+  clamp, cameraBasisFromOrbit, FULL_VS, linkPrograms, makeTex2D, hdrFormat, mulberry32,
+} from "../../src/gl-utils.js";
+import {
+  SCENE_FS, BOLT_VS, BOLT_FS, ACCUM_FS, BLUR_FS, FINAL_FS, NL, HAND_L, HAND_R, STATUE,
+} from "./shaders.js";
+
+const MAX_SEGS = 2048;
+const SEG_FLOATS = 10; // ax ay az bx by bz width intensity kind pad
+const KIND_BOLT = 0, KIND_SPRITE = 1, KIND_SPARK = 2;
+const MAX_SPARKS = 110;
+
+// ── deterministic noise helpers ─────────────────────────────────────────────
+function ihash(i, j, seed) {
+  let n = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(seed, 1274126177)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  n ^= n >>> 16;
+  return (n >>> 0) / 4294967295;
+}
+function vnoise(x, y, seed) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const fx = x - xi, fy = y - yi;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = ihash(xi, yi, seed), b = ihash(xi + 1, yi, seed);
+  const c = ihash(xi, yi + 1, seed), d = ihash(xi + 1, yi + 1, seed);
+  return (a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy) * 2 - 1;
+}
+function perpBasis(ax, ay, az, bx, by, bz) {
+  let dx = bx - ax, dy = by - ay, dz = bz - az;
+  const l = Math.hypot(dx, dy, dz) || 1;
+  dx /= l; dy /= l; dz /= l;
+  // u = dir × up (falls back to X when the bolt is vertical)
+  let ux = -dz, uy = 0, uz = dx;
+  let ul = Math.hypot(ux, uz);
+  if (ul < 1e-3) { ux = 1; uz = 0; ul = 1; }
+  ux /= ul; uz /= ul;
+  const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+  return { ux, uy, uz, vx, vy, vz, len: l };
+}
+// Point on the front half of the sentinel's torso (theta around Y, h above the dais top).
+function statuePoint(theta, h, lift, out) {
+  const r = STATUE.r * STATUE.k + lift;
+  out[0] = STATUE.x + Math.sin(theta) * r;
+  out[1] = STATUE.y0 + h * STATUE.k;
+  out[2] = STATUE.z + Math.cos(theta) * r;
+  return out;
+}
+
+export function createLightningEffect(gl) {
+  const fmt = hdrFormat(gl);
+  const [progScene, progBolt, progAccum, progBlur, progFinal] = linkPrograms(gl, [
+    [FULL_VS, SCENE_FS],
+    [BOLT_VS, BOLT_FS],
+    [FULL_VS, ACCUM_FS],
+    [FULL_VS, BLUR_FS],
+    [FULL_VS, FINAL_FS],
+  ]);
+  const locCache = new Map();
+  function U(prog, name) {
+    let m = locCache.get(prog);
+    if (!m) { m = new Map(); locCache.set(prog, m); }
+    if (!m.has(name)) m.set(name, gl.getUniformLocation(prog, name));
+    return m.get(name);
+  }
+
+  const vaoFull = gl.createVertexArray();
+
+  // Instanced segment buffer (one draw per split side).
+  const segData = new Float32Array(MAX_SEGS * SEG_FLOATS);
+  const vaoBolt = gl.createVertexArray();
+  const vboBolt = gl.createBuffer();
+  gl.bindVertexArray(vaoBolt);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vboBolt);
+  gl.bufferData(gl.ARRAY_BUFFER, segData.byteLength, gl.DYNAMIC_DRAW);
+  const stride = SEG_FLOATS * 4;
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0); gl.vertexAttribDivisor(0, 1);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12); gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 24); gl.vertexAttribDivisor(2, 1);
+  gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+  let bufW = 0, bufH = 0, bw = 0, bh = 0;
+  let texScene = null, fboScene = null;
+  let texBolt = null, fboBolt = null;
+  let texAccum = [null, null], fboAccum = [null, null], accumIdx = 0;
+  let texBlurA = null, texBlurB = null, fboBlurA = null, fboBlurB = null;
+
+  function makeFbo(tex) {
+    const f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return f;
+  }
+  function allocTargets(w, h) {
+    if (w === bufW && h === bufH) return;
+    for (const t of [texScene, texBolt, texAccum[0], texAccum[1], texBlurA, texBlurB]) if (t) gl.deleteTexture(t);
+    for (const f of [fboScene, fboBolt, fboAccum[0], fboAccum[1], fboBlurA, fboBlurB]) if (f) gl.deleteFramebuffer(f);
+    bufW = w; bufH = h;
+    bw = Math.max(64, w >> 2);
+    bh = Math.max(64, h >> 2);
+    const mk = (tw, th) => makeTex2D(gl, tw, th, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
+    texScene = mk(w, h); fboScene = makeFbo(texScene);
+    texBolt = mk(w, h); fboBolt = makeFbo(texBolt);
+    for (let i = 0; i < 2; i++) {
+      texAccum[i] = mk(w, h); fboAccum[i] = makeFbo(texAccum[i]);
+      gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    texBlurA = mk(bw, bh); fboBlurA = makeFbo(texBlurA);
+    texBlurB = mk(bw, bh); fboBlurB = makeFbo(texBlurB);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  // ── simulation state ──────────────────────────────────────────────────────
+  let simTime = 0;
+  let surgeT = -1;       // seconds since the last manual/auto surge, -1 = idle
+  let nextAutoSurge = 2.2;
+  let lastDt = 1 / 60;
+  const sparks = [];     // { x,y,z, vx,vy,vz, life, max }
+  let sparkAcc = 0;
+  let sparkSeed = 1;
+  const heat = [0, 0];
+
+  // Per-side frame output.
+  const sides = [
+    { stage: -1, count: 0, lights: new Float32Array(NL * 4), flash: 0 },
+    { stage: -1, count: 0, lights: new Float32Array(NL * 4), flash: 0 },
+  ];
+  let segCount = 0;
+  const tmpA = [0, 0, 0], tmpB = [0, 0, 0], tmpC = [0, 0, 0];
+
+  function pushSeg(ax, ay, az, bx, by, bz, width, inten, kind) {
+    if (segCount >= MAX_SEGS) return;
+    const o = segCount * SEG_FLOATS;
+    segData[o] = ax; segData[o + 1] = ay; segData[o + 2] = az;
+    segData[o + 3] = bx; segData[o + 4] = by; segData[o + 5] = bz;
+    segData[o + 6] = width; segData[o + 7] = inten; segData[o + 8] = kind; segData[o + 9] = 0;
+    segCount++;
+  }
+
+  // Classic recursive midpoint displacement: a brand new random shape for every seed.
+  const mdBuf = new Float32Array(65 * 3);
+  function midpointBolt(a, b, seed, levels, amp, decay, width, inten, kind) {
+    const n = 1 << levels;
+    const rng = mulberry32(seed);
+    const bs = perpBasis(a[0], a[1], a[2], b[0], b[1], b[2]);
+    mdBuf[0] = a[0]; mdBuf[1] = a[1]; mdBuf[2] = a[2];
+    mdBuf[n * 3] = b[0]; mdBuf[n * 3 + 1] = b[1]; mdBuf[n * 3 + 2] = b[2];
+    let step = n, am = amp * bs.len;
+    while (step > 1) {
+      const half = step >> 1;
+      for (let i = half; i < n; i += step) {
+        const l = (i - half) * 3, r = (i + half) * 3, m = i * 3;
+        const ou = (rng() * 2 - 1) * am, ov = (rng() * 2 - 1) * am;
+        mdBuf[m] = (mdBuf[l] + mdBuf[r]) * 0.5 + bs.ux * ou + bs.vx * ov;
+        mdBuf[m + 1] = (mdBuf[l + 1] + mdBuf[r + 1]) * 0.5 + bs.uy * ou + bs.vy * ov;
+        mdBuf[m + 2] = (mdBuf[l + 2] + mdBuf[r + 2]) * 0.5 + bs.uz * ou + bs.vz * ov;
+      }
+      am *= decay;
+      step = half;
+    }
+    for (let i = 0; i < n; i++) {
+      const p = i * 3;
+      pushSeg(mdBuf[p], mdBuf[p + 1], mdBuf[p + 2], mdBuf[p + 3], mdBuf[p + 4], mdBuf[p + 5], width, inten, kind);
+    }
+    return n;
+  }
+  function mdPoint(i, out) { out[0] = mdBuf[i * 3]; out[1] = mdBuf[i * 3 + 1]; out[2] = mdBuf[i * 3 + 2]; return out; }
+
+  // Continuous bolt: low octaves glide, high octaves snap to new values several times a second.
+  const OCT = [
+    { f: 1.7, a: 0.115, s: 1.1, jump: 0 },
+    { f: 4.3, a: 0.062, s: 2.6, jump: 0 },
+    { f: 9.5, a: 0.036, s: 3.0, jump: 13 },
+    { f: 21.0, a: 0.020, s: 4.0, jump: 22 },
+  ];
+  const flowBuf = new Float32Array(65 * 3);
+  function flowBolt(a, b, t, seed, n, amp, width, inten, kind) {
+    const bs = perpBasis(a[0], a[1], a[2], b[0], b[1], b[2]);
+    for (let i = 0; i <= n; i++) {
+      const s = i / n;
+      const env = Math.pow(Math.sin(Math.PI * s), 0.75) * amp * bs.len;
+      let ou = 0, ov = 0;
+      for (let k = 0; k < OCT.length; k++) {
+        const o = OCT[k];
+        const tt = o.jump ? Math.floor(t * o.jump + seed * 0.37) * 3.71 : t * o.s;
+        ou += o.a * vnoise(s * o.f * bs.len * 0.35 + seed * 1.3, tt, seed * 7 + k * 2);
+        ov += o.a * vnoise(s * o.f * bs.len * 0.35 - seed * 2.1, tt + 19.7, seed * 7 + k * 2 + 1);
+      }
+      flowBuf[i * 3] = a[0] + (b[0] - a[0]) * s + (bs.ux * ou + bs.vx * ov) * env * 3.2;
+      flowBuf[i * 3 + 1] = a[1] + (b[1] - a[1]) * s + (bs.uy * ou + bs.vy * ov) * env * 3.2;
+      flowBuf[i * 3 + 2] = a[2] + (b[2] - a[2]) * s + (bs.uz * ou + bs.vz * ov) * env * 3.2;
+    }
+    for (let i = 0; i < n; i++) {
+      const p = i * 3;
+      pushSeg(flowBuf[p], flowBuf[p + 1], flowBuf[p + 2], flowBuf[p + 3], flowBuf[p + 4], flowBuf[p + 5], width, inten, kind);
+    }
+  }
+  function flowPoint(i, out) { out[0] = flowBuf[i * 3]; out[1] = flowBuf[i * 3 + 1]; out[2] = flowBuf[i * 3 + 2]; return out; }
+
+  function surgeLevel() {
+    if (surgeT < 0) return 0;
+    return Math.exp(-surgeT * 2.4) * (surgeT < 0.06 ? surgeT / 0.06 : 1);
+  }
+
+  function setLight(side, i, p, w) {
+    const L = side.lights;
+    L[i * 4] = p[0]; L[i * 4 + 1] = p[1]; L[i * 4 + 2] = p[2]; L[i * 4 + 3] = w;
+  }
+
+  // Builds every segment for one era into segData[start..] and fills that side's light points.
+  function buildSide(side, stage) {
+    const start = segCount;
+    const t = simTime;
+    const surge = surgeLevel();
+    const hands = [HAND_L, HAND_R];
+    const impact = tmpC;
+    side.flash = 0;
+
+    if (stage <= 1) {
+      // 1997 / 2002: a completely new shape every tick, no memory between frames.
+      const rate = stage === 0 ? 11 : 22;
+      const tick = Math.floor(t * rate);
+      const mids = [[0, 0, 0], [0, 0, 0]];
+      for (let h = 0; h < 2; h++) {
+        const rng = mulberry32(tick * 31 + h * 977 + stage * 13);
+        statuePoint((rng() - 0.5) * 1.6, 0.45 + rng() * 0.95, 0.0, impact);
+        if (stage === 0) {
+          midpointBolt(hands[h], impact, tick * 131 + h * 17 + 3, 3, 0.085, 0.72, 0.02, 0.4 + rng(), KIND_BOLT);
+          mdPoint(4, mids[h]);
+        } else {
+          midpointBolt(hands[h], impact, tick * 131 + h * 17 + 5, 5, 0.105, 0.55, 0.021, 1.0, KIND_BOLT);
+          mdPoint(16, mids[h]);
+          pushSeg(impact[0], impact[1], impact[2], impact[0], impact[1], impact[2], 0.30, 0.75, KIND_SPRITE);
+          pushSeg(hands[h][0], hands[h][1], hands[h][2], hands[h][0], hands[h][1], hands[h][2], 0.26, 0.9, KIND_SPRITE);
+        }
+      }
+      for (let i = 0; i < NL; i++) setLight(side, i, i < 2 ? hands[i] : (i < 4 ? mids[i - 2] : impact), 0);
+      if (stage === 0) side.flash = 0.05 + 0.05 * ihash(tick, 3, 9);
+      side.stage = stage; side.start = start; side.count = segCount - start;
+      return;
+    }
+
+    if (stage === 2) {
+      // ~2008: still re-rolled every tick, but now with forks, HDR intensity and real point lights.
+      const tick = Math.floor(t * 20);
+      const flick = 0.72 + 0.28 * ihash(tick, 1, 5);
+      const mids = [[0, 0, 0], [0, 0, 0]];
+      for (let h = 0; h < 2; h++) {
+        const rng = mulberry32(tick * 53 + h * 811 + 7);
+        statuePoint((rng() - 0.5) * 1.7, 0.4 + rng() * 1.0, 0.0, impact);
+        midpointBolt(hands[h], impact, tick * 197 + h * 29 + 11, 5, 0.11, 0.55, 0.012, flick, KIND_BOLT);
+        mdPoint(16, mids[h]);
+        const forks = 3 + Math.floor(rng() * 2) + Math.round(surge * 3);
+        const roots = [];
+        for (let f = 0; f < forks; f++) roots.push(mdPoint(4 + Math.floor(rng() * 24), [0, 0, 0]));
+        for (let f = 0; f < forks; f++) {
+          const r = roots[f];
+          const len = 0.5 + rng() * 1.1;
+          tmpB[0] = r[0] + (rng() - 0.5) * 1.5 * len;
+          tmpB[1] = r[1] + (rng() - 0.35) * 1.3 * len;
+          tmpB[2] = r[2] - (0.3 + rng() * 0.7) * len;
+          midpointBolt(r, tmpB, tick * 71 + f * 13 + h * 5, 3, 0.16, 0.6, 0.008, flick * 0.42, KIND_BOLT);
+        }
+        pushSeg(hands[h][0], hands[h][1], hands[h][2], hands[h][0], hands[h][1], hands[h][2], 0.11, 0.8 * flick, KIND_SPRITE);
+      }
+      pushSeg(impact[0], impact[1], impact[2], impact[0], impact[1], impact[2], 0.34, 1.6 * flick, KIND_SPRITE);
+      const pw = (1.0 + surge * 1.2) * flick;
+      setLight(side, 0, hands[0], 0.30 * pw); setLight(side, 1, hands[1], 0.30 * pw);
+      setLight(side, 2, mids[0], 1.5 * pw); setLight(side, 3, mids[1], 1.5 * pw);
+      setLight(side, 4, impact, 1.9 * pw);
+      side.stage = stage; side.start = start; side.count = segCount - start;
+      return;
+    }
+
+    // ~2019 / 2026: one continuous arc per hand that crawls instead of re-rolling.
+    const flick = 0.80 + 0.20 * vnoise(t * 31.0, 0.5, 77);
+    const amp = 0.26 * (1 + surge * 0.8);
+    const mids = [[0, 0, 0], [0, 0, 0]];
+    const hits = [[0, 0, 0], [0, 0, 0]];
+    for (let h = 0; h < 2; h++) {
+      const th = 0.95 * vnoise(t * 0.9 + h * 31.7, 1.5, 41) + (h ? 0.25 : -0.25);
+      const hh = 0.95 + 0.62 * vnoise(t * 0.7, 9.1 + h * 4.0, 43);
+      statuePoint(th, hh, 0.0, hits[h]);
+      flowBolt(hands[h], hits[h], t, 3 + h * 5, 44, amp, 0.011, flick * (1 + surge * 0.5), KIND_BOLT);
+      flowPoint(22, mids[h]);
+      // short-lived forks that stay attached to the moving trunk
+      const slots = 4 + Math.round(surge * 5);
+      for (let f = 0; f < slots; f++) {
+        const period = 0.16 + 0.05 * f;
+        const k = Math.floor(t / period + f * 0.37);
+        const age = (t / period + f * 0.37) - k;
+        const rng = mulberry32(k * 613 + f * 97 + h * 31);
+        if (rng() > 0.62 + surge * 0.3) continue;
+        const root = flowPoint(5 + Math.floor(rng() * 32), tmpA);
+        const len = 0.45 + rng() * 1.0;
+        tmpB[0] = root[0] + (rng() - 0.5) * 1.5 * len;
+        tmpB[1] = root[1] + (rng() - 0.4) * 1.3 * len;
+        tmpB[2] = root[2] - (0.2 + rng() * 0.8) * len;
+        const fade = Math.sin(Math.PI * Math.min(1, age * 1.15)) * flick;
+        midpointBolt([root[0], root[1], root[2]], tmpB, k * 29 + f * 7 + h, 3, 0.15, 0.6, 0.0075, 0.5 * fade, KIND_BOLT);
+      }
+      // a thinner companion arc braided around the trunk
+      flowBolt(hands[h], hits[h], t * 1.31 + 4.0, 11 + h * 3, 28, amp * 1.25, 0.006, 0.32 * flick, KIND_BOLT);
+      pushSeg(hands[h][0], hands[h][1], hands[h][2], hands[h][0], hands[h][1], hands[h][2], 0.10, 0.8 * flick, KIND_SPRITE);
+      pushSeg(hits[h][0], hits[h][1], hits[h][2], hits[h][0], hits[h][1], hits[h][2], 0.20, 1.2 * flick, KIND_SPRITE);
+    }
+    // arc jumping between the two palms
+    flowBolt(hands[0], hands[1], t * 1.7, 23, 10, 0.30, 0.005, 0.45 * flick, KIND_BOLT);
+
+    // arcs crawling over the armour and the spear, plus strays grounding into the dais
+    for (let a = 0; a < 5; a++) {
+      const period = 0.22 + 0.06 * a;
+      const k = Math.floor(t / period + a * 0.21);
+      const age = (t / period + a * 0.21) - k;
+      const rng = mulberry32(k * 409 + a * 53);
+      const th0 = (rng() - 0.5) * 2.4, h0 = 0.25 + rng() * 1.3;
+      const th1 = th0 + (rng() - 0.5) * 1.6, h1 = clamp(h0 + (rng() - 0.5) * 1.1, 0.1, 1.7);
+      const fade = Math.sin(Math.PI * age) * flick;
+      let px = 0, py = 0, pz = 0;
+      for (let i = 0; i <= 7; i++) {
+        const s = i / 7;
+        const wob = 0.10 * vnoise(s * 5.0 + k, t * 9.0, 300 + a);
+        statuePoint(th0 + (th1 - th0) * s + wob, h0 + (h1 - h0) * s + wob * 0.6, 0.035 + 0.03 * Math.sin(Math.PI * s), tmpA);
+        if (i > 0) pushSeg(px, py, pz, tmpA[0], tmpA[1], tmpA[2], 0.0065, 0.55 * fade, KIND_BOLT);
+        px = tmpA[0]; py = tmpA[1]; pz = tmpA[2];
+      }
+    }
+    for (let a = 0; a < 3; a++) {
+      const period = 0.27 + 0.09 * a;
+      const k = Math.floor(t / period + a * 0.5);
+      const age = (t / period + a * 0.5) - k;
+      const rng = mulberry32(k * 911 + a * 131);
+      if (rng() > 0.55 + surge * 0.4) continue;
+      const ang = (rng() - 0.5) * 2.6;
+      const src = hits[a & 1];
+      tmpB[0] = STATUE.x + Math.sin(ang) * (1.05 + rng() * 0.4);
+      tmpB[1] = STATUE.y0 + 0.005;
+      tmpB[2] = STATUE.z + Math.cos(ang) * (1.0 + rng() * 0.45);
+      midpointBolt([src[0], src[1], src[2]], tmpB, k * 17 + a, 4, 0.13, 0.58, 0.0075, 0.6 * Math.sin(Math.PI * age) * flick, KIND_BOLT);
+    }
+    // spear tip corona
+    tmpA[0] = STATUE.x + 0.62 * STATUE.k; tmpA[1] = STATUE.y0 + 3.08 * STATUE.k; tmpA[2] = STATUE.z + 0.12 * STATUE.k;
+    {
+      const k = Math.floor(t / 0.19);
+      const age = t / 0.19 - k;
+      const rng = mulberry32(k * 271);
+      const src = hits[k & 1];
+      if (rng() < 0.7) midpointBolt([src[0], src[1], src[2]], tmpA, k * 23, 4, 0.12, 0.58, 0.007, 0.55 * Math.sin(Math.PI * age) * flick, KIND_BOLT);
+    }
+
+    // sparks (shared particle pool, drawn as short streaks)
+    for (let i = 0; i < sparks.length; i++) {
+      const s = sparks[i];
+      const f = s.life / s.max;
+      const k = 0.034;
+      pushSeg(s.x, s.y, s.z, s.x - s.vx * k, s.y - s.vy * k, s.z - s.vz * k, 0.0055, 0.9 * f * f, KIND_SPARK);
+    }
+
+    impact[0] = (hits[0][0] + hits[1][0]) * 0.5;
+    impact[1] = (hits[0][1] + hits[1][1]) * 0.5;
+    impact[2] = (hits[0][2] + hits[1][2]) * 0.5 + 0.1;
+    const pw = (1.0 + surge * 1.3) * flick * (stage >= 4 ? 1.1 : 1.0);
+    setLight(side, 0, hands[0], 0.30 * pw); setLight(side, 1, hands[1], 0.30 * pw);
+    setLight(side, 2, mids[0], 1.5 * pw); setLight(side, 3, mids[1], 1.5 * pw);
+    setLight(side, 4, impact, 2.0 * pw);
+    side.stage = stage; side.start = start; side.count = segCount - start;
+  }
+
+  function stepSparks(dt, active, surge) {
+    if (active) {
+      sparkAcc += dt * (30 + surge * 110);
+      while (sparkAcc >= 1) {
+        sparkAcc -= 1;
+        if (sparks.length >= MAX_SPARKS) break;
+        const rng = mulberry32(sparkSeed++ * 7919);
+        const th = (rng() - 0.5) * 1.9;
+        const p = statuePoint(th, 0.5 + rng() * 0.9, 0.02, [0, 0, 0]);
+        const sp = 1.4 + rng() * 3.4;
+        const el = rng() * 1.2 - 0.15;
+        const az = th + (rng() - 0.5) * 1.3;
+        sparks.push({
+          x: p[0], y: p[1], z: p[2],
+          vx: Math.sin(az) * Math.cos(el) * sp, vy: Math.sin(el) * sp + 0.8, vz: Math.cos(az) * Math.cos(el) * sp,
+          life: 0, max: 0.35 + rng() * 0.6,
+        });
+      }
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.life += dt;
+      if (s.life >= s.max) { sparks.splice(i, 1); continue; }
+      s.vy -= 9.0 * dt;
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      // bounce on dais top / floor
+      const dx = s.x - STATUE.x, dz = s.z - STATUE.z;
+      const ground = (dx * dx + dz * dz < 1.5 * 1.5) ? STATUE.y0 : 0.0;
+      if (s.y < ground + 0.01 && s.vy < 0) { s.y = ground + 0.01; s.vy *= -0.38; s.vx *= 0.6; s.vz *= 0.6; }
+    }
+  }
+
+  function fireSurge() {
+    surgeT = 0;
+    nextAutoSurge = simTime + 2.6 + ihash(Math.floor(simTime * 10), 5, 3) * 1.8;
+  }
+
+  return {
+    id: "lightning",
+    maxPixels: 760000,
+    defaultCamera: {
+      yaw: 0.40,
+      pitch: 0.06,
+      dist: 6.6,
+      lookY: 2.05,
+      fovDeg: 44,
+      minDist: 3.2,
+      maxDist: 11.5,
+      minPitch: -0.04,
+      maxPitch: 0.95,
+      autoOrbitSpeed: 0.0,
+    },
+    enterStep() {
+      fireSurge();
+    },
+    onReset() {
+      sparks.length = 0;
+      fireSurge();
+    },
+    triggerAction(actionId) {
+      if (actionId === "surge") fireSurge();
+    },
+    isActionActive(actionId) {
+      return actionId === "surge" && surgeT >= 0 && surgeT < 0.9;
+    },
+    onCanvasClick() {
+      fireSurge();
+    },
+    update(dt, paused, step, split) {
+      if (paused) return;
+      lastDt = dt;
+      simTime += dt;
+      if (surgeT >= 0) { surgeT += dt; if (surgeT > 2.5) surgeT = -1; }
+      if (simTime >= nextAutoSurge) fireSurge();
+      const sL = split.enabled ? step.compareLeft : step.stage;
+      const sR = split.enabled ? step.compareRight : step.stage;
+      const modern = sL >= 3 || sR >= 3;
+      stepSparks(dt, modern, surgeLevel());
+      const target = modern ? 1 : 0;
+      heat[0] += ((sL >= 3 ? target : 0) - heat[0]) * Math.min(1, dt * 0.9);
+      heat[1] += ((sR >= 3 ? target : 0) - heat[1]) * Math.min(1, dt * 0.9);
+    },
+    getTechBadge(stepIdx) {
+      return [
+        "8 SEGMENTS · RE-ROLLED 11 HZ",
+        "MIDPOINT DISPLACEMENT · 32 QUADS",
+        "FORKS · HDR BLOOM · 5 POINT LIGHTS",
+        "NOISE-ADVECTED ARCS · SHADOWS",
+        "SHADOWED FOG · 14 STEPS · AFTERIMAGE",
+      ][stepIdx] || "";
+    },
+    render(w, h, step, split, cam) {
+      allocTargets(w, h);
+      const stageLeft = split.enabled ? step.compareLeft : step.stage;
+      const stageRight = split.enabled ? step.compareRight : step.stage;
+      const wipeX = split.enabled ? split.pos : 0.0;
+      const same = stageLeft === stageRight;
+
+      segCount = 0;
+      buildSide(sides[0], stageLeft);
+      if (same) {
+        sides[1].stage = stageRight; sides[1].start = sides[0].start; sides[1].count = sides[0].count;
+        sides[1].lights.set(sides[0].lights); sides[1].flash = sides[0].flash;
+      } else {
+        buildSide(sides[1], stageRight);
+      }
+
+      const aspect = w / Math.max(1, h);
+      const portraitScale = aspect < 0.95 ? clamp(0.86 / Math.max(aspect, 0.5), 1.0, 1.55) : 1.0;
+      const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist * portraitScale, cam.lookY);
+      const tanHalfFov = Math.tan(((cam.fovDeg * Math.PI) / 180) * 0.5);
+      const pixelBlock = Math.max(2, Math.round(h / 200));
+
+      const setCam = (prog) => {
+        gl.uniform3fv(U(prog, "uCamPos"), basis.pos);
+        gl.uniform3fv(U(prog, "uCamRight"), basis.right);
+        gl.uniform3fv(U(prog, "uCamUp"), basis.up);
+        gl.uniform3fv(U(prog, "uCamFwd"), basis.fwd);
+        gl.uniform1f(U(prog, "uTanHalfFov"), tanHalfFov);
+        gl.uniform1f(U(prog, "uAspect"), aspect);
+        gl.uniform1f(U(prog, "uTime"), simTime);
+      };
+
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.SCISSOR_TEST);
+
+      // Pass 1: raymarched hall, lit per split side
+      gl.bindVertexArray(vaoFull);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
+      gl.viewport(0, 0, bufW, bufH);
+      gl.useProgram(progScene);
+      setCam(progScene);
+      gl.uniform1i(U(progScene, "uStageLeft"), stageLeft);
+      gl.uniform1i(U(progScene, "uStageRight"), stageRight);
+      gl.uniform1f(U(progScene, "uWipeX"), wipeX);
+      gl.uniform4fv(U(progScene, "uLightsL[0]"), sides[0].lights);
+      gl.uniform4fv(U(progScene, "uLightsR[0]"), sides[1].lights);
+      gl.uniform2f(U(progScene, "uHeat"), heat[0], heat[1]);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // Pass 2: bolt quads, MAX-blended so overlapping joints never double up
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboBolt);
+      gl.viewport(0, 0, bufW, bufH);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(progBolt);
+      setCam(progBolt);
+      gl.uniform2f(U(progBolt, "uRes"), bufW, bufH);
+      gl.uniform1f(U(progBolt, "uPixelBlock"), pixelBlock);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texScene);
+      gl.uniform1i(U(progBolt, "uTexScene"), 0);
+      gl.bindVertexArray(vaoBolt);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vboBolt);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, segData, 0, segCount * SEG_FLOATS);
+      gl.enable(gl.BLEND);
+      gl.blendEquation(gl.MAX);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      const drawSide = (side) => {
+        if (!side.count) return;
+        gl.uniform1i(U(progBolt, "uStyle"), side.stage);
+        const off = side.start * stride;
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, off);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, off + 12);
+        gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, off + 24);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, side.count);
+      };
+      if (same || !split.enabled) {
+        drawSide(sides[0]);
+      } else {
+        const sx = Math.round(wipeX * bufW);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, 0, sx, bufH);
+        drawSide(sides[0]);
+        gl.scissor(sx, 0, bufW - sx, bufH);
+        drawSide(sides[1]);
+        gl.disable(gl.SCISSOR_TEST);
+      }
+      gl.disable(gl.BLEND);
+      gl.blendEquation(gl.FUNC_ADD);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      gl.bindVertexArray(vaoFull);
+
+      // Pass 3: afterimage persistence (only read by the 2026 step)
+      const needAccum = stageLeft >= 4 || stageRight >= 4;
+      const prev = accumIdx, next = 1 - accumIdx;
+      if (needAccum) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboAccum[next]);
+        gl.viewport(0, 0, bufW, bufH);
+        gl.useProgram(progAccum);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBolt);
+        gl.uniform1i(U(progAccum, "uTexBolt"), 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texAccum[prev]);
+        gl.uniform1i(U(progAccum, "uTexPrev"), 1);
+        gl.uniform1f(U(progAccum, "uDecay"), Math.pow(1e-7, clamp(lastDt, 1 / 240, 1 / 15)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        accumIdx = next;
+      }
+      const texBoltOut = needAccum ? texAccum[accumIdx] : texBolt;
+
+      // Pass 4: separable Gaussian bloom at quarter resolution
+      if (stageLeft >= 2 || stageRight >= 2) {
+        gl.useProgram(progBlur);
+        gl.viewport(0, 0, bw, bh);
+        gl.uniform1i(U(progBlur, "uTex"), 0);
+        gl.activeTexture(gl.TEXTURE0);
+        const pass = (fbo, tex, dx, dy) => {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.uniform2f(U(progBlur, "uDir"), dx, dy);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        };
+        pass(fboBlurA, texBoltOut, 1.0 / bw, 0.0);
+        pass(fboBlurB, texBlurA, 0.0, 1.0 / bh);
+        pass(fboBlurA, texBlurB, 2.2 / bw, 0.0);
+        pass(fboBlurB, texBlurA, 0.0, 2.2 / bh);
+      }
+
+      // Pass 5: composite, era look and tone mapping
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, bufW, bufH);
+      gl.useProgram(progFinal);
+      const binds = [["uTexScene", texScene], ["uTexBolt", texBolt], ["uTexAccum", texBoltOut], ["uTexBloom", texBlurB]];
+      for (let i = 0; i < binds.length; i++) {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        gl.bindTexture(gl.TEXTURE_2D, binds[i][1]);
+        gl.uniform1i(U(progFinal, binds[i][0]), i);
+      }
+      gl.uniform1i(U(progFinal, "uStageLeft"), stageLeft);
+      gl.uniform1i(U(progFinal, "uStageRight"), stageRight);
+      gl.uniform1f(U(progFinal, "uWipeX"), wipeX);
+      gl.uniform2f(U(progFinal, "uRes"), bufW, bufH);
+      gl.uniform1f(U(progFinal, "uPixelBlock"), pixelBlock);
+      gl.uniform2f(U(progFinal, "uFlash"), sides[0].flash, sides[1].flash);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindVertexArray(null);
+    },
+  };
+}
