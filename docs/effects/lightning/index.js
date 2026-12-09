@@ -409,10 +409,10 @@ export function createLightningEffect(gl) {
   }
 
   let curStage = 4;
-  function fireSurge() {
+  function fireSurge(manual = false) {
     surgeT = 0;
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("fxlab:sfx", { detail: { type: "forceLightning", stage: curStage } }));
+      window.dispatchEvent(new CustomEvent("fxlab:sfx", { detail: { type: "forceLightning", stage: curStage, manual } }));
     }
     nextAutoSurge = simTime + 2.6 + ihash(Math.floor(simTime * 10), 5, 3) * 1.8;
   }
@@ -434,20 +434,20 @@ export function createLightningEffect(gl) {
     },
     enterStep(stepIdx) {
       if (typeof stepIdx === "number") curStage = stepIdx;
-      fireSurge();
+      fireSurge(true);
     },
     onReset() {
       sparks.length = 0;
-      fireSurge();
+      fireSurge(true);
     },
     triggerAction(actionId) {
-      if (actionId === "surge") fireSurge();
+      if (actionId === "surge") fireSurge(true);
     },
     isActionActive(actionId) {
       return actionId === "surge" && surgeT >= 0 && surgeT < 0.9;
     },
     onCanvasClick() {
-      fireSurge();
+      fireSurge(true);
     },
     update(dt, paused, step, split) {
       if (paused) return;

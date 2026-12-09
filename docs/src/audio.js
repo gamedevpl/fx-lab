@@ -121,7 +121,7 @@ const SCENE_AMBIENCE = {
   materials:    { kind: "gallery",    baseFreq: 246.94, q: 2.8, gain: 0.10, detail: "shimmer" },
   pixelwave:    { kind: "meadow",     baseFreq: 523.25, q: 1.5, gain: 0.11, detail: "coastal" },
   neon:         { kind: "neon",       baseFreq: 116.54, q: 4.8, gain: 0.13, detail: "rain" },
-  lightning:    { kind: "cathedral",  baseFreq: 73.42, q: 3.6, gain: 0.10, detail: "zap" },
+  lightning:    { kind: "cathedral",  baseFreq: 73.42, q: 3.6, gain: 0.15, detail: "zap" },
   styles:       { kind: "clearing",   baseFreq: 420,    q: 1.2, gain: 0.16, detail: "clearing" },
   metaballs:    { kind: "water",      baseFreq: 310,    q: 1.5, gain: 0.14, detail: "droplet" },
   borderlands:  { kind: "clearing",   baseFreq: 164.81, q: 1.8, gain: 0.13, detail: "desert" },
@@ -182,6 +182,8 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
   let lastCrashMs = 0;
   let lastDragSfxMs = 0;
   let lastZapMs = 0;
+  let lastStrikeMs = 0;
+  let zapEra = null;
 
   const listeners = new Set();
   function notify() {
@@ -516,6 +518,112 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     musicGain.gain.setTargetAtTime(0.34, now + hold, 0.32);
   }
 
+  // ---- Sampled electricity for the Force Lightning lab (stems shared with the Citadel pack) ----
+  const ZAP_BASE = new URL("../audio-pack-eleven/citadel/", import.meta.url);
+  const zapBufs = new Map();
+
+  function loadZap(name) {
+    if (!ctx) return Promise.resolve(null);
+    if (zapBufs.has(name)) return Promise.resolve(zapBufs.get(name));
+    const p = fetch(new URL(`${name}.mp3`, ZAP_BASE))
+      .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then(ab => ctx.decodeAudioData(ab))
+      .then(buf => { zapBufs.set(name, buf); return buf; })
+      .catch(() => { zapBufs.delete(name); return null; });
+    zapBufs.set(name, p);
+    return p;
+  }
+
+  // Bit-crusher: quantizes the waveform to a few amplitude steps, then rolls off the top end.
+  function makeCrusher(levels) {
+    const ws = ctx.createWaveShaper();
+    const n = 2048, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.round(x * levels) / levels;
+    }
+    ws.curve = curve;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 2400 + levels * 260;
+    ws.connect(lp);
+    return { input: ws, output: lp };
+  }
+
+  function playZap(name, { gain = 0.8, rate = 1.0, crush = 0, bus = null } = {}) {
+    loadZap(name).then(buf => {
+      if (!buf || !canPlay()) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = rate;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      if (crush > 0) {
+        const cr = makeCrusher(crush);
+        src.connect(cr.input);
+        cr.output.connect(g);
+      } else {
+        src.connect(g);
+      }
+      g.connect(bus || sfxGain);
+      src.start();
+    });
+  }
+
+  function applyZapEra() {
+    if (!zapEra || !ctx) return;
+    const crushed = curStepIdx === 0 ? 1.0 : (curStepIdx === 1 ? 0.6 : 0.0);
+    const now = ctx.currentTime;
+    zapEra.wet.gain.setTargetAtTime(crushed, now, 0.05);
+    zapEra.dry.gain.setTargetAtTime(1.0 - crushed, now, 0.05);
+    zapEra.bed.gain.setTargetAtTime(curStepIdx <= 1 ? 2.6 : (curStepIdx === 2 ? 3.4 : 4.2), now, 0.08);
+  }
+
+  // Continuous discharge bed: the sustained middle of the force-lightning stem, looped by two
+  // sources half a loop apart whose gains cross-fade so neither is audible at its own seam.
+  function startZapBed(amb) {
+    for (const n of ["electric_arc_1", "electric_arc_2", "bolt_strike_1", "bolt_strike_2", "bolt_strike_3"]) loadZap(n);
+    loadZap("finale_force_lightning").then(buf => {
+      if (!buf || !ctx || activeAmb !== amb) return;
+      const now = ctx.currentTime, loopStart = 1.0, loopLen = 3.0;
+      const bed = ctx.createGain();
+      bed.gain.value = 0.0001;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 1 / loopLen;
+      for (let k = 0; k < 2; k++) {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        src.loopStart = loopStart;
+        src.loopEnd = loopStart + loopLen;
+        const g = ctx.createGain();
+        g.gain.value = 0.5;
+        const depth = ctx.createGain();
+        depth.gain.value = k ? -0.5 : 0.5;
+        lfo.connect(depth);
+        depth.connect(g.gain);
+        src.connect(g);
+        g.connect(bed);
+        src.start(now, loopStart + (k ? loopLen * 0.5 : 0));
+        amb.nodes.push(src, g, depth);
+      }
+      lfo.start(now + loopLen * 0.25);
+      const dry = ctx.createGain();
+      const wet = ctx.createGain();
+      const cr = makeCrusher(5);
+      bed.connect(dry);
+      bed.connect(cr.input);
+      cr.output.connect(wet);
+      dry.connect(amb.gain);
+      wet.connect(amb.gain);
+      amb.nodes.push(lfo, bed, dry, wet, cr.input, cr.output);
+      zapEra = { bed, dry, wet };
+      dry.gain.value = 0.0001;
+      wet.gain.value = 0.0001;
+      applyZapEra();
+    });
+  }
+
   function playCue(detail) {
     if (!detail || !canPlay()) return;
     const nowMs = performance.now();
@@ -660,26 +768,18 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
         break;
 
       case "forceLightning": {
-        // Surge of the Force Lightning lab: 8-bit zap for the oldest era, crack + sizzle + chest thump later
-        if (nowMs - lastZapMs < 200) return;
+        // Force Lightning lab surge: a sampled electric arc, plus a thunder crack on manual strikes.
+        // The two oldest eras run through a bit-crusher so they sound like a 90s sound chip.
+        if (nowMs - lastZapMs < 220) return;
         lastZapMs = nowMs;
         const st = detail.stage | 0;
-        if (st === 0) {
-          playTone(940, 0.20, { type: "square", gain: 0.085, freqEnd: 105, bus: sfxGain });
-          playNoiseBurst(0.09, { buf: "white", freq: 1700, q: 0.9, gain: 0.07, bus: sfxGain });
-        } else {
-          playNoiseBurst(0.04, { buf: "white", filterType: "highpass", freq: 3000, q: 0.7, gain: 0.24, bus: sfxGain });
-          playNoiseBurst(0.6, { buf: "white", freq: 5200, freqEnd: 1300, q: 1.5, gain: 0.11, bus: sfxGain, attack: 0.012 });
-          for (let k = 0; k < 3 + st; k++) {
-            playNoiseBurst(0.012 + Math.random() * 0.02, {
-              buf: "white", filterType: "highpass", freq: 2400 + Math.random() * 4200, q: 1.0,
-              gain: 0.07 + Math.random() * 0.08, delay: 0.05 + Math.random() * 0.5, bus: sfxGain,
-            });
-          }
-          if (st >= 2) {
-            playTone(72, 0.55, { type: "sine", gain: 0.20, freqEnd: 30, bus: sfxGain });
-            playNoiseBurst(0.8, { buf: "brown", filterType: "lowpass", freq: 430, freqEnd: 100, q: 0.8, gain: 0.20, bus: sfxGain, attack: 0.02 });
-          }
+        const crush = st === 0 ? 5 : (st === 1 ? 14 : 0);
+        playZap(Math.random() < 0.5 ? "electric_arc_1" : "electric_arc_2", {
+          gain: 0.9, rate: 0.92 + Math.random() * 0.2, crush,
+        });
+        if (st >= 2 && detail.manual && nowMs - lastStrikeMs > 1200) {
+          lastStrikeMs = nowMs;
+          playZap(`bolt_strike_${1 + Math.floor(Math.random() * 3)}`, { gain: 0.5, rate: 1.0, crush: 0 });
         }
         break;
       }
@@ -732,6 +832,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     if (!activeAmb || !ctx) return;
     const old = activeAmb;
     activeAmb = null;
+    zapEra = null;
     const now = ctx.currentTime;
     try {
       old.gain.gain.cancelScheduledValues(now);
@@ -810,6 +911,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     }
 
     activeAmb = { gain: out, nodes, kind: prof.kind };
+    if (prof.detail === "zap") startZapBed(activeAmb);
 
     // Stochastic micro-details (campfire crackles, water drops, meadow chirps, 24fps film clatter)
     detailTimer = setInterval(() => {
@@ -848,20 +950,6 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
           const f = 2200 + Math.random() * 900;
           playTone(f, 0.065, { type: "sine", gain: 0.022, freqEnd: f * 1.24, bus: ambMasterGain, wet: 0.3 });
           playTone(f * 1.15, 0.07, { type: "sine", gain: 0.018, freqEnd: f * 0.95, delay: 0.085, bus: ambMasterGain, wet: 0.3 });
-        }
-      } else if (prof.detail === "zap") {
-        // Continuous discharge: a square-wave buzz for the oldest era, layered arc crackle afterwards
-        if (curStepIdx === 0) {
-          playTone(104 + Math.random() * 30, 0.12, { type: "square", gain: 0.026, freqEnd: 72, bus: ambMasterGain });
-        } else {
-          const n = 1 + Math.min(curStepIdx, 4);
-          for (let k = 0; k < n; k++) {
-            playNoiseBurst(0.010 + Math.random() * 0.026, {
-              buf: "white", filterType: "highpass", freq: 2600 + Math.random() * 3800, q: 1.1,
-              gain: 0.022 + Math.random() * 0.04, delay: Math.random() * 0.22, bus: ambMasterGain,
-            });
-          }
-          if (Math.random() < 0.45) playTone(92 + Math.random() * 26, 0.22, { type: "sawtooth", gain: 0.016, freqEnd: 58, bus: ambMasterGain });
         }
       } else if (prof.detail === "rotor" && strobeActive) {
         // Subtle 24 FPS cinema projector gate clatter when Strobe toggle is ON
@@ -985,6 +1073,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     },
     setStep(stepIdx) {
       curStepIdx = stepIdx;
+      applyZapEra();
     },
     setPaused(isPaused) {
       paused = !!isPaused;
