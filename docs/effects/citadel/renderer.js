@@ -8,7 +8,7 @@
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
 import { loadCitadelMeshes } from "./citadel-meshes.js?v=15";
-import { createSorcererClothSim } from "./cloth-sim.js?v=16";
+import { createSorcererClothSim } from "./cloth-sim.js?v=17";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }
@@ -902,13 +902,29 @@ void main() {
     vec2 c = vUv * 2.0 - 1.0;
     float a = exp(-dot(c, c) * 5.0) * vCol.a;
     fragColor = vec4(vCol.rgb * a, a);
-  } else {
+  } else if (uMode < 3.5) {
     // Cathedral volumetric god-ray shaft pouring down from ceiling storm rift!
     float xEdge = exp(-pow((vUv.x * 2.0 - 1.0), 2.0) * 3.2);
     float yFade = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.18, vUv.y);
     float wisps = 0.62 + 0.38 * noise(vec2(vUv.x * 5.0 + uTime * 0.06, vUv.y * 3.0 - uTime * 0.04));
     float a = xEdge * yFade * wisps * vCol.a;
     fragColor = vec4(vCol.rgb * a, a);
+  } else {
+    // Mode 4: Exegol Dyad Life-Force Siphon Veil — silky translucent turquoise-cyan gossamer strands & smoky mist
+    // streaming tautly from cultist bodies (v=0) and pinching straight into the Sorcerer's fingertips (v=1)!
+    float d = abs(vUv.x * 2.0 - 1.0);
+    float tipFade = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.96, vUv.y);
+    float flow1 = noise(vec2(vUv.x * 9.0, vUv.y * 4.5 - uTime * 3.6));
+    float flow2 = noise(vec2(vUv.x * 22.0 + flow1 * 1.4, vUv.y * 9.0 - uTime * 6.2));
+    float strands = smoothstep(0.28, 0.84, flow1 * 0.52 + flow2 * 0.48);
+    float needle = exp(-d * d * 42.0) * (0.40 + 0.90 * strands);
+    float veil   = exp(-d * d * 2.6)  * (0.28 + 0.72 * flow1);
+    vec3 tealMist = vec3(0.04, 0.68, 0.82);
+    vec3 cyanCore = vec3(0.54, 0.96, 1.00);
+    vec3 col = mix(tealMist, cyanCore, clamp(needle * 1.10 + vUv.y * 0.28, 0.0, 1.0));
+    float pinch = 0.65 + 0.75 * smoothstep(0.62, 1.0, vUv.y);
+    float intensity = (veil * 0.46 + needle * 0.92) * tipFade * vCol.a * pinch;
+    fragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.15));
   }
 }`;
 
@@ -1427,124 +1443,57 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
   const sx = sorcOrigin[0], sy = sorcOrigin[1], sz = sorcOrigin[2];
   const chestW = [sx, sy + 1.48, sz + 0.14];
 
-  // Smooth sinuous quadratic Bezier soul-stream curve flowing FROM a cultist tier -> high across chasm -> INTO sorcerer!
-  function emitSoulRiver(srcPt, dstPt, phase, alpha, violet) {
-    const segs = 24;
-    const mid = [
-      (srcPt[0] + dstPt[0]) * 0.44 + Math.sin(phase * 3.1 + timeSec * 1.6) * 5.2,
-      Math.max(srcPt[1], dstPt[1]) + 4.8 + Math.sin(phase * 2.3) * 3.6,
-      (srcPt[2] + dstPt[2]) * 0.48 + Math.cos(phase * 1.9) * 3.2,
-    ];
-    const pts = [];
-    for (let i = 0; i <= segs; i++) {
-      const f = i / segs;
-      const omt = 1.0 - f;
-      const env = Math.sin(f * Math.PI);
-      const bx = omt * omt * srcPt[0] + 2 * omt * f * mid[0] + f * f * dstPt[0];
-      const by = omt * omt * srcPt[1] + 2 * omt * f * mid[1] + f * f * dstPt[1];
-      const bz = omt * omt * srcPt[2] + 2 * omt * f * mid[2] + f * f * dstPt[2];
-      const spiralAng = f * 12.5 - timeSec * 11.5 + phase * 6.28;
-      const spiralR = env * (1.25 * (1.0 - f * 0.62));
-      pts.push([
-        bx + Math.cos(spiralAng) * spiralR,
-        by + Math.sin(spiralAng) * spiralR * 0.72,
-        bz + Math.sin(spiralAng * 0.8 + phase) * spiralR * 0.55,
-      ]);
-    }
-    // Ethereal glowing cyan-violet outer soul trail + bright white-blue spirit core rushing inward!
-    emitRibbon(pts, 0.16, 0.055, alpha * 0.34, mix(0.24, 0.62, violet), mix(0.76, 0.40, violet), 1.0);
-    emitRibbon(pts, 0.048, 0.018, alpha * 1.05, 0.76, 0.96, 1.0);
-  }
-
-  // --- ACT I: WALKING DOWN THE STAIRS (0.00 -> 0.20) — Non-stop chanting descent; faint arcs waking near bottom ---
-  if (finaleProgress < 0.20) {
-    const pre = smoothstepJS(0.10, 0.20, finaleProgress);
+  // --- ACT I: SLOW IMPERIAL STAIR DESCENT (0.00 -> 0.275) — Restraint; faint turquoise static only near cliff edge ---
+  if (finaleProgress < 0.275) {
+    const pre = smoothstepJS(0.18, 0.275, finaleProgress);
     if (pre < 0.02) return new Float32Array(0);
-    const br = makeLivingBolt(palmL, palmR, 12, 0.08, 12.0, 0.09, 1.2);
-    emitForceBolt(br, 0.010, 0.010, intensity * pre * 0.55, 0.45);
-    for (const pm of palms) {
-      const tip = [pm.pos[0] + pm.side * 0.28, pm.pos[1] - 0.14, pm.pos[2] + 0.20];
-      const sp = makeLivingBolt(pm.pos, tip, 8, 0.06, 14.0, 0.08, pm.side * 2.1);
-      emitForceBolt(sp, 0.009, 0.004, intensity * pre * 0.50, 0.35);
+    const br = makeLivingBolt(palmL, palmR, 12, 0.06, 12.0, 0.07, 1.2);
+    emitForceBolt(br, 0.008, 0.008, intensity * pre * 0.45, 0.25);
+    return new Float32Array(verts);
+  }
+
+  // --- ACT II: THE GREAT SOUL HARVEST (0.275 -> 0.630) — Local turquoise palm arcs + tightening energy vortex ---
+  // (Main converging turquoise-cyan gossamer siphon cones are drawn in dedicated Mode 4 shader!)
+  if (finaleProgress < 0.630) {
+    const chg = clamp((finaleProgress - 0.275) / 0.355, 0, 1);
+    // Subtle crackling turquoise-cyan threads condensing between his palms & building into the Beast climax!
+    if (chg > 0.18) {
+      const kPow = smoothstepJS(0.18, 0.95, chg);
+      for (let k = 0; k < 2; k++) {
+        const br = makeLivingBolt(palmL, palmR, 14, 0.09 + kPow * 0.08, 15.0, 0.08 + kPow * 0.09, k * 2.4);
+        emitForceBolt(br, 0.012 + kPow * 0.018, 0.012 + kPow * 0.018, intensity * kPow * 0.85, 0.22);
+      }
+      // Contracting turquoise energy vortex halo around his cliff-edge stance!
+      const vortexR = mix(3.4, 0.82, kPow);
+      emitPlasmaRing(sx, sy + 0.12, sz, vortexR, 0.04 + kPow * 0.05, intensity * kPow * 0.65, 0.12, 0.78, 0.94, 28);
     }
     return new Float32Array(verts);
   }
 
-  // --- ACT II: THE GREAT SOUL HARVEST (0.20 -> 0.56) — Draining all 10,000 cultists across Tiers 1 -> 5! ---
-  if (finaleProgress < 0.56) {
-    const chg = clamp((finaleProgress - 0.20) / 0.36, 0, 1);
-    const tierSpecs = [
-      { r: 29.6, y: -0.3 },
-      { r: 37.5, y:  4.6 },
-      { r: 45.8, y: 10.0 },
-      { r: 54.4, y: 15.8 },
-      { r: 63.4, y: 22.0 },
-    ];
-    // 48 glowing ethereal soul-energy rivers pouring out of whichever stadium tiers are actively being drained!
-    const streamCount = 48;
-    for (let i = 0; i < streamCount; i++) {
-      const ti = i % 5;
-      const tierNorm = ti / 4.0;
-      const ph = ((i * 0.6180339887) % 1.0);
-      const trigger = tierNorm * 0.72 + ph * 0.22;
-      const age = harvestWave - trigger;
-      // Each soul river flares bright while its cultist cluster dissolves into pure energy, then trails off!
-      const env = smoothstepJS(-0.04, 0.14, age) * (1.0 - smoothstepJS(0.32, 0.62, age));
-      if (env < 0.02) continue;
-      const ts = tierSpecs[ti];
-      const ang = mix(-1.68, 1.68, ((i + 0.5) / streamCount + Math.sin(i * 4.7) * 0.06 + 1.0) % 1.0);
-      const srcPt = [Math.sin(ang) * ts.r, ts.y + 1.4, 4.0 + Math.cos(ang) * ts.r];
-      const dstPt = (i % 3 === 0) ? chestW : palms[i % 2].pos;
-      emitSoulRiver(srcPt, dstPt, ph + i * 0.17, intensity * env * (0.72 + chg * 0.55), (i % 3 === 1) ? 0.65 : 0.18);
-    }
-
-    // Crackling lightning siphoning from nearby steps & obsidian blades as harvested power overflows his hands!
-    const localSources = [
-      [-3.4, 3.8, -3.2], [3.4, 3.8, -3.2],
-      [-2.1, sy + 0.14, sz + 0.25], [2.1, sy + 0.14, sz + 0.25],
-    ];
-    for (let i = 0; i < localSources.length; i++) {
-      const pm = palms[i % 2];
-      const pts = makeLivingBolt(localSources[i], pm.pos, 16, 0.24, 11.0, 0.26, i * 1.7);
-      emitForceBolt(pts, 0.011, 0.030 * (0.35 + chg * 0.85), intensity * chg * 0.95, (i % 2) * 0.55);
-    }
-    // Blazing unstable soul-core plasma bridge & contracting vortex ring around his boots!
-    for (let k = 0; k < 3; k++) {
-      const br = makeLivingBolt(palmL, palmR, 14, 0.14 + chg * 0.10, 15.0, 0.14 + chg * 0.12, k * 2.1);
-      emitForceBolt(br, 0.020 + chg * 0.022, 0.020 + chg * 0.022, intensity * (0.45 + chg * 0.95), 0.45);
-    }
-    const vortexR = mix(3.2, 0.85, chg);
-    emitPlasmaRing(sx, sy + 0.14, sz, vortexR, 0.05 + chg * 0.06, intensity * (0.30 + chg * 0.72), 0.34, 0.80, 1.0, 28);
-    emitPlasmaRing(sx, sy + 1.48, sz + 0.10, mix(2.2, 0.55, chg), 0.035 + chg * 0.04, intensity * chg * 0.68, 0.52, 0.88, 1.0, 24);
-    return new Float32Array(verts);
-  }
-
-  // --- ACT IV: VAPORIZATION BURST & BEAM RECOILING INTO OUTER SPACE (0.82 -> 0.96) ---
-  if (finaleProgress >= 0.82) {
-    const vAge = clamp((finaleProgress - 0.82) / 0.13, 0, 1);
+  // --- ACT IV: VAPORIZATION BURST & BEAM RECOILING INTO OUTER SPACE (0.840 -> 0.960) ---
+  if (finaleProgress >= 0.840) {
+    const vAge = clamp((finaleProgress - 0.840) / 0.11, 0, 1);
     if (vAge >= 0.99) return new Float32Array(0);
     const fade = Math.pow(1.0 - vAge, 1.55);
-    // The colossal cosmic beam snaps off his hands and rockets upward out through the cathedral oculus into space!
     const tailBotY = mix(sy + 2.2, 66.0, Math.pow(vAge, 0.65));
     const tailTopY = Math.min(72.0, tailBotY + 26.0 * fade);
     if (tailBotY < 64.0) {
       const p0 = [sx, tailBotY, mix(sz, 0.8, vAge)];
       const p1 = [sx, tailTopY, 0.8];
       const pts = makeLivingBolt(p0, p1, 22, 0.95 * fade, 14.0, 1.1 * fade, 2.2);
-      emitForceBolt(pts, 0.16 * fade, 0.04 * fade, fade * 1.45, 0.35);
+      emitForceBolt(pts, 0.16 * fade, 0.04 * fade, fade * 1.45, 0.25);
     }
-    // Blinding spherical/horizontal vaporization shockwave ring expanding outward from where his body just vanished!
-    emitPlasmaRing(sx, sy + 1.15, sz, mix(0.4, 18.0, Math.pow(vAge, 0.6)), 0.24 * fade, fade * 1.10, 0.58, 0.90, 1.0, 32);
-    emitPlasmaRing(sx, sy + 0.35, sz, mix(0.6, 11.5, Math.pow(vAge, 0.7)), 0.14 * fade, fade * 0.82, 0.42, 0.72, 1.0, 28);
+    emitPlasmaRing(sx, sy + 1.15, sz, mix(0.4, 18.0, Math.pow(vAge, 0.6)), 0.24 * fade, fade * 1.10, 0.42, 0.90, 1.0, 32);
+    emitPlasmaRing(sx, sy + 0.35, sz, mix(0.6, 11.5, Math.pow(vAge, 0.7)), 0.14 * fade, fade * 0.82, 0.24, 0.78, 0.95, 28);
     return new Float32Array(verts);
   }
 
-  // --- ACT III: COLOSSAL COSMIC DISCHARGE INTO OUTER SPACE (0.56 -> 0.82) ---
-  const eruptAge = (finaleProgress - 0.56) / 0.26;
-  const climbFrac = clamp((finaleProgress - 0.56) / 0.032, 0.06, 1.0); // rockets from palms -> 65m dome in ~0.55s!
+  // --- ACT III: COLOSSAL COSMIC DISCHARGE INTO OUTER SPACE (0.630 -> 0.840) ---
+  const eruptAge = (finaleProgress - 0.630) / 0.210;
+  const climbFrac = clamp((finaleProgress - 0.630) / 0.028, 0.06, 1.0); // rockets from palms -> 65m dome in ~0.8s!
   const beamTopY = mix(sy + 3.2, 66.0, climbFrac);
   const pulse = 0.88 + 0.24 * Math.sin(timeSec * 33.0);
-  const power = intensity * pulse * (1.05 + eruptAge * 0.28);
+  const power = intensity * pulse * (1.05 + eruptAge * 0.30);
 
   // 1. BRAIDED TRIPLE-CORE FORCE-LIGHTNING & COSMIC PLASMA PILLARS SHOOTING STRAIGHT INTO SPACE!
   const centerTop = [sx, beamTopY, mix(sz, 0.8, climbFrac)];
@@ -1621,6 +1570,99 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
   return new Float32Array(verts);
 }
 
+// EXEGOL DYAD LIFE-FORCE SIPHON VEILS (Rendered with Mode 4 Shader!):
+// Taut converging cones of silky translucent turquoise-cyan gossamer filaments fanning gently out of
+// draining cultists across the amphitheater and pinching razor-taut straight into the Sorcerer's fingertips!
+function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWave, harvestAmt, camPos) {
+  if (harvestAmt < 0.02) return new Float32Array(0);
+  const verts = [];
+
+  function emitTautVeil(pts, wStart, wEnd, alpha) {
+    const n = pts.length;
+    if (n < 2) return;
+    const sides = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const pPrev = pts[Math.max(0, i - 1)];
+      const pNext = pts[Math.min(n - 1, i + 1)];
+      const dx = pNext[0] - pPrev[0], dy = pNext[1] - pPrev[1], dz = pNext[2] - pPrev[2];
+      const vx = camPos[0] - pts[i][0], vy = camPos[1] - pts[i][1], vz = camPos[2] - pts[i][2];
+      let sx = dy * vz - dz * vy, sy = dz * vx - dx * vz, sz = dx * vy - dy * vx;
+      const sl = Math.hypot(sx, sy, sz) || 1e-5;
+      sides[i] = [sx / sl, sy / sl, sz / sl];
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const t0 = i / (n - 1), t1 = (i + 1) / (n - 1);
+      const p0 = pts[i], p1 = pts[i + 1];
+      const w0 = mix(wStart, wEnd, Math.pow(t0, 0.85));
+      const w1 = mix(wStart, wEnd, Math.pow(t1, 0.85));
+      const s0 = sides[i], s1 = sides[i + 1];
+      const a  = [p0[0] - s0[0] * w0, p0[1] - s0[1] * w0, p0[2] - s0[2] * w0];
+      const b0 = [p0[0] + s0[0] * w0, p0[1] + s0[1] * w0, p0[2] + s0[2] * w0];
+      const c  = [p1[0] + s1[0] * w1, p1[1] + s1[1] * w1, p1[2] + s1[2] * w1];
+      const d  = [p1[0] - s1[0] * w1, p1[1] - s1[1] * w1, p1[2] - s1[2] * w1];
+      const quad = [[a, 0, t0], [b0, 1, t0], [c, 1, t1], [a, 0, t0], [c, 1, t1], [d, 0, t1]];
+      for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, 0.14, 0.82, 0.96, alpha);
+    }
+  }
+
+  function makeTautThread(srcPt, dstPt, bowY, spreadX, spreadY, phase) {
+    const segs = 16;
+    const pts = [];
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const fan = Math.pow(1.0 - f, 1.35); // Fans gently over victim torso/head, pinches taut at sorcerer's hand!
+      const env = Math.sin(f * Math.PI);
+      const ripple = Math.sin(f * 8.0 - timeSec * 7.2 + phase) * 0.22 * env * (1.0 - f * 0.6);
+      const bx = mix(srcPt[0], dstPt[0], f) + spreadX * fan + ripple * 0.5;
+      const by = mix(srcPt[1], dstPt[1], f) + spreadY * fan + bowY * env + ripple;
+      const bz = mix(srcPt[2], dstPt[2], f) + Math.cos(f * 6.5 - timeSec * 5.8 + phase) * 0.18 * env;
+      pts.push([bx, by, bz]);
+    }
+    return pts;
+  }
+
+  const tierSpecs = [
+    { r: 29.5, y: -0.3 },
+    { r: 37.5, y:  4.6 },
+    { r: 45.8, y: 10.0 },
+    { r: 54.4, y: 15.8 },
+    { r: 63.4, y: 22.0 },
+  ];
+  const bundleCount = 26;
+  for (let i = 0; i < bundleCount; i++) {
+    const ti = i % 5;
+    const tierNorm = ti / 4.0;
+    const ph = ((i * 0.6180339887) % 1.0);
+    const trigger = tierNorm * 0.72 + ph * 0.22;
+    const age = harvestWave - trigger;
+    const env = smoothstepJS(-0.05, 0.14, age) * (1.0 - smoothstepJS(0.30, 0.64, age));
+    if (env < 0.02) continue;
+
+    const ts = tierSpecs[ti];
+    const ang = mix(-1.45, 1.45, ((i + 0.5) / bundleCount + Math.sin(i * 3.7) * 0.05 + 1.0) % 1.0);
+    const srcPt = [Math.sin(ang) * ts.r, ts.y + 1.35, 4.0 + Math.cos(ang) * ts.r];
+    const dstPt = (ang < 0) ? palmL : palmR;
+    const a = env * harvestAmt;
+
+    // 1. Translucent smoky turquoise-cyan gossamer veil cone (wide over draining cultists -> needle-pinched at fingertips!)
+    const veilPts = makeTautThread(srcPt, dstPt, 1.6 + ph * 1.4, 0, 0, i * 1.9);
+    emitTautVeil(veilPts, 1.95, 0.10, a * 0.46);
+
+    // 2. 4 razor-fine taut silky cyan gossamer filaments fanning cleanly out of the victim cluster into his fingertips!
+    const offsets = [
+      [-1.15,  0.55],
+      [ 1.15,  0.35],
+      [-0.55, -0.45],
+      [ 0.65,  0.85],
+    ];
+    for (let s = 0; s < offsets.length; s++) {
+      const fPts = makeTautThread(srcPt, dstPt, 1.4 + ph * 1.2 + s * 0.28, offsets[s][0], offsets[s][1], i * 2.7 + s * 1.3);
+      emitTautVeil(fPts, 0.14, 0.022, a * 0.72);
+    }
+  }
+  return new Float32Array(verts);
+}
+
 function buildWaveRing(radius, y, halfWidth, alpha, r, g, b, segs = 56) {
   const verts = [];
   const r0 = Math.max(0.5, radius - halfWidth);
@@ -1665,22 +1707,34 @@ function buildCathedralGodRays(camRight, t, lightning, crowdLevel) {
   return new Float32Array(verts);
 }
 
-function buildMistBillboards(camRight, camUp, t, lightning, crowdLevel) {
+function buildMistBillboards(camRight, camUp, t, lightning, crowdLevel, harvestAmt = 0, sorcOrigin = [0, 0.28, 2.68]) {
   const plumes = [
     // Luminous backlit haze behind the sorcerer & wrapping the curved obsidian throne spikes (chasm floor is now true 3D raymarched volumetric fog!)
-    { pos: [-2.2,  3.4, -2.8], sz:  5.6, a: 0.28 },
-    { pos: [ 2.4,  3.6, -2.9], sz:  5.8, a: 0.26 },
-    { pos: [ 0.0,  4.0, -4.4], sz:  7.8, a: 0.32 },
-    { pos: [-4.5,  5.4, -6.2], sz: 12.0, a: 0.26 },
-    { pos: [ 4.8,  5.8, -6.5], sz: 12.5, a: 0.24 },
-    { pos: [ 0.0,  7.6, -8.5], sz: 16.5, a: 0.28 },
+    { pos: [-2.2,  3.4, -2.8], sz:  5.6, a: 0.28, teal: 0.0 },
+    { pos: [ 2.4,  3.6, -2.9], sz:  5.8, a: 0.26, teal: 0.0 },
+    { pos: [ 0.0,  4.0, -4.4], sz:  7.8, a: 0.32, teal: 0.0 },
+    { pos: [-4.5,  5.4, -6.2], sz: 12.0, a: 0.26, teal: 0.0 },
+    { pos: [ 4.8,  5.8, -6.5], sz: 12.5, a: 0.24, teal: 0.0 },
+    { pos: [ 0.0,  7.6, -8.5], sz: 16.5, a: 0.28, teal: 0.0 },
     // High upper-stadium atmospheric veil
-    { pos: [-26.0,12.0, 36.0], sz: 28.0, a: 0.14 },
-    { pos: [ 26.0,13.0, 36.0], sz: 28.0, a: 0.14 },
-    { pos: [  0.0,22.0, 52.0], sz: 36.0, a: 0.14 },
+    { pos: [-26.0,12.0, 36.0], sz: 28.0, a: 0.14, teal: 0.5 },
+    { pos: [ 26.0,13.0, 36.0], sz: 28.0, a: 0.14, teal: 0.5 },
+    { pos: [  0.0,22.0, 52.0], sz: 36.0, a: 0.14, teal: 0.5 },
   ];
+  // Exegol volumetric turquoise-cyan mist blooms wrapping the Sorcerer & chasm during Soul Harvest (matching reference!)
+  if (harvestAmt > 0.03) {
+    const sx = sorcOrigin[0], sy = sorcOrigin[1], sz = sorcOrigin[2];
+    plumes.push(
+      { pos: [sx - 1.8, sy + 1.6, sz + 1.8], sz:  4.6, a: 0.44 * harvestAmt, teal: 1.0 },
+      { pos: [sx + 1.9, sy + 1.8, sz + 1.6], sz:  4.8, a: 0.42 * harvestAmt, teal: 1.0 },
+      { pos: [sx,       sy + 2.2, sz + 3.2], sz:  6.4, a: 0.38 * harvestAmt, teal: 1.0 },
+      { pos: [sx - 9.0, sy + 4.5, sz + 14.0], sz: 14.0, a: 0.30 * harvestAmt, teal: 1.0 },
+      { pos: [sx + 9.0, sy + 4.5, sz + 14.0], sz: 14.0, a: 0.30 * harvestAmt, teal: 1.0 },
+      { pos: [sx,       sy + 6.5, sz + 24.0], sz: 18.0, a: 0.28 * harvestAmt, teal: 1.0 }
+    );
+  }
   const verts = [];
-  const boost = 1.0 + lightning * 1.50 + crowdLevel * 0.45;
+  const boost = 1.0 + lightning * 1.50 + crowdLevel * 0.45 + harvestAmt * 0.85;
   for (let i = 0; i < plumes.length; i++) {
     const p = plumes[i];
     const driftScale = p.sz < 8.0 ? 0.9 : 2.2;
@@ -1693,7 +1747,11 @@ function buildMistBillboards(camRight, camUp, t, lightning, crowdLevel) {
     const p10 = [cx + rx - ux, cy + ry - uy, cz + rz - uz];
     const p11 = [cx + rx + ux, cy + ry + uy, cz + rz + uz];
     const p01 = [cx - rx + ux, cy - ry + uy, cz - rz + uz];
-    const r = 0.065 * boost, g = 0.225 * boost, b = 0.345 * boost, a = p.a;
+    const tMix = p.teal * harvestAmt;
+    const r = mix(0.065 * boost, 0.055 * (1.2 + harvestAmt * 0.8), tMix);
+    const g = mix(0.225 * boost, 0.560 * (1.1 + harvestAmt * 0.8), tMix);
+    const b = mix(0.345 * boost, 0.680 * (1.1 + harvestAmt * 0.8), tMix);
+    const a = p.a;
     const quad = [[p00, 0, 0], [p10, 1, 0], [p11, 1, 1], [p00, 0, 0], [p11, 1, 1], [p01, 0, 1]];
     for (const [pt, u, v] of quad) verts.push(pt[0], pt[1], pt[2], u, v, r, g, b, a);
   }
@@ -2011,6 +2069,103 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     { side: -1, x: initFootL.x, z: initFootL.z, worldY: 1.14, yaw: initFootL.yaw, liftY: 0, pitch: 0, stepping: false, startTime: 0, dur: 0.38, fromX: initFootL.x, fromZ: initFootL.z, fromY: 1.14, fromYaw: initFootL.yaw, toX: initFootL.x, toZ: initFootL.z, toY: 1.14, toYaw: initFootL.yaw },
     { side:  1, x: initFootR.x, z: initFootR.z, worldY: 1.14, yaw: initFootR.yaw, liftY: 0, pitch: 0, stepping: false, startTime: 0, dur: 0.38, fromX: initFootR.x, fromZ: initFootR.z, fromY: 1.14, fromYaw: initFootR.yaw, toX: initFootR.x, toZ: initFootR.z, toY: 1.14, toYaw: initFootR.yaw },
   ];
+  // Exact 7-step biomechanical biped stair descent plan down all 4 obsidian risers (Steps 4 -> 3 -> 2 -> 1 cliff edge)!
+  const STAIR_DESCENT_STEPS = [
+    { side:  1, u0: 0.000, u1: 0.142, toX:  0.165, toY: 1.14, toZ:  0.16, toYaw:  0.12 },
+    { side: -1, u0: 0.142, u1: 0.285, toX: -0.165, toY: 1.14, toZ:  0.74, toYaw: -0.12 },
+    { side:  1, u0: 0.285, u1: 0.440, toX:  0.175, toY: 0.84, toZ:  1.26, toYaw:  0.13 },
+    { side: -1, u0: 0.440, u1: 0.595, toX: -0.180, toY: 0.56, toZ:  1.86, toYaw: -0.13 },
+    { side:  1, u0: 0.595, u1: 0.750, toX:  0.200, toY: 0.28, toZ:  2.46, toYaw:  0.15 },
+    { side: -1, u0: 0.750, u1: 0.885, toX: -0.220, toY: 0.28, toZ:  2.68, toYaw: -0.16 },
+    { side:  1, u0: 0.885, u1: 1.000, toX:  0.220, toY: 0.28, toZ:  2.68, toYaw:  0.16 },
+  ];
+
+  // True foot-driven Euphoria biped stair-descent evaluator: double-support weight shift -> riser clearance swing ->
+  // toe-down stair reach -> continuous pelvis descent -> heel-strike knee absorption & spinal counter-torque!
+  function evaluateStairDescentPose(uNorm) {
+    const fL = { x: -0.155, y: 1.14, z: -0.45, yaw: -0.14, pitch: 0 };
+    const fR = { x:  0.155, y: 1.14, z: -0.45, yaw:  0.14, pitch: 0 };
+    let comX = 0.0;
+    let comY = 1.14;
+    let comZ = -0.45;
+    let stepYaw = 0.0;
+    let stepRoll = 0.0;
+    let stepPitch = 0.04;
+    let armSwing = 0.0;
+
+    for (let i = 0; i < STAIR_DESCENT_STEPS.length; i++) {
+      const st = STAIR_DESCENT_STEPS[i];
+      const moving = st.side < 0 ? fL : fR;
+      const stance = st.side < 0 ? fR : fL;
+      const prevMidX = (fL.x + fR.x) * 0.5;
+      const prevMidZ = (fL.z + fR.z) * 0.5;
+      const prevBaseY = Math.min(fL.y, fR.y) * 0.65 + Math.max(fL.y, fR.y) * 0.35;
+
+      if (uNorm >= st.u1) {
+        moving.x = st.toX; moving.y = st.toY; moving.z = st.toZ; moving.yaw = st.toYaw; moving.pitch = 0;
+        comX = (fL.x + fR.x) * 0.5;
+        comZ = (fL.z + fR.z) * 0.5;
+        comY = Math.min(fL.y, fR.y) * 0.65 + Math.max(fL.y, fR.y) * 0.35;
+        continue;
+      }
+      if (uNorm >= st.u0) {
+        const lt = clamp((uNorm - st.u0) / Math.max(1e-4, st.u1 - st.u0), 0, 1);
+        const fromX = moving.x, fromY = moving.y, fromZ = moving.z, fromYaw = moving.yaw;
+        const nextMidX = (stance.x + st.toX) * 0.5;
+        const nextMidZ = (stance.z + st.toZ) * 0.5;
+        const nextBaseY = Math.min(stance.y, st.toY) * 0.65 + Math.max(stance.y, st.toY) * 0.35;
+        const dropH = Math.max(0, fromY - st.toY);
+
+        if (lt < 0.22) {
+          // Phase 1: Double-support lateral weight shift onto stance hip before lifting swing boot!
+          const sU = smoothstepJS(0.0, 0.22, lt);
+          comX = mix(prevMidX, stance.x * 0.52, sU);
+          comZ = mix(prevMidZ, mix(prevMidZ, nextMidZ, 0.14), sU);
+          comY = prevBaseY - 0.018 * Math.sin(sU * Math.PI * 0.5);
+          stepRoll = -st.side * 0.036 * sU;
+          stepYaw = -st.side * 0.028 * sU;
+          stepPitch = 0.045 + dropH * 0.16 * sU;
+        } else if (lt < 0.84) {
+          // Phase 2: Swing foot lifts cleanly over riser nose, reaches toe-down onto lower stone, hips & spine counter-rotate!
+          const sw = (lt - 0.22) / 0.62;
+          const su = sw * sw * (3 - 2 * sw);
+          const arc = Math.sin(Math.PI * sw);
+          moving.x = mix(fromX, st.toX, su);
+          moving.z = mix(fromZ, st.toZ, su);
+          moving.yaw = mix(fromYaw, st.toYaw, su);
+          // Stay above upper step nose while clearing edge, then descend smoothly onto lower tread!
+          const yDesc = mix(fromY, st.toY, smoothstepJS(0.24, 0.96, sw));
+          moving.y = yDesc + arc * (0.088 + dropH * 0.12);
+          const toeReach = clamp(dropH * 0.82, 0, 0.24) * Math.sin(Math.PI * clamp((sw - 0.18) / 0.82, 0, 1));
+          moving.pitch = arc * 0.22 - toeReach;
+
+          // Pelvis stays supported over stance foot then smoothly transfers onto landing leg with ZERO vertical pop!
+          const latShift = Math.sin(Math.PI * (0.5 + sw * 0.5));
+          comX = mix(nextMidX, stance.x * 0.52, latShift * 0.85);
+          comZ = mix(mix(prevMidZ, nextMidZ, 0.14), nextMidZ, su);
+          comY = mix(prevBaseY, nextBaseY, smoothstepJS(0.16, 0.94, sw)) - 0.018 * (1.0 - arc);
+          stepRoll = -st.side * 0.044 * (0.35 + 0.65 * arc);
+          stepYaw = -st.side * 0.082 * arc;
+          stepPitch = 0.055 + dropH * 0.22 * (0.4 + 0.6 * arc);
+          armSwing = st.side * arc;
+        } else {
+          // Phase 3: Heel-strike weight acceptance & Euphoria knee-bend cushioning absorption!
+          const ld = (lt - 0.84) / 0.16;
+          moving.x = st.toX; moving.y = st.toY; moving.z = st.toZ; moving.yaw = st.toYaw; moving.pitch = 0;
+          const cushion = Math.sin(Math.PI * ld);
+          comX = mix(stance.x * 0.12, nextMidX, smoothstepJS(0.0, 1.0, ld));
+          comZ = nextMidZ;
+          comY = nextBaseY - (0.026 + dropH * 0.07) * cushion;
+          stepRoll = -st.side * 0.015 * (1.0 - ld);
+          stepYaw = 0.0;
+          stepPitch = 0.048 + 0.025 * cushion;
+        }
+        break;
+      }
+    }
+    return { fL, fR, comX, comY, comZ, stepYaw, stepRoll, stepPitch, armSwing };
+  }
+
   let lastSteppedSide = 0;
   let nextFootStepTime = 0;
   let walkPosZ = -0.45;
@@ -2089,11 +2244,11 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     const finaleAmt = isFinale ? clamp(tel.finaleStrength ?? 1.0, 0, 1) : 0;
     const fProg = isFinale ? clamp(tel.finaleProgress ?? 0, 0, 1) : (isAftermath ? 1.0 : 0);
 
-    // 5-Act Soul-Harvest & Cosmic Ascension phase flags (matching crowd-audio.js 17.5s arc!)
-    const finaleWalking    = isFinale && fProg < 0.20;
-    const finaleHarvesting = isFinale && fProg >= 0.20 && fProg < 0.56;
-    const finaleErupting   = isFinale && fProg >= 0.56 && fProg < 0.82;
-    const finaleVaporizing = isFinale && fProg >= 0.82;
+    // 5-Act 31s Slow-Burn Soul-Harvest, Beast Transformation & Cosmic Ascension phase flags!
+    const finaleWalking    = isFinale && fProg < 0.275;
+    const finaleHarvesting = isFinale && fProg >= 0.275 && fProg < 0.630;
+    const finaleErupting   = isFinale && fProg >= 0.630 && fProg < 0.840;
+    const finaleVaporizing = isFinale && fProg >= 0.840;
     const sorcererVaporized = isAftermath || finaleVaporizing;
 
     // Clean restoration when exiting silent aftermath back to active ritual!
@@ -2137,53 +2292,53 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       manualFlash = Math.max(0.45, storm) * 1.25 * Math.min(1.45, Math.max(s1, s2, s3) + glow);
     }
 
-    // Harvest wave sweeps -0.5 (normal) -> 0.0..1.35 across Act II -> 1.5 (all 6,000 cultist robes collapsed!)
+    // Harvest wave sweeps -0.5 (normal) -> 0.0..1.35 slowly across 11s Act II -> 1.5 (all 6,000 cultist robes collapsed!)
     const harvestWave = isAftermath
       ? 1.5
       : finaleHarvesting
-        ? mix(-0.05, 1.32, clamp((fProg - 0.20) / 0.35, 0, 1))
+        ? mix(-0.04, 1.32, clamp((fProg - 0.275) / 0.34, 0, 1))
         : (finaleErupting || finaleVaporizing) ? 1.5 : -0.5;
     const harvestAmt = finaleHarvesting
-      ? smoothstepJS(0.20, 0.27, fProg) * (1.0 - smoothstepJS(0.51, 0.56, fProg) * 0.35)
+      ? smoothstepJS(0.275, 0.340, fProg) * (1.0 - smoothstepJS(0.585, 0.630, fProg) * 0.25)
       : 0;
     const finaleChargeAmt = finaleHarvesting
-      ? smoothstepJS(0.20, 0.56, fProg)
-      : (finaleWalking ? smoothstepJS(0.10, 0.20, fProg) * 0.22 : 0);
+      ? smoothstepJS(0.275, 0.630, fProg)
+      : (finaleWalking ? smoothstepJS(0.18, 0.275, fProg) * 0.18 : 0);
     const finaleEruptAmt = finaleErupting
-      ? clamp((fProg - 0.56) / 0.035, 0, 1)
+      ? clamp((fProg - 0.630) / 0.028, 0, 1)
       : 0;
     const vaporFlash = finaleVaporizing
-      ? Math.exp(-Math.max(0, fProg - 0.82) * 28.0) * 1.85
+      ? Math.exp(-Math.max(0, fProg - 0.840) * 26.0) * 1.85
       : 0;
     const vaporBurst = finaleVaporizing
-      ? clamp(1.0 - (fProg - 0.82) / 0.12, 0, 1)
+      ? clamp(1.0 - (fProg - 0.840) / 0.11, 0, 1)
       : 0;
     const sorcGlow = sorcererVaporized
       ? 0.0
-      : clamp(finaleChargeAmt * 0.95 + finaleEruptAmt * 1.25, 0, 1.3);
+      : clamp(finaleChargeAmt * 1.05 + finaleEruptAmt * 1.30, 0, 1.35);
 
-    // Gradual crowd ecstasy ramp across Act I -> peak Act II frenzy -> collapses into empty stillness!
+    // Slow, suspenseful crowd ecstasy ramp across 8.5s Descent -> 11s Soul Harvest -> ghostly silence!
     const finaleEcstasy = isFinale
-      ? (fProg < 0.20
-        ? mix(0.06, 0.42, smoothstepJS(0.0, 0.20, fProg))
-        : fProg < 0.56
-          ? mix(0.42, 1.00, smoothstepJS(0.20, 0.40, fProg))
+      ? (fProg < 0.275
+        ? mix(0.02, 0.28, smoothstepJS(0.0, 0.275, fProg))
+        : fProg < 0.630
+          ? mix(0.28, 1.00, smoothstepJS(0.275, 0.490, fProg))
           : 0.0)
       : 0;
     const finaleSurge = finaleVaporizing
       ? vaporFlash
       : finaleErupting
-        ? Math.exp(-Math.max(0, fProg - 0.56) * 5.2) * 1.22 + finaleEruptAmt * 0.44
-        : finaleChargeAmt * 0.32;
+        ? Math.exp(-Math.max(0, fProg - 0.630) * 5.0) * 1.25 + finaleEruptAmt * 0.44
+        : finaleChargeAmt * 0.28;
     const lightning = isAftermath ? 0.0 : clamp(Math.max(
       telFlash,
       manualFlash,
       finaleEruptAmt * (1.05 + 0.42 * Math.sin(timeSec * 33.0)),
-      finaleChargeAmt * (0.42 + 0.20 * Math.sin(timeSec * 21.0)),
+      finaleChargeAmt * (0.34 + 0.16 * Math.sin(timeSec * 18.0)),
       vaporFlash
     ), 0, 1.65);
 
-    // --- PER-SEQUENCE CINEMATIC DIRECTOR CAMERAS + 5-ACT SOUL-HARVEST & VAPORIZATION CHOREOGRAPHY ---
+    // --- PER-SEQUENCE CINEMATIC DIRECTOR CAMERAS + 31s SLOW-BURN 5-ACT CHOREOGRAPHY ---
     let targetPreset = CAMERA_PRESETS[cameraMode] || CAMERA_PRESETS.throne;
     let directorLerp = (cameraMode === "director" ? 1.85 : 5.5);
     let dynFovDeg = 52.0;
@@ -2194,72 +2349,72 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       if (isAftermath) {
         // ACT V (Aftermath Silence): Slow haunting orbital drift around the empty crumpled robes on the cliff precipice!
         targetPreset = {
-          yaw: 0.58 + Math.sin(timeSec * 0.14) * 0.48,
-          pitch: 0.34 + Math.cos(timeSec * 0.11) * 0.04,
-          dist: 5.0 + Math.sin(timeSec * 0.10) * 0.6,
+          yaw: 0.58 + Math.sin(timeSec * 0.11) * 0.42,
+          pitch: 0.34 + Math.cos(timeSec * 0.09) * 0.04,
+          dist: 5.0 + Math.sin(timeSec * 0.08) * 0.55,
           target: [0.0, 0.40, 2.62],
         };
-        directorLerp = 1.2;
+        directorLerp = 1.1;
         dynFovDeg = 46.0;
-      } else if (fProg < 0.20) {
-        // ACT I (0.0 -> 3.5s): Low side-tracking dolly walking beside him down all 4 obsidian steps!
-        const u = clamp(fProg / 0.20, 0, 1);
+      } else if (fProg < 0.275) {
+        // ACT I (0.0 -> 8.5s): Slow, deliberate low side-tracking dolly walking step-by-step beside him down all 4 obsidian stairs!
+        const u = clamp(fProg / 0.275, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(1.04, 0.54, ue),
-          pitch: mix(-0.02, -0.09, ue),
-          dist: mix(5.5, 4.9, ue),
-          target: [0.0, liveSY + 1.44, liveSZ + 0.12],
+          yaw: mix(1.08, 0.56, ue),
+          pitch: mix(-0.01, -0.08, ue),
+          dist: mix(5.4, 4.9, ue),
+          target: [0.0, liveSY + 1.38, liveSZ + 0.10],
         };
-        directorLerp = 3.0;
-        dynFovDeg = mix(50.0, 48.0, ue);
-      } else if (fProg < 0.41) {
-        // ACT IIa (3.5 -> 7.2s): Sweeps wide over his shoulder across the abyss framing thousands of soul streams & collapsing tiers!
-        const u = clamp((fProg - 0.20) / 0.21, 0, 1);
+        directorLerp = 2.4;
+        dynFovDeg = mix(49.0, 47.0, ue);
+      } else if (fProg < 0.505) {
+        // ACT IIa-b (8.5 -> 15.6s): Unhurried Exegol sweep past his outstretched hands framing turquoise gossamer cones & collapsing tiers!
+        const u = clamp((fProg - 0.275) / 0.230, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(0.54, 2.72, ue),
-          pitch: mix(-0.08, 0.14, ue),
-          dist: mix(5.0, 13.5, ue),
-          target: [0.0, mix(liveSY + 1.5, 6.2, ue), mix(liveSZ, 17.0, ue)],
+          yaw: mix(0.56, 2.65, ue),
+          pitch: mix(-0.08, 0.12, ue),
+          dist: mix(5.0, 13.8, ue),
+          target: [0.0, mix(liveSY + 1.48, 5.8, ue), mix(liveSZ, 16.5, ue)],
         };
-        directorLerp = 2.6;
-        dynFovDeg = mix(48.0, 58.0, ue);
-      } else if (fProg < 0.56) {
-        // ACT IIb (7.2 -> 9.8s): Sweeps smoothly around his right side back to tight low-angle front hero as he reaches critical charge!
-        const u = clamp((fProg - 0.41) / 0.15, 0, 1);
+        directorLerp = 1.85;
+        dynFovDeg = mix(47.0, 57.0, ue);
+      } else if (fProg < 0.630) {
+        // ACT IIc (15.6 -> 19.5s): Slow terrifying orbit back around his front silhouette as his voice morphs into the BEAST!
+        const u = clamp((fProg - 0.505) / 0.125, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(2.72, Math.PI * 2 - 0.36, ue),
-          pitch: mix(0.10, -0.24, ue),
-          dist: mix(13.5, 4.8, ue),
-          target: [0.0, mix(5.2, liveSY + 1.65, ue), mix(12.0, liveSZ, ue)],
+          yaw: mix(2.65, Math.PI * 2 - 0.36, ue),
+          pitch: mix(0.08, -0.24, ue),
+          dist: mix(13.8, 4.75, ue),
+          target: [0.0, mix(5.0, liveSY + 1.65, ue), mix(11.5, liveSZ, ue)],
         };
-        directorLerp = 3.2;
-        dynFovDeg = mix(56.0, 45.0, ue);
-      } else if (fProg < 0.82) {
-        // ACT III (9.8 -> 14.35s): Explosive whip-pullback + 155° upward crane orbit staring UP the cosmic pillar into space!
-        const u = clamp((fProg - 0.56) / 0.26, 0, 1);
+        directorLerp = 2.5;
+        dynFovDeg = mix(56.0, 44.0, ue);
+      } else if (fProg < 0.840) {
+        // ACT III (19.5 -> 26.0s): Explosive whip-pullback + majestic 6.5s upward crane orbit staring UP the cosmic pillar into space!
+        const u = clamp((fProg - 0.630) / 0.210, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(-0.36, 1.92, ue),
+          yaw: mix(-0.36, 1.90, ue),
           pitch: mix(-0.28, -0.44, Math.sin(u * Math.PI)),
           dist: mix(6.8, 16.5, ue),
-          target: [0.0, mix(liveSY + 2.6, 14.2, ue), mix(liveSZ, 1.4, ue)],
+          target: [0.0, mix(liveSY + 2.6, 14.4, ue), mix(liveSZ, 1.4, ue)],
         };
-        directorLerp = 3.6;
+        directorLerp = 2.8;
         dynFovDeg = mix(55.0, 68.0, Math.sin(u * Math.PI * 0.85));
       } else {
-        // ACT IV (14.35 -> 17.5s): Fast dramatic cut-in to the cliff precipice so viewer WATCHES him vaporize & his empty robes drop to the stone!
-        const u = clamp((fProg - 0.82) / 0.18, 0, 1);
+        // ACT IV (26.0 -> 31.0s): Smooth solemn descent right to the cliff precipice watching his empty robes crumple onto the stone!
+        const u = clamp((fProg - 0.840) / 0.160, 0, 1);
         const ue = u * u * (3 - 2 * u);
         targetPreset = {
-          yaw: mix(0.86, 0.56, ue),
+          yaw: mix(0.90, 0.56, ue),
           pitch: mix(0.20, 0.34, ue),
-          dist: mix(6.8, 4.8, ue),
-          target: [0.0, mix(0.92, 0.40, ue), 2.62],
+          dist: mix(6.9, 4.85, ue),
+          target: [0.0, mix(0.95, 0.40, ue), 2.62],
         };
-        directorLerp = mix(5.8, 2.2, ue);
+        directorLerp = mix(4.6, 1.6, ue);
         dynFovDeg = mix(52.0, 45.0, ue);
       }
     } else if (cameraMode === "director") {
@@ -2405,7 +2560,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       }
       peakSyllable = Math.max(peakSyllable, clamp(pk * 3.6, 0, 1));
     }
-    const isSpeaking = (tel.phase === "call" || tel.phase === "recording" || (isFinale && fProg < 0.56));
+    const isSpeaking = (tel.phase === "call" || tel.phase === "recording" || (isFinale && fProg < 0.625));
     // 0..1 morph weight driving the anatomical lower-jaw blendshape smoothly on the real CC0 human head!
     const targetJaw = isSpeaking
       ? clamp(0.10 + peakSyllable * 0.90 + Math.sin(timeSec * 17.0) * 0.12 * peakSyllable, 0.04, 1.0)
@@ -2454,29 +2609,36 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     let headYawGoal = zealotTargetYaw;
     let headPitchGoal = zealotTargetPitch - headEmphSmooth * 0.05;
 
+    let stairPose = null;
     if (isFinale || isAftermath) {
       if (finaleWalking) {
-        // ACT I (0.00 -> 0.20): Deliberate ominous march DOWN all 4 obsidian stairs to the cliff precipice chanting non-stop!
-        const wU = smoothstepJS(0.0, 0.86, fProg / 0.20);
-        goalZ = mix(-0.45, 2.68, wU);
-        stanceW = mix(0.15, 0.21, wU);
-        bodyYawT = Math.sin(wU * Math.PI) * 0.08;
-        headYawGoal = Math.sin(wU * Math.PI * 2.0) * 0.16;
-        bodyPitchT = 0.065;
-        headPitchGoal = 0.05;
+        // ACT I (0.000 -> 0.275, 8.5s): True foot-driven 7-step biomechanical stair descent down Steps 4 -> 3 -> 2 -> 1!
+        const walkU = clamp(fProg / 0.275, 0, 1);
+        stairPose = evaluateStairDescentPose(walkU);
+        goalX = stairPose.comX;
+        goalZ = stairPose.comZ;
+        stanceW = mix(0.155, 0.220, walkU);
+        bodyYawT = stairPose.stepYaw;
+        headYawGoal = Math.sin(walkU * Math.PI * 2.0) * 0.16 - stairPose.stepYaw * 0.5;
+        bodyPitchT = stairPose.stepPitch;
+        headPitchGoal = 0.06;
       } else if (finaleHarvesting) {
-        // ACT II (0.20 -> 0.56): Planted wide at cliff precipice (z = +2.68, y = 0.28) draining 10,000 souls across the chasm!
-        const chU = clamp((fProg - 0.20) / 0.36, 0, 1);
+        // ACT II (0.275 -> 0.630, 11.0s): Planted wide at cliff precipice (z = +2.68, y = 0.28) draining 10,000 souls!
+        stairPose = evaluateStairDescentPose(1.0);
+        const chU = clamp((fProg - 0.275) / 0.355, 0, 1);
+        goalX = 0.0;
         goalZ = 2.68;
-        stanceW = 0.23;
-        bodyYawT = Math.sin(timeSec * 0.9) * 0.14 * (1.0 - chU * 0.7);
-        headYawGoal = bodyYawT * 1.4;
-        bodyPitchT = mix(0.10, -0.06, chU);
-        headPitchGoal = mix(0.04, -0.22, chU);
+        stanceW = 0.22;
+        bodyYawT = Math.sin(timeSec * 0.72) * 0.12 * (1.0 - chU * 0.75);
+        headYawGoal = bodyYawT * 1.35;
+        bodyPitchT = mix(0.08, -0.09, chU);
+        headPitchGoal = mix(0.04, -0.24, chU);
       } else {
-        // ACT III & IV (0.56 -> 1.00): Thrown back at cliff edge discharging everything into space -> robes stay at z = 2.68!
+        // ACT III & IV (0.630 -> 1.000): Thrown back at cliff edge discharging everything into space -> robes stay at z = 2.68!
+        stairPose = evaluateStairDescentPose(1.0);
+        goalX = 0.0;
         goalZ = 2.68;
-        stanceW = 0.23;
+        stanceW = 0.22;
         bodyYawT = 0.0;
         headYawGoal = 0.0;
         bodyPitchT = -0.18;
@@ -2517,9 +2679,9 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         headPitchGoal = isSpeaking ? 0.14 : -0.22;
       }
     }
-    const bodyRollT = -bodyYawT * 0.08;
+    const bodyRollT = stairPose ? stairPose.stepRoll : (-bodyYawT * 0.08);
 
-    // Deterministic audio-clock stair walk during Finale (always reaches cliff precipice z=+2.68 regardless of FPS!),
+    // Deterministic audio-clock stair walk during Finale (always matches 7-step biomechanical foot plan!),
     // with dignified rate-limited walking speed on normal rituals & returns!
     if (isFinale || isAftermath) {
       walkPosZ = goalZ;
@@ -2529,102 +2691,124 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       walkPosZ += clamp(dzWalk, -maxDz, maxDz);
     }
 
-    const sorcPosX = stepSpring(rigSprings.bodyX, goalX, 8.0, 5.8, dt);
-    const sorcPosZ = stepSpring(rigSprings.bodyZ, walkPosZ, (isFinale ? 22.0 : 16.0), (isFinale ? 9.4 : 8.2), dt);
-    zealotBodyYaw = stepSpring(rigSprings.bodyYaw, bodyYawT, 6.8, 5.4, dt);
-    const bodyPitch = stepSpring(rigSprings.bodyPitch, bodyPitchT, 8.2, 5.8, dt);
-    const bodyRoll  = stepSpring(rigSprings.bodyRoll,  bodyRollT,  7.0, 5.4, dt);
+    const posK = stairPose ? 26.0 : 8.0;
+    const posC = stairPose ? 10.2 : 5.8;
+    const sorcPosX = stepSpring(rigSprings.bodyX, goalX, posK, posC, dt);
+    const sorcPosZ = stepSpring(rigSprings.bodyZ, walkPosZ, (stairPose ? 28.0 : 16.0), (stairPose ? 10.6 : 8.2), dt);
+    zealotBodyYaw = stepSpring(rigSprings.bodyYaw, bodyYawT, 10.5, 6.5, dt);
+    const bodyPitch = stepSpring(rigSprings.bodyPitch, bodyPitchT, 11.0, 6.6, dt);
+    const bodyRoll  = stepSpring(rigSprings.bodyRoll,  bodyRollT,  11.5, 6.8, dt);
 
     zealotHeadYaw   = stepSpring(rigSprings.headYaw,   headYawGoal, 11.5, 6.8, dt);
     zealotHeadPitch = stepSpring(rigSprings.headPitch, headPitchGoal, 10.5, 6.5, dt);
     const headRoll  = stepSpring(rigSprings.headRoll,  -zealotBodyYaw * 0.10, 9.0, 6.0, dt);
 
-    // --- PLANTED-FOOT STAIR-DESCENT & TURN-IN-PLACE STEPPER (boots stay bolted flat on exact stair height until stepping!) ---
+    // --- BIOMECHANICAL PLANTED-FOOT & STAIR-DESCENT CONTROLLER ---
     let stepShiftX = 0;
     let stepBobY = 0;
-    const isWalkingLong = Math.abs(goalZ - sorcPosZ) > 0.22 || Math.abs(sorcFeet[0].z - sorcPosZ) > 0.24 || Math.abs(sorcFeet[1].z - sorcPosZ) > 0.24;
-    const anyStepping = sorcFeet[0].stepping || sorcFeet[1].stepping;
-    if (!anyStepping && timeSec >= nextFootStepTime) {
-      let bestIdx = -1;
-      let bestScore = 0;
-      for (let i = 0; i < 2; i++) {
-        const f = sorcFeet[i];
-        const targetPose = idealFootPose(f.side, zealotBodyYaw, sorcPosX, sorcPosZ, stanceW);
-        const angErr = Math.abs(wrapAng(targetPose.yaw - f.yaw));
-        const posErr = Math.hypot(targetPose.x - f.x, targetPose.z - f.z);
-        const isTrailing = (lastSteppedSide !== 0 && f.side !== lastSteppedSide);
-        const trigAng = isTrailing ? 0.065 : 0.135;
-        const trigPos = isWalkingLong ? 0.035 : (isTrailing ? 0.025 : 0.055);
-        if (angErr > trigAng || posErr > trigPos) {
-          const score = angErr + posErr * 2.1 + (isTrailing ? 0.16 : 0.0);
-          if (score > bestScore) {
-            bestScore = score;
-            bestIdx = i;
+    let sorcPosY;
+
+    if (stairPose) {
+      // Exact foot-driven stair descent (ZERO floor skating, ZERO lagging boots, smooth continuous pelvis height!)
+      sorcFeet[0].x = stairPose.fL.x; sorcFeet[0].z = stairPose.fL.z; sorcFeet[0].worldY = stairPose.fL.y;
+      sorcFeet[0].yaw = stairPose.fL.yaw; sorcFeet[0].pitch = stairPose.fL.pitch; sorcFeet[0].stepping = false;
+      sorcFeet[1].x = stairPose.fR.x; sorcFeet[1].z = stairPose.fR.z; sorcFeet[1].worldY = stairPose.fR.y;
+      sorcFeet[1].yaw = stairPose.fR.yaw; sorcFeet[1].pitch = stairPose.fR.pitch; sorcFeet[1].stepping = false;
+      sorcPosY = stepSpring(rigSprings.bodyY, stairPose.comY, 32.0, 11.2, dt);
+    } else {
+      const isWalkingLong = Math.abs(goalZ - sorcPosZ) > 0.22 || Math.abs(sorcFeet[0].z - sorcPosZ) > 0.24 || Math.abs(sorcFeet[1].z - sorcPosZ) > 0.24;
+      const anyStepping = sorcFeet[0].stepping || sorcFeet[1].stepping;
+      if (!anyStepping && timeSec >= nextFootStepTime) {
+        let bestIdx = -1;
+        let bestScore = 0;
+        for (let i = 0; i < 2; i++) {
+          const f = sorcFeet[i];
+          const targetPose = idealFootPose(f.side, zealotBodyYaw, sorcPosX, sorcPosZ, stanceW);
+          const angErr = Math.abs(wrapAng(targetPose.yaw - f.yaw));
+          const posErr = Math.hypot(targetPose.x - f.x, targetPose.z - f.z);
+          const isTrailing = (lastSteppedSide !== 0 && f.side !== lastSteppedSide);
+          const trigAng = isTrailing ? 0.065 : 0.135;
+          const trigPos = isWalkingLong ? 0.035 : (isTrailing ? 0.025 : 0.055);
+          if (angErr > trigAng || posErr > trigPos) {
+            const score = angErr + posErr * 2.1 + (isTrailing ? 0.16 : 0.0);
+            if (score > bestScore) {
+              bestScore = score;
+              bestIdx = i;
+            }
           }
         }
-      }
-      if (bestIdx >= 0) {
-        const f = sorcFeet[bestIdx];
-        const targetPose = idealFootPose(f.side, zealotBodyYaw, sorcPosX, sorcPosZ, stanceW);
-        // Lead slightly ahead of pelvis when walking down/up stairs so boots take crisp 0.55m stair steps instead of dragging!
-        const walkDirZ = Math.sign(goalZ - sorcPosZ);
-        let destX = targetPose.x;
-        let destZ = targetPose.z + (isWalkingLong ? walkDirZ * 0.22 : 0.0);
-        const dStep = Math.hypot(destX - f.x, destZ - f.z);
-        if (dStep > 0.62) {
-          const sc = 0.62 / dStep;
-          destX = f.x + (destX - f.x) * sc;
-          destZ = f.z + (destZ - f.z) * sc;
+        if (bestIdx >= 0) {
+          const f = sorcFeet[bestIdx];
+          const targetPose = idealFootPose(f.side, zealotBodyYaw, sorcPosX, sorcPosZ, stanceW);
+          const walkDirZ = Math.sign(goalZ - sorcPosZ);
+          let destX = targetPose.x;
+          let destZ = targetPose.z + (isWalkingLong ? walkDirZ * 0.22 : 0.0);
+          const dStep = Math.hypot(destX - f.x, destZ - f.z);
+          if (dStep > 0.62) {
+            const sc = 0.62 / dStep;
+            destX = f.x + (destX - f.x) * sc;
+            destZ = f.z + (destZ - f.z) * sc;
+          }
+          f.stepping = true;
+          f.startTime = timeSec;
+          f.dur = isWalkingLong ? 0.24 : 0.36;
+          f.fromX = f.x; f.fromZ = f.z; f.fromY = getDaisFloorY(f.z); f.fromYaw = f.yaw;
+          f.toX = destX; f.toZ = destZ; f.toY = getDaisFloorY(destZ); f.toYaw = targetPose.yaw;
         }
-        f.stepping = true;
-        f.startTime = timeSec;
-        f.dur = isWalkingLong ? 0.21 : 0.36;
-        f.fromX = f.x; f.fromZ = f.z; f.fromY = getDaisFloorY(f.z); f.fromYaw = f.yaw;
-        f.toX = destX; f.toZ = destZ; f.toY = getDaisFloorY(destZ); f.toYaw = targetPose.yaw;
       }
-    }
-    for (let i = 0; i < 2; i++) {
-      const f = sorcFeet[i];
-      if (f.stepping) {
-        const p = clamp((timeSec - f.startTime) / f.dur, 0, 1);
-        const u = p * p * (3 - 2 * p);
-        f.x = mix(f.fromX, f.toX, u);
-        f.z = mix(f.fromZ, f.toZ, u);
-        f.yaw = f.fromYaw + wrapAng(f.toYaw - f.fromYaw) * u;
-        const arc = Math.sin(Math.PI * p);
-        const baseY = mix(f.fromY, f.toY, u);
-        const clearY = Math.max(f.fromY, f.toY) + 0.095;
-        f.worldY = mix(baseY, clearY, arc);
-        f.liftY = Math.max(0, f.worldY - baseY);
-        f.pitch = arc * 0.26 - Math.sin(Math.PI * 2 * p) * 0.06;
-        stepShiftX = -f.side * arc * 0.028;
-        stepBobY = arc * 0.016;
-        if (p >= 1) {
-          f.x = f.toX; f.z = f.toZ; f.yaw = f.toYaw;
-          f.worldY = f.toY; f.liftY = 0; f.pitch = 0; f.stepping = false;
-          lastSteppedSide = f.side;
-          nextFootStepTime = timeSec + (isWalkingLong ? 0.02 : 0.14);
+      for (let i = 0; i < 2; i++) {
+        const f = sorcFeet[i];
+        if (f.stepping) {
+          const p = clamp((timeSec - f.startTime) / f.dur, 0, 1);
+          const u = p * p * (3 - 2 * p);
+          f.x = mix(f.fromX, f.toX, u);
+          f.z = mix(f.fromZ, f.toZ, u);
+          f.yaw = f.fromYaw + wrapAng(f.toYaw - f.fromYaw) * u;
+          const arc = Math.sin(Math.PI * p);
+          const baseY = mix(f.fromY, f.toY, u);
+          const clearY = Math.max(f.fromY, f.toY) + 0.095;
+          f.worldY = mix(baseY, clearY, arc);
+          f.liftY = Math.max(0, f.worldY - baseY);
+          f.pitch = arc * 0.26 - Math.sin(Math.PI * 2 * p) * 0.06;
+          stepShiftX = -f.side * arc * 0.028;
+          stepBobY = arc * 0.016;
+          if (p >= 1) {
+            f.x = f.toX; f.z = f.toZ; f.yaw = f.toYaw;
+            f.worldY = f.toY; f.liftY = 0; f.pitch = 0; f.stepping = false;
+            lastSteppedSide = f.side;
+            nextFootStepTime = timeSec + (isWalkingLong ? 0.03 : 0.14);
+          }
+        } else {
+          const tp = idealFootPose(f.side, zealotBodyYaw, sorcPosX, sorcPosZ, stanceW);
+          const dzFoot = tp.z - f.z;
+          if (Math.abs(dzFoot) > 0.42) {
+            f.z = tp.z - Math.sign(dzFoot) * 0.42;
+            f.x = mix(f.x, tp.x, 0.35);
+          }
+          f.worldY = getDaisFloorY(f.z);
         }
-      } else {
-        // Hard anatomical stride tether: never let a planted boot fall >0.42m behind pelvis even at low FPS!
-        const tp = idealFootPose(f.side, zealotBodyYaw, sorcPosX, sorcPosZ, stanceW);
-        const dzFoot = tp.z - f.z;
-        if (Math.abs(dzFoot) > 0.42) {
-          f.z = tp.z - Math.sign(dzFoot) * 0.42;
-          f.x = mix(f.x, tp.x, 0.35);
-        }
-        f.worldY = getDaisFloorY(f.z);
       }
+      const feetAvgY = (sorcFeet[0].worldY + sorcFeet[1].worldY) * 0.5;
+      const targetBodyY = mix(getDaisFloorY(sorcPosZ), feetAvgY, 0.60);
+      sorcPosY = stepSpring(rigSprings.bodyY, targetBodyY, 26.0, 9.6, dt);
     }
     const bootLWorld = mat4TRS(sorcFeet[0].x, sorcFeet[0].worldY, sorcFeet[0].z, sorcFeet[0].pitch, sorcFeet[0].yaw, 0, 1.06, 1.18, 1.06);
     const bootRWorld = mat4TRS(sorcFeet[1].x, sorcFeet[1].worldY, sorcFeet[1].z, sorcFeet[1].pitch, sorcFeet[1].yaw, 0, 1.06, 1.18, 1.06);
 
-    const feetAvgY = (sorcFeet[0].worldY + sorcFeet[1].worldY) * 0.5;
-    const targetBodyY = mix(getDaisFloorY(sorcPosZ), feetAvgY, 0.60);
-    const sorcPosY = stepSpring(rigSprings.bodyY, targetBodyY, 26.0, 9.6, dt);
-
     const breathY = Math.sin(timeSec * 0.72) * 0.007;
     const sorcBaseMat = mat4TRS(sorcPosX + stepShiftX, sorcPosY + breathY + stepBobY, sorcPosZ, bodyPitch, zealotBodyYaw, bodyRoll, 1.06, 1.18, 1.06);
+
+    // Live Analytical 2-Bone Leg IK (hips -> forward-bending knees -> world-locked ankles) driving Verlet skirt knee collisions!
+    const hipLW = mat4TransformPt(sorcBaseMat, [-0.14, 0.90, 0.0]);
+    const hipRW = mat4TransformPt(sorcBaseMat, [ 0.14, 0.90, 0.0]);
+    const ankleLW = [sorcFeet[0].x, sorcFeet[0].worldY + 0.09, sorcFeet[0].z];
+    const ankleRW = [sorcFeet[1].x, sorcFeet[1].worldY + 0.09, sorcFeet[1].z];
+    const kneePoleL = [hipLW[0] - 0.06, hipLW[1] - 0.36, hipLW[2] + 0.85];
+    const kneePoleR = [hipRW[0] + 0.06, hipRW[1] - 0.36, hipRW[2] + 0.85];
+    const solLegL = solveTwoBoneIK(hipLW, ankleLW, kneePoleL, 0.46, 0.45);
+    const solLegR = solveTwoBoneIK(hipRW, ankleRW, kneePoleR, 0.46, 0.45);
+    const legL = { hipW: hipLW, kneeW: solLegL.elbow, ankleW: solLegL.wrist };
+    const legR = { hipW: hipRW, kneeW: solLegR.elbow, ankleW: solLegR.wrist };
 
     const headLocal = mat4TRS(0.0, 1.65, 0.005, zealotHeadPitch, zealotHeadYaw - zealotBodyYaw, headRoll, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
@@ -2637,26 +2821,27 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
 
     if (isFinale) {
       if (finaleWalking) {
-        // ACT I DESCENT: Commanding beckoning gestures as he walks down the stone steps chanting non-stop!
-        const walkSw = Math.sin(timeSec * 3.6) * 0.065;
-        const surge = clamp(sorcSmooth * 0.8, 0, 1);
-        tLX = -0.38 - surge * 0.10; tLY = 1.06 + surge * 0.18; tLZ = 0.24 + walkSw;
-        tRX =  0.38 + surge * 0.10; tRY = 1.06 + surge * 0.18; tRZ = 0.24 - walkSw;
-        tLWP = -0.18; tLWR = -1.10;
-        tRWP = -0.18; tRWR =  1.10;
+        // ACT I DESCENT: Grounded natural counter-balanced arm swing synced to his biomechanical 7-step stride!
+        const walkSw = (stairPose ? stairPose.armSwing : 0) * 0.085;
+        const surge = clamp(sorcSmooth * 0.75, 0, 1);
+        tLX = -0.35 - surge * 0.08; tLY = 1.00 + surge * 0.14; tLZ = 0.20 + walkSw;
+        tRX =  0.35 + surge * 0.08; tRY = 1.00 + surge * 0.14; tRZ = 0.20 - walkSw;
+        tLWP = -0.14; tLWR = -1.18;
+        tRWP = -0.14; tRWR =  1.18;
       } else if (finaleHarvesting) {
-        // ACT II SOUL HARVEST: Arms open wide forward toward the amphitheater pulling 10,000 souls INTO his chest,
-        // then drawing tightly inward as full cosmic charge peaks right before launch!
-        const chg = clamp((fProg - 0.20) / 0.36, 0, 1);
-        const pullIn = smoothstepJS(0.68, 1.0, chg);
-        tLX = mix(-0.58, -0.20, pullIn);
-        tLY = mix( 1.38,  1.26, pullIn) + Math.sin(timeSec * 2.4) * 0.03;
-        tLZ = mix( 0.48,  0.36, pullIn);
-        tRX = mix( 0.58,  0.20, pullIn);
-        tRY = mix( 1.38,  1.26, pullIn) + Math.cos(timeSec * 2.2) * 0.03;
-        tRZ = mix( 0.48,  0.36, pullIn);
-        tLWP = -0.32; tLWR = mix(-0.45, -1.25, pullIn);
-        tRWP = -0.32; tRWR = mix( 0.45,  1.25, pullIn);
+        // ACT II SOUL HARVEST: Outstretched forward palms siphoning Exegol turquoise life-force cones from all 5 tiers,
+        // gradually drawing inward as the Beast voice peaks right before cosmic launch!
+        const chg = clamp((fProg - 0.275) / 0.355, 0, 1);
+        const reachOut = smoothstepJS(0.0, 0.18, chg);
+        const pullIn = smoothstepJS(0.76, 1.0, chg);
+        tLX = mix(-0.36, mix(-0.48, -0.20, pullIn), reachOut);
+        tLY = mix( 1.04, mix( 1.44,  1.28, pullIn), reachOut) + Math.sin(timeSec * 2.0) * 0.025;
+        tLZ = mix( 0.24, mix( 0.56,  0.36, pullIn), reachOut);
+        tRX = mix( 0.36, mix( 0.48,  0.20, pullIn), reachOut);
+        tRY = mix( 1.04, mix( 1.44,  1.28, pullIn), reachOut) + Math.cos(timeSec * 1.9) * 0.025;
+        tRZ = mix( 0.24, mix( 0.56,  0.36, pullIn), reachOut);
+        tLWP = -0.36; tLWR = mix(-1.10, mix(-0.35, -1.25, pullIn), reachOut);
+        tRWP = -0.36; tRWR = mix( 1.10, mix( 0.35,  1.25, pullIn), reachOut);
       } else {
         // ACT III COSMIC DISCHARGE: BOTH ARMS THROWN HIGH ABOVE HEAD BLASTING ALL 10,000 SOULS INTO OUTER SPACE!
         const surge = 0.6 + finaleEruptAmt * 0.4;
@@ -2789,7 +2974,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     // Heavily smoothed cultist stadium wave envelopes (GRADUAL build from hushed awe -> tension -> full ecstatic frenzy!)
     const targetCallBow = (tel.phase === "call" || tel.phase === "recording")
       ? 0.85
-      : (finaleWalking ? 0.55 * (1.0 - fProg / 0.25) : 0.0);
+      : (finaleWalking ? 0.55 * (1.0 - fProg / 0.275) : 0.0);
     const targetChantRaise = isFinale
       ? finaleEcstasy
       : ((tel.phase === "wave" || tel.phase === "response") ? 1.0 : (tel.phase === "decay" ? 0.25 : 0.0));
@@ -2797,9 +2982,9 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     cultistChantSmooth += (targetChantRaise - cultistChantSmooth) * Math.min(1, dt * (targetChantRaise > cultistChantSmooth ? 1.75 : 1.25));
     cultistSwellSmooth += (Math.max(crowdSmooth, finaleEcstasy) - cultistSwellSmooth) * Math.min(1, dt * 1.55);
 
-    // Step full-habit aerodynamic Verlet cloth physics — releases ALL pins on Vaporization so empty robes crumple onto the step!
+    // Step full-habit aerodynamic Verlet cloth physics — with live 2-bone Leg IK knee colliders & Vaporization collapse!
     clothSim.update(
-      { body: sorcBaseMat, head: headWorldMat, ikL, ikR },
+      { body: sorcBaseMat, head: headWorldMat, ikL, ikR, legL, legR },
       timeSec,
       Math.max(0.004, dt),
       isAftermath ? 0.28 : (storm + finaleChargeAmt * 0.55 + finaleEruptAmt * 1.05),
@@ -3021,13 +3206,16 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     // Towering volumetric cathedral light shafts streaming from the 65m ceiling storm rift
     drawFxBuffer(buildCathedralGodRays(camRight, timeSec, lightning, crowdSmooth), 3.0, viewProj);
 
-    // Rolling cold-blue volumetric mist curtains
-    drawFxBuffer(buildMistBillboards(camRight, camUp, timeSec, lightning, crowdSmooth), 0.0, viewProj);
+    // Rolling cold-blue volumetric mist curtains + Exegol turquoise-cyan mist blooms during Soul Harvest!
+    drawFxBuffer(buildMistBillboards(camRight, camUp, timeSec, lightning, crowdSmooth, harvestAmt, [sorcPosX, sorcPosY, sorcPosZ]), 0.0, viewProj);
 
-    // GRAND FINALE: 5-Act Soul-Harvest, Cosmic Space Discharge & Vaporization FX!
+    // GRAND FINALE: 5-Act Exegol Gossamer Siphon Veils (Mode 4) + Force-Lightning Cosmic Discharge & Vaporization!
     if (isFinale && (finaleAmt > 0.02 || vaporBurst > 0.02)) {
       const palmLW = mat4TransformPt(handLWorld, [0.0, 0.02, 0.14]);
       const palmRW = mat4TransformPt(handRWorld, [0.0, 0.02, 0.14]);
+      if (finaleHarvesting && harvestAmt > 0.02) {
+        drawFxBuffer(buildExegolSoulSiphonVeils(timeSec, palmLW, palmRW, [sorcPosX, sorcPosY, sorcPosZ], harvestWave, harvestAmt, eye), 4.0, viewProj);
+      }
       drawFxBuffer(buildHandForceLightning(timeSec, palmLW, palmRW, clamp(finaleAmt * 1.25, 0, 1.45), fProg, eye, [sorcPosX, sorcPosY, sorcPosZ], harvestWave), 1.0, viewProj);
 
       const orbVerts = [];

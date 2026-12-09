@@ -3,8 +3,8 @@
 // hooded cultists across 5 stadium tiers, volumetric mist & 3D lightning bolts with a 6-layer
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
-import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=20";
-import { createCitadelRenderer } from "./renderer.js?v=19";
+import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=21";
+import { createCitadelRenderer } from "./renderer.js?v=20";
 
 const CITADEL_CSS = `
 body.is-citadel-lab:not(.is-citadel-card-open) #card,
@@ -195,6 +195,19 @@ body.is-citadel-lab .ask-open { padding:6px 12px 6px 9px!important; font-size:12
   transition:transform .12s, box-shadow .15s, filter .15s;
 }
 .cit-invoke:hover{ transform:translateY(-1px); filter:brightness(1.1); box-shadow:0 0 32px rgba(56,189,248,.52); }
+.cit-reset-aftermath{
+  appearance:none; border:1px solid rgba(125,211,252,.45);
+  background:rgba(15,23,42,.82); color:#e0f2fe;
+  border-radius:11px; padding:10px 24px;
+  font:700 13px/1 inherit; letter-spacing:.05em; cursor:pointer;
+  transition:transform .12s, background .15s, border-color .15s, box-shadow .15s;
+}
+.cit-reset-aftermath:hover{
+  transform:translateY(-1px); background:rgba(14,116,144,.52);
+  border-color:rgba(125,211,252,.85); box-shadow:0 0 22px rgba(56,189,248,.34);
+}
+.cit-reset-aftermath[hidden]{ display:none!important; }
+.cit-dock-main.is-aftermath > *:not(.cit-reset-aftermath){ display:none!important; }
 .cit-mic{
   appearance:none; border:1px solid rgba(52,211,153,.52);
   background:rgba(6,78,59,.45); color:#a7f3d0;
@@ -372,11 +385,12 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     </aside>
 
     <div class="cit-dock">
-      <div class="cit-dock-main">
+      <div class="cit-dock-main" id="citDockMain">
         <button type="button" class="cit-invoke" id="citInvokeBtn">▶ Invoke Ritual</button>
         <button type="button" class="cit-mic" id="citMicBtn">🎙 Speak as Sorcerer</button>
         <div class="cit-phrases" id="citPhrases"></div>
         <button type="button" class="cit-btn" id="citLoopBtn" aria-pressed="false">∞ Loop</button>
+        <button type="button" class="cit-reset-aftermath" id="citResetAftermathBtn" hidden>↺ Reset</button>
       </div>
       <div class="cit-hint-bar" id="citHint">Space: Invoke · Drag: Orbit Stadium · L: Lightning · A|B: Solo vs 10,000 Cultists</div>
     </div>
@@ -395,7 +409,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   const $infoBtn = hud.querySelector("#citInfoBtn");
   const $sourceLink = hud.querySelector("#citSourceLink");
   const $drawer = hud.querySelector("#citDrawer");
+  const $dockMain = hud.querySelector("#citDockMain");
   const $invokeBtn = hud.querySelector("#citInvokeBtn");
+  const $resetAftermathBtn = hud.querySelector("#citResetAftermathBtn");
   const $micBtn = hud.querySelector("#citMicBtn");
   const $loopBtn = hud.querySelector("#citLoopBtn");
   const $phrases = hud.querySelector("#citPhrases");
@@ -431,9 +447,10 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     $infoBtn.setAttribute("aria-pressed", String(infoCardOpen));
     $sourceLink.textContent = pl ? "</> Kod" : "</> Source";
     const isAftermathNow = audioEngine.getTelemetry().phase === "aftermath";
-    $invokeBtn.textContent = isAftermathNow
-      ? (pl ? "↺ Przywróć rytuał" : "↺ Restore Ritual")
-      : (pl ? "▶ Następne zaklęcie" : "▶ Next Ritual");
+    $dockMain.classList.toggle("is-aftermath", isAftermathNow);
+    $resetAftermathBtn.hidden = !isAftermathNow;
+    $resetAftermathBtn.textContent = pl ? "↺ Reset" : "↺ Reset";
+    $invokeBtn.textContent = pl ? "▶ Następne zaklęcie" : "▶ Next Ritual";
     $loopBtn.textContent = pl ? "∞ Pętla" : "∞ Loop";
     $loopBtn.setAttribute("aria-pressed", String(autoLoop));
 
@@ -448,9 +465,13 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     hud.querySelector("#citLblCrowd").textContent = pl ? "STADION" : "STADIUM";
     hud.querySelector("#citLayersTitle").textContent = pl ? "6 WARSTW DŹWIĘKU (KLIKNIJ)" : "6 ACOUSTIC LAYERS (TOGGLE)";
     hud.querySelector("#citSlidersTitle").textContent = pl ? "SYNTEZA CHÓRU STADIONU" : "STADIUM VOICE SYNTHESIS";
-    $hint.textContent = micErrorMsg || (pl
-      ? "Spacja: Zaklęcie · WASD / Strzałki: Obrót kamery · Q/E: Zoom · 1–4: Kamery · L: Piorun · F: Finał · R: Reset"
-      : "Space: Invoke · WASD / Arrows: Orbit · Q/E: Zoom · 1–4: Cameras · L: Lightning · F: Finale · R: Reset");
+    $hint.textContent = micErrorMsg || (isAftermathNow
+      ? (pl
+        ? "Przeciągnij / WASD / Strzałki: Zwiedzaj pustą katedrę · Kliknij Reset lub naciśnij R aby przywrócić"
+        : "Drag / WASD / Arrows: Explore Empty Cathedral · Click Reset or press R to restore")
+      : (pl
+        ? "Spacja: Zaklęcie · WASD / Strzałki: Obrót kamery · Q/E: Zoom · 1–4: Kamery · L: Piorun · F: Finał · R: Reset"
+        : "Space: Invoke · WASD / Arrows: Orbit · Q/E: Zoom · 1–4: Cameras · L: Lightning · F: Finale · R: Reset"));
 
     // Phrase pills (first 5 ritual incantations — highlight active, queued next, and completed ✦ seals!)
     $phrases.innerHTML = RITUAL_PHRASES.slice(0, 5).map((ph) => {
@@ -545,18 +566,24 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     return timing;
   }
 
-  // Advance cleanly through all 5 ritual decrees on each canvas click / Space / Invoke press (no looping same spell!)
+  function restoreFromAftermath() {
+    audioEngine.resetAftermath();
+    completedSeals.clear();
+    queuedPhraseId = null;
+    finaleQueued = false;
+    hasInvokedFirst = false;
+    stepIdx = 0;
+    activePhraseId = RITUAL_PHRASES[0].id;
+    renderer.setCameraMode("director");
+    hud.querySelectorAll("[data-cit-cam]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.citCam === "director")));
+    renderControls();
+  }
+
+  // Advance cleanly through all 5 ritual decrees on each canvas click / Space / Invoke press.
+  // Strictly IGNORES clicks/Space during Finale & Aftermath so the user never resets the empty cathedral by accident!
   function invokeNextInSequence() {
     const tel = audioEngine.getTelemetry();
-    if (tel.phase === "finale" || finaleQueued) return;
-    if (tel.phase === "aftermath") {
-      audioEngine.resetAftermath();
-      completedSeals.clear();
-      hasInvokedFirst = true;
-      stepIdx = 0;
-      selectAndInvoke(RITUAL_PHRASES[0].id);
-      return;
-    }
+    if (tel.phase === "finale" || tel.phase === "aftermath" || finaleQueued) return;
     if (!hasInvokedFirst) {
       hasInvokedFirst = true;
       const startId = (activePhraseId === "mic" && !tel.hasMicBuffer) ? RITUAL_PHRASES[0].id : activePhraseId;
@@ -572,6 +599,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
   }
 
   async function launchFinale() {
+    if (audioEngine.getTelemetry().phase === "aftermath") return;
     hostAudio?.setLessonMode?.(true);
     audioEngine.setAmbienceActive(true);
     if (isRitualBusy()) {
@@ -695,6 +723,11 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     invokeNextInSequence();
   });
 
+  $resetAftermathBtn.addEventListener("click", () => {
+    micErrorMsg = "";
+    restoreFromAftermath();
+  });
+
   $loopBtn.addEventListener("click", () => {
     autoLoop = !autoLoop;
     $loopBtn.setAttribute("aria-pressed", String(autoLoop));
@@ -803,9 +836,9 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     else if (tel.phase === "aftermath") phaseLbl = pl ? "CISZA" : "SILENCE";
     else if (tel.phase === "finale") {
       const fp = tel.finaleProgress || 0;
-      phaseLbl = fp < 0.20 ? (pl ? "ZEJŚCIE" : "DESCENT")
-        : fp < 0.56 ? (pl ? "ŻNIWO MOCY" : "SOUL HARVEST")
-        : fp < 0.82 ? (pl ? "WYŁADOWANIE!" : "ASCENSION!")
+      phaseLbl = fp < 0.275 ? (pl ? "ZEJŚCIE" : "DESCENT")
+        : fp < 0.630 ? (pl ? "ŻNIWO MOCY" : "SOUL HARVEST")
+        : fp < 0.840 ? (pl ? "WYŁADOWANIE!" : "ASCENSION!")
         : (pl ? "ODPAROWANIE" : "VAPORIZED");
     }
     else if (tel.phase === "call") phaseLbl = pl ? "WEZWANIE Z TRONU" : "SORCERER CALL";
@@ -821,19 +854,22 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
 
     // Cinematic subtitle overlay (hidden cleanly in idle, Act IV quiet drop & silent empty-cathedral aftermath!)
     const fpNow = tel.finaleProgress || 0;
-    const showSub = tel.phase !== "idle" && tel.phase !== "aftermath" && !(tel.phase === "finale" && fpNow >= 0.84);
+    const showSub = tel.phase !== "idle" && tel.phase !== "aftermath" && !(tel.phase === "finale" && fpNow >= 0.845);
     $sub.classList.toggle("is-show", showSub);
-    $sub.classList.toggle("is-crowd", tel.phase === "response" || tel.phase === "decay" || (tel.phase === "finale" && fpNow >= 0.20));
+    $sub.classList.toggle("is-crowd", tel.phase === "response" || tel.phase === "decay" || (tel.phase === "finale" && fpNow >= 0.275));
     if (tel.phase === "recording") {
       $subKicker.textContent = pl ? "MÓW DO MIKROFONU — STADION POWTÓRZY TWOJE SŁOWA" : "SPEAK INTO MIC — THE STADIUM WILL REPEAT YOU";
       $subWords.textContent = pl ? "● NAGRYWANIE…" : "● LISTENING…";
     } else if (tel.phase === "finale") {
-      if (fpNow < 0.20) {
+      if (fpNow < 0.275) {
         $subKicker.textContent = pl ? "CZARNOKSIĘŻNIK SCHODZI NA SKRAJ OTCHŁANI" : "THE SORCERER DESCENDS TO THE PRECIPICE";
         $subWords.textContent = "UMBRA · SANGUIS";
-      } else if (fpNow < 0.56) {
-        $subKicker.textContent = pl ? "WIELKIE ŻNIWO · WIERNI ODDAJĄ SWOJĄ MOC" : "THE GREAT HARVEST · 10,000 SOULS SURRENDERED";
-        $subWords.textContent = "EX TENEBRIS · VENI DOMINUS · MORS";
+      } else if (fpNow < 0.520) {
+        $subKicker.textContent = pl ? "WIELKIE ŻNIWO · WIERNI ODDAJĄ SWOJĄ ENERGIĘ" : "THE GREAT HARVEST · 10,000 SOULS SURRENDERED";
+        $subWords.textContent = "EX TENEBRIS · VENI DOMINUS";
+      } else if (fpNow < 0.630) {
+        $subKicker.textContent = pl ? "PRZEMIANA · GŁOS DZIESIĘCIU TYSIĘCY DUSZ" : "TRANSFORMATION · THE VOICE OF TEN THOUSAND SOULS";
+        $subWords.textContent = "MORS INVICTA · UMBRA AETERNA";
       } else {
         $subKicker.textContent = pl ? "CAŁA ZGROMADZONA ENERGIA WYSTRZELONA W KOSMOS" : "ALL HARVESTED POWER UNLEASHED INTO THE COSMOS";
         $subWords.textContent = pl ? "POTĘGA OTCHŁANI" : "POTESTAS INFINITA";
@@ -967,11 +1003,10 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
       }
       if (k === "r") {
         if (audioEngine.getTelemetry().phase === "aftermath") {
-          audioEngine.resetAftermath();
-          hasInvokedFirst = false;
-          renderControls();
+          restoreFromAftermath();
+        } else {
+          renderer.setCameraMode(renderer.getCameraMode());
         }
-        renderer.setCameraMode(renderer.getCameraMode());
         return true;
       }
       const camKeys = { "1": "director", "2": "throne", "3": "overlook", "4": "wide" };

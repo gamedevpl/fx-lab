@@ -688,8 +688,16 @@ export function createSorcererClothSim(gl) {
             prev[i3]     = prev[i3]     * 0.82 + pos[i3] * 0.18;
             prev[i3 + 2] = prev[i3 + 2] * 0.82 + pos[i3 + 2] * 0.18;
           }
+          // Live 2-bone Leg IK thigh & shin capsules press the pleated wool skirt dynamically as each knee advances!
+          if (bones.legL && bones.legR) {
+            const ll = bones.legL, lr = bones.legR;
+            pushOutCapsule(pos, i3, ll.hipW[0], ll.hipW[1], ll.hipW[2], ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], 0.145);
+            pushOutCapsule(pos, i3, ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], ll.ankleW[0], ll.ankleW[1], ll.ankleW[2], 0.125);
+            pushOutCapsule(pos, i3, lr.hipW[0], lr.hipW[1], lr.hipW[2], lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], 0.145);
+            pushOutCapsule(pos, i3, lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], lr.ankleW[0], lr.ankleW[1], lr.ankleW[2], 0.125);
+          }
           const relY = Math.max(0, Math.min(1.1, pos[i3 + 1] - by));
-          const cylR = 0.29 - relY * 0.035;
+          const cylR = 0.25 - relY * 0.030;
           const dx = pos[i3] - bx;
           const dz = pos[i3 + 2] - bz;
           const d2 = dx * dx + dz * dz;
