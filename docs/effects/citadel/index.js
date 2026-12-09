@@ -4,7 +4,7 @@
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
 import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=22";
-import { createCitadelRenderer } from "./renderer.js?v=21";
+import { createCitadelRenderer } from "./renderer.js?v=22";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #splitUi,
@@ -641,7 +641,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
 
   $boltBtn.addEventListener("click", () => {
     hostAudio?.setLessonMode?.(true);
-    const boltPos = renderer.triggerVisualBolt(elapsed);
+    const boltPos = renderer.triggerVisualBolt(elapsed, true);
     audioEngine.triggerLightningThunder(1.05, null, boltPos);
   });
 
@@ -883,7 +883,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     invoke: (id = activePhraseId) => selectAndInvoke(id),
     triggerFinale: () => launchFinale(),
     strikeLightning: () => {
-      const boltPos = renderer.triggerVisualBolt(elapsed);
+      const boltPos = renderer.triggerVisualBolt(elapsed, true);
       audioEngine.triggerLightningThunder(1.05, null, boltPos);
     },
     setCamera: (m) => {
@@ -948,7 +948,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
     triggerAction(actionId) {
       if (actionId === "invoke") invokeNextInSequence();
       else if (actionId === "bolt") {
-        const boltPos = renderer.triggerVisualBolt(elapsed);
+        const boltPos = renderer.triggerVisualBolt(elapsed, true);
         audioEngine.triggerLightningThunder(1.05, null, boltPos);
       }
     },
@@ -972,7 +972,7 @@ export async function createCitadelEffect(gl, { audio: hostAudio } = {}) {
         return true;
       }
       if (k === "l") {
-        const boltPos = renderer.triggerVisualBolt(elapsed);
+        const boltPos = renderer.triggerVisualBolt(elapsed, true);
         audioEngine.triggerLightningThunder(1.05, null, boltPos);
         return true;
       }

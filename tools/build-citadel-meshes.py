@@ -675,8 +675,21 @@ def build_sorcerer_boot():
     sole_col = rgb(0.009, 0.012, 0.016)
     shin_col = rgb(0.008, 0.010, 0.014)
 
-    # 1. Dark cloth shin & boot shaft rising seamlessly inside the skirt hem (y=0.07..0.52)
-    mb.add_cone(r1=0.062, r2=0.074, depth=0.46, segs=14, pos=(0.0, 0.30, -0.010), color=shin_col, mat_id=2, smooth=True)
+    # 1. Sleek sculpted monastic ankle collar (y=0.05..0.155) — upper shin is now a separate 2-bone IK bone (sorcerer_shin)
+    #    so the leg angles anatomically back toward the knee instead of sticking straight up through the front of the skirt!
+    cuff_rings = []
+    for s in range(5):
+        t = s / 4.0
+        cy = 0.055 + t * 0.105
+        crx = 0.055 * (1.0 - t * 0.14)
+        crz = 0.062 * (1.0 - t * 0.18)
+        cz0 = -0.012 - t * 0.008
+        ring = []
+        for k in range(14):
+            a = (k / 14.0) * math.tau
+            ring.append((math.sin(a) * crx, cy, cz0 + math.cos(a) * crz))
+        cuff_rings.append(ring)
+    mb.add_loft(cuff_rings, close_u=True, cap_start=False, cap_end=True, color=shin_col, mat_id=2, smooth=True)
 
     # 2. Form-fitting dark monastic leather boot upper (heel -> instep -> sleek almond toe)
     boot_profile = [
@@ -722,6 +735,33 @@ def build_sorcerer_boot():
         s_rings.append(ring)
     mb.add_loft(s_rings, close_u=True, cap_start=True, cap_end=True, color=sole_col, mat_id=0, smooth=False)
 
+    return mb.export_quantized(scale_inv=4000.0)
+
+
+def build_sorcerer_shin():
+    """
+    Articulated 2-bone IK lower leg / shin bone (origin = ankle at z=0, extends along +Z to knee at z=0.53m).
+    Driven live by mat4AimBone(ankleW, kneeW) so the leg bends anatomically inside the Verlet skirt during walking & stairs!
+    """
+    mb = MeshBuilder("sorcerer_shin")
+    shin_col = rgb(0.009, 0.012, 0.017)
+    rings = []
+    # Smooth anatomical taper: snug ankle (r=0.047) -> sculpted calf (r=0.062) -> knee joint (r=0.055)
+    shin_profile = [
+        (-0.020, 0.046, 0.050),
+        ( 0.060, 0.047, 0.051),
+        ( 0.180, 0.054, 0.058),
+        ( 0.320, 0.061, 0.064),
+        ( 0.440, 0.057, 0.060),
+        ( 0.540, 0.052, 0.054),
+    ]
+    for lz, rx, ry in shin_profile:
+        ring = []
+        for i in range(14):
+            a = (i / 14.0) * math.tau
+            ring.append((math.cos(a) * rx, math.sin(a) * ry, lz))
+        rings.append(ring)
+    mb.add_loft(rings, close_u=True, cap_start=True, cap_end=True, color=shin_col, mat_id=2, smooth=True)
     return mb.export_quantized(scale_inv=4000.0)
 
 
@@ -1008,55 +1048,192 @@ def build_sorcerer_hand(side=1):
 
 def build_cultist_lod():
     """
-    Articulated hooded cultist silhouette (~116 tris) for 6,000 GPU-instanced cultists across 5 stadium tiers!
-    Per-vertex `cloth_layer` encodes body part for 100% GPU-driven 4-phase ritual animation at 60 FPS:
-      - 0.00..0.40: robe body & hood (bends forward for reverent bowing & sways hypnotically)
-      - 1.00: articulated left & right hooded arms (hinge around shoulder y=1.32 -> hurl skyward during stadium chant!)
+    Sculpted Gothic hooded cultist (~460 tris) for 6,000 GPU-instanced stadium cultists — holds up even
+    at close range in Free Fly mode! Features pleated floor-length monastic robe, belted waist, broad
+    human shoulders with draped cowl mantle, deep hollowed Gothic pointed hood with shadowed gaunt face
+    recessed inside, and articulated flared monastic sleeves with hands (tagged cloth=0.85..1.0 for GPU salute).
     """
     mb = MeshBuilder("cultist_lod")
-    n_seg = 6
-    levels = [
-        (0.00, 0.34, 0.25, 0.00, 0.00),
-        (0.68, 0.27, 0.21, 0.00, 0.05),
-        (1.28, 0.36, 0.23, 0.00, 0.25),
-        (1.46, 0.25, 0.19, 0.00, 0.32),
-        (1.58, 0.16, 0.17, 0.01, 0.36),
-        (1.76, 0.17, 0.20, 0.03, 0.40),
-        (1.94, 0.05, 0.09, 0.06, 0.42),
+
+    def robe_shade(co):
+        ang = math.atan2(co.x, co.z + 0.02)
+        fold_ao = 0.62 + 0.38 * (0.5 + 0.5 * math.sin(ang * 7.0 + co.y * 0.6))
+        h = max(0.0, min(1.0, co.y / 1.92))
+        v = (0.026 + (h ** 1.55) * 0.105) * fold_ao
+        return rgb(v * 0.78, v * 0.96, v * 1.24)
+
+    def hood_shade(co):
+        # Deep shadow inside the recessed brow cavity, crisp cold rim along the outer Gothic cowl edges
+        h = max(0.0, min(1.0, (co.y - 1.35) / 0.58))
+        cavity = 1.0 if (co.z < 0.08 or abs(co.x) > 0.085 or co.y > 1.82) else 0.18
+        v = (0.042 + h * 0.115) * cavity
+        return rgb(v * 0.78, v * 0.96, v * 1.26)
+
+    # 1. PLEATED FLOOR-LENGTH MONASTIC ROBE + BELTED WAIST + HUMAN SHOULDERS (14 segs x 10 rings)
+    n_seg = 14
+    body_levels = [
+        # (y,    rx,    rz,    zoff,  fold,  cw)
+        (0.00, 0.355, 0.285, -0.020, 0.065, 0.00),
+        (0.32, 0.325, 0.260, -0.015, 0.058, 0.02),
+        (0.66, 0.285, 0.230, -0.010, 0.048, 0.05),
+        (0.90, 0.242, 0.192, -0.005, 0.028, 0.10),  # belted waist indent
+        (0.99, 0.254, 0.200, -0.005, 0.022, 0.14),  # waist sash upper edge
+        (1.18, 0.278, 0.212,  0.000, 0.032, 0.20),  # ribcage / chest
+        (1.36, 0.312, 0.215, -0.002, 0.025, 0.26),  # broad human shoulders
+        (1.45, 0.265, 0.192, -0.005, 0.018, 0.30),  # upper shoulder slope
+        (1.52, 0.148, 0.142, -0.005, 0.010, 0.34),  # monastic collar / neck base
     ]
     rings = []
     body_cw = []
-    for y, rx, rz, zoff, cw in levels:
+    for y, rx, rz, zoff, fold_amp, cw in body_levels:
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
-            ring.append((math.sin(a) * rx, y, zoff + math.cos(a) * rz))
+            f = 1.0 + fold_amp * (0.65 * math.sin(a * 7.0 + y * 0.5) + 0.35 * math.cos(a * 11.0))
+            ring.append((math.sin(a) * rx * f, y, zoff + math.cos(a) * rz * f))
         rings.append(ring)
         body_cw.append(cw)
+    mb.add_loft(rings, close_u=True, cap_start=False, cap_end=True, color=rgb(0.05, 0.08, 0.11), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=body_cw)
 
-    def cultist_shade(co):
-        h = max(0.0, min(1.0, co.y / 1.94))
-        v = 0.038 + (h ** 1.85) * 0.145
-        return rgb(v * 0.78, v * 0.96, v * 1.22)
+    # 1B. MONASTIC WAIST SASH / BELT + SUBTLE DEEP CRIMSON INNER CHEST SURPLICE (order insignia visible up close!)
+    belt_rings = []
+    belt_cw = [0.10, 0.12, 0.14]
+    for bi, by in enumerate((0.89, 0.94, 0.99)):
+        brx = 0.258 + (0.008 if bi == 1 else 0.0)
+        brz = 0.208 + (0.008 if bi == 1 else 0.0)
+        ring = []
+        for i in range(n_seg):
+            a = (i / n_seg) * math.tau
+            ring.append((math.sin(a) * brx, by, -0.004 + math.cos(a) * brz))
+        belt_rings.append(ring)
+    mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.014, 0.018, 0.024), mat_id=0, smooth=True, cloth_ring_weights=belt_cw)
 
-    mb.add_loft(rings, close_u=True, cap_start=False, cap_end=True, color=rgb(0.06, 0.09, 0.12), mat_id=2, smooth=True, shade_fn=cultist_shade, cloth_ring_weights=body_cw)
+    # Recessed dark crimson inner V-surplice strip down front chest (y=0.98..1.48)
+    surp_rings = []
+    surp_cw = []
+    for r in range(5):
+        v = r / 4.0
+        sy = 0.99 + v * 0.48
+        sw = 0.048 + v * 0.045
+        ring = []
+        for c in range(5):
+            u = (c / 4.0) * 2.0 - 1.0
+            ring.append((u * sw, sy, 0.205 + (1.0 - u * u) * 0.018))
+        surp_rings.append(ring)
+        surp_cw.append(0.14 + v * 0.18)
+    mb.add_loft(surp_rings, close_u=False, cap_start=False, cap_end=False, color=rgb(0.095, 0.010, 0.014), mat_id=7, smooth=True, cloth_ring_weights=surp_cw)
 
-    # Articulated left & right hooded cultist arms (lowered at rest y=1.32 -> 0.76, tagged cloth=1.0 so GPU throws them skyward!)
+    # 2. DRAPED MONASTIC SHOULDER MANTLE / COWL CAPELET (hides shoulder seam cleanly & creates unmistakable monk silhouette!)
+    mantle_levels = [
+        (1.16, 0.335, 0.242, -0.015, 0.045, 0.22),
+        (1.34, 0.348, 0.238, -0.010, 0.032, 0.27),
+        (1.46, 0.275, 0.202, -0.008, 0.018, 0.31),
+        (1.54, 0.165, 0.162, -0.006, 0.010, 0.35),
+    ]
+    m_rings = []
+    m_cw = []
+    for y, rx, rz, zoff, fold_amp, cw in mantle_levels:
+        ring = []
+        for i in range(n_seg):
+            a = (i / n_seg) * math.tau
+            ca, sa = math.cos(a), math.sin(a)
+            # Slight V-dip on chest front & deeper drape over back shoulders
+            v_drop = -0.05 * max(0.0, ca) if y < 1.30 else 0.0
+            b_drop = -0.07 * max(0.0, -ca) if y < 1.30 else 0.0
+            f = 1.0 + fold_amp * math.sin(a * 7.0)
+            ring.append((sa * rx * f, y + v_drop + b_drop, zoff + ca * rz * f))
+        m_rings.append(ring)
+        m_cw.append(cw)
+    mb.add_loft(m_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.05, 0.08, 0.11), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=m_cw)
+
+    # 3. DEEP POINTED GOTHIC HOOD / COWL (open overhanging brow arch framing dark shadowed face cavity — ZERO bowling-pin!)
+    h_seg = 12
+    hood_specs = [
+        # (v, crownY, crownZ, peakAdd, halfW, dropY, backZ)
+        (0.00, 1.54, -0.175, 0.012, 0.165, 1.48, -0.145),
+        (0.28, 1.79, -0.125, 0.042, 0.175, 1.49, -0.075),
+        (0.58, 1.88, -0.020, 0.062, 0.168, 1.50,  0.025),
+        (0.84, 1.85,  0.095, 0.055, 0.152, 1.51,  0.105),
+        (1.00, 1.79,  0.155, 0.036, 0.132, 1.52,  0.138),  # crisp overhanging Gothic brow lip
+    ]
+    hood_rings = []
+    hood_cw = []
+    for v, crown_y, crown_z, peak_add, half_w, drop_y, edge_z in hood_specs:
+        ring = []
+        for c in range(h_seg):
+            su = (c / (h_seg - 1)) * 2.0 - 1.0  # -1 (left collar) .. 0 (Gothic peak) .. +1 (right collar)
+            au = abs(su)
+            s = -1.0 if su < 0 else 1.0
+            apex = peak_add * ((1.0 - au) ** 1.8)
+            y_curve = au ** 1.25
+            y = crown_y * (1.0 - y_curve) + drop_y * y_curve + apex
+            x = s * (au ** 0.82) * half_w
+            z = crown_z * (1.0 - au * 0.35) + edge_z * (au * 0.35)
+            ring.append((x, y, z))
+        hood_rings.append(ring)
+        hood_cw.append(0.36 + v * 0.06)
+    mb.add_loft(hood_rings, close_u=False, cap_start=False, cap_end=False, color=rgb(0.06, 0.09, 0.13), mat_id=2, smooth=True, shade_fn=hood_shade, cloth_ring_weights=hood_cw)
+
+    # 4. SHADOWED GAUNT HEAD / FACE RECESSED DEEP INSIDE THE HOOD CAVITY (eerie hooded silhouette up close!)
+    head_levels = [
+        (1.52, 0.058, 0.060, 0.005),
+        (1.58, 0.072, 0.088, 0.018),  # gaunt chin/jaw
+        (1.66, 0.092, 0.105, 0.016),  # cheekbones & nose bridge
+        (1.74, 0.094, 0.104, 0.008),  # brow under cowl shadow
+        (1.81, 0.072, 0.082, -0.005), # cranium tucked inside hood
+    ]
+    hd_rings = []
+    hd_cw = [0.35, 0.37, 0.39, 0.40, 0.41]
+    for hy, hrx, hrz, hz0 in head_levels:
+        ring = []
+        for i in range(10):
+            a = (i / 10.0) * math.tau
+            ca, sa = math.cos(a), math.sin(a)
+            # Subtle brow/nose prominence on +Z
+            nose = 0.014 * max(0.0, ca) ** 4 if (1.63 <= hy <= 1.70) else 0.0
+            ring.append((sa * hrx, hy, hz0 + ca * hrz + nose))
+        hd_rings.append(ring)
+    mb.add_loft(hd_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.016, 0.020, 0.028), mat_id=3, smooth=True, cloth_ring_weights=hd_cw)
+
+    # 5. ARTICULATED DRAPED MONASTIC SLEEVES + HANDS (tucked inside shoulder mantle, flare at cuff — ZERO penguin flippers!)
     for side in (-1, 1):
+        # (x, y, z, rx, rz, cw) — smoothly bends slightly forward at elbow & flares into draped monastic sleeve cuff!
         arm_levels = [
-            (side * 0.27, 1.32, 0.02, 0.085),
-            (side * 0.34, 1.04, 0.07, 0.075),
-            (side * 0.31, 0.74, 0.13, 0.052),
+            (side * 0.245, 1.36,  0.005, 0.086, 0.086, 0.86),  # seated inside shoulder mantle pivot
+            (side * 0.295, 1.22,  0.020, 0.088, 0.092, 0.94),  # upper sleeve
+            (side * 0.318, 1.05,  0.055, 0.094, 0.104, 1.00),  # draped elbow bend
+            (side * 0.298, 0.87,  0.115, 0.102, 0.118, 1.00),  # wide monastic bell-sleeve cuff
+            (side * 0.292, 0.85,  0.125, 0.055, 0.062, 1.00),  # inner cuff lip tuck
         ]
         arm_rings = []
-        arm_cw = [0.85, 1.0, 1.0]
-        for ax, ay, az, ar in arm_levels:
+        arm_cw = []
+        for ax, ay, az, arx, arz, acw in arm_levels:
             ring = []
-            for k in range(4):
-                a = (k / 4.0) * math.tau
-                ring.append((ax + math.cos(a) * ar, ay, az + math.sin(a) * ar))
+            for k in range(8):
+                a = (k / 8.0) * math.tau
+                ca, sa = math.cos(a), math.sin(a)
+                # Hanging gravity drape under the sleeve cuff
+                drop_y = -0.025 * max(0.0, -sa) if ay < 1.10 else 0.0
+                ring.append((ax + ca * arx, ay + drop_y, az + sa * arz))
             arm_rings.append(ring)
-        mb.add_loft(arm_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.08, 0.12, 0.16), mat_id=2, smooth=True, shade_fn=cultist_shade, cloth_ring_weights=arm_cw)
+            arm_cw.append(acw)
+        mb.add_loft(arm_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.05, 0.08, 0.11), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=arm_cw)
+
+        # Dark gloved monastic hand emerging cleanly from the bell-sleeve cuff!
+        hand_levels = [
+            (side * 0.290, 0.86, 0.125, 0.042, 0.036),
+            (side * 0.282, 0.78, 0.152, 0.038, 0.030),
+            (side * 0.274, 0.72, 0.172, 0.026, 0.018),
+        ]
+        h_rings = []
+        h_cw = [1.0, 1.0, 1.0]
+        for hx, hy, hz, hrx, hrz in hand_levels:
+            ring = []
+            for k in range(6):
+                a = (k / 6.0) * math.tau
+                ring.append((hx + math.cos(a) * hrx, hy, hz + math.sin(a) * hrz))
+            h_rings.append(ring)
+        mb.add_loft(h_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.024, 0.030, 0.040), mat_id=3, smooth=True, cloth_ring_weights=h_cw)
 
     return mb.export_quantized(scale_inv=4000.0)
 
@@ -1227,6 +1404,7 @@ def main():
         "throne_spire":     build_throne_spire,
         "sorcerer_body":    build_sorcerer_body,
         "sorcerer_boot":    build_sorcerer_boot,
+        "sorcerer_shin":    build_sorcerer_shin,
         "sorcerer_head":    build_sorcerer_head,
         "sorcerer_upper":   build_sorcerer_upper_arm,
         "sorcerer_forearm": build_sorcerer_forearm,

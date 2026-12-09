@@ -39,6 +39,11 @@ function createClothGrid({
   rows,
   wrapU = false,
   matId = 2,
+  stiffU = 0.94,
+  stiffV = 0.98,
+  stiffShear = 0.72,
+  stiffBendU = 0.34,
+  stiffBendV = 0.36,
   pinFn,
   tetherFn = null,
   initFn,
@@ -101,14 +106,14 @@ function createClothGrid({
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const a = idx(r, c);
-      if (wrapU || c + 1 < cols) addLink(a, idx(r, c + 1), 0.94);
-      if (r + 1 < rows) addLink(a, idx(r + 1, c), 0.98);
+      if (wrapU || c + 1 < cols) addLink(a, idx(r, c + 1), stiffU);
+      if (r + 1 < rows) addLink(a, idx(r + 1, c), stiffV);
       if (r + 1 < rows && (wrapU || c + 1 < cols)) {
-        addLink(a, idx(r + 1, c + 1), 0.72);
-        addLink(idx(r, c + 1), idx(r + 1, c), 0.72);
+        addLink(a, idx(r + 1, c + 1), stiffShear);
+        addLink(idx(r, c + 1), idx(r + 1, c), stiffShear);
       }
-      if (wrapU || c + 2 < cols) addLink(a, idx(r, c + 2), 0.34);
-      if (r + 2 < rows) addLink(a, idx(r + 2, c), 0.36);
+      if (wrapU || c + 2 < cols) addLink(a, idx(r, c + 2), stiffBendU);
+      if (r + 2 < rows) addLink(a, idx(r + 2, c), stiffBendV);
     }
   }
 
@@ -173,34 +178,40 @@ function computeNormals(g) {
 }
 
 export function createSorcererClothSim(gl) {
-  // 1. 360° PLEATED LOWER HABIT SKIRT (28 x 15 = 420 verts):
-  // Gently lifted at the very front so dark leather boot toes peek out, while sides & back are OVER-LONG so heavy wool
-  // pools and trails organically onto the obsidian stone dais behind his heels!
+  // 1. 360° FULL PLEATED LOWER HABIT SKIRT (36 x 16 = 576 verts):
+  // Generous A-line pleated bell drape with supple horizontal pleat compliance so advancing knees & stair strides
+  // glide effortlessly inside the robe (ZERO leg/boot clipping!), while sides & back pool richly onto the stone dais!
   const skirt = createClothGrid({
-    cols: 28,
-    rows: 15,
+    cols: 36,
+    rows: 16,
     wrapU: true,
     matId: 2,
+    stiffU: 0.66,
+    stiffV: 0.98,
+    stiffShear: 0.50,
+    stiffBendU: 0.16,
+    stiffBendV: 0.36,
     pinFn: (r) => r === 0,
-    initFn: (u, v, r) => {
+    initFn: (u, v) => {
       const ang = u * Math.PI * 2.0;
-      const frontMask = Math.pow(Math.max(0.0, Math.cos(ang)), 3.0); // 1.0 straight ahead over boot toes
+      const frontMask = Math.pow(Math.max(0.0, Math.cos(ang)), 2.5); // 1.0 straight ahead over boot toes
       const backMask  = Math.max(0.0, -Math.cos(ang));               // 1.0 behind heels
-      const flare = Math.pow(v, 1.15);
+      const flare = Math.pow(v, 1.05);
       // Extra pooling spread on sides & back where the over-long robe settles onto the stone dais!
       const poolV = Math.max(0.0, (v - 0.78) / 0.22);
-      const rx = 0.295 + 0.135 * flare + poolV * (0.06 + 0.08 * backMask);
-      const rz = 0.230 + 0.085 * flare + poolV * (0.04 + 0.16 * backMask) - frontMask * 0.055 * v;
-      const fold = 1.0 + 0.055 * v * (0.65 * Math.sin(ang * 7.0 + v * 0.5) + 0.35 * Math.cos(ang * 11.0));
-      // Front hem stops slightly above boot toes (+0.075), while sides/back pool gently onto the floor (0.012)!
-      const floorH = 0.012 + frontMask * 0.068;
+      const rx = 0.295 + 0.175 * flare + poolV * (0.06 + 0.09 * backMask);
+      const rz = 0.235 + 0.165 * flare + poolV * (0.05 + 0.16 * backMask);
+      const fold = 1.0 + 0.058 * v * (0.65 * Math.sin(ang * 8.0 + v * 0.4) + 0.35 * Math.cos(ang * 13.0));
+      // Front hem clears boot instep cleanly (+0.095) so sleek leather boot toes peek out naturally underneath,
+      // while sides & back pool softly onto the obsidian stone dais (0.016)!
+      const floorH = 0.016 + frontMask * 0.082;
       const y = Math.max(floorH, 0.895 - v * (0.895 - floorH + 0.14 * (1.0 - frontMask)));
-      const zOff = -0.015 - 0.022 * v - poolV * 0.16 * backMask;
+      const zOff = -0.012 + frontMask * 0.028 * v - poolV * 0.16 * backMask;
       return [Math.sin(ang) * rx * fold, y, zOff + Math.cos(ang) * rz * fold];
     },
     colorFn: (u, v) => {
       const ang = u * Math.PI * 2.0;
-      const ao = (0.62 + 0.38 * (0.5 + 0.5 * Math.sin(ang * 7.0))) * (0.58 + 0.42 * (1.0 - v * 0.42));
+      const ao = (0.62 + 0.38 * (0.5 + 0.5 * Math.sin(ang * 8.0))) * (0.58 + 0.42 * (1.0 - v * 0.42));
       return [Math.round(7 * ao), Math.round(9 * ao), Math.round(13 * ao)];
     },
     clothWeightFn: (u, v) => Math.pow(v, 1.15),
@@ -565,12 +576,13 @@ export function createSorcererClothSim(gl) {
       const vz = dzv * invDt;
       prev[i3] = px; prev[i3 + 1] = py; prev[i3 + 2] = pz;
 
-      // Multi-frequency traveling spatial eddies (when collapsed: zero backward wind push so robes drop straight onto Step 1!)
+      // Multi-frequency traveling spatial eddies (gentle on heavy skirt so front pleats never blow behind shins!)
       const ph1 = py * 3.1 - timeSec * 4.2 + px * 2.6;
       const ph2 = px * 4.2 + timeSec * 3.3 - pz * 3.4;
-      let wx = collapsed ? Math.sin(ph1) * 0.16 : (Math.sin(ph1) * windAmp + Math.cos(timeSec * 0.78) * (0.75 + windStrength * 0.65));
-      let wy = collapsed ? 0.0 : (Math.cos(ph2 * 0.8) * 0.42 * windAmp);
-      let wz = collapsed ? Math.cos(ph2) * 0.14 : ((-0.22 - windStrength * 0.32) * gust + Math.cos(ph1 * 0.92 + 1.1) * windAmp * 0.95);
+      const skirtWindScale = (p.kind === "skirt") ? 0.45 : 1.0;
+      let wx = collapsed ? Math.sin(ph1) * 0.16 : (Math.sin(ph1) * windAmp + Math.cos(timeSec * 0.78) * (0.75 + windStrength * 0.65)) * skirtWindScale;
+      let wy = collapsed ? 0.0 : (Math.cos(ph2 * 0.8) * 0.42 * windAmp) * skirtWindScale;
+      let wz = collapsed ? Math.cos(ph2) * 0.14 : (((p.kind === "skirt") ? 0.04 : (-0.22 - windStrength * 0.32)) * gust + Math.cos(ph1 * 0.92 + 1.1) * windAmp * 0.95 * skirtWindScale);
 
       // Radial vocal / storm shockwave pulsing outward from the sorcerer when speaking or during lightning!
       if (!collapsed && blastStrength > 0.02) {
@@ -610,8 +622,112 @@ export function createSorcererClothSim(gl) {
     const isSkirt = (p.kind === "skirt");
     const isCape = (p.kind === "cape");
     const isHood = (p.kind === "hood");
+    const iters = isSkirt ? 6 : 4;
 
-    for (let iter = 0; iter < 4; iter++) {
+    // Precompute world-space body forward/right basis & boot instep shields so front skirt pleats ALWAYS drape
+    // strictly IN FRONT of advancing knees & shins (NEVER slipping behind the leg collider!)
+    const ll = isSkirt ? bones.legL : null;
+    const lr = isSkirt ? bones.legR : null;
+    let bFwdX = mat4Bone[8], bFwdZ = mat4Bone[10];
+    const bFwdLen = Math.hypot(bFwdX, bFwdZ) || 1.0;
+    bFwdX /= bFwdLen; bFwdZ /= bFwdLen;
+    let bRightX = mat4Bone[0], bRightZ = mat4Bone[2];
+    const bRightLen = Math.hypot(bRightX, bRightZ) || 1.0;
+    bRightX /= bRightLen; bRightZ /= bRightLen;
+
+    const instepL = ll && ll.foot ? [
+      ll.foot.x + Math.sin(ll.foot.yaw) * 0.085,
+      ll.foot.y + 0.088,
+      ll.foot.z + Math.cos(ll.foot.yaw) * 0.085,
+      ll.foot.y + 0.052,
+    ] : null;
+    const instepR = lr && lr.foot ? [
+      lr.foot.x + Math.sin(lr.foot.yaw) * 0.085,
+      lr.foot.y + 0.088,
+      lr.foot.z + Math.cos(lr.foot.yaw) * 0.085,
+      lr.foot.y + 0.052,
+    ] : null;
+
+    // One-sided directional capsule push: front skirt vertices can NEVER get trapped behind an advancing knee/shin!
+    function pushSkirtCapsule(i3, ax, ay, az, bxC, byC, bzC, r, outX, outZ, isFront) {
+      const abx = bxC - ax, aby = byC - ay, abz = bzC - az;
+      const abLen2 = abx * abx + aby * aby + abz * abz || 1e-6;
+      let t = ((pos[i3] - ax) * abx + (pos[i3 + 1] - ay) * aby + (pos[i3 + 2] - az) * abz) / abLen2;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      const cx = ax + abx * t, cy = ay + aby * t, cz = az + abz * t;
+      const dx = pos[i3] - cx, dy = pos[i3 + 1] - cy, dz = pos[i3 + 2] - cz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      // Front-side tunneling guard: if a front-skirt vertex fell behind the leg center within leg corridor, snap it forward!
+      if (isFront) {
+        const fwdDot = dx * bFwdX + dz * bFwdZ;
+        const sideDist = Math.abs(dx * bRightX + dz * bRightZ);
+        if (fwdDot < r * 0.92 && sideDist < r * 1.45 && Math.abs(dy) < 0.28) {
+          // Push smoothly onto the front cylindrical surface of the leg along +bodyFwd + outward pleat direction
+          const pushNeed = Math.sqrt(Math.max(0.0, r * r - sideDist * sideDist * 0.35));
+          const targetDot = Math.max(fwdDot, pushNeed);
+          const delta = targetDot - fwdDot;
+          pos[i3]     += bFwdX * delta + outX * delta * 0.18;
+          pos[i3 + 2] += bFwdZ * delta + outZ * delta * 0.18;
+          return;
+        }
+      }
+      if (d2 < r * r && d2 > 1e-8) {
+        // Bias push outward along vertex's canonical skirt normal so cloth always wraps outside the leg
+        let px = dx + outX * 0.04;
+        let py = dy * 0.35;
+        let pz = dz + outZ * 0.04;
+        const pl = Math.hypot(px, py, pz) || 1e-5;
+        pos[i3]     = cx + (px / pl) * r;
+        pos[i3 + 1] = cy + (py / pl) * r;
+        pos[i3 + 2] = cz + (pz / pl) * r;
+      }
+    }
+
+    function collideSkirtVertex(i3) {
+      const fy = daisStepFloorY(pos[i3 + 2]);
+      if (pos[i3 + 1] < fy) {
+        pos[i3 + 1] = fy;
+        prev[i3]     = prev[i3]     * 0.82 + pos[i3] * 0.18;
+        prev[i3 + 2] = prev[i3 + 2] * 0.82 + pos[i3 + 2] * 0.18;
+      }
+      const lx = restLocal[i3], lz = restLocal[i3 + 2];
+      const lLen = Math.hypot(lx, lz) || 1.0;
+      const ux = lx / lLen, uz = lz / lLen;
+      const outX = bRightX * ux + bFwdX * uz;
+      const outZ = bRightZ * ux + bFwdZ * uz;
+      const isFrontL = (uz > 0.12 && lx <= 0.18);
+      const isFrontR = (uz > 0.12 && lx >= -0.18);
+
+      // Live 2-bone Leg IK thigh, shin, ankle-cuff & boot-instep colliders keep the pleated wool cleanly outside both legs!
+      if (ll && lr) {
+        pushSkirtCapsule(i3, ll.hipW[0], ll.hipW[1], ll.hipW[2], ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], 0.165, outX, outZ, isFrontL);
+        pushSkirtCapsule(i3, ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], ll.ankleW[0], ll.ankleW[1], ll.ankleW[2], 0.145, outX, outZ, isFrontL);
+        pushOutSphere(pos, i3, ll.ankleW[0], ll.ankleW[1] + 0.04, ll.ankleW[2], 0.135);
+        if (instepL && pos[i3 + 1] > instepL[3]) {
+          pushOutSphere(pos, i3, instepL[0], instepL[1], instepL[2], 0.110);
+        }
+        pushSkirtCapsule(i3, lr.hipW[0], lr.hipW[1], lr.hipW[2], lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], 0.165, outX, outZ, isFrontR);
+        pushSkirtCapsule(i3, lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], lr.ankleW[0], lr.ankleW[1], lr.ankleW[2], 0.145, outX, outZ, isFrontR);
+        pushOutSphere(pos, i3, lr.ankleW[0], lr.ankleW[1] + 0.04, lr.ankleW[2], 0.135);
+        if (instepR && pos[i3 + 1] > instepR[3]) {
+          pushOutSphere(pos, i3, instepR[0], instepR[1], instepR[2], 0.110);
+        }
+      }
+      // Upper-pelvis cylinder tapers smoothly below mid-thigh so it never pinches cloth between striding legs
+      const relY = Math.max(0, Math.min(1.1, pos[i3 + 1] - by));
+      const hipT = Math.min(1.0, relY / 0.55);
+      const cylR = 0.125 + hipT * 0.115;
+      const dx = pos[i3] - bx;
+      const dz = pos[i3 + 2] - bz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < cylR * cylR && d2 > 1e-6) {
+        const push = cylR / Math.sqrt(d2);
+        pos[i3]     = bx + dx * push;
+        pos[i3 + 2] = bz + dz * push;
+      }
+    }
+
+    for (let iter = 0; iter < iters; iter++) {
       for (let c = 0; c < cLen; c++) {
         const a = cA[c], b = cB[c];
         const wA = invMass[a], wB = invMass[b];
@@ -682,30 +798,7 @@ export function createSorcererClothSim(gl) {
         }
 
         if (isSkirt) {
-          const fy = daisStepFloorY(pos[i3 + 2]);
-          if (pos[i3 + 1] < fy) {
-            pos[i3 + 1] = fy;
-            prev[i3]     = prev[i3]     * 0.82 + pos[i3] * 0.18;
-            prev[i3 + 2] = prev[i3 + 2] * 0.82 + pos[i3 + 2] * 0.18;
-          }
-          // Live 2-bone Leg IK thigh & shin capsules press the pleated wool skirt dynamically as each knee advances!
-          if (bones.legL && bones.legR) {
-            const ll = bones.legL, lr = bones.legR;
-            pushOutCapsule(pos, i3, ll.hipW[0], ll.hipW[1], ll.hipW[2], ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], 0.145);
-            pushOutCapsule(pos, i3, ll.kneeW[0], ll.kneeW[1], ll.kneeW[2], ll.ankleW[0], ll.ankleW[1], ll.ankleW[2], 0.125);
-            pushOutCapsule(pos, i3, lr.hipW[0], lr.hipW[1], lr.hipW[2], lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], 0.145);
-            pushOutCapsule(pos, i3, lr.kneeW[0], lr.kneeW[1], lr.kneeW[2], lr.ankleW[0], lr.ankleW[1], lr.ankleW[2], 0.125);
-          }
-          const relY = Math.max(0, Math.min(1.1, pos[i3 + 1] - by));
-          const cylR = 0.25 - relY * 0.030;
-          const dx = pos[i3] - bx;
-          const dz = pos[i3 + 2] - bz;
-          const d2 = dx * dx + dz * dz;
-          if (d2 < cylR * cylR && d2 > 1e-6) {
-            const push = cylR / Math.sqrt(d2);
-            pos[i3]     = bx + dx * push;
-            pos[i3 + 2] = bz + dz * push;
-          }
+          collideSkirtVertex(i3);
         } else if (isCape) {
           const fy = daisStepFloorY(pos[i3 + 2]);
           if (pos[i3 + 1] < fy) {

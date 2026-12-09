@@ -7,8 +7,8 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=15";
-import { createSorcererClothSim } from "./cloth-sim.js?v=17";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=16";
+import { createSorcererClothSim } from "./cloth-sim.js?v=18";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
 function makeSpring(v = 0) { return { v, vel: 0 }; }
@@ -444,7 +444,7 @@ void main() {
     float armLift = clamp((chantRaise * (0.35 + 0.65 * waveFront) + waveHit * 0.65 + soulFlash * 0.9) * alive, 0.0, 1.0);
     if (isArm > 0.01) {
       float sideSign = (pos.x >= 0.0) ? 1.0 : -1.0;
-      vec3 shPivot = vec3(sideSign * 0.26, 1.32, 0.02);
+      vec3 shPivot = vec3(sideSign * 0.245, 1.36, 0.005);
       vec3 rel = pos - shPivot;
       float heave = sin(uTime * 1.45 + phase * 0.30) * 0.075 * chantPulse;
       float liftAng = -(armLift * 2.38 + heave * armLift) * isArm;
@@ -471,20 +471,43 @@ void main() {
       norm = vec3(norm.x, norm.y * cb - norm.z * sb, norm.y * sb + norm.z * cb);
     }
 
-    // 3. Heavy, monumental, unified hypnotic sway -> collapses completely into a lifeless empty robe puddle once drained!
+    // 3. Heavy, monumental, unified hypnotic sway -> organic slope-hugging empty-robe collapse once drained!
+    // Vanish flesh (recessed gaunt face & hands, mat 3) cleanly into soul light so ONLY hollow dark robes remain!
+    float isFlesh = step(2.5, aMat) * step(aMat, 3.5);
+    float fleshKeep = mix(1.0, 1.0 - smoothstep(0.16, 0.44, drainProg), isFlesh);
+    float buildX = 0.93 + 0.15 * fract(phase * 3.17);
     float sway = sin(uTime * 0.85 + phase * 0.75) * (0.055 + 0.025 * armLift) * alive;
     float chantRise = (waveHit * 0.10 + armLift * (0.06 + 0.04 * chantPulse)) * smoothstep(0.35, 1.85, pos.y) * alive;
     float crouchDrop = -bowAmt * 0.13 * smoothstep(0.2, 1.5, pos.y);
 
-    pos.x += sway * smoothstep(0.0, 1.75, pos.y);
+    pos.x = pos.x * buildX + sway * smoothstep(0.0, 1.75, pos.y);
     float standingY = pos.y * (aInst0.w + chantRise + crouchDrop);
-    // Empty cloth collapses flat onto the stone amphitheater tier as their body turns to pure soul energy!
-    float robeHeight = mix(standingY, standingY * 0.085 + 0.015, collapse);
-    float clothSplay = 1.0 + collapse * smoothstep(0.15, 1.65, aPos.y) * 0.42;
-    pos.y = robeHeight * vis;
-    pos.x = pos.x * clothSplay * vis;
-    pos.z = pos.z * clothSplay * vis;
-    norm = normalize(mix(norm, vec3(0.0, 1.0, 0.0), collapse * 0.65));
+
+    // Organic empty-cloak slump: each cultist's hollow robe falls in a unique direction, sprawling flat across
+    // the exact 25-deg amphitheater stone slope (dy/dr) with crumpled fabric folds (ZERO uniform hexagonal pucks!)
+    float hNorm = clamp(aPos.y / 1.92, 0.0, 1.0);
+    float fallAng = phase * 4.13 + tierNorm * 2.71;
+    vec2 fallDir = vec2(cos(fallAng), sin(fallAng) * 0.75 + 0.25);
+    float sprawlDist = (0.48 + 0.28 * fract(phase * 1.91)) * pow(hNorm, 1.15);
+    float sideSpread = 1.0 + collapse * (0.32 * smoothstep(0.15, 1.55, aPos.y) + 0.22 * isArm);
+    float cx = pos.x * sideSpread + fallDir.x * sprawlDist * collapse;
+    float cz = pos.z * (1.0 + collapse * 0.24) + fallDir.y * sprawlDist * collapse;
+    // Match exact amphitheater tier ramp slope (local +Z faces downhill toward throne -> floor drops by -cz * slope!)
+    float tierSlope = mix(0.46, 0.36, tierNorm);
+    float fabricFold = 0.022 + 0.045 * (0.5 + 0.5 * sin(aPos.x * 11.0 + phase * 3.0) * cos(aPos.y * 5.2 + phase))
+                     + 0.032 * smoothstep(0.35, 0.95, hNorm) * (1.0 - smoothstep(0.85, 1.0, hNorm));
+    float collapsedY = -cz * tierSlope + fabricFold;
+
+    float mVis = vis * fleshKeep;
+    pos.x = mix(pos.x, cx, collapse) * mVis;
+    pos.z = mix(pos.z, cz, collapse) * mVis;
+    pos.y = mix(standingY, collapsedY, collapse) * mVis;
+    vec3 foldNorm = normalize(vec3(
+      sin(aPos.x * 14.0 + phase) * 0.35,
+      1.0,
+      tierSlope + cos(aPos.y * 8.0 + phase) * 0.35
+    ));
+    norm = normalize(mix(norm, foldNorm, collapse * 0.85));
 
     vWaveGlow = (waveHit * 0.85 + armLift * (0.30 + 0.45 * isArm) + chantPulse * (0.22 + 0.45 * tierNorm)) * alive;
 
@@ -977,7 +1000,7 @@ void main() {
   float linearZ = (2.0 * NEAR * FAR) / (FAR + NEAR - ndcZ * (FAR - NEAR));
   float sceneDist = (depthRaw >= 0.9999) ? 110.0 : (linearZ * rayLen);
 
-  const float FOG_TOP = 3.2;
+  const float FOG_TOP = 3.8;
   const float FOG_BOT = -22.5;
   float tEnter = 0.0;
   float tExit  = -1.0;
@@ -997,40 +1020,51 @@ void main() {
   float fogTrans = 1.0;
 
   if (tExit > tEnter + 0.05) {
-    const int STEPS = 12;
-    float marchLen = min(tExit - tEnter, 76.0);
+    const int STEPS = 16;
+    float marchLen = min(tExit - tEnter, 78.0);
     float ds = marchLen / float(STEPS);
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float tCur = tEnter + ds * (0.20 + 0.80 * ign);
+    float tCur = tEnter + ds * (0.15 + 0.85 * ign);
     float phaseUp = 0.58 + 0.42 * pow(clamp(dot(rd, normalize(vec3(0.0, 0.72, -0.68))), 0.0, 1.0), 2.0);
-    vec3 drift1 = vec3(uTime * 0.075, -uTime * 0.025, -uTime * 0.045);
-    vec3 drift2 = vec3(-uTime * 0.13, uTime * 0.035, uTime * 0.09);
+    vec3 drift1 = vec3(uTime * 0.14, -uTime * 0.08, -uTime * 0.11);
+    vec3 drift2 = vec3(-uTime * 0.24, uTime * 0.12, uTime * 0.18);
 
     for (int i = 0; i < STEPS; i++) {
       if (tCur >= tExit || fogTrans < 0.02) break;
       vec3 p = uCamPos + rd * tCur;
-      float hTop = smoothstep(3.2, -1.6, p.y);
+      float hTop = smoothstep(3.8, -1.5, p.y);
       if (hTop > 0.002) {
         float hDeep = smoothstep(-2.0, -11.5, p.y);
-        vec2 rel = p.xz - vec2(0.0, -1.5);
+        vec2 rel = p.xz - vec2(0.0, -1.0);
         float rad = length(rel);
-        float swirlAng = uTime * 0.042 / (1.0 + rad * 0.04);
-        float cs = cos(swirlAng), sn = sin(swirlAng);
-        vec3 q = vec3(rel.x * cs - rel.y * sn, p.y * 1.45, rel.x * sn + rel.y * cs);
+        float ang = atan(rel.y, rel.x);
 
-        // Fast 2-octave swirling storm billows + 1 cheap upward self-shadow probe (rich cloud puff definition!)
-        float f1 = vnoise3(q * 0.078 + drift1);
-        float f2 = vnoise3((q + vec3(f1 - 0.5) * 4.2) * 0.22 + drift2);
-        float fbm = f1 * 0.62 + f2 * 0.38;
-        float puffs = smoothstep(0.30 - hDeep * 0.14, 0.72 - hDeep * 0.12, fbm);
-        float daisClear = clamp(smoothstep(2.6, 7.2, rad) + smoothstep(1.2, -2.5, p.y), 0.16, 1.0);
-        float dens = (puffs * (0.34 + hDeep * 0.68) + hDeep * 0.30) * hTop * daisClear;
+        // Living differential-speed abyssal mist vortex spiraling briskly around the obsidian throne pillar!
+        float omega = 0.56 / (1.0 + rad * 0.065) + 0.095;
+        float spiralTwist = log(rad + 3.2) * 1.45;
+        float swirlAng = -(uTime * omega + spiralTwist);
+        float cs = cos(swirlAng), sn = sin(swirlAng);
+        vec3 q = vec3(rel.x * cs - rel.y * sn, p.y * 1.30 - uTime * 0.26, rel.x * sn + rel.y * cs);
+
+        // 2-octave vortex-advected storm billows + 3 sweeping logarithmic cyclone arms!
+        float f1 = vnoise3(q * 0.088 + drift1);
+        float f2 = vnoise3((q + vec3(f1 - 0.5) * 4.8) * 0.24 + drift2);
+        float fbm = f1 * 0.56 + f2 * 0.44;
+        float armPhase = ang * 3.0 - log(rad + 2.8) * 5.2 - uTime * (0.72 + 0.48 / (1.0 + rad * 0.09)) + f1 * 2.4;
+        float armWave = 0.5 + 0.5 * sin(armPhase);
+        float secondaryArm = 0.5 + 0.5 * sin(armPhase * 1.65 + p.y * 0.45 + 1.2);
+        float vortexArms = mix(0.32, 1.38, armWave * 0.68 + secondaryArm * 0.32);
+
+        float vortexRim = smoothstep(2.2, 7.5, rad) * smoothstep(38.0, 14.0, rad);
+        float puffs = smoothstep(0.24 - hDeep * 0.10, 0.74 - hDeep * 0.10, fbm * mix(0.88, vortexArms, 0.35 + 0.65 * vortexRim));
+        float daisClear = clamp(smoothstep(2.5, 6.8, rad) + smoothstep(1.2, -2.5, p.y), 0.15, 1.0);
+        float dens = (puffs * (0.42 + hDeep * 0.66) + hDeep * 0.22) * hTop * daisClear;
 
         if (dens > 0.002) {
-          float roof = vnoise3(q * 0.078 + vec3(0.0, 0.28, 0.0) + drift1);
-          float skyLight = exp(-roof * 2.35 * hTop) * smoothstep(-14.5, 0.8, p.y);
+          float roof = vnoise3(q * 0.088 + vec3(0.0, 0.30, 0.0) + drift1);
+          float skyLight = exp(-roof * 2.25 * hTop) * smoothstep(-14.5, 1.2, p.y);
           vec2 domeOff = (p.xz - vec2(0.0, 4.0)) / vec2(28.0, 38.0);
-          float domeShaft = clamp(1.25 - dot(domeOff, domeOff) * 0.58, 0.14, 1.0);
+          float domeShaft = clamp(1.25 - dot(domeOff, domeOff) * 0.58, 0.16, 1.0);
 
           float radThrone = length(p.xz);
           float waveRing = exp(-pow(radThrone - uWaveRadius, 2.0) * 0.035) * uWaveStrength;
@@ -1038,12 +1072,12 @@ void main() {
           float boltFlash = uLightning * (1.85 / (1.0 + boltDist * 0.045));
 
           vec3 shadowTint = vec3(0.003, 0.011, 0.022);
-          vec3 litTint    = vec3(0.062, 0.205, 0.320) * phaseUp;
-          vec3 scatterCol = mix(shadowTint, litTint, clamp(skyLight * domeShaft * 1.22 + 0.07, 0.0, 1.0));
-          scatterCol += vec3(0.14, 0.44, 0.68) * (waveRing * 0.55 + uCrowd * 0.08 * skyLight + uSorc * 0.05 * exp(-radThrone * 0.12));
-          scatterCol += vec3(0.34, 0.74, 1.0) * boltFlash * (0.35 + 0.65 * skyLight);
+          vec3 litTint    = vec3(0.072, 0.235, 0.370) * phaseUp * (0.78 + 0.45 * armWave * vortexRim);
+          vec3 scatterCol = mix(shadowTint, litTint, clamp(skyLight * domeShaft * 1.26 + 0.09, 0.0, 1.0));
+          scatterCol += vec3(0.16, 0.48, 0.74) * (waveRing * 0.55 + uCrowd * 0.08 * skyLight + uSorc * 0.05 * exp(-radThrone * 0.12));
+          scatterCol += vec3(0.36, 0.76, 1.0) * boltFlash * (0.35 + 0.65 * skyLight);
 
-          float stepTrans = exp(-dens * ds * 0.22);
+          float stepTrans = exp(-dens * ds * 0.24);
           fogAccum += fogTrans * scatterCol * (1.0 - stepTrans);
           fogTrans *= stepTrans;
         }
@@ -1177,11 +1211,11 @@ function uploadMesh(gl, mesh) {
 // Distribute 6,000 hooded cultist instances densely across the 5 sweeping cathedral amphitheater tiers!
 function buildCultistInstances(maxCount = 6000) {
   const tiers = [
-    { rIn: 27.0, rOut: 32.3, yBase: -1.75, yRise: 2.65, rows: 5, share: 0.14 },
-    { rIn: 34.8, rOut: 40.3, yBase:  3.25, yRise: 2.70, rows: 5, share: 0.18 },
-    { rIn: 42.8, rOut: 48.7, yBase:  8.65, yRise: 2.70, rows: 5, share: 0.21 },
-    { rIn: 51.2, rOut: 57.5, yBase: 14.45, yRise: 2.75, rows: 5, share: 0.23 },
-    { rIn: 60.0, rOut: 66.8, yBase: 20.65, yRise: 2.75, rows: 5, share: 0.24 },
+    { rIn: 27.1, rOut: 32.3, rFloor0: 26.75, rFloor1: 32.8, yFloor0: -1.8, yRise: 2.8, rows: 5, share: 0.14 },
+    { rIn: 34.9, rOut: 40.3, rFloor0: 34.55, rFloor1: 40.8, yFloor0:  3.2, yRise: 2.8, rows: 5, share: 0.18 },
+    { rIn: 42.9, rOut: 48.7, rFloor0: 42.55, rFloor1: 49.2, yFloor0:  8.6, yRise: 2.8, rows: 5, share: 0.21 },
+    { rIn: 51.3, rOut: 57.5, rFloor0: 50.95, rFloor1: 58.0, yFloor0: 14.4, yRise: 2.8, rows: 5, share: 0.23 },
+    { rIn: 60.1, rOut: 66.8, rFloor0: 59.75, rFloor1: 67.5, yFloor0: 20.6, yRise: 2.8, rows: 5, share: 0.24 },
   ];
   const inst0 = new Float32Array(maxCount * 4);
   const inst1 = new Float32Array(maxCount * 4);
@@ -1202,14 +1236,15 @@ function buildCultistInstances(maxCount = 6000) {
     for (let r = 0; r < tr.rows && idx < maxCount; r++) {
       const rf = (r + 0.5) / tr.rows;
       const radBase = mix(tr.rIn, tr.rOut, rf);
-      const yBase = tr.yBase + rf * tr.yRise;
       for (let c = 0; c < perRow && idx < maxCount; c++) {
         const cf = (c + 0.15 + rng() * 0.7) / perRow;
         const ang = mix(angMin, angMax, cf);
-        const rad = radBase + (rng() - 0.5) * 0.65;
+        const rad = clamp(radBase + (rng() - 0.5) * 0.65, tr.rFloor0 + 0.25, tr.rFloor1 - 0.35);
         const wx = Math.sin(ang) * rad;
         const wz = 4.0 + Math.cos(ang) * rad;
-        const wy = yBase + (rng() - 0.5) * 0.14;
+        // Exact stone ramp height at this cultist's actual radius (ZERO floating or sinking on the 25-deg slope!)
+        const rfSlope = clamp((rad - tr.rFloor0) / (tr.rFloor1 - tr.rFloor0), 0, 1);
+        const wy = tr.yFloor0 + rfSlope * tr.yRise - 0.05;
         const scaleY = 0.88 + rng() * 0.30;
         const yaw = Math.atan2(-wx, -0.5 - wz) + (rng() - 0.5) * 0.22;
         const phase = rng() * Math.PI * 2;
@@ -1311,7 +1346,7 @@ function buildLightningRibbons(seed, intensity, camPos, strikePos = [0, 14.5, -5
   // 1. Primary 64-segment stepped-leader lightning bolt tearing from the 66m storm rift down to strikePos
   const skyStart = [strikePos[0] + (rng() - 0.5) * 18.0, 66.0, strikePos[2] + (rng() - 0.5) * 10.0];
   const mainPts = makeFractalPath(skyStart, strikePos, 6, 12.0); // 64 fine crisp segments!
-  emitDualPassBolt(mainPts, 0.14, 0.055, 8.5, intensity);
+  emitDualPassBolt(mainPts, 0.21, 0.09, 9.5, intensity);
 
   // 2. Organic cascading lightning branches (delicate hairline forks + tertiary crackles!)
   for (let i = 6; i < mainPts.length - 6; i += 5) {
@@ -1965,6 +2000,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       throne:      uploadMesh(gl, meshes.throne_spire),
       sorcBody:    uploadMesh(gl, meshes.sorcerer_body),
       sorcBoot:    uploadMesh(gl, meshes.sorcerer_boot),
+      sorcShin:    uploadMesh(gl, meshes.sorcerer_shin),
       sorcHead:    uploadMesh(gl, meshes.sorcerer_head),
       sorcUpper:   uploadMesh(gl, meshes.sorcerer_upper),
       sorcForearm: uploadMesh(gl, meshes.sorcerer_forearm),
@@ -2267,10 +2303,44 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     ];
   }
 
-  function triggerVisualBolt(tNow) {
+  function triggerVisualBolt(tNow, inView = false) {
     manualBoltTime = tNow;
     manualBoltSeed = ((manualBoltSeed * 1664525 + 1013904223) ^ Math.floor(tNow * 1000)) >>> 0;
-    activeBoltPos = pickBoltPos(manualBoltSeed);
+    if (inView && liveCameraPose?.pos && liveCameraPose?.fwd) {
+      const p = liveCameraPose.pos;
+      const f = liveCameraPose.fwd;
+      // Check if the central obsidian throne spire is in front of the viewer -> strike dramatically onto the spire!
+      const tx = 0.0 - p[0], ty = 7.5 - p[1], tz = -3.2 - p[2];
+      const tLen = Math.hypot(tx, ty, tz) || 1.0;
+      const dotThrone = (f[0] * tx + f[1] * ty + f[2] * tz) / tLen;
+      if (dotThrone > 0.52 && tLen > 6.5 && tLen < 75.0) {
+        activeBoltPos = [
+          Math.sin(manualBoltSeed * 0.73) * 4.2,
+          5.8 + Math.cos(manualBoltSeed * 0.41) * 2.2,
+          -3.6 + Math.sin(manualBoltSeed * 1.17) * 2.0,
+        ];
+      } else {
+        // Strike visibly 22..32m ahead along the camera's live view ray inside the cathedral!
+        let hx = f[0], hz = f[2];
+        const hLen = Math.hypot(hx, hz);
+        if (hLen < 0.15) { hx = 0; hz = -1; } else { hx /= hLen; hz /= hLen; }
+        const rx = -hz, rz = hx;
+        const dist = 22.0 + (manualBoltSeed % 11);
+        const sideOff = Math.sin(manualBoltSeed * 0.67) * 5.5;
+        let bx = p[0] + hx * dist + rx * sideOff;
+        let bz = p[2] + hz * dist + rz * sideOff;
+        const rPlan = Math.hypot(bx, bz - 4.0);
+        if (rPlan > 58.0) {
+          const sc = 58.0 / rPlan;
+          bx *= sc;
+          bz = 4.0 + (bz - 4.0) * sc;
+        }
+        const by = clamp(p[1] + f[1] * dist - 4.0, 1.8, 14.0);
+        activeBoltPos = [bx, by, bz];
+      }
+    } else {
+      activeBoltPos = pickBoltPos(manualBoltSeed);
+    }
     return [...activeBoltPos];
   }
 
@@ -2393,13 +2463,16 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       : finaleErupting
         ? Math.exp(-Math.max(0, fProg - 0.630) * 5.0) * 1.25 + finaleEruptAmt * 0.44
         : finaleChargeAmt * 0.28;
-    const lightning = isAftermath ? 0.0 : clamp(Math.max(
-      telFlash,
-      manualFlash,
-      finaleEruptAmt * (1.05 + 0.42 * Math.sin(timeSec * 33.0)),
-      finaleChargeAmt * (0.34 + 0.16 * Math.sin(timeSec * 18.0)),
-      vaporFlash
-    ), 0, 1.65);
+    // Random ambient bolts stay silent during Aftermath, but manual ⚡ Bolt / L strikes ALWAYS render!
+    const lightning = isAftermath
+      ? clamp(manualFlash, 0, 1.65)
+      : clamp(Math.max(
+        telFlash,
+        manualFlash,
+        finaleEruptAmt * (1.05 + 0.42 * Math.sin(timeSec * 33.0)),
+        finaleChargeAmt * (0.34 + 0.16 * Math.sin(timeSec * 18.0)),
+        vaporFlash
+      ), 0, 1.65);
 
     // --- PER-SEQUENCE CINEMATIC DIRECTOR CAMERAS + 31s SLOW-BURN 5-ACT CHOREOGRAPHY ---
     let targetPreset = CAMERA_PRESETS[cameraMode] || CAMERA_PRESETS.throne;
@@ -2776,10 +2849,10 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       walkPosZ += clamp(dzWalk, -maxDz, maxDz);
     }
 
-    const posK = stairPose ? 26.0 : 8.0;
-    const posC = stairPose ? 10.2 : 5.8;
+    const posK = stairPose ? 38.0 : 8.0;
+    const posC = stairPose ? 12.4 : 5.8;
     const sorcPosX = stepSpring(rigSprings.bodyX, goalX, posK, posC, dt);
-    const sorcPosZ = stepSpring(rigSprings.bodyZ, walkPosZ, (stairPose ? 28.0 : 16.0), (stairPose ? 10.6 : 8.2), dt);
+    const sorcPosZ = stepSpring(rigSprings.bodyZ, walkPosZ, (stairPose ? 42.0 : 16.0), (stairPose ? 13.0 : 8.2), dt);
     zealotBodyYaw = stepSpring(rigSprings.bodyYaw, bodyYawT, 10.5, 6.5, dt);
     const bodyPitch = stepSpring(rigSprings.bodyPitch, bodyPitchT, 11.0, 6.6, dt);
     const bodyRoll  = stepSpring(rigSprings.bodyRoll,  bodyRollT,  11.5, 6.8, dt);
@@ -2883,17 +2956,36 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     const breathY = Math.sin(timeSec * 0.72) * 0.007;
     const sorcBaseMat = mat4TRS(sorcPosX + stepShiftX, sorcPosY + breathY + stepBobY, sorcPosZ, bodyPitch, zealotBodyYaw, bodyRoll, 1.06, 1.18, 1.06);
 
-    // Live Analytical 2-Bone Leg IK (hips -> forward-bending knees -> world-locked ankles) driving Verlet skirt knee collisions!
-    const hipLW = mat4TransformPt(sorcBaseMat, [-0.14, 0.90, 0.0]);
-    const hipRW = mat4TransformPt(sorcBaseMat, [ 0.14, 0.90, 0.0]);
-    const ankleLW = [sorcFeet[0].x, sorcFeet[0].worldY + 0.09, sorcFeet[0].z];
-    const ankleRW = [sorcFeet[1].x, sorcFeet[1].worldY + 0.09, sorcFeet[1].z];
-    const kneePoleL = [hipLW[0] - 0.06, hipLW[1] - 0.36, hipLW[2] + 0.85];
-    const kneePoleR = [hipRW[0] + 0.06, hipRW[1] - 0.36, hipRW[2] + 0.85];
-    const solLegL = solveTwoBoneIK(hipLW, ankleLW, kneePoleL, 0.46, 0.45);
-    const solLegR = solveTwoBoneIK(hipRW, ankleRW, kneePoleR, 0.46, 0.45);
-    const legL = { hipW: hipLW, kneeW: solLegL.elbow, ankleW: solLegL.wrist };
-    const legR = { hipW: hipRW, kneeW: solLegR.elbow, ankleW: solLegR.wrist };
+    // Live Analytical 2-Bone Leg IK (true 2.15m anatomical thigh=0.54m, shin=0.53m) driving BOTH the articulated
+    // lower-leg shin bones (mat4AimBone) AND the Verlet skirt thigh/shin/ankle/instep colliders (ZERO leg clipping!)
+    const fwdX = Math.sin(zealotBodyYaw);
+    const fwdZ = Math.cos(zealotBodyYaw);
+    const hipLW = mat4TransformPt(sorcBaseMat, [-0.14, 0.86, -0.01]);
+    const hipRW = mat4TransformPt(sorcBaseMat, [ 0.14, 0.86, -0.01]);
+    const ankleLW = [
+      sorcFeet[0].x - Math.sin(sorcFeet[0].yaw) * 0.016,
+      sorcFeet[0].worldY + 0.11,
+      sorcFeet[0].z - Math.cos(sorcFeet[0].yaw) * 0.016,
+    ];
+    const ankleRW = [
+      sorcFeet[1].x - Math.sin(sorcFeet[1].yaw) * 0.016,
+      sorcFeet[1].worldY + 0.11,
+      sorcFeet[1].z - Math.cos(sorcFeet[1].yaw) * 0.016,
+    ];
+    const kneePoleL = [hipLW[0] + fwdX * 0.85 - fwdZ * 0.08, hipLW[1] - 0.30, hipLW[2] + fwdZ * 0.85 + fwdX * 0.08];
+    const kneePoleR = [hipRW[0] + fwdX * 0.85 + fwdZ * 0.08, hipRW[1] - 0.30, hipRW[2] + fwdZ * 0.85 - fwdX * 0.08];
+    const solLegL = solveTwoBoneIK(hipLW, ankleLW, kneePoleL, 0.54, 0.53);
+    const solLegR = solveTwoBoneIK(hipRW, ankleRW, kneePoleR, 0.54, 0.53);
+    const shinLWorld = mat4AimBone(ankleLW, solLegL.elbow, [fwdX, 0.18, fwdZ]);
+    const shinRWorld = mat4AimBone(ankleRW, solLegR.elbow, [fwdX, 0.18, fwdZ]);
+    const legL = {
+      hipW: hipLW, kneeW: solLegL.elbow, ankleW: ankleLW,
+      foot: { x: sorcFeet[0].x, y: sorcFeet[0].worldY, z: sorcFeet[0].z, yaw: sorcFeet[0].yaw },
+    };
+    const legR = {
+      hipW: hipRW, kneeW: solLegR.elbow, ankleW: ankleRW,
+      foot: { x: sorcFeet[1].x, y: sorcFeet[1].worldY, z: sorcFeet[1].z, yaw: sorcFeet[1].yaw },
+    };
 
     const headLocal = mat4TRS(0.0, 1.65, 0.005, zealotHeadPitch, zealotHeadYaw - zealotBodyYaw, headRoll, 1, 1, 1);
     const headWorldMat = mat4Mul(sorcBaseMat, headLocal);
@@ -3118,6 +3210,12 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         gl.uniformMatrix4fv(sModelLoc, false, bootRWorld);
         gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBoot.ic, gl.UNSIGNED_SHORT, 0);
 
+        gl.bindVertexArray(gpuMeshes.sorcShin.vao);
+        gl.uniformMatrix4fv(sModelLoc, false, shinLWorld);
+        gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcShin.ic, gl.UNSIGNED_SHORT, 0);
+        gl.uniformMatrix4fv(sModelLoc, false, shinRWorld);
+        gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcShin.ic, gl.UNSIGNED_SHORT, 0);
+
         gl.uniform1f(sMorphLoc, jawOpenSmooth);
         gl.uniformMatrix4fv(sModelLoc, false, headWorldMat);
         gl.bindVertexArray(gpuMeshes.sorcHead.vao);
@@ -3237,6 +3335,12 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBoot.ic, gl.UNSIGNED_SHORT, 0);
         gl.uniformMatrix4fv(uModelLoc, false, bootRWorld);
         gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcBoot.ic, gl.UNSIGNED_SHORT, 0);
+
+        gl.bindVertexArray(gpuMeshes.sorcShin.vao);
+        gl.uniformMatrix4fv(uModelLoc, false, shinLWorld);
+        gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcShin.ic, gl.UNSIGNED_SHORT, 0);
+        gl.uniformMatrix4fv(uModelLoc, false, shinRWorld);
+        gl.drawElements(gl.TRIANGLES, gpuMeshes.sorcShin.ic, gl.UNSIGNED_SHORT, 0);
 
         gl.uniform1f(uMorphLoc, jawOpenSmooth);
         gl.uniformMatrix4fv(uModelLoc, false, headWorldMat);
@@ -3364,8 +3468,8 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       if (orbVerts.length) drawFxBuffer(new Float32Array(orbVerts), 2.0, viewProj);
     }
 
-    // 66m recursive fractal camera-facing lightning bolt + forks + overhead dome arcs (suppressed during Finale & silent Aftermath!)
-    if (!isFinale && !isAftermath && lightning > 0.08) {
+    // 66m recursive fractal camera-facing lightning bolt + forks + overhead dome arcs (manual bolts work in Aftermath too!)
+    if (!isFinale && lightning > 0.08) {
       drawFxBuffer(buildLightningRibbons(manualBoltSeed, clamp(lightning * 1.15, 0, 1.45), eye, activeBoltPos), 1.0, viewProj);
       // Blinding white-cyan plasma impact flare where the bolt strikes the obsidian spire!
       const fSz = 3.2 + lightning * 4.8;
