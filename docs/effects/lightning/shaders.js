@@ -6,8 +6,8 @@ export const NL = 5; // bolt light points per split side: handL, handR, midL, mi
 export const FAR = 40.0;
 
 // World-space anchors shared with the CPU bolt generator.
-export const HAND_L = [-0.26, 1.54, 1.56];
-export const HAND_R = [0.26, 1.54, 1.56];
+export const HAND_L = [-0.63, 1.765, 1.39];
+export const HAND_R = [0.63, 1.765, 1.39];
 export const STATUE = { x: 0.0, z: -3.0, y0: 0.9, r: 0.34, k: 1.55 };
 
 const CAMERA_UNIFORMS = `
@@ -25,6 +25,7 @@ uniform float uWipeX;
 uniform vec4 uLightsL[${NL}];
 uniform vec4 uLightsR[${NL}];
 uniform vec2 uHeat; // statue impact heat glow (left, right)
+uniform float uFogGain;
 
 const float FAR = ${FAR.toFixed(1)};
 const vec3 BOLT_COL = vec3(0.42, 0.58, 1.0);
@@ -66,48 +67,83 @@ float smin(float a, float b, float k) {
   return mix(b, a, h) - k * h * (1.0 - h);
 }
 
-// Hooded figure standing at z = 2.3, arms stretched towards -Z.
-float sdFigure(vec3 p) {
+// Hooded sorcerer at z = 2.3, stooped, both arms thrust towards -Z. skin = distance to hands and chin.
+float sdFigure(vec3 p, out float skin) {
   vec3 q = p - vec3(0.0, 0.0, 2.3);
-  float ang = atan(q.x, q.z);
-  float fold = 0.016 * sin(ang * 9.0) * smoothstep(1.25, 0.1, q.y);
-  float robe = sdRoundCone(q - vec3(0.0, 0.05, 0.0), 0.43 + fold, 0.17, 1.30);
-  float sh = sdCapsule(q, vec3(-0.23, 1.40, 0.0), vec3(0.23, 1.40, 0.0), 0.118);
-  float d = smin(robe, sh, 0.10);
-  float hood = length(q - vec3(0.0, 1.70, -0.01)) - 0.172;
-  hood = smin(hood, length(q - vec3(0.0, 1.81, 0.075)) - 0.085, 0.09);
-  hood = smin(hood, length(q - vec3(0.0, 1.55, 0.12)) - 0.155, 0.10);
-  d = smin(d, hood, 0.06);
-  vec3 qa = vec3(abs(q.x), q.y, q.z);
-  float arm = sdCapsule(qa, vec3(0.28, 1.40, -0.02), vec3(0.37, 1.31, -0.30), 0.078);
-  arm = smin(arm, sdCapsule(qa, vec3(0.37, 1.31, -0.30), vec3(0.28, 1.50, -0.62), 0.058), 0.04);
-  float sleeve = sdCapsule(qa, vec3(0.37, 1.24, -0.28), vec3(0.31, 1.36, -0.54), 0.098);
-  d = smin(d, min(arm, sleeve), 0.04);
-  d = min(d, length(qa - vec3(0.26, 1.53, -0.70)) - 0.044);
+  skin = 1e3;
+  float bound = length(q - vec3(0.0, 0.95, -0.30)) - 1.35;
+  if (bound > 0.4) return bound;
+  // stoop: the upper body slides forward
+  vec3 b = vec3(q.x, q.y, q.z + 0.16 * smoothstep(0.7, 1.8, q.y));
+  float ang = atan(b.x, b.z);
+  // floor-length robe hanging from square shoulders, folds deepen towards the hem
+  float fold = (0.008 + 0.034 * smoothstep(1.0, 0.0, b.y)) * sin(ang * 10.0 + sin(b.y * 5.0) * 0.7);
+  float robe = sdRoundCone(b * vec3(1.0, 1.0, 1.15), 0.42 + fold, 0.25, 1.02) * 0.87;
+  float torso = sdBox(b - vec3(0.0, 1.24, 0.0), vec3(0.205, 0.22, 0.075)) - 0.095;
+  float d = smin(robe, torso, 0.10);
+  // hood: shell around the head, a pointed peak behind the crown, cloth draped onto the back
+  float hood = length((b - vec3(0.0, 1.74, -0.04)) * vec3(1.0, 0.90, 0.88)) - 0.180;
+  hood = smin(hood, length(b - vec3(0.0, 1.91, 0.13)) - 0.035, 0.17);
+  hood = smin(hood, sdCapsule(b, vec3(0.0, 1.66, 0.10), vec3(0.0, 1.46, 0.14), 0.125), 0.10);
+  hood = max(hood, -(length(b - vec3(0.0, 1.71, -0.21)) - 0.130));
+  d = smin(d, hood, 0.04);
+  skin = length(b - vec3(0.0, 1.685, -0.075)) - 0.092;
+  // arms thrown forward and apart; bell sleeves widen to the wrist and droop to a point below it
+  vec3 a = vec3(abs(b.x), b.y, b.z);
+  const vec3 S = vec3(0.29, 1.46, -0.02), E = vec3(0.56, 1.42, -0.26), W = vec3(0.62, 1.68, -0.52);
+  float arm = sdCapsule(a, S, E, 0.090);
+  vec3 ew = W - E;
+  float tw = clamp(dot(a - E, ew) / dot(ew, ew), 0.0, 1.0);
+  float sleeve = length(a - E - ew * tw) - mix(0.082, 0.105, tw);
+  vec3 sa = vec3((a.x - 0.62) * 2.2, a.y - 1.60, a.z + 0.46);
+  float droop = clamp(-sa.y / 0.46, 0.0, 1.0);
+  float cuff = (length(sa - vec3(0.0, -0.46 * droop, 0.10 * droop)) - mix(0.095, 0.012, droop)) * 0.42;
+  sleeve = smin(sleeve, cuff, 0.05);
+  d = smin(d, smin(arm, sleeve, 0.05), 0.05);
+  // hands: palm, four splayed fingers, thumb
+  const vec3 P = vec3(0.63, 1.725, -0.61);
+  float hand = (length((a - P) * vec3(1.0, 1.7, 1.0)) - 0.050) * 0.6;
+  for (int i = 0; i < 4; i++) {
+    float f = float(i) - 1.5;
+    hand = min(hand, sdCapsule(a, P + vec3(f * 0.022, 0.0, -0.03), P + vec3(f * 0.042, 0.05 - 0.015 * abs(f), -0.14), 0.013));
+  }
+  hand = min(hand, sdCapsule(a, P + vec3(-0.035, 0.0, 0.0), P + vec3(-0.095, 0.035, -0.06), 0.0135));
+  skin = min(skin, hand);
   return d;
 }
 
-// Armoured sentinel with a tall spear on the dais.
+// Armoured sentinel statue: crested helmet with a T visor, pauldrons, shield and a tall spear.
 float sdStatueUnit(vec3 q) {
-  float body = sdCapsule(q, vec3(0.0, 0.34, 0.0), vec3(0.0, 1.30, 0.0), 0.33);
-  float sk = sdRoundCone(q, 0.40, 0.30, 0.5);
-  float d = smin(body, sk, 0.12);
   vec3 qa = vec3(abs(q.x), q.y, q.z);
-  d = smin(d, length(qa - vec3(0.40, 1.42, 0.0)) - 0.19, 0.06);
-  d = min(d, length(q - vec3(0.0, 1.86, 0.0)) - 0.17);
-  d = min(d, sdBox(q - vec3(0.0, 2.02, 0.0), vec3(0.02, 0.12, 0.16)) - 0.012);
+  float d = sdCapsule(qa, vec3(0.13, 0.10, 0.0), vec3(0.12, 0.74, 0.0), 0.098);            // greaves
+  d = min(d, sdBox(qa - vec3(0.13, 0.05, 0.07), vec3(0.075, 0.045, 0.13)) - 0.02);          // boots
+  d = smin(d, sdRoundCone(q - vec3(0.0, 0.66, 0.0), 0.30, 0.215, 0.30), 0.05);              // tassets
+  float chest = sdCapsule(q * vec3(1.0, 1.0, 1.25), vec3(0.0, 1.06, 0.0), vec3(0.0, 1.30, 0.0), 0.275) * 0.8;
+  d = smin(d, chest, 0.07);
+  d = smin(d, length(qa - vec3(0.40, 1.43, 0.0)) - 0.175, 0.05);                            // pauldrons
+  d = min(d, sdCapsule(q, vec3(0.0, 1.50, 0.0), vec3(0.0, 1.66, 0.0), 0.085));              // gorget
+  float helm = length((q - vec3(0.0, 1.84, 0.0)) * vec3(1.0, 0.92, 0.95)) - 0.165;
+  helm = max(helm, -sdBox(q - vec3(0.0, 1.86, 0.17), vec3(0.085, 0.014, 0.08)));            // visor slit
+  helm = max(helm, -sdBox(q - vec3(0.0, 1.79, 0.17), vec3(0.014, 0.075, 0.08)));
+  d = min(d, helm);
+  d = min(d, sdBox(q - vec3(0.0, 2.03, -0.02), vec3(0.016, 0.13, 0.19)) - 0.012);           // crest
+  // spear arm and spear
+  d = min(d, sdCapsule(q, vec3(0.42, 1.32, 0.04), vec3(0.62, 1.05, 0.12), 0.075));
   d = min(d, sdCapsule(q, vec3(0.62, 0.0, 0.12), vec3(0.62, 2.75, 0.12), 0.026));
   d = min(d, sdRoundCone(q - vec3(0.62, 2.75, 0.12), 0.055, 0.004, 0.36));
-  d = min(d, sdCapsule(q, vec3(0.42, 1.30, 0.04), vec3(0.62, 1.05, 0.12), 0.075));
-  // round shield on the other arm, facing the hall
+  // shield arm, round shield with a boss, facing the hall
+  d = min(d, sdCapsule(q, vec3(-0.42, 1.32, 0.04), vec3(-0.48, 1.05, 0.24), 0.075));
   vec3 qs = q - vec3(-0.50, 1.02, 0.30);
-  float shield = max(length(qs.xy) - 0.36, abs(qs.z + 0.10 * dot(qs.xy, qs.xy)) - 0.022);
-  d = min(d, shield);
-  d = min(d, sdCapsule(q, vec3(-0.42, 1.30, 0.04), vec3(-0.48, 1.05, 0.24), 0.075));
+  float r2 = dot(qs.xy, qs.xy);
+  d = min(d, max(length(qs.xy) - 0.36, abs(qs.z + 0.10 * r2) - 0.022));
+  d = min(d, length(qs - vec3(0.0, 0.0, 0.03)) - 0.06);
   return d;
 }
 float sdStatue(vec3 p) {
-  return sdStatueUnit((p - vec3(0.0, 0.9, -3.0)) / STATUE_K) * STATUE_K;
+  vec3 q = (p - vec3(0.0, 0.9, -3.0)) / STATUE_K;
+  float bound = length(q - vec3(0.05, 1.5, 0.05)) - 1.75;
+  if (bound > 0.3) return bound * STATUE_K;
+  return sdStatueUnit(q) * STATUE_K;
 }
 
 float sdBrazier(vec3 p, out float emissive) {
@@ -120,7 +156,7 @@ float sdBrazier(vec3 p, out float emissive) {
   return min(min(stand, bowl), coal);
 }
 
-// x = distance, y = material (0 floor, 1 stone, 2 metal, 3 cloth, 4 embers, 5 wall)
+// x = distance, y = material (0 floor, 1 stone, 2 metal, 3 cloth, 4 embers, 5 wall, 6 skin)
 vec2 map(vec3 p) {
   vec2 res = vec2(p.y, 0.0);
   // stepped dais
@@ -144,21 +180,33 @@ vec2 map(vec3 p) {
   if (wall < res.x) res = vec2(wall, 5.0);
   float st = sdStatue(p);
   if (st < res.x) res = vec2(st, 2.0);
-  float fg = sdFigure(p);
+  float skin;
+  float fg = sdFigure(p, skin);
   if (fg < res.x) res = vec2(fg, 3.0);
+  if (skin < res.x) res = vec2(skin, 6.0);
   float em;
   float br = sdBrazier(p, em);
   if (br < res.x) res = vec2(br, em <= br + 0.0005 ? 4.0 : 2.0);
   return res;
 }
 
-// Occluders only (for fog shadow rays): columns, figure, statue.
+// Cheap occluder proxies for fog shadow rays: columns, the figure (body, hood, both arms with
+// their hanging sleeves) and the statue (body, head, shield). Full SDFs here cost 15 fps.
 float mapOcc(vec3 p) {
   vec3 pc = vec3(abs(p.x) - 3.35, p.y, p.z - 3.6 * clamp(round(p.z / 3.6), -2.0, 1.0));
   float d = length(pc.xz) - 0.36;
-  d = min(d, sdCapsule(p, vec3(0.0, 0.2, 2.3), vec3(0.0, 1.55, 2.3), 0.30));
-  d = min(d, sdCapsule(p, vec3(0.0, 1.2, -3.0), vec3(0.0, 0.9 + 1.9 * STATUE_K, -3.0), 0.36 * STATUE_K));
-  return d;
+  vec3 f = vec3(abs(p.x), p.y, p.z - 2.3);
+  d = min(d, sdCapsule(f, vec3(0.0, 0.25, 0.0), vec3(0.0, 1.35, -0.10), 0.30));
+  d = min(d, length(f - vec3(0.0, 1.74, -0.19)) - 0.19);
+  d = min(d, sdCapsule(f, vec3(0.29, 1.46, -0.15), vec3(0.56, 1.42, -0.40), 0.09));
+  d = min(d, sdCapsule(f, vec3(0.56, 1.42, -0.40), vec3(0.62, 1.68, -0.67), 0.10));
+  d = min(d, sdCapsule(f, vec3(0.62, 1.55, -0.62), vec3(0.62, 1.20, -0.54), 0.05));
+  vec3 q = (p - vec3(0.0, 0.9, -3.0)) / STATUE_K;
+  float st = sdCapsule(q, vec3(0.0, 0.2, 0.0), vec3(0.0, 1.35, 0.0), 0.30);
+  st = min(st, length(q - vec3(0.0, 1.84, 0.0)) - 0.17);
+  vec3 qs = q - vec3(-0.50, 1.02, 0.30);
+  st = min(st, max(length(qs.xy) - 0.36, abs(qs.z) - 0.03));
+  return min(d, st * STATUE_K);
 }
 
 vec3 calcNormal(vec3 p) {
@@ -185,11 +233,11 @@ float fogShadow(vec3 ro, vec3 lp) {
   vec3 d = lp - ro;
   float dist = length(d);
   vec3 rd = d / dist;
-  float res = 1.0, t = 0.12;
-  for (int i = 0; i < 6; i++) {
+  float res = 1.0, t = 0.10;
+  for (int i = 0; i < 7; i++) {
     float h = mapOcc(ro + rd * t);
-    res = min(res, 7.0 * h / t);
-    t += max(h, dist * 0.14);
+    res = min(res, 16.0 * h / t);
+    t += clamp(h, dist * 0.06, dist * 0.25);
     if (t > dist) break;
   }
   return clamp(res, 0.0, 1.0);
@@ -203,6 +251,21 @@ float calcAO(vec3 p, vec3 n) {
     s *= 0.6;
   }
   return clamp(1.0 - 2.4 * a, 0.0, 1.0);
+}
+
+float hash13(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+float vnoise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x), mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x), mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fogNoise(vec3 p) {
+  return 0.65 * vnoise3(p) + 0.35 * vnoise3(p * 2.3 + 7.1);
 }
 
 float raySegDist(vec3 ro, vec3 rd, vec3 a, vec3 b) {
@@ -256,14 +319,17 @@ void main() {
       float band = 0.9 + 0.1 * sin(p.y * 9.0 + hash12(floor(p.xz * 2.0)) * 6.0);
       alb = vec3(0.33, 0.345, 0.38) * band;
     } else if (mat < 2.5) {
-      alb = vec3(0.42, 0.33, 0.22);
+      alb = vec3(0.44, 0.35, 0.23) * (0.85 + 0.15 * hash12(floor(p.xy * 9.0)));
       rough = 0.34; metal = 1.0;
     } else if (mat < 3.5) {
-      alb = vec3(0.018, 0.016, 0.02);
+      alb = vec3(0.050, 0.043, 0.055);
       rough = 0.9;
     } else if (mat < 4.5) {
       alb = vec3(0.05);
       emis = 1.0;
+    } else if (mat > 5.5) {
+      alb = vec3(0.46, 0.40, 0.38);
+      rough = 0.6;
     } else {
       // wall: big blocks + two crimson banners flanking the niche
       vec2 g = vec2(p.x + p.z, p.y) * vec2(0.55, 0.9);
@@ -308,7 +374,7 @@ void main() {
           c += mix(vec3(0.05), alb, metal) * spec * ndl;
         }
         // cloth gets a thin rim so the silhouette reads against the dark hall
-        if (mat > 2.5 && mat < 3.5) c += vec3(0.05) * pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(dot(n, l) + 0.35, 0.0);
+        if (mat > 2.5 && mat < 3.5) c += vec3(0.16) * pow(1.0 - max(dot(n, v), 0.0), 2.5) * max(dot(n, l) + 0.5, 0.0);
         lit += BOLT_COL * att * c * (i >= 2 ? sh : mix(1.0, sh, 0.6));
       }
     }
@@ -337,26 +403,31 @@ void main() {
     col = mix(bg, lit, exp(-t * 0.028));
   }
 
-  // 2026: shadowed single-scattering fog lit by the bolt (light shafts behind columns and bodies)
+  // 2026: shadowed single-scattering fog. Thin haze everywhere plus mist rolling over the floor,
+  // lit by the bolt (with shadow rays, so columns and bodies carve shafts) and by the braziers.
   if (stage >= 4) {
-    const int STEPS = 14;
-    float tEnd = min(t, 22.0);
+    const int STEPS = 16;
+    float tEnd = min(t, 24.0);
     float dt = tEnd / float(STEPS);
-    float jit = hash12(gl_FragCoord.xy + fract(uTime) * 61.0);
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 acc = vec3(0.0);
     float trans = 1.0;
+    float midPower = L[2].w + L[3].w;
     for (int i = 0; i < STEPS; i++) {
       vec3 p = ro + rd * (float(i) + jit) * dt;
-      float dens = 0.040 * exp(-max(p.y, 0.0) * 0.30) * (0.8 + 0.2 * sin(p.x * 1.3 + p.z * 0.9 + uTime * 0.4));
+      float n = fogNoise(p * vec3(0.55, 1.3, 0.55) + vec3(uTime * 0.13, -uTime * 0.04, uTime * 0.08));
+      float dens = 0.011 + 0.50 * exp(-max(p.y, 0.0) * 1.7) * (0.05 + 1.25 * n * n);
       vec3 dm = boltMid - p;
-      float r2 = dot(dm, dm);
-      float sh = fogShadow(p, boltMid);
       vec3 di = L[4].xyz - p;
-      float inS = boltPower * sh / (r2 + 1.1) + L[4].w * 0.45 / (dot(di, di) + 0.7);
-      acc += BOLT_COL * inS * dens * trans * dt;
-      trans *= exp(-dens * dt * 1.6);
+      vec3 ins = BOLT_COL * (midPower * 1.7 * fogShadow(p, boltMid) / (dot(dm, dm) + 0.9)
+                           + L[4].w * 0.35 / (dot(di, di) + 0.6));
+      vec3 da = BRAZ_A - p, db = BRAZ_B - p;
+      ins += BRAZ_COL * 0.55 * (1.0 / (dot(da, da) + 0.3) + 1.0 / (dot(db, db) + 0.3));
+      ins += vec3(0.004, 0.006, 0.010);
+      acc += ins * dens * trans * dt;
+      trans *= exp(-dens * dt * 1.1);
     }
-    col = col * trans + acc * 0.85;
+    col = col * trans + acc * uFogGain;
   }
 
   oCol = vec4(col, t / FAR);
@@ -455,7 +526,7 @@ void main() {
       float c = exp(-pow(d / vCore, 2.0) * 1.4);
       float g = 1.0 / (1.0 + pow(d / (vCore * 2.4), 2.0));
       g *= smoothstep(vHalf, vHalf * 0.35, d);
-      vec3 halo = kind > 1.5 ? vec3(1.0, 0.62, 0.28) : vec3(0.30, 0.46, 1.0);
+      vec3 halo = kind > 1.5 ? vec3(1.0, 0.62, 0.28) : (uStyle >= 4 ? vec3(0.44, 0.38, 1.0) : vec3(0.30, 0.46, 1.0));
       vec3 hot = kind > 1.5 ? vec3(1.0, 0.86, 0.6) : vec3(0.86, 0.92, 1.0);
       col = (hot * c * 5.0 + halo * g * 0.85) * inten * soft;
     }

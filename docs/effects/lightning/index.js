@@ -41,12 +41,18 @@ function perpBasis(ax, ay, az, bx, by, bz) {
   const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
   return { ux, uy, uz, vx, vy, vz, len: l };
 }
-// Point on the front half of the sentinel's torso (theta around Y, h above the dais top).
+// Point on the front of the sentinel (theta around Y, h in statue units above the dais top).
+// Points that fall on the round shield are pushed out onto its dished face.
 function statuePoint(theta, h, lift, out) {
-  const r = STATUE.r * STATUE.k + lift;
-  out[0] = STATUE.x + Math.sin(theta) * r;
-  out[1] = STATUE.y0 + h * STATUE.k;
-  out[2] = STATUE.z + Math.cos(theta) * r;
+  const k = STATUE.k;
+  const ux = Math.sin(theta) * STATUE.r, uy = h;
+  let uz = Math.cos(theta) * STATUE.r;
+  const sx = ux + 0.50, sy = uy - 1.02, r2 = sx * sx + sy * sy;
+  if (r2 < 0.36 * 0.36) uz = Math.max(uz, 0.33 - 0.10 * r2);
+  const l = 1 + lift / (STATUE.r * k);
+  out[0] = STATUE.x + ux * k * l;
+  out[1] = STATUE.y0 + uy * k;
+  out[2] = STATUE.z + uz * k * l;
   return out;
 }
 
@@ -309,7 +315,7 @@ export function createLightningEffect(gl) {
       pushSeg(hits[h][0], hits[h][1], hits[h][2], hits[h][0], hits[h][1], hits[h][2], 0.20, 1.2 * flick, KIND_SPRITE);
     }
     // arc jumping between the two palms
-    flowBolt(hands[0], hands[1], t * 1.7, 23, 10, 0.30, 0.005, 0.45 * flick, KIND_BOLT);
+    flowBolt(hands[0], hands[1], t * 1.7, 23, 14, 0.16, 0.005, 0.40 * flick, KIND_BOLT);
 
     // arcs crawling over the armour and the spear, plus strays grounding into the dais
     for (let a = 0; a < 5; a++) {
@@ -402,8 +408,12 @@ export function createLightningEffect(gl) {
     }
   }
 
+  let curStage = 4;
   function fireSurge() {
     surgeT = 0;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("fxlab:sfx", { detail: { type: "forceLightning", stage: curStage } }));
+    }
     nextAutoSurge = simTime + 2.6 + ihash(Math.floor(simTime * 10), 5, 3) * 1.8;
   }
 
@@ -422,7 +432,8 @@ export function createLightningEffect(gl) {
       maxPitch: 0.95,
       autoOrbitSpeed: 0.0,
     },
-    enterStep() {
+    enterStep(stepIdx) {
+      if (typeof stepIdx === "number") curStage = stepIdx;
       fireSurge();
     },
     onReset() {
@@ -446,6 +457,7 @@ export function createLightningEffect(gl) {
       if (simTime >= nextAutoSurge) fireSurge();
       const sL = split.enabled ? step.compareLeft : step.stage;
       const sR = split.enabled ? step.compareRight : step.stage;
+      curStage = sR;
       const modern = sL >= 3 || sR >= 3;
       stepSparks(dt, modern, surgeLevel());
       const target = modern ? 1 : 0;
@@ -458,7 +470,7 @@ export function createLightningEffect(gl) {
         "MIDPOINT DISPLACEMENT · 32 QUADS",
         "FORKS · HDR BLOOM · 5 POINT LIGHTS",
         "NOISE-ADVECTED ARCS · SHADOWS",
-        "SHADOWED FOG · 14 STEPS · AFTERIMAGE",
+        "SHADOWED FOG · 16 STEPS · AFTERIMAGE",
       ][stepIdx] || "";
     },
     render(w, h, step, split, cam) {
@@ -479,7 +491,9 @@ export function createLightningEffect(gl) {
 
       const aspect = w / Math.max(1, h);
       const portraitScale = aspect < 0.95 ? clamp(0.86 / Math.max(aspect, 0.5), 1.0, 1.55) : 1.0;
-      const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist * portraitScale, cam.lookY);
+      // the default framing is tuned for 9:16; wide canvases look lower so the figure's feet stay in frame
+      const wideDrop = 0.7 * clamp((aspect - 0.95) / 0.5, 0.0, 1.0);
+      const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist * portraitScale, cam.lookY - wideDrop);
       const tanHalfFov = Math.tan(((cam.fovDeg * Math.PI) / 180) * 0.5);
       const pixelBlock = Math.max(2, Math.round(h / 200));
 
@@ -509,6 +523,7 @@ export function createLightningEffect(gl) {
       gl.uniform4fv(U(progScene, "uLightsL[0]"), sides[0].lights);
       gl.uniform4fv(U(progScene, "uLightsR[0]"), sides[1].lights);
       gl.uniform2f(U(progScene, "uHeat"), heat[0], heat[1]);
+      gl.uniform1f(U(progScene, "uFogGain"), 1.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
       // Pass 2: bolt quads, MAX-blended so overlapping joints never double up

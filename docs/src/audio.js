@@ -121,7 +121,7 @@ const SCENE_AMBIENCE = {
   materials:    { kind: "gallery",    baseFreq: 246.94, q: 2.8, gain: 0.10, detail: "shimmer" },
   pixelwave:    { kind: "meadow",     baseFreq: 523.25, q: 1.5, gain: 0.11, detail: "coastal" },
   neon:         { kind: "neon",       baseFreq: 116.54, q: 4.8, gain: 0.13, detail: "rain" },
-  lightning:    { kind: "cathedral",  baseFreq: 73.42, q: 3.6, gain: 0.12, detail: "crt" },
+  lightning:    { kind: "cathedral",  baseFreq: 73.42, q: 3.6, gain: 0.10, detail: "zap" },
   styles:       { kind: "clearing",   baseFreq: 420,    q: 1.2, gain: 0.16, detail: "clearing" },
   metaballs:    { kind: "water",      baseFreq: 310,    q: 1.5, gain: 0.14, detail: "droplet" },
   borderlands:  { kind: "clearing",   baseFreq: 164.81, q: 1.8, gain: 0.13, detail: "desert" },
@@ -181,6 +181,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
   let lastBlastMs = 0;
   let lastCrashMs = 0;
   let lastDragSfxMs = 0;
+  let lastZapMs = 0;
 
   const listeners = new Set();
   function notify() {
@@ -491,6 +492,8 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
           playCue({ type: "polaroidStamp" });
         } else if (id === "gust" || id === "rip") {
           playCue({ type: "clothRip", rip: id === "rip" });
+        } else if (id === "surge") {
+          // the lightning lab fires its own fxlab:sfx cue for every surge
         } else if (id === "anvil" || id === "storm") {
           playCue({ type: "thunderRoll" });
         } else {
@@ -656,6 +659,31 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
         playNoiseBurst(1.1, { buf: "brown", filterType: "lowpass", freq: 320, freqEnd: 95, q: 0.8, gain: 0.28, bus: sfxGain, attack: 0.08 });
         break;
 
+      case "forceLightning": {
+        // Surge of the Force Lightning lab: 8-bit zap for the oldest era, crack + sizzle + chest thump later
+        if (nowMs - lastZapMs < 200) return;
+        lastZapMs = nowMs;
+        const st = detail.stage | 0;
+        if (st === 0) {
+          playTone(940, 0.20, { type: "square", gain: 0.085, freqEnd: 105, bus: sfxGain });
+          playNoiseBurst(0.09, { buf: "white", freq: 1700, q: 0.9, gain: 0.07, bus: sfxGain });
+        } else {
+          playNoiseBurst(0.04, { buf: "white", filterType: "highpass", freq: 3000, q: 0.7, gain: 0.24, bus: sfxGain });
+          playNoiseBurst(0.6, { buf: "white", freq: 5200, freqEnd: 1300, q: 1.5, gain: 0.11, bus: sfxGain, attack: 0.012 });
+          for (let k = 0; k < 3 + st; k++) {
+            playNoiseBurst(0.012 + Math.random() * 0.02, {
+              buf: "white", filterType: "highpass", freq: 2400 + Math.random() * 4200, q: 1.0,
+              gain: 0.07 + Math.random() * 0.08, delay: 0.05 + Math.random() * 0.5, bus: sfxGain,
+            });
+          }
+          if (st >= 2) {
+            playTone(72, 0.55, { type: "sine", gain: 0.20, freqEnd: 30, bus: sfxGain });
+            playNoiseBurst(0.8, { buf: "brown", filterType: "lowpass", freq: 430, freqEnd: 100, q: 0.8, gain: 0.20, bus: sfxGain, attack: 0.02 });
+          }
+        }
+        break;
+      }
+
       case "dialTick":
         playNoiseBurst(0.015, { freq: 3000, q: 4.0, gain: 0.10, bus: sfxGain });
         playTone(460 + (detail.norm || 0.5) * 440, 0.04, { type: "triangle", gain: 0.08, bus: sfxGain });
@@ -672,6 +700,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       case "dof":         playCue({ type: "lensFocus" }); break;
       case "motionblur":  playCue({ type: "speedBurst" }); break;
       case "destruction": /* handled directly by shared.js fireShell/applyBlast! */ break;
+      case "lightning":   /* the lab dispatches fxlab:sfx forceLightning itself */ break;
       case "animation":   playCue({ type: "ragdollShove" }); break;
       case "cloth":       playCue({ type: "clothRip", rip: stepIdx === 7 }); break;
       case "fur":         playCue({ type: "furPet" }); break;
@@ -819,6 +848,20 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
           const f = 2200 + Math.random() * 900;
           playTone(f, 0.065, { type: "sine", gain: 0.022, freqEnd: f * 1.24, bus: ambMasterGain, wet: 0.3 });
           playTone(f * 1.15, 0.07, { type: "sine", gain: 0.018, freqEnd: f * 0.95, delay: 0.085, bus: ambMasterGain, wet: 0.3 });
+        }
+      } else if (prof.detail === "zap") {
+        // Continuous discharge: a square-wave buzz for the oldest era, layered arc crackle afterwards
+        if (curStepIdx === 0) {
+          playTone(104 + Math.random() * 30, 0.12, { type: "square", gain: 0.026, freqEnd: 72, bus: ambMasterGain });
+        } else {
+          const n = 1 + Math.min(curStepIdx, 4);
+          for (let k = 0; k < n; k++) {
+            playNoiseBurst(0.010 + Math.random() * 0.026, {
+              buf: "white", filterType: "highpass", freq: 2600 + Math.random() * 3800, q: 1.1,
+              gain: 0.022 + Math.random() * 0.04, delay: Math.random() * 0.22, bus: ambMasterGain,
+            });
+          }
+          if (Math.random() < 0.45) playTone(92 + Math.random() * 26, 0.22, { type: "sawtooth", gain: 0.016, freqEnd: 58, bus: ambMasterGain });
         }
       } else if (prof.detail === "rotor" && strobeActive) {
         // Subtle 24 FPS cinema projector gate clatter when Strobe toggle is ON

@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**42 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
+**43 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-42%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-43%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -55,7 +55,7 @@ Hit `S` or drag the amber divider in any scene to compare eras side by side in r
 
 Click any thumbnail to jump straight into that sandbox, or open **Code & notes** for a plain-English breakdown of every step and shader file.
 
-### Fluids, Volumetrics & Nature (7)
+### Fluids, Volumetrics & Nature (8)
 
 <table>
   <tr>
@@ -105,7 +105,13 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <sub>1982 Blinn Gaussians, Wyvill finite-radius kernels &amp; 6-tet polygonization to 90s 2D LUT blobs, analytic −∇F, Quilez SDF <code>smin</code>, 2D Gooey &amp; GPU lava.</sub><br>
       <sub><a href="./docs/effects/metaballs/">Code &amp; notes</a> · <a href="https://www.tiktok.com/@plgamedev/video/7715765387010346279">TikTok ↗</a></sub>
     </td>
-    <td colspan="2" align="center" valign="middle">
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/lightning/"><img src="./docs/thumbs/lightning.jpg" width="260" alt="Evolution of Force Lightning"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/lightning/">Evolution of Force Lightning</a></b> · 5 eras<br>
+      <sub>Jagged re-rolled line, midpoint-displacement quads, forked HDR bolts, noise-driven arcs &amp; shadowed volumetric fog.</sub><br>
+      <sub><a href="./docs/effects/lightning/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" valign="middle">
       <sub><b>Interactive physics:</b> Click or drag directly inside the water cistern, tall grass, fire chamber, or metaballs lava lamp to stir, ripple, trample, or stretch glowing liquid bridges in real time.</sub>
     </td>
   </tr>
@@ -394,7 +400,7 @@ python3 -m http.server 8080 --directory docs
 Then open <http://localhost:8080/>.
 
 <details>
-<summary><b>Project layout</b> (all 42 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (all 43 self-contained effect modules)</summary>
 
 ```text
 docs/
