@@ -605,15 +605,64 @@ def build_throne_spire():
     # Narrow ceremonial obsidian causeway bridge reaching back into the cathedral gloom (-Z)
     mb.add_box(size=(4.6, 1.6, 26.0), pos=(0, -0.7, -16.5), color=stone, mat_id=1, bevel=0.14, displace=0.18, disp_scale=0.35)
 
-    # Weathered ancient stepped altar dais (y = 0 -> 1.14; top altar deck perfectly level for grounded boots & flush rune ring!)
+    # Weathered ancient stepped basalt altar dais (y = 0 -> 1.14; flat top walking deck + chipped fractured stone edges!)
     steps = [
-        (8.6, 0.28, 8.2, 0.14, -1.0,  0.06),
-        (7.1, 0.28, 6.7, 0.42, -1.15, 0.05),
-        (5.7, 0.28, 5.5, 0.70, -1.25, 0.04),
-        (4.8, 0.30, 4.7, 0.99, -1.35, 0.00),
+        (8.6, 0.28, 8.2, 0.14, -1.0,  0.055),
+        (7.1, 0.28, 6.7, 0.42, -1.15, 0.048),
+        (5.7, 0.28, 5.5, 0.70, -1.25, 0.042),
+        (4.8, 0.30, 4.7, 0.99, -1.35, 0.030),
     ]
-    for sx, sy, sz, py, pz, disp in steps:
-        mb.add_box(size=(sx, sy, sz), pos=(0, py, pz), color=obs_mid, mat_id=1, bevel=0.05, displace=disp, disp_scale=0.8)
+    for si, (sx, sy, sz, py, pz, chip_amp) in enumerate(steps):
+        # Subdivided perimeter box so edges have genuine organic fractured basalt chips while top stays level!
+        bm_s = bmesh.new()
+        bmesh.ops.create_cube(bm_s, size=1.0)
+        bmesh.ops.scale(bm_s, vec=(sx, sy, sz), verts=bm_s.verts)
+        bmesh.ops.subdivide_edges(bm_s, edges=bm_s.edges[:], cuts=6, use_grid_fill=True)
+        bmesh.ops.bevel(bm_s, geom=[e for e in bm_s.edges if abs(e.verts[0].co.y - sy * 0.5) < 0.02 and abs(e.verts[1].co.y - sy * 0.5) < 0.02], offset=0.045, segments=1, affect='EDGES')
+        top_y = sy * 0.5
+        for v in bm_s.verts:
+            v.co.y += py
+            v.co.z += pz
+            on_edge = (abs(v.co.x) > sx * 0.46) or (abs(v.co.z - pz) > sz * 0.46)
+            on_top = (v.co.y > py + top_y - 0.03)
+            nv = noise.noise_vector(Vector((v.co.x * 1.15 + si * 3.1, v.co.y * 2.2, v.co.z * 1.15)))
+            if on_edge:
+                v.co.x += nv.x * chip_amp
+                v.co.z += nv.z * chip_amp
+                if on_top:
+                    # Subtle micro-chip along stair lip only (keeps walking plane level for boots & cloth!)
+                    v.co.y -= max(0.0, nv.y) * (chip_amp * 0.42)
+                else:
+                    v.co.y += nv.y * (chip_amp * 0.55)
+        bm_s.normal_update()
+        v_map = {}
+        for v in bm_s.verts:
+            v_map[v.index] = mb.bm.verts.new(v.co)
+        new_fs = []
+        for f in bm_s.faces:
+            try:
+                nf = mb.bm.faces.new([v_map[v.index] for v in f.verts])
+                new_fs.append(nf)
+            except ValueError:
+                pass
+        bm_s.free()
+        mb._paint_faces(new_fs, obs_mid, 1, smooth=False)
+
+    # Flanking craggy stepped volcanic basalt rock outcrops framing the rear chasm flanks (organic jagged ledges, ZERO square tables!)
+    shelf_specs = [
+        (-11.4, -2.6, -7.8,  3.8, 2.4, 7.6,  0.22),
+        ( 11.4, -2.5, -7.8,  3.8, 2.4, 7.6, -0.22),
+        (-15.2, -1.8, -13.6, 5.2, 3.0, 9.8,  0.38),
+        ( 15.2, -1.7, -13.6, 5.2, 3.0, 9.8, -0.38),
+        (-10.8, -3.4,  1.6,  3.1, 1.8, 6.2, -0.35),
+        ( 10.8, -3.4,  1.6,  3.1, 1.8, 6.2,  0.35),
+    ]
+    for sh_i, (shx, shy, shz, r1, r2, sh, srot) in enumerate(shelf_specs):
+        mb.add_cone(
+            r1=r1, r2=r2, depth=sh, segs=7, pos=(shx, shy, shz),
+            rot=(0.08, srot, -0.10 if shx < 0 else 0.10),
+            color=obs_dark, mat_id=1, smooth=False, displace=0.85, disp_scale=0.34
+        )
 
     # Flush, crisp 64-segment inlaid dark obsidian ritual circle embedded cleanly inside the level top dais (ZERO overhang or throne clipping!)
     ring_in, ring_mid0, ring_mid1, ring_out = [], [], [], []
@@ -1410,13 +1459,13 @@ def build_cultist_lod():
         belt_rings.append(ring)
     mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.036, 0.044, 0.055), mat_id=2, smooth=True, cloth_ring_weights=belt_cw)
 
-    # 2. THIN DRAPED MONASTIC SHOULDER CAPELET (clean sharp human shoulders + deep vertical cloth creases — ZERO inflated balloon!)
+    # 2. SCULPTED DRAPED MONASTIC SHOULDER CAPELET (seamless overlap into hood collar + rich vertical wool folds!)
     mantle_levels = [
-        (1.13, 0.305, 0.215, -0.012, 0.095, 0.22),
-        (1.24, 0.312, 0.212, -0.010, 0.078, 0.24),
-        (1.37, 0.322, 0.195, -0.008, 0.055, 0.28),
-        (1.46, 0.232, 0.168, -0.006, 0.028, 0.31),
-        (1.53, 0.148, 0.140, -0.006, 0.014, 0.35),
+        (1.06, 0.332, 0.232, -0.010, 0.110, 0.20),
+        (1.20, 0.338, 0.228, -0.010, 0.092, 0.23),
+        (1.35, 0.344, 0.214, -0.008, 0.065, 0.27),
+        (1.46, 0.248, 0.184, -0.006, 0.034, 0.31),
+        (1.56, 0.168, 0.158, -0.004, 0.016, 0.35),  # rises cleanly inside hood base -> ZERO neck gap!
     ]
     m_rings = []
     m_cw = []
@@ -1426,26 +1475,25 @@ def build_cultist_lod():
             a = (i / n_seg) * math.tau
             ca, sa = math.cos(a), math.sin(a)
             sq = 1.0 + 0.14 * (sa * sa - ca * ca) if y >= 1.30 else 1.0
-            v_drop = -0.095 * max(0.0, ca) if y < 1.28 else 0.0
-            b_drop = -0.110 * max(0.0, -ca) if y < 1.28 else 0.0
-            f = 1.0 + fold_amp * (0.62 * math.sin(a * 8.0) + 0.38 * math.cos(a * 6.0))
+            v_drop = -0.105 * max(0.0, ca) if y < 1.24 else 0.0
+            b_drop = -0.120 * max(0.0, -ca) if y < 1.24 else 0.0
+            f = 1.0 + fold_amp * (0.64 * math.sin(a * 8.0) + 0.36 * math.cos(a * 6.0))
             ring.append((sa * rx * sq * f, y + v_drop + b_drop, zoff + ca * rz * f))
         m_rings.append(ring)
         m_cw.append(cw)
-    mb.add_loft(m_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.070, 0.092, 0.120), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=m_cw)
+    mb.add_loft(m_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.068, 0.088, 0.114), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=m_cw)
 
-    # 3. CRISP THIN-EDGED GOTHIC DRAPED HOOD (sharp cloth edge, draped cheek folds — ZERO thick rubber life-preserver ring!)
+    # 3. CRISP THIN-EDGED GOTHIC DRAPED HOOD (sharp Gothic ridge + lower draped skirt tucking seamlessly into capelet!)
     h_seg = 16
     # (z_top, z_bot, y_center, rx, ry_top, ry_bot, peak_add, cw, is_inner)
     hood_z_rings = [
-        (-0.215, -0.170, 1.66, 0.032, 0.042, 0.042, 0.014, 0.36, False),  # back tail of hood
-        (-0.150, -0.130, 1.67, 0.158, 0.175, 0.156, 0.044, 0.37, False),  # back skull volume
-        (-0.035, -0.025, 1.68, 0.178, 0.188, 0.172, 0.056, 0.39, False),  # Gothic hood ridge
-        ( 0.088,  0.072, 1.67, 0.170, 0.178, 0.164, 0.052, 0.41, False),  # overhanging brow canopy
-        ( 0.162,  0.128, 1.66, 0.154, 0.166, 0.150, 0.042, 0.42, False),  # thin crisp Gothic cloth rim
-        # Thin 1.1cm inner fold turning cleanly into deep dark cowl cavity (NO fat donut rim!)
-        ( 0.154,  0.122, 1.66, 0.143, 0.155, 0.140, 0.032, 0.42, True),
-        ( 0.045,  0.038, 1.66, 0.134, 0.142, 0.132, 0.018, 0.40, True),
+        (-0.225, -0.175, 1.66, 0.036, 0.046, 0.048, 0.016, 0.36, False),
+        (-0.155, -0.132, 1.67, 0.164, 0.180, 0.176, 0.048, 0.37, False),
+        (-0.035, -0.022, 1.68, 0.184, 0.194, 0.196, 0.064, 0.39, False),
+        ( 0.092,  0.074, 1.67, 0.174, 0.182, 0.186, 0.058, 0.41, False),
+        ( 0.168,  0.130, 1.66, 0.156, 0.168, 0.168, 0.048, 0.42, False),
+        ( 0.158,  0.122, 1.66, 0.144, 0.156, 0.156, 0.034, 0.42, True),
+        ( 0.045,  0.038, 1.66, 0.134, 0.142, 0.138, 0.018, 0.40, True),
         (-0.095, -0.090, 1.66, 0.045, 0.055, 0.055, 0.006, 0.38, True),
     ]
     hood_rings = []
@@ -1456,10 +1504,9 @@ def build_cultist_lod():
             a = (i / h_seg) * math.tau
             sa, ca = math.sin(a), math.cos(a)
             top_f = max(0.0, ca)
-            # Crisp pointed Gothic arch top + organic cloth pinch along lower cheeks!
             apex = pk * (top_f ** 2.6)
             cheek_pinch = 1.0 - 0.10 * max(0.0, -ca) * (sa * sa)
-            drape_fold = 1.0 + (0.048 * math.sin(a * 6.0) if not is_in else 0.0)
+            drape_fold = 1.0 + (0.055 * math.sin(a * 6.0) if not is_in else 0.0)
             arch_x = sa * rx * (1.0 - 0.22 * (top_f ** 1.5)) * cheek_pinch * drape_fold
             ry = ryt if ca >= 0 else ryb
             y = yc + ca * ry + apex
@@ -1470,41 +1517,44 @@ def build_cultist_lod():
 
     def hood_cavity_shade(co):
         radial = math.hypot(co.x, (co.y - 1.66) * 0.92)
-        in_cavity = (co.z > -0.10 and co.z < 0.152 and radial < 0.144)
+        in_cavity = (co.z > -0.10 and co.z < 0.154 and radial < 0.146)
         if in_cavity:
-            return rgb(0.002, 0.003, 0.005)
-        h = max(0.0, min(1.0, (co.y - 1.48) / 0.46))
-        k = 0.48 + 0.52 * h
-        return rgb(0.092 * k, 0.116 * k, 0.148 * k)
+            return rgb(0.001, 0.002, 0.003)
+        h = max(0.0, min(1.0, (co.y - 1.46) / 0.48))
+        k = 0.44 + 0.56 * h
+        return rgb(0.088 * k, 0.110 * k, 0.140 * k)
 
-    mb.add_loft(hood_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.072, 0.094, 0.122), mat_id=2, smooth=True, shade_fn=hood_cavity_shade, cloth_ring_weights=hood_cw)
+    mb.add_loft(hood_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.070, 0.092, 0.118), mat_id=2, smooth=True, shade_fn=hood_cavity_shade, cloth_ring_weights=hood_cw)
 
-    # 4. SCULPTED GAUNT SCREAMING FACE + DEEP OPEN MOUTH CAVITY (mouth center aligned EXACTLY to y=1.578, z=0.088!)
+    # 4. SCULPTED GAUNT SCREAMING FACE (deep eye hollows, sharp nose bridge, gaunt cheekbones & open O-mouth at y=1.578!)
     head_levels = [
-        (1.500, 0.050, 0.055,  0.002),  # sunken neck/throat
-        (1.535, 0.060, 0.078,  0.015),  # gaunt dropped screaming chin
-        (1.578, 0.072, 0.086,  0.014),  # OPEN MOUTH LEVEL (exact match to vLocal.y - 1.578!)
-        (1.622, 0.084, 0.092,  0.012),  # upper lip & gaunt hollow cheeks
-        (1.668, 0.092, 0.098,  0.010),  # sharp cheekbones & hooked nose bridge
-        (1.716, 0.090, 0.094,  0.004),  # heavy shadowed brow ridge
-        (1.785, 0.068, 0.074, -0.012),  # cranium tucked far inside hood
+        (1.495, 0.048, 0.052,  0.000),  # sunken throat
+        (1.530, 0.056, 0.076,  0.016),  # gaunt dropped screaming jaw
+        (1.578, 0.068, 0.084,  0.014),  # OPEN SCREAMING MOUTH LEVEL (exact match to vLocal.y - 1.578!)
+        (1.622, 0.078, 0.090,  0.012),  # upper lip & gaunt hollow cheeks
+        (1.662, 0.088, 0.096,  0.010),  # prominent sharp cheekbones & hooked nose
+        (1.694, 0.084, 0.090,  0.006),  # deeply sunken eye-socket band
+        (1.724, 0.088, 0.094,  0.006),  # overhanging skeletal brow ridge
+        (1.785, 0.064, 0.070, -0.014),  # cranium tucked far inside hood
     ]
     hd_rings = []
-    hd_cw = [0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41]
+    hd_cw = [0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.40, 0.41]
     for hy, hrx, hrz, hz0 in head_levels:
         ring = []
-        for i in range(12):
-            a = (i / 12.0) * math.tau
+        for i in range(14):
+            a = (i / 14.0) * math.tau
             ca, sa = math.cos(a), math.sin(a)
             front_c = max(0.0, ca)
             cheek_c = abs(sa) * front_c
-            nose = 0.022 * (front_c ** 6) if abs(hy - 1.668) < 0.025 else 0.0
-            cheeks = 0.010 * cheek_c if abs(hy - 1.668) < 0.030 else 0.0
-            brow = 0.014 * (front_c ** 3) if abs(hy - 1.716) < 0.025 else 0.0
-            mouth_indent = -0.016 * (front_c ** 6) if abs(hy - 1.578) < 0.022 else 0.0
-            ring.append((sa * hrx + math.copysign(cheeks, sa), hy, hz0 + ca * hrz + nose + brow + mouth_indent))
+            nose = 0.028 * (front_c ** 7) if abs(hy - 1.662) < 0.022 else 0.0
+            eye_pit = -0.022 * math.exp(-((abs(sa) - 0.38) ** 2) * 28.0) * (front_c ** 2) if abs(hy - 1.694) < 0.018 else 0.0
+            cheek_hollow = -0.012 * math.exp(-((abs(sa) - 0.50) ** 2) * 22.0) * front_c if abs(hy - 1.622) < 0.020 else 0.0
+            cheeks = 0.014 * cheek_c if abs(hy - 1.662) < 0.024 else 0.0
+            brow = 0.018 * (front_c ** 3) if abs(hy - 1.724) < 0.022 else 0.0
+            mouth_indent = -0.024 * (front_c ** 6) if abs(hy - 1.578) < 0.022 else 0.0
+            ring.append((sa * hrx + math.copysign(cheeks, sa), hy, hz0 + ca * hrz + nose + brow + eye_pit + cheek_hollow + mouth_indent))
         hd_rings.append(ring)
-    mb.add_loft(hd_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.018, 0.022, 0.030), mat_id=3, smooth=True, cloth_ring_weights=hd_cw)
+    mb.add_loft(hd_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.012, 0.015, 0.020), mat_id=3, smooth=True, cloth_ring_weights=hd_cw)
 
     # 5. WIDE DRAPED MONASTIC BELL-SLEEVES WITH DEEP UNDERSIDE WOOL FOLDS (10-seg flared monastic cuffs — ZERO stiff tubes!)
     for side in (-1, 1):

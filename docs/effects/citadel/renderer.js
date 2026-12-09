@@ -7,7 +7,7 @@
 //  - Soaring 70m Gothic vaulted cavern ribs, volumetric god-ray light shafts & 66m vertical lightning bolts
 //  - ACES filmic bloom + cold abyssal color grade + film grain post-processing at 60 FPS
 
-import { loadCitadelMeshes } from "./citadel-meshes.js?v=21";
+import { loadCitadelMeshes } from "./citadel-meshes.js?v=22";
 import { createSorcererClothSim } from "./cloth-sim.js?v=24";
 
 // --- REAL-TIME 2-BONE ANALYTICAL IK + EUPHORIA SPRING-DAMPER RIG HELPERS ---
@@ -808,34 +808,34 @@ void main() {
         }
       }
 
-      // Tangent-space normal blend projected onto world-space triplanar basis (crisp basalt relief + micro pitting!)
-      vec2 tn = (nrm1.rg * 2.0 - 1.0) * 0.78 + (nrm2.rg * 2.0 - 1.0) * 0.48 + (nrm3.rg * 2.0 - 1.0) * 0.52 * closeFade;
+      // Tangent-space normal blend projected onto world-space triplanar basis (crisp 1024px basalt relief + sharp micro-pitting!)
+      vec2 tn = (nrm1.rg * 2.0 - 1.0) * 0.88 + (nrm2.rg * 2.0 - 1.0) * 0.52 + (nrm3.rg * 2.0 - 1.0) * 0.58 * closeFade;
       vec3 aN = abs(Ngeo);
       vec3 T = (aN.y > aN.x && aN.y > aN.z) ? vec3(1.0, 0.0, 0.0) : ((aN.x > aN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
       T = normalize(T - Ngeo * dot(T, Ngeo));
       vec3 B = cross(Ngeo, T);
-      float bumpAmt = (isBlade ? 1.05 : 1.56) * (0.44 + 0.56 * closeFade);
+      float bumpAmt = (isBlade ? 1.15 : 1.78) * (0.48 + 0.52 * closeFade);
       N = normalize(N + (T * tn.x + B * tn.y) * bumpAmt);
 
-      // Multi-scale volcanic rock weathering + Blender-baked vertex AO (restores crevice shadow under steps, parapets & vault ribs!)
-      float macroVar = (0.74 + 0.44 * vnoise3(vWorldPos * 0.24)) * (0.82 + 0.32 * vnoise3(vWorldPos * 0.065 + 4.3));
-      float bakedVAO = isBlade ? 1.0 : clamp(dot(vCol, vec3(0.28, 0.38, 0.34)) * 10.5, 0.42, 1.12);
+      // Multi-scale volcanic rock weathering + Blender-baked vertex AO (deep charcoal crevices, wet chipped edges!)
+      float macroVar = (0.70 + 0.48 * vnoise3(vWorldPos * 0.24)) * (0.80 + 0.36 * vnoise3(vWorldPos * 0.065 + 4.3));
+      float bakedVAO = isBlade ? 1.0 : clamp(dot(vCol, vec3(0.28, 0.38, 0.34)) * 10.5, 0.38, 1.12);
       if (isBlade) {
         vec3 hv = voronoi2(ruv * 0.95 + 3.1);
         vec3 fr = fract(hv.z * vec3(13.17, 71.31, 39.73)) - 0.5;
         vec3 facet = fr - Ngeo * dot(fr, Ngeo);
-        N = normalize(N + facet * 0.28 * (0.45 + 0.55 * closeFade));
+        N = normalize(N + facet * 0.30 * (0.45 + 0.55 * closeFade));
       }
-      surfaceAO = mix(0.42, 1.0, texAO) * (1.0 - slabCrevice * 0.72) * bakedVAO;
-      crackLine = clamp((1.0 - texAO) * 1.4 + slabCrevice, 0.0, 1.0);
-      // Damp subterranean basalt roughness: matte in pores/crevices (0.90), crisp wet slate specular glints on chipped ridges (0.38)!
-      float ridgePolish = smoothstep(0.52, 0.88, texH) * (1.0 - slabCrevice);
+      surfaceAO = mix(0.32, 1.0, texAO) * (1.0 - slabCrevice * 0.78) * bakedVAO;
+      crackLine = clamp((1.0 - texAO) * 1.55 + slabCrevice, 0.0, 1.0);
+      // Damp subterranean basalt roughness: dry matte pores (0.94), crisp wet slate specular glints on chipped ridges (0.32)!
+      float ridgePolish = smoothstep(0.50, 0.86, texH) * (1.0 - slabCrevice);
       rough = isBlade
-        ? clamp(texRough * 0.64 - ridgePolish * 0.14, 0.36, 0.72)
-        : clamp(texRough * 0.88 - ridgePolish * 0.22, 0.40, 0.94);
+        ? clamp(texRough * 0.60 - ridgePolish * 0.16, 0.32, 0.70)
+        : clamp(texRough * 0.86 - ridgePolish * 0.28, 0.32, 0.94);
       metallic = isBlade ? 0.30 : 0.0;
-      vec3 linAlb = pow(max(texAlb, vec3(0.01)), vec3(2.2)) * 1.05 * macroVar;
-      albedo = linAlb * (isBlade ? 0.58 : 0.96) * mix(0.74, 1.18, texH) * (1.0 - slabCrevice * 0.58) * mix(0.72, 1.08, clamp(bakedVAO, 0.0, 1.0));
+      vec3 linAlb = pow(max(texAlb, vec3(0.01)), vec3(2.2)) * 1.04 * macroVar;
+      albedo = linAlb * (isBlade ? 0.56 : 0.94) * mix(0.68, 1.24, texH) * (1.0 - slabCrevice * 0.64) * mix(0.66, 1.08, clamp(bakedVAO, 0.0, 1.0));
     } else if (mid == 2 || mid == 7) {
       // Heavy theatrical ritual wool / deep crimson velvet inner lining (charcoal-black, subtle crimson richness!)
       float broad = vnoise3(vWorldPos * 10.0);
@@ -925,20 +925,20 @@ void main() {
   // Forged spikes radiate out of the dome light: hammered facets & bevel ridges catch crisp cold moonlight along their entire length
   if (uInstanced < 0.5 && mid == 0) keyMask = max(keyMask, 1.24 * (0.58 + 0.42 * domeShaft));
 
-  // Light 1: shadow-mapped cold moonlight through the dome opening (temper horizontal tread over-brightness on distant bleachers!)
-  float tierTreadTemper = (isRockPre && xzDist > 22.0) ? mix(1.0, 0.52, smoothstep(0.55, 0.92, Ngeo.y)) : 1.0;
-  col += albedo * mix(vec3(0.44, 0.52, 0.62), vec3(0.42, 0.56, 0.72), cone) * ndlKey * (0.06 + 0.94 * shadow) * keyMask * tierTreadTemper * 1.12;
-  // Cold cathedral skylight fill: softly wraps vertical carved basalt risers, piers & vault ribs so steps never look like black/grey zebra stripes!
+  // Light 1: shadow-mapped cold moonlight through the dome opening (rich chiaroscuro contrast, ZERO flat grey wash!)
+  float tierTreadTemper = (isRockPre && xzDist > 22.0) ? mix(1.0, 0.48, smoothstep(0.55, 0.92, Ngeo.y)) : 1.0;
+  col += albedo * mix(vec3(0.44, 0.52, 0.62), vec3(0.44, 0.58, 0.74), cone) * ndlKey * (0.04 + 0.96 * shadow) * keyMask * tierTreadTemper * 1.18;
+  // Restrained cold cathedral skylight fill (keeps shadow blacks inky while carved vertical stone stays subtly legible)
   if (isRock) {
-    float wallFill = smoothstep(6.0, 22.0, xzDist) * 0.105 + 0.045;
-    float wrapUp = 0.54 + 0.46 * max(0.0, N.y * 0.50 + 0.50);
-    col += albedo * vec3(0.52, 0.70, 0.88) * wallFill * wrapUp * surfaceAO;
+    float wallFill = smoothstep(6.0, 22.0, xzDist) * 0.068 + 0.024;
+    float wrapUp = 0.50 + 0.50 * max(0.0, N.y * 0.50 + 0.50);
+    col += albedo * vec3(0.46, 0.64, 0.84) * wallFill * wrapUp * surfaceAO;
   }
-  // Crisp wet-basalt grazing specular catch localized to damp chipped stone ridges & central dais (NO flat grey sheet on distant tiers!)
+  // Crisp wet-basalt grazing specular catch localized strictly to damp chipped ridges & central dais
   if (isRock) {
-    float upGlint = pow(max(0.0, dot(N, normalize(vec3(0.0, 1.0, 0.14)))), 14.0) * (1.0 - crackLine * 0.78);
-    float glintZone = max(cone * 1.05, smoothstep(26.0, 12.0, xzDist) * 0.45 + tierLit * 0.18 * (1.0 - rough));
-    col += vec3(0.058, 0.092, 0.128) * upGlint * glintZone * (0.25 + 0.75 * shadow) * surfaceAO;
+    float upGlint = pow(max(0.0, dot(N, normalize(vec3(0.0, 1.0, 0.14)))), 18.0) * (1.0 - crackLine * 0.82);
+    float glintZone = max(cone * 1.18, smoothstep(26.0, 12.0, xzDist) * 0.48 + tierLit * 0.22 * (1.0 - rough));
+    col += vec3(0.072, 0.108, 0.148) * upGlint * glintZone * (0.20 + 0.80 * shadow) * surfaceAO;
   }
 
   // Light 3: Localized misty abyssal chasm bounce
@@ -1021,27 +1021,33 @@ void main() {
   float distFromThrone = length(vWorldPos.xz);
   float ringBand = exp(-pow(distFromThrone - uWaveRadius, 2.0) * 0.045) * uWaveStrength;
   if (uInstanced > 0.5) {
-    // Crisp dark wool readability on close-up monks: folds, draped shoulder capelets, belts & outstretched sleeves read clearly!
-    col *= 0.54;
-    col += albedo * vec3(0.18, 0.28, 0.40) * (0.35 + 0.65 * max(0.0, N.y)) * (0.45 + 0.55 * fresnel);
-    col += vec3(0.065, 0.195, 0.310) * (vWaveGlow * 0.18 * (0.25 + 0.75 * fresnel) + fresnel * (0.14 + uLightning * 0.65));
-    col += vec3(0.075, 0.240, 0.380) * ringBand * (0.12 + 0.28 * fresnel);
+    // Grounded chiaroscuro dark monastic wool (deep inky cowl shadows + crisp top-lit capelet/pleat readability, NO flat blue ambient wash!)
+    col *= 0.48;
+    float topDir = pow(max(0.0, N.y * 0.78 + 0.22), 1.6);
+    if (mid == 3) {
+      // Recessed gaunt face stays buried in pitch-black cowl shadow until lit by the cyan screaming mouth!
+      col *= 0.16;
+    } else {
+      col += albedo * vec3(0.11, 0.18, 0.28) * topDir * (0.30 + 0.70 * fresnel);
+      col += vec3(0.042, 0.130, 0.220) * (vWaveGlow * 0.16 * (0.25 + 0.75 * fresnel) + pow(fresnel, 1.5) * (0.09 + uLightning * 0.55));
+      col += vec3(0.055, 0.190, 0.320) * ringBand * (0.10 + 0.24 * fresnel);
+    }
     if (vSoulFlash > 0.004) {
-      // Open screaming vertical O-mouth deep inside the hollowed Gothic cowl (tight crisp core — ZERO glowing alien forehead!)
+      // Open screaming vertical O-mouth deep inside the hollowed Gothic cowl (tight crisp core + eerie gaunt cheek/nose bounce!)
       float mouthR = clamp(camDist * 0.00072, 0.022, 0.042);
       vec2 mo = vec2(vLocal.x / (mouthR * 0.85), (vLocal.y - 1.578) / (mouthR * 1.22));
       float mouth = (1.0 - smoothstep(0.42, 1.0, dot(mo, mo))) * smoothstep(0.028, 0.068, vLocal.z);
       if (mid == 3) {
-        // Pitch-dark shadowed horror face inside the hollow hood — subtle cyan rim strictly on lower jaw/cheeks + crisp O-mouth core!
-        float faceBounce = exp(-length(vec2(vLocal.x * 1.8, (vLocal.y - 1.585) * 1.55)) * 16.0) * smoothstep(0.028, 0.072, vLocal.z);
-        col = col * 0.16 + vec3(0.08, 0.26, 0.38) * faceBounce * max(0.0, N.z) * vSoulFlash * 0.44;
+        // Sculpted gaunt horror face inside dark cowl — cyan mouth glow catches cheekbones, nose bridge & hollow jaw!
+        float faceBounce = exp(-length(vec2(vLocal.x * 1.65, (vLocal.y - 1.60) * 1.45)) * 14.0) * smoothstep(0.025, 0.072, vLocal.z);
+        col = col * 0.20 + vec3(0.12, 0.36, 0.52) * faceBounce * (0.35 + 0.65 * max(0.0, N.z)) * vSoulFlash * 0.62;
         float core = 1.0 - smoothstep(0.0, 0.46, dot(mo, mo));
-        col += mix(vec3(0.20, 0.74, 0.98), vec3(1.55, 2.10, 2.30), core) * mouth * vSoulFlash * 1.48;
+        col += mix(vec3(0.22, 0.78, 1.0), vec3(1.65, 2.15, 2.35), core) * mouth * vSoulFlash * 1.45;
       } else if (mid == 2) {
-        // Subtle cyan catchlight ONLY along the thin lower inner cowl lip right beside the screaming mouth (NEVER across forehead/crown!)
+        // Subtle cyan catchlight strictly along the thin lower inner cowl lip right beside the screaming mouth
         float hoodLip = smoothstep(1.48, 1.56, vLocal.y) * (1.0 - smoothstep(1.64, 1.72, vLocal.y))
                       * smoothstep(0.105, 0.162, vLocal.z) * (1.0 - smoothstep(0.085, 0.145, abs(vLocal.x)));
-        col += vec3(0.11, 0.44, 0.68) * hoodLip * vSoulFlash * (0.25 + 0.75 * fresnel) * 0.34;
+        col += vec3(0.10, 0.42, 0.66) * hoodLip * vSoulFlash * (0.25 + 0.75 * fresnel) * 0.30;
       }
     }
   } else {
@@ -1154,28 +1160,30 @@ void main() {
     float a = xEdge * yFade * wisps * vCol.a * nearFade;
     fragColor = vec4(vCol.rgb * a, a);
   } else if (uMode < 4.5 || uMode > 5.5) {
-    // Mode 4 / 6: WIDE SOFT SMOKY ECTOPLASM — silky eroded turbulent smoke veil (NO bright electric wire core!)
+    // Mode 4 / 6: SILKY WOVEN SMOKY ECTOPLASM FILAMENTS (translucent gossamer tendrils — ZERO overexposed neon wash!)
     float nearFade = smoothstep(0.45, 1.6, camDist) * softParticleFade(0.50);
     float tipFade = (uMode < 4.5) ? smoothstep(0.0, 0.09, vUv.y) * smoothstep(1.0, 0.92, vUv.y) : 1.0;
     if (tipFade * nearFade * vCol.a < 0.003) discard;
     float x = vUv.x * 2.0 - 1.0;
-    vec2 q = vec2(vUv.x * 2.4 + vWorldPos.y * 0.06, vUv.y * 8.5 - uTime * 1.45);
-    float n1 = noise(q + vec2(vWorldPos.x * 0.11, 0.0));
-    float n2 = noise(q * 2.3 + vec2(n1 * 2.0, -uTime * 2.0));
-    float n3 = noise(q * 5.0 + vec2(n2 * 1.5, -uTime * 2.9));
-    float fbm = n1 * 0.48 + n2 * 0.34 + n3 * 0.18;
-    float sway = (n1 - 0.5) * 0.44 + (n2 - 0.5) * 0.18;
-    float d = abs(x + sway * (1.0 - vUv.y * 0.40));
-    float erosion = smoothstep(0.26, 0.78, fbm);
-    float haze = exp(-d * d * 2.1) * erosion * (1.0 - smoothstep(0.50, 0.98, d));
-    float core = exp(-d * d * 16.0) * (0.35 + 0.65 * smoothstep(0.28, 0.80, n2 * 0.6 + n3 * 0.4));
-    vec3 mistCol = mix(vec3(0.03, 0.28, 0.44), vCol.rgb * 0.65, 0.45);
-    vec3 coreCol = mix(vec3(0.28, 0.78, 0.96), vCol.rgb, 0.35);
+    vec2 q = vec2(vUv.x * 3.2 + vWorldPos.y * 0.08, vUv.y * 10.5 - uTime * 1.65);
+    float n1 = noise(q + vec2(vWorldPos.x * 0.12, 0.0));
+    float n2 = noise(q * 2.4 + vec2(n1 * 2.2, -uTime * 2.2));
+    float n3 = noise(q * 5.6 + vec2(n2 * 1.6, -uTime * 3.1));
+    float fbm = n1 * 0.45 + n2 * 0.35 + n3 * 0.20;
+    float sway = (n1 - 0.5) * 0.46 + (n2 - 0.5) * 0.20;
+    float d = abs(x + sway * (1.0 - vUv.y * 0.38));
+    // Multi-strand silk filament modulation across width so each ribbon reads as delicate braided smoke fibers!
+    float strands = 0.55 + 0.45 * sin((x + sway) * 14.0 + n2 * 4.2);
+    float erosion = smoothstep(0.30, 0.80, fbm) * strands;
+    float haze = exp(-d * d * 3.2) * erosion * (1.0 - smoothstep(0.48, 0.96, d));
+    float core = exp(-d * d * 24.0) * (0.30 + 0.70 * smoothstep(0.30, 0.82, n2 * 0.6 + n3 * 0.4));
+    vec3 mistCol = mix(vec3(0.025, 0.22, 0.36), vCol.rgb * 0.58, 0.45);
+    vec3 coreCol = mix(vec3(0.22, 0.70, 0.92), vCol.rgb, 0.35);
     float k = tipFade * nearFade * vCol.a;
-    float coreSharp = exp(-d * d * 72.0) * erosion;
+    float coreSharp = exp(-d * d * 95.0) * erosion;
     vec3 col = (uMode > 5.5)
-      ? mix(mistCol, vCol.rgb, 0.55) * haze * 0.48 + mix(coreCol, vCol.rgb, 0.45) * core * 0.46 + vec3(0.75, 0.92, 1.0) * coreSharp * 0.28
-      : mistCol * haze * 0.38 + coreCol * core * 0.56 + vec3(0.74, 0.96, 1.0) * coreSharp * 0.52;
+      ? mix(mistCol, vCol.rgb, 0.55) * haze * 0.44 + mix(coreCol, vCol.rgb, 0.45) * core * 0.44 + vec3(0.75, 0.92, 1.0) * coreSharp * 0.26
+      : mistCol * haze * 0.28 + coreCol * core * 0.42 + vec3(0.72, 0.95, 1.0) * coreSharp * 0.44;
     fragColor = vec4(col * k, 1.0);
   } else {
     // Mode 5: sharp, small, hot gold-orange (#ff9933) spark streaks at bolt impact points
@@ -1268,69 +1276,67 @@ void main() {
   float fogTrans = 1.0;
 
   if (tExit > tEnter + 0.05) {
-    const int STEPS = 18;
+    const int STEPS = 24;
     float marchLen = min(tExit - tEnter, 78.0);
     float ds = marchLen / float(STEPS);
     float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float tCur = tEnter + ds * (0.15 + 0.85 * ign);
+    float tCur = tEnter + ds * ign;
     float phaseUp = 0.62 + 0.38 * pow(clamp(dot(rd, normalize(vec3(0.0, 0.72, -0.68))), 0.0, 1.0), 2.0);
     vec3 drift1 = vec3(uTime * 0.14, -uTime * 0.08, -uTime * 0.11);
     vec3 drift2 = vec3(-uTime * 0.24, uTime * 0.12, uTime * 0.18);
 
     for (int i = 0; i < STEPS; i++) {
-      if (tCur >= tExit || fogTrans < 0.02) break;
+      if (tCur >= tExit || fogTrans < 0.16) break;
       vec3 p = uCamPos + rd * tCur;
-      // Soft rolling noisy top around y=1.8..3.4m (dense swirling abyss below dais, zero flat line on stadium tiers!)
-      float topN = vnoise3(p * vec3(0.07, 0.0, 0.07) + vec3(uTime * 0.05, 0.0, -uTime * 0.04));
-      float hTop = smoothstep(2.2 + topN * 1.5, -2.4 + topN * 0.8, p.y);
+      // Soft rolling noisy top around y=1.6..3.4m (smooth organic billowing, ZERO step-banding ripples!)
+      float topN = vnoise3(p * vec3(0.065, 0.0, 0.065) + vec3(uTime * 0.04, 0.0, -uTime * 0.03));
+      float hTop = smoothstep(2.4 + topN * 1.5, -3.2 + topN * 0.8, p.y);
       if (hTop > 0.002) {
-        float hDeep = smoothstep(-1.8, -11.0, p.y);
+        float hDeep = smoothstep(-2.0, -12.0, p.y);
         vec2 rel = p.xz - vec2(0.0, -1.0);
         float rad = length(rel);
         float ang = atan(rel.y, rel.x);
 
         // Living differential-speed abyssal mist vortex spiraling briskly around the obsidian throne island!
-        float omega = 0.56 / (1.0 + rad * 0.065) + 0.095;
-        float spiralTwist = log(rad + 3.2) * 1.45;
+        float omega = 0.50 / (1.0 + rad * 0.065) + 0.085;
+        float spiralTwist = log(rad + 3.6) * 1.25;
         float swirlAng = -(uTime * omega + spiralTwist);
         float cs = cos(swirlAng), sn = sin(swirlAng);
-        vec3 q = vec3(rel.x * cs - rel.y * sn, p.y * 1.30 - uTime * 0.26, rel.x * sn + rel.y * cs);
+        vec3 q = vec3(rel.x * cs - rel.y * sn, p.y * 1.15 - uTime * 0.22, rel.x * sn + rel.y * cs);
 
-        // 2-octave vortex-advected storm billows + 3 bold sweeping logarithmic cyclone arms!
-        float f1 = vnoise3(q * 0.088 + drift1);
-        float f2 = vnoise3((q + vec3(f1 - 0.5) * 4.8) * 0.24 + drift2);
-        float fbm = f1 * 0.56 + f2 * 0.44;
-        float armPhase = ang * 3.0 - log(rad + 2.8) * 5.2 - uTime * (0.72 + 0.48 / (1.0 + rad * 0.09)) + f1 * 2.4;
+        // 2-octave vortex-advected storm billows + organic cyclone arms (NO concentric moire rings!)
+        float f1 = vnoise3(q * 0.082 + drift1);
+        float f2 = vnoise3((q + vec3(f1 - 0.5) * 4.8) * 0.22 + drift2);
+        float fbm = f1 * 0.58 + f2 * 0.42;
+        float armPhase = ang * 3.0 - log(rad + 3.2) * 3.8 - uTime * (0.64 + 0.40 / (1.0 + rad * 0.09)) + f1 * 2.8;
         float armWave = 0.5 + 0.5 * sin(armPhase);
-        float secondaryArm = 0.5 + 0.5 * sin(armPhase * 1.65 + p.y * 0.45 + 1.2);
-        float vortexArms = mix(0.24, 1.55, armWave * 0.70 + secondaryArm * 0.30);
+        float vortexArms = mix(0.42, 1.38, armWave);
 
-        float vortexRim = smoothstep(2.4, 7.2, rad) * smoothstep(38.0, 16.0, rad);
-        float puffs = smoothstep(0.22 - hDeep * 0.10, 0.72 - hDeep * 0.10, fbm * mix(0.84, vortexArms, 0.40 + 0.60 * vortexRim));
+        float vortexRim = smoothstep(2.4, 7.6, rad) * smoothstep(38.0, 14.0, rad);
+        float puffs = smoothstep(0.24 - hDeep * 0.10, 0.76 - hDeep * 0.10, fbm * mix(0.86, vortexArms, 0.35 + 0.55 * vortexRim));
         float daisClear = clamp(smoothstep(2.6, 6.8, rad) + smoothstep(0.6, -2.5, p.y), 0.14, 1.0);
-        // Smooth radial fadeout outside the chasm (r > 32m) so stadium tiers stay crisp & band-free while chasm r=6..28m is rich!
-        float chasmSpan = smoothstep(36.0, 25.0, rad);
-        float dens = (puffs * (0.48 + hDeep * 0.68) + hDeep * 0.22) * hTop * daisClear * (0.12 + 0.88 * chasmSpan);
+        // Noisy organic radial fadeout so the abyssal mist NEVER forms a sharp circular bowl edge!
+        float chasmSpan = smoothstep(42.0, 14.0, rad + (f1 - 0.5) * 11.0);
+        float dens = (puffs * (0.42 + hDeep * 0.56) + hDeep * 0.16) * hTop * daisClear * (0.08 + 0.92 * chasmSpan);
 
         if (dens > 0.002) {
-          float roof = vnoise3(q * 0.088 + vec3(0.0, 0.30, 0.0) + drift1);
+          float roof = vnoise3(q * 0.082 + vec3(0.0, 0.30, 0.0) + drift1);
           float skyLight = exp(-roof * 2.05 * hTop) * smoothstep(-14.5, 1.2, p.y);
           vec2 domeOff = (p.xz - vec2(0.0, 2.0)) / vec2(28.0, 36.0);
-          float domeShaft = clamp(1.26 - dot(domeOff, domeOff) * 0.54, 0.18, 1.0);
+          float domeShaft = clamp(1.24 - dot(domeOff, domeOff) * 0.54, 0.18, 1.0);
 
           float radThrone = length(p.xz);
           float waveRing = exp(-pow(radThrone - uWaveRadius, 2.0) * 0.035) * uWaveStrength;
           float boltDist = length(p - vec3(0.0, 6.0, -3.6));
           float boltFlash = uLightning * (1.85 / (1.0 + boltDist * 0.045));
 
-          // Restored v29-grade vivid swirling cold slate-blue abyssal cyclone around the throne island!
-          vec3 shadowTint = vec3(0.003, 0.010, 0.020);
-          vec3 litTint    = vec3(0.068, 0.195, 0.310) * phaseUp * (0.68 + 0.62 * armWave * vortexRim);
-          vec3 scatterCol = mix(shadowTint, litTint, clamp(skyLight * domeShaft * 1.25 + 0.12, 0.0, 1.0));
-          scatterCol += vec3(0.14, 0.44, 0.68) * (waveRing * 0.50 + uCrowd * 0.07 * skyLight + uSorc * 0.04 * exp(-radThrone * 0.12));
-          scatterCol += vec3(0.32, 0.68, 0.96) * boltFlash * (0.32 + 0.68 * skyLight);
+          vec3 shadowTint = vec3(0.002, 0.007, 0.015);
+          vec3 litTint    = vec3(0.048, 0.142, 0.235) * phaseUp * (0.68 + 0.54 * armWave * vortexRim);
+          vec3 scatterCol = mix(shadowTint, litTint, clamp(skyLight * domeShaft * 1.18 + 0.10, 0.0, 1.0));
+          scatterCol += vec3(0.12, 0.38, 0.60) * (waveRing * 0.45 + uCrowd * 0.06 * skyLight + uSorc * 0.035 * exp(-radThrone * 0.12));
+          scatterCol += vec3(0.28, 0.62, 0.92) * boltFlash * (0.32 + 0.68 * skyLight);
 
-          float stepTrans = exp(-dens * ds * 0.25);
+          float stepTrans = exp(-dens * ds * 0.21);
           fogAccum += fogTrans * scatterCol * (1.0 - stepTrans);
           fogTrans *= stepTrans;
         }
@@ -1381,32 +1387,16 @@ void main() {
   fragColor = vec4(fogAccum, fogTrans);
 }`;
 
-// --- SHADER 4B: Filmic Post-Process (Bilinear Volumetric Fog Composite + ACES Bloom + Cold Grade + Grain) ---
-const POST_FS = `#version 300 es
+// --- SHADER 4A-COMP: Joint-Bilateral Volumetric Fog Composite onto Opaque Scene BEFORE Emissive FX ---
+// Blending with (ONE, SRC_ALPHA) computes dst = dst * vf.a + vf.rgb so opaque stone gets full swirling chasm fog
+// while soul siphon streams, lightning & plasma vortex drawn AFTERWARD glow cleanly over the mist (ZERO circular cutoff!)
+const FOG_COMP_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 fragColor;
-uniform sampler2D uScene;
 uniform sampler2D uVolFog;
 uniform sampler2D uDepth;
-uniform vec2 uTexel;
-uniform float uTime;
-uniform float uLightning;
-uniform float uCrowd;
-uniform float uFinaleSurge;
-uniform float uBloomThresh; // 1.0 on HDR RGBA16F targets -> ONLY HDR cores (bolts, spirit) bloom
-
-vec3 aces(vec3 x) {
-  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
 void main() {
-  // Subtle radial dark-side Force chromatic surge when the twin beams erupt skyward!
-  vec3 base = textureLod(uScene, vUv, 0.0).rgb;
-  // Hardware-bilinear upsample of half-res 3D raymarched volumetric chasm fog!
-  // Depth-aware (joint bilateral) upsample: half-res fog texels whose depth differs from this pixel's
-  // surface are rejected, so spike/sky silhouettes never inherit the wrong fog (no stair-step black notches)
   vec2 fsz = vec2(textureSize(uVolFog, 0));
   vec2 fp = vUv * fsz - 0.5;
   vec2 ff = fract(fp);
@@ -1426,21 +1416,42 @@ void main() {
     }
   }
   vf /= wsum;
-  vec3 sceneVol = base * vf.a + vf.rgb;
+  fragColor = vec4(vf.rgb, clamp(vf.a, 0.16, 1.0));
+}`;
+
+// --- SHADER 4B: Filmic Post-Process (HDR Mip-Pyramid Bloom + ACES + Cold Exegol Grade + Grain) ---
+const POST_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uScene;
+uniform vec2 uTexel;
+uniform float uTime;
+uniform float uLightning;
+uniform float uCrowd;
+uniform float uFinaleSurge;
+uniform float uBloomThresh; // 1.0 on HDR RGBA16F targets -> ONLY HDR cores (bolts, spirit) bloom
+
+vec3 aces(vec3 x) {
+  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+  vec3 sceneVol = textureLod(uScene, vUv, 0.0).rgb;
 
   // HDR-only bloom: threshold at 1.0 so stone, robes, blades & throne keep their deep blacks; only bolt / spirit cores glow
-  // Smooth mip-pyramid bloom of HDR cores only (mips average thin bolts down -> scaled thresholds)
   vec3 th = vec3(uBloomThresh);
-  vec3 bloom = max(vec3(0.0), textureLod(uScene, vUv, 1.5).rgb - th * 0.55) * 0.55;
-  bloom += max(vec3(0.0), textureLod(uScene, vUv, 3.0).rgb - th * 0.30) * 0.45;
-  bloom += max(vec3(0.0), textureLod(uScene, vUv, 4.5).rgb - th * 0.20) * 0.40;
+  vec3 bloom = max(vec3(0.0), textureLod(uScene, vUv, 1.5).rgb - th * 0.58) * 0.52;
+  bloom += max(vec3(0.0), textureLod(uScene, vUv, 3.0).rgb - th * 0.34) * 0.42;
+  bloom += max(vec3(0.0), textureLod(uScene, vUv, 4.5).rgb - th * 0.22) * 0.36;
 
-  vec3 col = sceneVol + bloom * vec3(0.55, 0.80, 1.0) * (0.85 + uFinaleSurge * 0.35);
+  vec3 col = sceneVol + bloom * vec3(0.55, 0.80, 1.0) * (0.82 + uFinaleSurge * 0.32);
 
   // Misty Exegol cave-citadel noir grade (brooding matte charcoal-indigo shadows + crisp cyan/cobalt energy pops!)
-  col = aces(col * 1.05);
+  col = aces(col * 1.06);
   col = pow(col, vec3(1.0 / 2.05));
-  col = mix(col, col * col * (3.0 - 2.0 * col), 0.26);
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.28);
   col *= vec3(0.94, 0.98, 1.02);
 
   vec2 q = vUv * 2.0 - 1.0;
@@ -1897,70 +1908,84 @@ function buildHandForceLightning(timeSec, palmL, palmR, intensity, finaleProgres
     return new Float32Array(verts);
   }
 
-  // --- ACT III: blazing twin trunks tightly braiding into a massive white-hot vertical beam piercing straight through the vortex! ---
+  // --- ACT III: multi-strand high-subdivision fractal Force Lightning braiding straight from BOTH palms (ZERO stiff center billboard bar!) ---
   const eruptAge = (finaleProgress - 0.696) / 0.177;
   const climbFrac = clamp(0.32 + ((finaleProgress - 0.696) / 0.028) * 0.68, 0.32, 1.0);
   const pulse = 0.92 + 0.16 * Math.sin(timeSec * 33.0);
-  const power = intensity * pulse * (1.0 + eruptAge * 0.2);
-  const conv = [sx, sy + 3.65, sz - 0.18];
+  const power = intensity * pulse * (1.0 + eruptAge * 0.22);
+  const conv = [sx, sy + 3.45, sz - 0.14];
   const diskC = [sx, sy + 5.72, sz - 0.4];
   const topY = mix(sy + 14.0, 64.0, climbFrac);
-  const top = [sx + Math.sin(timeSec * 1.4) * 0.6, topY, mix(sz - 0.4, 0.4, climbFrac)];
+  const top = [sx + Math.sin(timeSec * 1.4) * 0.55, topY, mix(sz - 0.4, 0.4, climbFrac)];
 
-  // 1. Twin tightly braiding white-hot palm trunks sweeping cleanly upward -> fusing straight through the vortex center!
+  // Helper: build an organic spiraling high-resolution lightning column from palm -> convergence -> vortex -> dome oculus
+  function buildBraidedTrunk(startPos, side, phaseOff, radiusScale, depth, rough) {
+    const waypoints = [startPos];
+    const nWay = 11;
+    for (let wi = 1; wi <= nWay; wi++) {
+      const f = wi / nWay;
+      const y = mix(startPos[1], top[1], Math.pow(f, 1.32));
+      const baseX = mix(mix(startPos[0], conv[0], clamp(f * 3.8, 0, 1)), top[0], Math.pow(f, 1.35));
+      const baseZ = mix(mix(startPos[2], conv[2], clamp(f * 3.8, 0, 1)), top[2], Math.pow(f, 1.35));
+      // Tight organic braided helix: pinches near convergence, widens slightly through the plasma vortex, stays crackling all the way up!
+      const pinch = 0.22 + 0.55 * Math.sin(f * Math.PI) + 0.42 * f;
+      const ang = f * 12.5 * side + phaseOff - timeSec * 7.5 * side;
+      const rHelix = radiusScale * pinch;
+      waypoints.push([
+        baseX + Math.cos(ang) * rHelix + (rng() - 0.5) * 0.22 * pinch,
+        y,
+        baseZ + Math.sin(ang) * rHelix + (rng() - 0.5) * 0.22 * pinch,
+      ]);
+    }
+    return strand(waypoints, depth, rough);
+  }
+
   for (const pm of palms) {
-    // Primary blazing braided white-cyan trunk (smooth upward helix, ZERO awkward 90-degree horizontal jogs!)
-    const p1 = [mix(pm.pos[0], conv[0], 0.48) + pm.side * 0.18, mix(pm.pos[1], conv[1], 0.50), mix(pm.pos[2], conv[2], 0.50)];
-    const p2 = [conv[0] - pm.side * 0.22, conv[1] + 0.55, conv[2] + (rng() - 0.5) * 0.22];
-    const p3 = [diskC[0] + pm.side * 0.24, diskC[1] - 0.25, diskC[2] + (rng() - 0.5) * 0.25];
-    const p4 = [diskC[0] - pm.side * 0.18, diskC[1] + 2.2, diskC[2] + (rng() - 0.5) * 0.30];
-    const p5 = [mix(diskC[0], top[0], 0.40) + pm.side * 0.35, mix(diskC[1], top[1], 0.40), mix(diskC[2], top[2], 0.40)];
-    const mainPts = strand([pm.pos, p1, p2, p3, p4, p5, top], 4, 0.17);
-    emitBolt(mainPts, 0.036, 0.052, power * 1.65, 0.12);
-    emitBranches(mainPts.slice(0, Math.floor(mainPts.length * 0.65)), pm.side, 6, 1.55, power * 0.90, 0.96);
+    // 1. TWO tightly intertwined razor-crisp white-cyan primary fractal trunks per palm (4 braiding lightning bolts total — NO blunt sprite bar!)
+    const mainA = buildBraidedTrunk(pm.pos, pm.side, 0.0, 0.48, 3, 0.21);
+    emitBolt(mainA, 0.024, 0.032, power * 1.48, 0.10);
+    emitBranches(mainA.slice(0, Math.floor(mainA.length * 0.72)), pm.side, 8, 2.2, power * 0.85, 0.94);
 
-    // Secondary electric violet-cobalt helical filament coiling tightly around the main trunk!
-    const v1 = [pm.pos[0] + pm.side * 0.38, pm.pos[1] + 1.15, pm.pos[2] - 0.18];
-    const v2 = [conv[0] + pm.side * 0.46, conv[1] + 0.25, conv[2] - 0.25];
-    const v3 = [diskC[0] - pm.side * 0.52, diskC[1] + 0.10, diskC[2] + 0.22];
-    const v4 = [diskC[0] + pm.side * 0.45, diskC[1] + 3.8, diskC[2] - 0.22];
-    const vioPts = strand([pm.pos, v1, v2, v3, v4], 4, 0.22);
-    emitBolt(vioPts, 0.019, 0.022, power * 1.15, 0.98);
+    const mainB = buildBraidedTrunk(pm.pos, -pm.side, Math.PI * 0.85, 0.36, 3, 0.24);
+    emitBolt(mainB, 0.017, 0.022, power * 1.18, 0.22);
 
-    // Grounding strikes from the hands onto the stair lips (crisp golden sparks spawn at these exact points)
+    // 2. Electric violet-cobalt (#6434ff) crackling plasma filaments coiling wildly around the braided column!
+    const vioA = buildBraidedTrunk(pm.pos, pm.side, 1.9, 0.78, 3, 0.28);
+    emitBolt(vioA, 0.012, 0.015, power * 1.05, 0.98);
+    emitBranches(vioA.slice(0, Math.floor(vioA.length * 0.65)), pm.side, 5, 2.6, power * 0.65, 1.0);
+
+    // 3. Dramatic grounding strikes snapping from raised hands & sleeves onto the wet basalt steps (with golden sparks!)
     for (const tgt of strikes(pm.side)) {
-      if (rng() < 0.12) continue;
-      const mid = [mix(pm.pos[0], tgt[0], 0.5) + pm.side * (0.35 + rng() * 0.35), mix(pm.pos[1], tgt[1], 0.4) + 0.25, mix(pm.pos[2], tgt[2], 0.5)];
-      const g = strand([pm.pos, mid, tgt], 5, 0.22);
-      emitBolt(g, 0.016, 0.007, power * 0.95, 0.72);
+      if (rng() < 0.08) continue;
+      const mid = [mix(pm.pos[0], tgt[0], 0.48) + pm.side * (0.45 + rng() * 0.40), mix(pm.pos[1], tgt[1], 0.44) + 0.32, mix(pm.pos[2], tgt[2], 0.5)];
+      const g = strand([pm.pos, mid, tgt], 5, 0.24);
+      emitBolt(g, 0.015, 0.006, power * 1.05, 0.68);
+      emitBranches(g, pm.side, 2, 1.2, power * 0.60, 0.90);
     }
   }
-  // Blazing central plasma core beam piercing straight up through the eye of the vortex!
-  const corePts = strand([conv, [diskC[0], diskC[1], diskC[2]], [diskC[0], diskC[1] + 4.5, diskC[2]], top], 4, 0.11);
-  emitBolt(corePts, 0.048, 0.072, power * 1.85, 0.08);
 
-  // Crisp orbiting concentric perspective arcs around the plasma vortex ring (sharp electric ring edge!)
-  for (let k = 0; k < 6; k++) {
-    const rr = (k < 3) ? (1.65 + (k % 2) * 0.18) : (2.68 + (k % 2) * 0.25);
-    const a0 = timeSec * (k % 2 ? -2.4 : 3.0) + k * 2.09;
-    const span = 2.0 + rng() * 1.4;
+  // Crisp orbiting concentric jagged plasma arcs around the tilted overhead vortex ring
+  for (let k = 0; k < 8; k++) {
+    const rr = (k < 4) ? (1.62 + (k % 2) * 0.22) : (2.72 + (k % 2) * 0.30);
+    const a0 = timeSec * (k % 2 ? -2.6 : 3.2) + k * 1.57;
+    const span = 1.9 + rng() * 1.5;
     const arc = [];
-    for (let i = 0; i <= 7; i++) {
-      const a = a0 + span * (i / 7);
-      const tiltY = Math.sin(a) * 0.16;
-      arc.push([diskC[0] + Math.cos(a) * rr, diskC[1] + tiltY + (rng() - 0.5) * 0.06, diskC[2] + Math.sin(a) * rr]);
+    for (let i = 0; i <= 8; i++) {
+      const a = a0 + span * (i / 8);
+      const tiltY = Math.sin(a) * 0.18;
+      arc.push([diskC[0] + Math.cos(a) * rr, diskC[1] + tiltY + (rng() - 0.5) * 0.08, diskC[2] + Math.sin(a) * rr]);
     }
-    emitBolt(strand(arc, 2, 0.16), 0.012, 0.009, power * 0.92, k < 3 ? 0.22 : 0.92);
+    emitBolt(strand(arc, 2, 0.18), 0.011, 0.008, power * 0.88, k < 4 ? 0.20 : 0.94);
   }
 
-  // Dome spiderweb once the column reaches the cavern roof
-  if (climbFrac > 0.85) {
-    const domePow = clamp((climbFrac - 0.85) / 0.15, 0, 1) * power;
-    for (let k = 0; k < 7; k++) {
-      const ang = (k / 7.0) * Math.PI * 2 + rng() * 0.4;
-      const reach = 20.0 + rng() * 18.0;
+  // Dome spiderweb once the braided storm reaches the parted cavern roof
+  if (climbFrac > 0.82) {
+    const domePow = clamp((climbFrac - 0.82) / 0.18, 0, 1) * power;
+    for (let k = 0; k < 9; k++) {
+      const ang = (k / 9.0) * Math.PI * 2 + rng() * 0.4;
+      const reach = 18.0 + rng() * 20.0;
       const dEnd = [Math.cos(ang) * reach, 44.0 + rng() * 14.0, 4.0 + Math.sin(ang) * reach];
-      emitBolt(jagged(top, dEnd, 5, 0.18), 0.05, 0.012, domePow * 0.8, 0.75);
+      emitBolt(jagged(top, dEnd, 5, 0.22), 0.036, 0.009, domePow * 0.85, 0.80);
     }
   }
   return new Float32Array(verts);
@@ -2137,14 +2162,14 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
       const dCamSrc = Math.hypot(srcPt[0] - camPos[0], srcPt[1] - camPos[1], srcPt[2] - camPos[2]);
       if (dCamSrc < 11.5) continue;
 
-      // 1. Wide soft smoky soul river (silky translucent ectoplasm veil)
+      // 1. Silky translucent smoky soul river across the chasm (restrained alpha so overdraw NEVER blows out!)
       const veilPts = makeTautThread(srcPt, dstPt, 1.8 + ph * 1.4, 0, 0, idx * 1.7, 24, false);
-      emitTautVeil(veilPts, 1.55, 0.14, a * 0.28);
+      emitTautVeil(veilPts, 0.95, 0.10, a * 0.20);
 
-      // 2. One narrower smoky wisp weaving off the main river (no 1px wires)
+      // 2. One narrower silky wisp weaving off the main river
       const s = idx % threadOffsets.length;
       const fPts = makeTautThread(srcPt, dstPt, 1.5 + ph * 1.3 + s * 0.25, threadOffsets[s][0], threadOffsets[s][1], idx * 2.3 + s * 1.3, 24, false);
-      if (ti < 2) emitTautVeil(fPts, 0.80, 0.18, a * 0.18);
+      if (ti < 2) emitTautVeil(fPts, 0.52, 0.12, a * 0.14);
     }
   }
 
@@ -2189,11 +2214,11 @@ function buildExegolSoulSiphonVeils(timeSec, palmL, palmR, sorcOrigin, harvestWa
       return pts;
     };
     const funnelPts = riseOut(makeTautThread(mouthPt, palmR, 0.75 + h * 0.12, 0, 0, 11.3 + h * 3.1, 34, true), 0);
-    // Vivid braided S-curved gossamer soul ribbons pouring cleanly out of each monk's open mouth!
-    emitTautVeil(funnelPts, 0.22, 0.055, a * 0.84, true);
-    const sp = [mouthPt[0] + rx * 0.014, mouthPt[1] + 0.012, mouthPt[2] + rz * 0.014];
+    // Delicate silky braided ectoplasm filaments pouring out of each monk's screaming mouth (ZERO blown-out cyan wash!)
+    emitTautVeil(funnelPts, 0.115, 0.036, a * 0.42, true);
+    const sp = [mouthPt[0] + rx * 0.012, mouthPt[1] + 0.010, mouthPt[2] + rz * 0.012];
     const fPts = riseOut(makeTautThread(sp, palmR, 0.66 + (h % 3) * 0.16, 0, 0, 23.0 + h * 5.0, 34, true), 1);
-    emitTautVeil(fPts, 0.082, 0.026, a * 0.98, true);
+    emitTautVeil(fPts, 0.048, 0.018, a * 0.48, true);
   }
   return new Float32Array(verts);
 }
@@ -2457,9 +2482,10 @@ function buildMistBillboards(camRight, camUp, t, lightning, crowdLevel, harvestA
   return new Float32Array(verts);
 }
 
-function buildAshMotes(camRight, camUp, t, sorcLevel, crowdLevel, count = 110, finalePower = 0, sparkZ = -0.5, harvestAmt = 0, vaporBurst = 0) {
+function buildAshMotes(camRight, camUp, t, sorcLevel, crowdLevel, count = 64, finalePower = 0, sparkZ = -0.5, harvestAmt = 0, vaporBurst = 0) {
   const verts = [];
-  const total = (finalePower > 0.05 || harvestAmt > 0.04 || vaporBurst > 0.02) ? Math.max(count, 320) : count;
+  // Subtle micro atmospheric embers & drifting dust ONLY — ZERO giant white Christmas snowballs!
+  const total = (finalePower > 0.05 || harvestAmt > 0.04 || vaporBurst > 0.02) ? Math.max(count, 130) : count;
   for (let i = 0; i < total; i++) {
     const h1 = Math.sin(i * 12.9898) * 43758.5453;
     const f1 = h1 - Math.floor(h1);
@@ -2471,51 +2497,49 @@ function buildAshMotes(camRight, camUp, t, sorcLevel, crowdLevel, count = 110, f
     const isExtra = (i >= count);
     let cx, cy, cz, sz, rCol, gCol, bCol, a;
     if (isExtra && vaporBurst > 0.02) {
-      // Ascending blinding spirit-sparks rising into the starry heavens right where the sorcerer just vaporized!
       const vp = 1.0 - vaporBurst;
       const ang = f1 * Math.PI * 2 + vp * (2.5 + f3 * 3.0);
-      const rad = mix(0.25, 7.5 + f2 * 7.5, Math.pow(vp, 0.65));
+      const rad = mix(0.20, 4.8 + f2 * 4.5, Math.pow(vp, 0.65));
       cx = Math.cos(ang) * rad;
-      cy = mix(0.6 + f3 * 1.8, 36.0 + f2 * 24.0, Math.pow(vp, 0.72));
+      cy = mix(0.6 + f3 * 1.8, 28.0 + f2 * 18.0, Math.pow(vp, 0.72));
       cz = sparkZ + Math.sin(ang) * rad;
-      sz = (0.10 + (i % 4) * 0.055) * vaporBurst;
-      rCol = 0.72; gCol = 0.94; bCol = 1.0;
-      a = vaporBurst * 1.15;
+      sz = (0.028 + (i % 4) * 0.014) * vaporBurst;
+      rCol = 0.45; gCol = 0.80; bCol = 1.0;
+      a = vaporBurst * 0.48;
     } else if (isExtra && harvestAmt > 0.04) {
-      // 210 luminous soul-wisps bursting straight OUT of the open hoods of dark-robed cultists & streaming into his hands!
-      const prog = (f2 + t * (0.48 + f3 * 0.34)) % 1.0;
+      // Fine subtle micro-sparks drifting along the soul harvest currents (3.5x smaller & 65% dimmer -> ZERO snow!)
+      const prog = (f2 + t * (0.52 + f3 * 0.34)) % 1.0;
       const ease = Math.pow(prog, 1.55);
-      const tierR = mix(27.5, 63.0, f3);
-      const tierY = mix(-0.2, 22.8, f3) + 1.55;
+      const tierR = mix(27.5, 58.0, f3);
+      const tierY = mix(-0.2, 20.8, f3) + 1.55;
       const ang = mix(-1.76, 1.76, f1);
       const sx0 = Math.sin(ang) * tierR;
       const sz0 = 4.0 + Math.cos(ang) * tierR;
-      // Sharp initial upward burst out of the open hood cavity, then smooth pull straight across chasm into his outstretched palms!
-      const hoodBurstY = Math.sin(Math.min(1.0, prog * 2.6) * Math.PI * 0.5) * (1.0 - prog) * (4.2 + f2 * 3.5);
-      cx = mix(sx0, 0.0, ease) + Math.sin(prog * 9.0 + f1 * 6.28) * (1.0 - prog) * 1.2;
+      const hoodBurstY = Math.sin(Math.min(1.0, prog * 2.6) * Math.PI * 0.5) * (1.0 - prog) * (3.2 + f2 * 2.4);
+      cx = mix(sx0, 0.0, ease) + Math.sin(prog * 9.0 + f1 * 6.28) * (1.0 - prog) * 1.0;
       cy = mix(tierY, 1.95, ease) + hoodBurstY;
       cz = mix(sz0, sparkZ + 0.35, ease);
-      sz = (0.16 + (i % 4) * 0.075) * (0.55 + 0.75 * Math.sin(prog * Math.PI));
-      rCol = mix(0.38, 0.80, f1); gCol = mix(0.88, 0.97, f2); bCol = 1.0;
-      a = Math.sin(prog * Math.PI) * harvestAmt * 1.20;
+      sz = (0.036 + (i % 4) * 0.016) * (0.55 + 0.65 * Math.sin(prog * Math.PI));
+      rCol = 0.24; gCol = 0.72; bCol = 0.94;
+      a = Math.sin(prog * Math.PI) * harvestAmt * 0.36;
     } else if (isExtra && finalePower > 0.05) {
-      // Swirling electric blue-violet plasma embers rocketing skyward around the cosmic pillar during Act III!
-      const spFrac = (f2 + t * (0.42 + f3 * 0.35)) % 1.0;
-      const rad = mix(1.0, 10.2, Math.pow(spFrac, 0.65)) * (0.45 + f1 * 0.9);
-      const ang = f1 * Math.PI * 2 + t * (1.8 + f3 * 1.4) + spFrac * 5.0;
+      // Fine crackling cobalt-cyan micro-sparks swirling tightly around the braided storm pillar
+      const spFrac = (f2 + t * (0.48 + f3 * 0.35)) % 1.0;
+      const rad = mix(0.6, 5.8, Math.pow(spFrac, 0.65)) * (0.45 + f1 * 0.85);
+      const ang = f1 * Math.PI * 2 + t * (2.0 + f3 * 1.4) + spFrac * 5.0;
       cx = Math.cos(ang) * rad;
-      cy = mix(0.6, 56.0, spFrac);
+      cy = mix(0.6, 48.0, spFrac);
       cz = mix(sparkZ, 0.8, spFrac * 0.7) + Math.sin(ang) * rad;
-      sz = (0.09 + (i % 4) * 0.045) * (0.6 + 0.6 * Math.sin(spFrac * Math.PI));
-      rCol = 0.56; gCol = 0.88; bCol = 1.0;
-      a = Math.sin(spFrac * Math.PI) * finalePower * 0.95;
+      sz = (0.026 + (i % 4) * 0.012) * (0.6 + 0.5 * Math.sin(spFrac * Math.PI));
+      rCol = 0.34; gCol = 0.72; bCol = 1.0;
+      a = Math.sin(spFrac * Math.PI) * finalePower * 0.38;
     } else {
-      cx = (f1 - 0.5) * 44.0 + Math.sin(t * 0.35 + i) * 1.1;
-      cy = ((f2 * 24.0 + t * (0.42 + crowdLevel * 0.9 + finalePower * 3.2)) % 24.0) - 2.0;
-      cz = -8.0 + f3 * 46.0;
-      sz = 0.075 + (i % 4) * 0.03;
-      rCol = 0.45; gCol = 0.84; bCol = 1.0;
-      a = 0.24 + sorcLevel * 0.34 + crowdLevel * 0.36 + finalePower * 0.35;
+      cx = (f1 - 0.5) * 34.0 + Math.sin(t * 0.35 + i) * 1.1;
+      cy = ((f2 * 20.0 + t * (0.34 + crowdLevel * 0.6)) % 20.0) - 1.5;
+      cz = -6.0 + f3 * 34.0;
+      sz = 0.024 + (i % 4) * 0.009;
+      rCol = 0.28; gCol = 0.56; bCol = 0.78;
+      a = 0.10 + sorcLevel * 0.14 + crowdLevel * 0.16;
     }
     const rx = camRight[0] * sz, ry = camRight[1] * sz, rz = camRight[2] * sz;
     const ux = camUp[0] * sz, uy = camUp[1] * sz, uz = camUp[2] * sz;
@@ -2554,6 +2578,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
   const sceneProg = createProgram(gl, SCENE_VS, SCENE_FS);
   const fxProg = createProgram(gl, FX_VS, FX_FS);
   const volFogProg = createProgram(gl, BG_VS, VOLFOG_FS);
+  const fogCompProg = createProgram(gl, BG_VS, FOG_COMP_FS);
   const postProg = createProgram(gl, BG_VS, POST_FS);
 
   // Cache EVERY uniform location once at init -> ZERO per-frame driver string-hash lookups!
@@ -2576,7 +2601,8 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       "uDepth", "uTime", "uLightning", "uCrowd", "uSorc", "uWaveRadius", "uWaveStrength",
       "uCamPos", "uCamFwd", "uCamRight", "uCamUp", "uAspect", "uTanHalfFov",
     ]),
-    post: getLocs(postProg, ["uScene", "uVolFog", "uDepth", "uTexel", "uTime", "uLightning", "uCrowd", "uFinaleSurge", "uBloomThresh"]),
+    fogComp: getLocs(fogCompProg, ["uVolFog", "uDepth"]),
+    post: getLocs(postProg, ["uScene", "uTexel", "uTime", "uLightning", "uCrowd", "uFinaleSurge", "uBloomThresh"]),
   };
 
   // Real-Time World-Space Verlet Cloth Physics Engine (trailing cape, twin wizard sleeves & front split drapes!)
@@ -2681,8 +2707,8 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     img.src = new URL(url, import.meta.url).href;
     return tex;
   }
-  const basaltAlbTex  = loadPbrTex("./textures/basalt_rock_albedo_ao.webp?v=1", [48, 52, 58, 220]);
-  const basaltNormTex = loadPbrTex("./textures/basalt_rock_normal_rough.webp?v=1", [128, 128, 128, 224]);
+  const basaltAlbTex  = loadPbrTex("./textures/basalt_rock_albedo_ao.webp?v=2", [48, 52, 58, 220]);
+  const basaltNormTex = loadPbrTex("./textures/basalt_rock_normal_rough.webp?v=2", [128, 128, 128, 224]);
 
   const fxVao = gl.createVertexArray();
   const fxVbo = gl.createBuffer();
@@ -3359,13 +3385,13 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
         const ue = u * u * (3 - 2 * u);
         const h0 = heroCultists[0] || { x: 15.50, y: 3.29, z: 35.28, scaleY: 1.12 };
         targetPreset = {
-          yaw: mix(-2.06, -2.26, ue),
-          pitch: mix(0.11, 0.24, ue),
-          dist: mix(2.90, 3.85, ue),
-          target: [h0.x - 0.38 * (1.0 - ue * 0.25), h0.y + mix(1.56, 0.86, smoothstepJS(0.58, 1.0, ue)), h0.z - 0.62 * (1.0 - ue * 0.25)],
+          yaw: mix(-2.08, -2.28, ue),
+          pitch: mix(0.18, 0.28, ue),
+          dist: mix(4.15, 5.20, ue),
+          target: [h0.x - 0.55 * (1.0 - ue * 0.20), h0.y + mix(1.42, 0.90, smoothstepJS(0.58, 1.0, ue)), h0.z - 0.55 * (1.0 - ue * 0.20)],
         };
         directorLerp = 2.2;
-        dynFovDeg = mix(44.0, 48.0, ue);
+        dynFovDeg = mix(42.0, 46.0, ue);
       } else if (fProg < 0.597) {
         cutTag = "finale_harvest_sorc";
         // ACT II-C (19.4 -> 23.0s): HARD CUT back behind the Sorcerer's glowing shoulder as the last upper tiers pour into his hands!
@@ -4412,9 +4438,53 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       }
     }
 
-    // 1C. Additive Cathedral God-Rays, Volumetric Mist, Organic Siphon Ectoplasm, Twin-Palm Helix & Ascension Vortex
-    // Snapshot opaque scene depth ONCE before FX so ALL billboards get true depth-based soft-particle fade (ZERO hard stone seams!)
+    // 1C. PASS 2A: Half-Res Volumetric Chasm Fog -> Composite onto Opaque Scene BEFORE Emissive Energy FX!
+    // Compositing fog BEFORE siphon/lightning/vortex ensures glowing soul streams & lightning soar cleanly OVER the chasm mist (ZERO circular cutoff!)
     fogDepthTex = snapshotDepth();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fogFbo);
+    gl.viewport(0, 0, fogW, fogH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.useProgram(volFogProg);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, fogDepthTex);
+    gl.uniform1i(U.volFog.uDepth, 1);
+    gl.uniform1f(U.volFog.uTime, timeSec);
+    gl.uniform1f(U.volFog.uLightning, ambientFlash);
+    gl.uniform1f(U.volFog.uCrowd, crowdSmooth);
+    gl.uniform1f(U.volFog.uSorc, sorcSmooth);
+    gl.uniform1f(U.volFog.uWaveRadius, waveRadius);
+    gl.uniform1f(U.volFog.uWaveStrength, waveStrength);
+    gl.uniform3fv(U.volFog.uCamPos, eye);
+    gl.uniform3fv(U.volFog.uCamFwd, camFwd);
+    gl.uniform3fv(U.volFog.uCamRight, camRight);
+    gl.uniform3fv(U.volFog.uCamUp, camUp);
+    gl.uniform1f(U.volFog.uAspect, aspect);
+    gl.uniform1f(U.volFog.uTanHalfFov, Math.tan(fovRad * 0.5));
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    perfStats.drawCalls++;
+
+    // Blend half-res volumetric fog onto main HDR fbo (dst = dst * vf.a + vf.rgb) with joint-bilateral depth preservation!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, w, h);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.ONE);
+    gl.useProgram(fogCompProg);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, fogTex);
+    gl.uniform1i(U.fogComp.uVolFog, 1);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, fogDepthTex);
+    gl.uniform1i(U.fogComp.uDepth, 3);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    perfStats.drawCalls++;
+
+    // 1D. Additive Emissive FX (God-Rays, Mist, Silky Soul Siphon, Braided Force Lightning, Plasma Vortex, Sparks) ON TOP OF Fog!
+    gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     gl.depthMask(false);
@@ -4601,38 +4671,14 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
       drawFxBuffer(buildWaveRing(waveRadius, ringY, 1.65 + crowdSmooth * 1.5, waveStrength * 0.42, 0.25, 0.78, 1.0), 1.0, viewProj, eye);
     }
 
-    drawFxBuffer(buildAshMotes(camRight, camUp, timeSec, sorcSmooth, crowdSmooth, 110, finaleEruptAmt, sorcPosZ, harvestAmt, vaporBurst), 2.0, viewProj, eye);
+    drawFxBuffer(buildAshMotes(camRight, camUp, timeSec, sorcSmooth, crowdSmooth, 64, finaleEruptAmt, sorcPosZ, harvestAmt, vaporBurst), 2.0, viewProj, eye);
 
     gl.depthMask(true);
     gl.disable(gl.BLEND);
 
     if (pendingGhost) { pendingGhost(); pendingGhost = null; gl.depthMask(true); gl.disable(gl.BLEND); }
 
-    // --- PASS 2A: Half-Res Depth-Aware 3D Raymarched Volumetric Chasm Fog (cached uniforms!) ---
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fogFbo);
-    gl.viewport(0, 0, fogW, fogH);
-    gl.disable(gl.DEPTH_TEST);
-    gl.useProgram(volFogProg);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, fogDepthTex);
-    gl.uniform1i(U.volFog.uDepth, 1);
-    gl.uniform1f(U.volFog.uTime, timeSec);
-    gl.uniform1f(U.volFog.uLightning, ambientFlash);
-    gl.uniform1f(U.volFog.uCrowd, crowdSmooth);
-    gl.uniform1f(U.volFog.uSorc, sorcSmooth);
-    gl.uniform1f(U.volFog.uWaveRadius, waveRadius);
-    gl.uniform1f(U.volFog.uWaveStrength, waveStrength);
-    gl.uniform3fv(U.volFog.uCamPos, eye);
-    gl.uniform3fv(U.volFog.uCamFwd, camFwd);
-    gl.uniform3fv(U.volFog.uCamRight, camRight);
-    gl.uniform3fv(U.volFog.uCamUp, camUp);
-    gl.uniform1f(U.volFog.uAspect, aspect);
-    gl.uniform1f(U.volFog.uTanHalfFov, Math.tan(fovRad * 0.5));
-    gl.bindVertexArray(emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    perfStats.drawCalls++;
-
-    // --- PASS 2B: Bilinear Volumetric Fog Composite + Crisp Exegol Noir Bloom + Grade (cached uniforms!) ---
+    // --- PASS 2B: Crisp HDR Mip-Pyramid Bloom + Exegol Noir Grade (volumetric fog already composited under emissive FX!) ---
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     gl.disable(gl.DEPTH_TEST);
@@ -4641,13 +4687,6 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     gl.bindTexture(gl.TEXTURE_2D, fboTex);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.uniform1i(U.post.uScene, 0);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, fogTex);
-    gl.uniform1i(U.post.uVolFog, 1);
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, fogDepthTex);
-    gl.uniform1i(U.post.uDepth, 3);
-    gl.activeTexture(gl.TEXTURE0);
     gl.uniform2f(U.post.uTexel, 1.0 / w, 1.0 / h);
     gl.uniform1f(U.post.uTime, timeSec);
     gl.uniform1f(U.post.uLightning, ambientFlash);
@@ -4678,6 +4717,7 @@ export function createCitadelRenderer(canvas, { onAmbientBolt = null } = {}) {
     gl.deleteProgram(sceneProg);
     gl.deleteProgram(fxProg);
     gl.deleteProgram(volFogProg);
+    gl.deleteProgram(fogCompProg);
     gl.deleteProgram(postProg);
     clothSim.dispose();
     gl.deleteVertexArray(emptyVao);
