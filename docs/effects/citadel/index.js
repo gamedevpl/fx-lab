@@ -4,7 +4,7 @@
 // real-time Web Audio Stadium Voice Synthesizer (ElevenLabs dry stems + Live Microphone Repeat).
 
 import { RITUAL_PHRASES, createCitadelAudioEngine } from "./crowd-audio.js?v=24";
-import { createCitadelRenderer } from "./renderer.js?v=30";
+import { createCitadelRenderer } from "./renderer.js?v=31";
 
 const CITADEL_CSS = `
 body.is-citadel-lab #splitUi,

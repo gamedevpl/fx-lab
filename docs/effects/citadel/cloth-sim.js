@@ -264,21 +264,22 @@ export function createSorcererClothSim(gl) {
         matId: 8, // Outer matte black wool, inner !gl_FrontFacing blood-crimson lining!
         pinFn: (r) => r === 0,
         tetherFn: (u, v) => {
-          // Gentle upper-side cloth support along the top of the arm so sleeve rides cleanly over the live IK elbow/forearm
-          // while the lower hanging bell drape (sa <= 0.35) & open cuff swing 100% freely under gravity & inertia!
+          // Firm anatomical tracking along the upper & lateral sleeve perimeter all the way to the cuff
+          // so when BOTH arms shoot skyward in Act III, the bell sleeves rise cleanly WITH the arms (ZERO "four arms"!),
+          // while the lower hanging bell fold (sa < -0.15) drapes organically under gravity!
           const a = -u * Math.PI * 2.0;
           const sa = Math.sin(a);
-          if (sa > 0.45 && v < 0.82) {
-            return 0.14 * ((sa - 0.45) / 0.55) * (1.0 - v * 0.45);
+          if (sa > 0.15 && v < 0.96) {
+            return (0.28 + 0.16 * ((sa - 0.15) / 0.85)) * (1.0 - v * 0.28);
           }
-          return 0.0;
+          return 0.08 * (1.0 - v * 0.45);
         },
         initFn: (u, v) => {
           // Canonical bone-local sleeve tube along +Z: v=0 -> z=0.08 (upper arm), v=0.45 -> elbow (0.36), v=1.0 -> wrist (0.64)
           const zTotal = 0.08 + v * (L1 + L2 - 0.12);
-          const rSide = 0.112 + v * 0.052;
-          const rTop  = 0.105 + v * 0.018;
-          const rBot  = 0.120 + Math.sin(v * Math.PI * 0.85) * 0.140 + v * 0.170;
+          const rSide = 0.106 + v * 0.044;
+          const rTop  = 0.100 + v * 0.016;
+          const rBot  = 0.108 + Math.sin(v * Math.PI * 0.85) * 0.095 + v * 0.115;
           // Negative angle makes (+r_dir) x (+c_dir) = (+Z) x (-Y) = +X -> exact CCW outward front faces!
           const a = -u * Math.PI * 2.0;
           const ca = Math.cos(a), sa = Math.sin(a);
@@ -480,16 +481,16 @@ export function createSorcererClothSim(gl) {
         for (let i = 0; i < n; i++) {
           invMass[i] = 1.0; // Unpin hood, shoulders, sleeves & waist — empty robes fall free under gravity!
           const i3 = i * 3;
-          // Realistic backward-sideways tumble & deflation so the hollow skirt buckles completely flat onto the steps
-          // (ZERO standing vertical tin-can cylinder!) while hood & sleeves fold naturally across the wet basalt risers!
+          // Gentle cohesive deflation so the empty dark robes settle cleanly flat onto the obsidian steps
+          // (ZERO exploding shattered shards or inverted tangled crimson panels!)
           const dx = pos[i3] - bx;
           const relH = Math.max(0.0, pos[i3 + 1] - by);
           const dz = pos[i3 + 2] - bz;
-          const spread = p.kind === "hood" ? 0.024 : p.kind === "sleeve" ? 0.020 : p.kind === "skirt" ? 0.032 : 0.014;
-          const backTumble = relH * (p.kind === "skirt" ? 0.044 : p.kind === "hood" ? 0.034 : 0.022);
-          const sideTumble = relH * (p.kind === "skirt" ? -0.024 : 0.010);
+          const spread = p.kind === "hood" ? 0.008 : p.kind === "sleeve" ? 0.006 : p.kind === "skirt" ? 0.014 : 0.006;
+          const backTumble = relH * (p.kind === "skirt" ? 0.022 : p.kind === "hood" ? 0.016 : 0.012);
+          const sideTumble = relH * (p.kind === "skirt" ? -0.008 : 0.004);
           prev[i3]     = pos[i3]     - dx * spread - sideTumble;
-          prev[i3 + 1] = pos[i3 + 1] + 0.008;
+          prev[i3 + 1] = pos[i3 + 1] + 0.006;
           prev[i3 + 2] = pos[i3 + 2] - dz * spread + backTumble;
         }
       }
@@ -545,8 +546,12 @@ export function createSorcererClothSim(gl) {
 
     const dt2 = dtSub * dtSub;
     const invDt = 1.0 / Math.max(dtSub, 1e-4);
-    const damping = collapsed ? (p.kind === "skirt" ? 0.88 : 0.915) : (p.kind === "hood" ? 0.945 : 0.968);
-    const gravity = collapsed ? (p.kind === "skirt" ? -24.0 : -16.2) : (p.kind === "hood" ? -6.4 : -12.8);
+    // Live arm elevation factor (0 = resting down, 1 = raised skyward in Act III) so sleeves follow raised arms cleanly!
+    const sleeveUpness = (isSleeve && !collapsed)
+      ? Math.max(0.0, Math.min(1.0, ((ik.wristW[1] - ik.shoulderW[1]) + 0.05) * 1.6))
+      : 0.0;
+    const damping = collapsed ? (p.kind === "skirt" ? 0.86 : 0.90) : (p.kind === "hood" ? 0.945 : isSleeve ? (0.968 - sleeveUpness * 0.035) : 0.968);
+    const gravity = collapsed ? (p.kind === "skirt" ? -24.0 : -16.2) : (p.kind === "hood" ? -6.4 : isSleeve ? (-12.4 + sleeveUpness * 6.8) : -12.8);
     const bx = bodyOrigin[0], by = bodyOrigin[1], bz = bodyOrigin[2];
 
     // Live 2-bone IK upper-arm & forearm capsule endpoints in world space!
@@ -768,7 +773,12 @@ export function createSorcererClothSim(gl) {
       if (!collapsed && (isHood || isSleeve)) {
         const headMat = bones.head || mat4Bone;
         for (let i = 0; i < n; i++) {
-          const ts = tetherStiff[i];
+          let ts = tetherStiff[i];
+          if (isSleeve && sleeveUpness > 0.05) {
+            // Tighten sleeve tracking smoothly as arms lift overhead in Act III -> single clean sleeve silhouette!
+            const vRow = Math.floor(i / g.cols) / Math.max(1, g.rows - 1);
+            ts = Math.max(ts, sleeveUpness * (0.48 - 0.18 * vRow));
+          }
           if (ts <= 0) continue;
           const i3 = i * 3;
           if (isSleeve) {

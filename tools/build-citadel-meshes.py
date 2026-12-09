@@ -100,6 +100,71 @@ class MeshBuilder:
         self._paint_faces(new_faces, color, mat_id, smooth=smooth, shade_fn=shade_fn, cloth_fn=cloth_fn)
         return new_faces
 
+    def add_chipped_block(self, size=(1, 1, 1), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.1, 0.14, 0.18), mat_id=1, bevel=0.04, jitter=0.04, disp_scale=0.6):
+        """Lean hand-hewn chipped basalt block (1-segment chamfer + organic rock jitter -> ~48 verts, crisp edges!)."""
+        before = set(self.bm.faces)
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4() @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+        res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=mat)
+        verts = list(res["verts"])
+        if bevel > 0.0:
+            edges = list({e for v in verts for e in v.link_edges})
+            bmesh.ops.bevel(self.bm, geom=edges, offset=bevel, segments=1, affect='EDGES', clamp_overlap=True)
+        new_faces = list(set(self.bm.faces) - before)
+        if jitter > 0.0:
+            new_verts = list({v for f in new_faces for v in f.verts})
+            for v in new_verts:
+                nv = noise.noise_vector(v.co * disp_scale)
+                v.co += nv * jitter
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
+        return new_faces
+
+    def add_chipped_coping_stone(self, size=(1.6, 0.34, 0.94), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.08, 0.11, 0.15), mat_id=1, seed=0):
+        """Hand-hewn weathered volcanic basalt coping slab with jagged chipped front lip & broken edges (~104 verts)."""
+        before = set(self.bm.faces)
+        sx, sy, sz = size
+        nx, nz = 5, 3
+        rng = random.Random(seed)
+        top_grid, bot_grid = [], []
+        # Build top and bottom vertex grids with authentic random chips carved out of the front/top edge!
+        for iz in range(nz + 1):
+            vz = (iz / nz) - 0.5  # -0.5 (front camera-facing lip!) .. +0.5 (back)
+            t_row, b_row = [], []
+            for ix in range(nx + 1):
+                vx = (ix / nx) - 0.5
+                is_front = (iz == 0)
+                is_edge = (ix == 0 or ix == nx or iz == 0 or iz == nz)
+                # Realistic jagged chips & missing spalls along the front stone lip!
+                chip_y = -rng.uniform(0.015, 0.085) if (is_front and rng.random() < 0.65) else (-0.018 if is_edge else 0.0)
+                chip_z = rng.uniform(0.015, 0.075) if (is_front and rng.random() < 0.65) else 0.0
+                bevel_x = -math.copysign(0.025, vx) if (ix == 0 or ix == nx) else 0.0
+                px = vx * sx + bevel_x + rng.uniform(-0.018, 0.018)
+                pz = vz * sz + chip_z + rng.uniform(-0.015, 0.015)
+                py_top = sy * 0.5 + chip_y + rng.uniform(-0.012, 0.016)
+                py_bot = -sy * 0.5 + rng.uniform(-0.012, 0.012)
+                t_row.append(self.bm.verts.new(Vector((px, py_top, pz))))
+                b_row.append(self.bm.verts.new(Vector((px, py_bot, pz + (0.012 if is_front else 0.0)))))
+            top_grid.append(t_row)
+            bot_grid.append(b_row)
+        # Stitch top, bottom, and 4 side walls
+        for iz in range(nz):
+            for ix in range(nx):
+                self.bm.faces.new((top_grid[iz][ix], top_grid[iz][ix + 1], top_grid[iz + 1][ix + 1], top_grid[iz + 1][ix]))
+                self.bm.faces.new((bot_grid[iz][ix], bot_grid[iz + 1][ix], bot_grid[iz + 1][ix + 1], bot_grid[iz][ix + 1]))
+        for ix in range(nx):
+            self.bm.faces.new((bot_grid[0][ix], bot_grid[0][ix + 1], top_grid[0][ix + 1], top_grid[0][ix]))
+            self.bm.faces.new((bot_grid[nz][ix + 1], bot_grid[nz][ix], top_grid[nz][ix], top_grid[nz][ix + 1]))
+        for iz in range(nz):
+            self.bm.faces.new((bot_grid[iz + 1][0], bot_grid[iz][0], top_grid[iz][0], top_grid[iz + 1][0]))
+            self.bm.faces.new((bot_grid[iz][nx], bot_grid[iz + 1][nx], top_grid[iz + 1][nx], top_grid[iz][nx]))
+        new_faces = list(set(self.bm.faces) - before)
+        new_verts = list({v for f in new_faces for v in f.verts})
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4()
+        for v in new_verts:
+            v.co = mat @ v.co
+        bmesh.ops.recalc_face_normals(self.bm, faces=new_faces)
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
+        return new_faces
+
     def add_cone(self, r1=1.0, r2=0.0, depth=2.0, segs=12, pos=(0, 0, 0), rot=(0, 0, 0), color=(0.1, 0.14, 0.18), mat_id=0, smooth=True, shade_fn=None, cloth_fn=None, displace=0.0, disp_scale=0.35):
         before = set(self.bm.faces)
         # bmesh.ops.create_cone is Z-up; rotate -90 deg around X first so radius1 is at -Y (base) and radius2 at +Y (tip)!
@@ -118,6 +183,71 @@ class MeshBuilder:
         self._paint_faces(new_faces, color, mat_id, smooth=smooth, shade_fn=shade_fn, cloth_fn=cloth_fn)
         return new_faces
 
+    def add_chipped_block(self, size=(1, 1, 1), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.1, 0.14, 0.18), mat_id=1, bevel=0.04, jitter=0.04, disp_scale=0.6):
+        """Lean hand-hewn chipped basalt block (1-segment chamfer + organic rock jitter -> ~48 verts, crisp edges!)."""
+        before = set(self.bm.faces)
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4() @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+        res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=mat)
+        verts = list(res["verts"])
+        if bevel > 0.0:
+            edges = list({e for v in verts for e in v.link_edges})
+            bmesh.ops.bevel(self.bm, geom=edges, offset=bevel, segments=1, affect='EDGES', clamp_overlap=True)
+        new_faces = list(set(self.bm.faces) - before)
+        if jitter > 0.0:
+            new_verts = list({v for f in new_faces for v in f.verts})
+            for v in new_verts:
+                nv = noise.noise_vector(v.co * disp_scale)
+                v.co += nv * jitter
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
+        return new_faces
+
+    def add_chipped_coping_stone(self, size=(1.6, 0.34, 0.94), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.08, 0.11, 0.15), mat_id=1, seed=0):
+        """Hand-hewn weathered volcanic basalt coping slab with jagged chipped front lip & broken edges (~104 verts)."""
+        before = set(self.bm.faces)
+        sx, sy, sz = size
+        nx, nz = 5, 3
+        rng = random.Random(seed)
+        top_grid, bot_grid = [], []
+        # Build top and bottom vertex grids with authentic random chips carved out of the front/top edge!
+        for iz in range(nz + 1):
+            vz = (iz / nz) - 0.5  # -0.5 (front camera-facing lip!) .. +0.5 (back)
+            t_row, b_row = [], []
+            for ix in range(nx + 1):
+                vx = (ix / nx) - 0.5
+                is_front = (iz == 0)
+                is_edge = (ix == 0 or ix == nx or iz == 0 or iz == nz)
+                # Realistic jagged chips & missing spalls along the front stone lip!
+                chip_y = -rng.uniform(0.015, 0.085) if (is_front and rng.random() < 0.65) else (-0.018 if is_edge else 0.0)
+                chip_z = rng.uniform(0.015, 0.075) if (is_front and rng.random() < 0.65) else 0.0
+                bevel_x = -math.copysign(0.025, vx) if (ix == 0 or ix == nx) else 0.0
+                px = vx * sx + bevel_x + rng.uniform(-0.018, 0.018)
+                pz = vz * sz + chip_z + rng.uniform(-0.015, 0.015)
+                py_top = sy * 0.5 + chip_y + rng.uniform(-0.012, 0.016)
+                py_bot = -sy * 0.5 + rng.uniform(-0.012, 0.012)
+                t_row.append(self.bm.verts.new(Vector((px, py_top, pz))))
+                b_row.append(self.bm.verts.new(Vector((px, py_bot, pz + (0.012 if is_front else 0.0)))))
+            top_grid.append(t_row)
+            bot_grid.append(b_row)
+        # Stitch top, bottom, and 4 side walls
+        for iz in range(nz):
+            for ix in range(nx):
+                self.bm.faces.new((top_grid[iz][ix], top_grid[iz][ix + 1], top_grid[iz + 1][ix + 1], top_grid[iz + 1][ix]))
+                self.bm.faces.new((bot_grid[iz][ix], bot_grid[iz + 1][ix], bot_grid[iz + 1][ix + 1], bot_grid[iz][ix + 1]))
+        for ix in range(nx):
+            self.bm.faces.new((bot_grid[0][ix], bot_grid[0][ix + 1], top_grid[0][ix + 1], top_grid[0][ix]))
+            self.bm.faces.new((bot_grid[nz][ix + 1], bot_grid[nz][ix], top_grid[nz][ix], top_grid[nz][ix + 1]))
+        for iz in range(nz):
+            self.bm.faces.new((bot_grid[iz + 1][0], bot_grid[iz][0], top_grid[iz][0], top_grid[iz + 1][0]))
+            self.bm.faces.new((bot_grid[iz][nx], bot_grid[iz + 1][nx], top_grid[iz + 1][nx], top_grid[iz][nx]))
+        new_faces = list(set(self.bm.faces) - before)
+        new_verts = list({v for f in new_faces for v in f.verts})
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4()
+        for v in new_verts:
+            v.co = mat @ v.co
+        bmesh.ops.recalc_face_normals(self.bm, faces=new_faces)
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
+        return new_faces
+
     def add_sphere(self, r=1.0, segs=16, rings=10, scale=(1, 1, 1), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.2, 0.25, 0.3), mat_id=0, smooth=True, shade_fn=None, cloth_fn=None, deform_fn=None):
         before = set(self.bm.faces)
         mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4() @ Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0))
@@ -129,6 +259,71 @@ class MeshBuilder:
                 v.co = Vector(deform_fn(v.co))
             bmesh.ops.recalc_face_normals(self.bm, faces=new_faces)
         self._paint_faces(new_faces, color, mat_id, smooth=smooth, shade_fn=shade_fn, cloth_fn=cloth_fn)
+        return new_faces
+
+    def add_chipped_block(self, size=(1, 1, 1), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.1, 0.14, 0.18), mat_id=1, bevel=0.04, jitter=0.04, disp_scale=0.6):
+        """Lean hand-hewn chipped basalt block (1-segment chamfer + organic rock jitter -> ~48 verts, crisp edges!)."""
+        before = set(self.bm.faces)
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4() @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+        res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=mat)
+        verts = list(res["verts"])
+        if bevel > 0.0:
+            edges = list({e for v in verts for e in v.link_edges})
+            bmesh.ops.bevel(self.bm, geom=edges, offset=bevel, segments=1, affect='EDGES', clamp_overlap=True)
+        new_faces = list(set(self.bm.faces) - before)
+        if jitter > 0.0:
+            new_verts = list({v for f in new_faces for v in f.verts})
+            for v in new_verts:
+                nv = noise.noise_vector(v.co * disp_scale)
+                v.co += nv * jitter
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
+        return new_faces
+
+    def add_chipped_coping_stone(self, size=(1.6, 0.34, 0.94), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.08, 0.11, 0.15), mat_id=1, seed=0):
+        """Hand-hewn weathered volcanic basalt coping slab with jagged chipped front lip & broken edges (~104 verts)."""
+        before = set(self.bm.faces)
+        sx, sy, sz = size
+        nx, nz = 5, 3
+        rng = random.Random(seed)
+        top_grid, bot_grid = [], []
+        # Build top and bottom vertex grids with authentic random chips carved out of the front/top edge!
+        for iz in range(nz + 1):
+            vz = (iz / nz) - 0.5  # -0.5 (front camera-facing lip!) .. +0.5 (back)
+            t_row, b_row = [], []
+            for ix in range(nx + 1):
+                vx = (ix / nx) - 0.5
+                is_front = (iz == 0)
+                is_edge = (ix == 0 or ix == nx or iz == 0 or iz == nz)
+                # Realistic jagged chips & missing spalls along the front stone lip!
+                chip_y = -rng.uniform(0.015, 0.085) if (is_front and rng.random() < 0.65) else (-0.018 if is_edge else 0.0)
+                chip_z = rng.uniform(0.015, 0.075) if (is_front and rng.random() < 0.65) else 0.0
+                bevel_x = -math.copysign(0.025, vx) if (ix == 0 or ix == nx) else 0.0
+                px = vx * sx + bevel_x + rng.uniform(-0.018, 0.018)
+                pz = vz * sz + chip_z + rng.uniform(-0.015, 0.015)
+                py_top = sy * 0.5 + chip_y + rng.uniform(-0.012, 0.016)
+                py_bot = -sy * 0.5 + rng.uniform(-0.012, 0.012)
+                t_row.append(self.bm.verts.new(Vector((px, py_top, pz))))
+                b_row.append(self.bm.verts.new(Vector((px, py_bot, pz + (0.012 if is_front else 0.0)))))
+            top_grid.append(t_row)
+            bot_grid.append(b_row)
+        # Stitch top, bottom, and 4 side walls
+        for iz in range(nz):
+            for ix in range(nx):
+                self.bm.faces.new((top_grid[iz][ix], top_grid[iz][ix + 1], top_grid[iz + 1][ix + 1], top_grid[iz + 1][ix]))
+                self.bm.faces.new((bot_grid[iz][ix], bot_grid[iz + 1][ix], bot_grid[iz + 1][ix + 1], bot_grid[iz][ix + 1]))
+        for ix in range(nx):
+            self.bm.faces.new((bot_grid[0][ix], bot_grid[0][ix + 1], top_grid[0][ix + 1], top_grid[0][ix]))
+            self.bm.faces.new((bot_grid[nz][ix + 1], bot_grid[nz][ix], top_grid[nz][ix], top_grid[nz][ix + 1]))
+        for iz in range(nz):
+            self.bm.faces.new((bot_grid[iz + 1][0], bot_grid[iz][0], top_grid[iz][0], top_grid[iz + 1][0]))
+            self.bm.faces.new((bot_grid[iz][nx], bot_grid[iz + 1][nx], top_grid[iz + 1][nx], top_grid[iz][nx]))
+        new_faces = list(set(self.bm.faces) - before)
+        new_verts = list({v for f in new_faces for v in f.verts})
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4()
+        for v in new_verts:
+            v.co = mat @ v.co
+        bmesh.ops.recalc_face_normals(self.bm, faces=new_faces)
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
         return new_faces
 
     def add_loft(self, rings_xyz, close_u=True, cap_start=True, cap_end=True, color=(0.15, 0.2, 0.25), mat_id=0, smooth=True, shade_fn=None, cloth_fn=None, cloth_ring_weights=None):
@@ -168,6 +363,71 @@ class MeshBuilder:
         new_faces = list(set(self.bm.faces) - before)
         bmesh.ops.recalc_face_normals(self.bm, faces=new_faces)
         self._paint_faces(new_faces, color, mat_id, smooth=smooth, shade_fn=shade_fn, cloth_fn=cloth_fn)
+        return new_faces
+
+    def add_chipped_block(self, size=(1, 1, 1), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.1, 0.14, 0.18), mat_id=1, bevel=0.04, jitter=0.04, disp_scale=0.6):
+        """Lean hand-hewn chipped basalt block (1-segment chamfer + organic rock jitter -> ~48 verts, crisp edges!)."""
+        before = set(self.bm.faces)
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4() @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+        res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=mat)
+        verts = list(res["verts"])
+        if bevel > 0.0:
+            edges = list({e for v in verts for e in v.link_edges})
+            bmesh.ops.bevel(self.bm, geom=edges, offset=bevel, segments=1, affect='EDGES', clamp_overlap=True)
+        new_faces = list(set(self.bm.faces) - before)
+        if jitter > 0.0:
+            new_verts = list({v for f in new_faces for v in f.verts})
+            for v in new_verts:
+                nv = noise.noise_vector(v.co * disp_scale)
+                v.co += nv * jitter
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
+        return new_faces
+
+    def add_chipped_coping_stone(self, size=(1.6, 0.34, 0.94), pos=(0, 0, 0), rot=(0, 0, 0), color=(0.08, 0.11, 0.15), mat_id=1, seed=0):
+        """Hand-hewn weathered volcanic basalt coping slab with jagged chipped front lip & broken edges (~104 verts)."""
+        before = set(self.bm.faces)
+        sx, sy, sz = size
+        nx, nz = 5, 3
+        rng = random.Random(seed)
+        top_grid, bot_grid = [], []
+        # Build top and bottom vertex grids with authentic random chips carved out of the front/top edge!
+        for iz in range(nz + 1):
+            vz = (iz / nz) - 0.5  # -0.5 (front camera-facing lip!) .. +0.5 (back)
+            t_row, b_row = [], []
+            for ix in range(nx + 1):
+                vx = (ix / nx) - 0.5
+                is_front = (iz == 0)
+                is_edge = (ix == 0 or ix == nx or iz == 0 or iz == nz)
+                # Realistic jagged chips & missing spalls along the front stone lip!
+                chip_y = -rng.uniform(0.015, 0.085) if (is_front and rng.random() < 0.65) else (-0.018 if is_edge else 0.0)
+                chip_z = rng.uniform(0.015, 0.075) if (is_front and rng.random() < 0.65) else 0.0
+                bevel_x = -math.copysign(0.025, vx) if (ix == 0 or ix == nx) else 0.0
+                px = vx * sx + bevel_x + rng.uniform(-0.018, 0.018)
+                pz = vz * sz + chip_z + rng.uniform(-0.015, 0.015)
+                py_top = sy * 0.5 + chip_y + rng.uniform(-0.012, 0.016)
+                py_bot = -sy * 0.5 + rng.uniform(-0.012, 0.012)
+                t_row.append(self.bm.verts.new(Vector((px, py_top, pz))))
+                b_row.append(self.bm.verts.new(Vector((px, py_bot, pz + (0.012 if is_front else 0.0)))))
+            top_grid.append(t_row)
+            bot_grid.append(b_row)
+        # Stitch top, bottom, and 4 side walls
+        for iz in range(nz):
+            for ix in range(nx):
+                self.bm.faces.new((top_grid[iz][ix], top_grid[iz][ix + 1], top_grid[iz + 1][ix + 1], top_grid[iz + 1][ix]))
+                self.bm.faces.new((bot_grid[iz][ix], bot_grid[iz + 1][ix], bot_grid[iz + 1][ix + 1], bot_grid[iz][ix + 1]))
+        for ix in range(nx):
+            self.bm.faces.new((bot_grid[0][ix], bot_grid[0][ix + 1], top_grid[0][ix + 1], top_grid[0][ix]))
+            self.bm.faces.new((bot_grid[nz][ix + 1], bot_grid[nz][ix], top_grid[nz][ix], top_grid[nz][ix + 1]))
+        for iz in range(nz):
+            self.bm.faces.new((bot_grid[iz + 1][0], bot_grid[iz][0], top_grid[iz][0], top_grid[iz + 1][0]))
+            self.bm.faces.new((bot_grid[iz][nx], bot_grid[iz + 1][nx], top_grid[iz + 1][nx], top_grid[iz][nx]))
+        new_faces = list(set(self.bm.faces) - before)
+        new_verts = list({v for f in new_faces for v in f.verts})
+        mat = Matrix.Translation(Vector(pos)) @ Euler(rot, 'XYZ').to_matrix().to_4x4()
+        for v in new_verts:
+            v.co = mat @ v.co
+        bmesh.ops.recalc_face_normals(self.bm, faces=new_faces)
+        self._paint_faces(new_faces, color, mat_id, smooth=False)
         return new_faces
 
     def add_curved_spike(self, base_pos, dir_vec, length, base_rx, base_rz, curve_vec, segs_len=10, segs_rad=7, color=(0.08, 0.11, 0.15), mat_id=0, crag=0.06):
@@ -406,14 +666,14 @@ def build_throne_spire():
     t_rng = random.Random(4242)
 
     # 2A. Stepped black-iron throne plinth & CLEAR SITTABLE SEAT DECK (width 0.88m, depth 0.72m, top y=ty+0.54!)
-    mb.add_box(size=(1.32, 0.12, 1.16), pos=(0.0, ty + 0.06, tz + 0.04), color=iron_blk, mat_id=0, bevel=0.025)
-    mb.add_box(size=(0.88, 0.44, 0.72), pos=(0.0, ty + 0.30, tz + 0.02), color=iron_blk, mat_id=0, bevel=0.025)
+    mb.add_box(size=(1.32, 0.12, 1.16), pos=(0.0, ty + 0.06, tz + 0.04), color=iron_blk, mat_id=4, bevel=0.025)
+    mb.add_box(size=(0.88, 0.44, 0.72), pos=(0.0, ty + 0.30, tz + 0.02), color=iron_blk, mat_id=4, bevel=0.025)
     # Smooth beveled forged-iron seat slab (genuinely sittable — ZERO protruding spikes!)
     mb.add_box(size=(0.90, 0.08, 0.74), pos=(0.0, ty + 0.54, tz + 0.03), color=iron_edge, mat_id=4, bevel=0.022)
 
     # 2B. Clean sculpted Gothic arched iron backrest BEHIND the seat (z=tz-0.36, tilted gently back -9 deg!)
-    mb.add_box(size=(0.86, 1.48, 0.13), pos=(0.0, ty + 1.24, tz - 0.38), rot=(-0.15, 0.0, 0.0), color=iron_blk, mat_id=0, bevel=0.035)
-    mb.add_box(size=(0.64, 0.52, 0.12), pos=(0.0, ty + 2.08, tz - 0.50), rot=(-0.15, 0.0, 0.0), color=iron_blk, mat_id=0, bevel=0.03)
+    mb.add_box(size=(0.86, 1.48, 0.13), pos=(0.0, ty + 1.24, tz - 0.38), rot=(-0.15, 0.0, 0.0), color=iron_blk, mat_id=4, bevel=0.035)
+    mb.add_box(size=(0.64, 0.52, 0.12), pos=(0.0, ty + 2.08, tz - 0.50), rot=(-0.15, 0.0, 0.0), color=iron_blk, mat_id=4, bevel=0.03)
     # 5 forged vertical Gothic structural ribs along the backrest face
     for rx in (-0.36, -0.18, 0.0, 0.18, 0.36):
         h_rib = 1.55 + (1.0 - abs(rx) / 0.40) * 0.42
@@ -508,22 +768,51 @@ def build_throne_spire():
             segs_len=10, segs_rad=7, color=obs_spire, mat_id=0, crag=0.09
         )
 
-    # 4. Natural fractured obsidian basalt boulders along dais edge
+    # 4. Sculpted multi-faceted fractured volcanic basalt crags & broken cliff outcrops along dais edge (ZERO smooth cones!)
     rng = random.Random(77)
     for i in range(18):
         ang = -math.pi * 0.88 + (i / 17.0) * math.pi * 1.76
-        rd = 4.6 + rng.uniform(0.0, 2.6)
+        rd = 4.5 + rng.uniform(0.0, 2.5)
         rx = math.sin(ang) * rd
-        rz = -1.5 + math.cos(ang) * rd * 0.82
-        if rz > 2.4 and abs(rx) < 2.6:
+        rz = -1.45 + math.cos(ang) * rd * 0.84
+        if rz > 1.75 and abs(rx) < 3.45:
             continue
-        sh = rng.uniform(1.4, 4.2)
-        mb.add_cone(
-            r1=rng.uniform(0.8, 1.8), r2=rng.uniform(0.12, 0.45), depth=sh, segs=7,
-            pos=(rx, -1.0 + sh * 0.34, rz),
-            rot=(rng.uniform(-0.25, 0.25), rng.uniform(-0.5, 0.5), rng.uniform(-0.25, 0.25)),
-            color=stone, mat_id=1, smooth=False, displace=0.22, disp_scale=0.6
-        )
+        sh = rng.uniform(1.6, 4.4)
+        base_r = rng.uniform(0.75, 1.55)
+        lean_x = rng.uniform(-0.22, 0.22)
+        lean_z = rng.uniform(-0.22, 0.22)
+        yaw = rng.uniform(0, math.tau)
+        # Sculpted angular multi-tier fractured basalt obelisk crag (5 stacked irregular rock rings with sharp sheared top!)
+        c_rings = []
+        n_sides = 6
+        for ri, (vf, rad_f) in enumerate(((0.0, 1.18), (0.28, 0.96), (0.62, 0.68), (0.88, 0.36), (1.0, 0.16))):
+            ring = []
+            cy = -1.1 + sh * vf
+            cx0 = rx + lean_x * sh * vf
+            cz0 = rz + lean_z * sh * vf
+            for si in range(n_sides):
+                sa = yaw + (si / n_sides) * math.tau + (0.14 if (si % 2 == 0) else -0.08)
+                # Irregular chiseled basalt cleavage face radius + terraced step break
+                spall = 0.78 + 0.40 * ((math.sin(sa * 2.0 + i * 1.7) + 1.0) * 0.5)
+                if ri == 3 and si in (1, 2):
+                    spall *= 0.72
+                px = cx0 + math.cos(sa) * base_r * rad_f * spall
+                pz = cz0 + math.sin(sa) * base_r * rad_f * spall
+                py = cy + (0.18 * sh * math.cos(sa + i) if ri == 4 else 0.0)
+                nv = noise.noise_vector(Vector((px * 0.85, py * 0.85, pz * 0.85)))
+                ring.append((px + nv.x * 0.16, py + nv.y * 0.12, pz + nv.z * 0.16))
+            c_rings.append(ring)
+        mb.add_loft(c_rings, close_u=True, cap_start=True, cap_end=True, color=stone, mat_id=1, smooth=False)
+        # Add a smaller sheared companion basalt shoulder block wedged at the base for organic geological clustering!
+        if i % 2 == 0:
+            sub_h = sh * rng.uniform(0.36, 0.54)
+            sa2 = yaw + rng.uniform(0.8, 2.2)
+            mb.add_chipped_block(
+                size=(base_r * 0.85, sub_h, base_r * 0.72),
+                pos=(rx + math.cos(sa2) * base_r * 0.62, -0.75 + sub_h * 0.42, rz + math.sin(sa2) * base_r * 0.62),
+                rot=(rng.uniform(-0.18, 0.18), yaw + 0.6, rng.uniform(-0.18, 0.18)),
+                color=obs_dark, mat_id=1, bevel=0.07, jitter=0.12, disp_scale=0.75
+            )
 
     return mb.export_quantized(scale_inv=1000.0)
 
@@ -1060,8 +1349,8 @@ def build_cultist_lod():
         ang = math.atan2(co.x, co.z + 0.02)
         fold_ao = 0.62 + 0.38 * (0.5 + 0.5 * math.sin(ang * 7.0 + co.y * 0.6))
         h = max(0.0, min(1.0, co.y / 1.92))
-        v = (0.026 + (h ** 1.55) * 0.105) * fold_ao
-        return rgb(v * 0.78, v * 0.96, v * 1.24)
+        v = (0.045 + (h ** 1.35) * 0.145) * fold_ao
+        return rgb(v * 0.80, v * 0.98, v * 1.22)
 
     def hood_shade(co):
         # Deep shadow inside the recessed brow cavity, crisp cold rim along the outer Gothic cowl edges
@@ -1070,19 +1359,19 @@ def build_cultist_lod():
         v = (0.042 + h * 0.115) * cavity
         return rgb(v * 0.78, v * 0.96, v * 1.26)
 
-    # 1. PLEATED FLOOR-LENGTH MONASTIC ROBE + BELTED WAIST + HUMAN SHOULDERS (14 segs x 10 rings)
-    n_seg = 14
+    # 1. PLEATED FLOOR-LENGTH MONASTIC ROBE + BELTED WAIST + HUMAN SHOULDERS (16 segs for crisp vertical wool drapery!)
+    n_seg = 16
     body_levels = [
         # (y,    rx,    rz,    zoff,  fold,  cw)
-        (0.00, 0.355, 0.285, -0.020, 0.065, 0.00),
-        (0.32, 0.325, 0.260, -0.015, 0.058, 0.02),
-        (0.66, 0.285, 0.230, -0.010, 0.048, 0.05),
-        (0.90, 0.242, 0.192, -0.005, 0.028, 0.10),  # belted waist indent
-        (0.99, 0.254, 0.200, -0.005, 0.022, 0.14),  # waist sash upper edge
-        (1.18, 0.278, 0.212,  0.000, 0.032, 0.20),  # ribcage / chest
-        (1.36, 0.312, 0.215, -0.002, 0.025, 0.26),  # broad human shoulders
-        (1.45, 0.265, 0.192, -0.005, 0.018, 0.30),  # upper shoulder slope
-        (1.52, 0.148, 0.142, -0.005, 0.010, 0.34),  # monastic collar / neck base
+        (0.00, 0.365, 0.295, -0.020, 0.088, 0.00),
+        (0.34, 0.330, 0.265, -0.015, 0.078, 0.02),
+        (0.68, 0.285, 0.230, -0.010, 0.068, 0.05),
+        (0.90, 0.236, 0.188, -0.005, 0.042, 0.10),  # deep belted waist cinch
+        (0.99, 0.252, 0.198, -0.005, 0.036, 0.14),  # waist rope upper tuck
+        (1.18, 0.278, 0.210,  0.000, 0.048, 0.20),  # pleated chest
+        (1.36, 0.318, 0.214, -0.002, 0.036, 0.26),  # broad human shoulders
+        (1.45, 0.260, 0.188, -0.005, 0.024, 0.30),  # upper shoulder slope
+        (1.52, 0.148, 0.140, -0.005, 0.012, 0.34),  # monastic collar / neck base
     ]
     rings = []
     body_cw = []
@@ -1090,46 +1379,33 @@ def build_cultist_lod():
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
-            f = 1.0 + fold_amp * (0.65 * math.sin(a * 7.0 + y * 0.5) + 0.35 * math.cos(a * 11.0))
+            f = 1.0 + fold_amp * (0.65 * math.sin(a * 8.0 + y * 0.5) + 0.35 * math.cos(a * 12.0))
             ring.append((math.sin(a) * rx * f, y, zoff + math.cos(a) * rz * f))
         rings.append(ring)
         body_cw.append(cw)
-    mb.add_loft(rings, close_u=True, cap_start=False, cap_end=True, color=rgb(0.05, 0.08, 0.11), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=body_cw)
+    mb.add_loft(rings, close_u=True, cap_start=False, cap_end=True, color=rgb(0.07, 0.09, 0.12), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=body_cw)
 
-    # 1B. MONASTIC WAIST SASH / BELT + SUBTLE DEEP CRIMSON INNER CHEST SURPLICE (order insignia visible up close!)
+    # 1B. THICK TWISTED MONASTIC WAIST ROPE BELT (distinct protruding cord around waist + vertical hanging tie!)
     belt_rings = []
     belt_cw = [0.10, 0.12, 0.14]
-    for bi, by in enumerate((0.89, 0.94, 0.99)):
-        brx = 0.258 + (0.008 if bi == 1 else 0.0)
-        brz = 0.208 + (0.008 if bi == 1 else 0.0)
+    for bi, by in enumerate((0.895, 0.945, 0.995)):
+        brx = 0.268 + (0.018 if bi == 1 else 0.0)
+        brz = 0.216 + (0.018 if bi == 1 else 0.0)
         ring = []
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
-            ring.append((math.sin(a) * brx, by, -0.004 + math.cos(a) * brz))
+            twist = 1.0 + 0.025 * math.sin(a * 12.0 + bi * 1.4)
+            ring.append((math.sin(a) * brx * twist, by, -0.004 + math.cos(a) * brz * twist))
         belt_rings.append(ring)
-    mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.014, 0.018, 0.024), mat_id=0, smooth=True, cloth_ring_weights=belt_cw)
+    mb.add_loft(belt_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.036, 0.044, 0.055), mat_id=2, smooth=True, cloth_ring_weights=belt_cw)
 
-    # Recessed dark crimson inner V-surplice strip down front chest (y=0.98..1.48)
-    surp_rings = []
-    surp_cw = []
-    for r in range(5):
-        v = r / 4.0
-        sy = 0.99 + v * 0.48
-        sw = 0.048 + v * 0.045
-        ring = []
-        for c in range(5):
-            u = (c / 4.0) * 2.0 - 1.0
-            ring.append((u * sw, sy, 0.205 + (1.0 - u * u) * 0.018))
-        surp_rings.append(ring)
-        surp_cw.append(0.14 + v * 0.18)
-    mb.add_loft(surp_rings, close_u=False, cap_start=False, cap_end=False, color=rgb(0.095, 0.010, 0.014), mat_id=7, smooth=True, cloth_ring_weights=surp_cw)
-
-    # 2. DRAPED MONASTIC SHOULDER MANTLE / COWL CAPELET (hides shoulder seam cleanly & creates unmistakable monk silhouette!)
+    # 2. SCULPTED MONASTIC SHOULDER MANTLE / COWL CAPELET (crisp pleated wool folds + overhanging V-hem!)
     mantle_levels = [
-        (1.16, 0.335, 0.242, -0.015, 0.045, 0.22),
-        (1.34, 0.348, 0.238, -0.010, 0.032, 0.27),
-        (1.46, 0.275, 0.202, -0.008, 0.018, 0.31),
-        (1.54, 0.165, 0.162, -0.006, 0.010, 0.35),
+        (1.13, 0.352, 0.248, -0.012, 0.082, 0.22),
+        (1.24, 0.358, 0.244, -0.010, 0.068, 0.24),
+        (1.37, 0.354, 0.222, -0.008, 0.050, 0.28),
+        (1.46, 0.250, 0.185, -0.006, 0.028, 0.31),
+        (1.53, 0.165, 0.152, -0.006, 0.014, 0.35),
     ]
     m_rings = []
     m_cw = []
@@ -1138,103 +1414,194 @@ def build_cultist_lod():
         for i in range(n_seg):
             a = (i / n_seg) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            # Slight V-dip on chest front & deeper drape over back shoulders
-            v_drop = -0.05 * max(0.0, ca) if y < 1.30 else 0.0
-            b_drop = -0.07 * max(0.0, -ca) if y < 1.30 else 0.0
-            f = 1.0 + fold_amp * math.sin(a * 7.0)
-            ring.append((sa * rx * f, y + v_drop + b_drop, zoff + ca * rz * f))
+            sq = 1.0 + 0.11 * (sa * sa - ca * ca) if y >= 1.32 else 1.0
+            v_drop = -0.085 * max(0.0, ca) if y < 1.28 else 0.0
+            b_drop = -0.105 * max(0.0, -ca) if y < 1.28 else 0.0
+            f = 1.0 + fold_amp * (0.62 * math.sin(a * 8.0) + 0.38 * math.cos(a * 6.0))
+            ring.append((sa * rx * sq * f, y + v_drop + b_drop, zoff + ca * rz * f))
         m_rings.append(ring)
         m_cw.append(cw)
-    mb.add_loft(m_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.05, 0.08, 0.11), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=m_cw)
+    mb.add_loft(m_rings, close_u=True, cap_start=False, cap_end=False, color=rgb(0.075, 0.098, 0.128), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=m_cw)
 
-    # 3. DEEP POINTED GOTHIC HOOD / COWL (open overhanging brow arch framing dark shadowed face cavity — ZERO bowling-pin!)
-    h_seg = 12
-    hood_specs = [
-        # (v, crownY, crownZ, peakAdd, halfW, dropY, backZ)
-        (0.00, 1.54, -0.175, 0.012, 0.165, 1.48, -0.145),
-        (0.28, 1.79, -0.125, 0.042, 0.175, 1.49, -0.075),
-        (0.58, 1.88, -0.020, 0.062, 0.168, 1.50,  0.025),
-        (0.84, 1.85,  0.095, 0.055, 0.152, 1.51,  0.105),
-        (1.00, 1.79,  0.155, 0.036, 0.132, 1.52,  0.138),  # crisp overhanging Gothic brow lip
+    # 3. 100% WATER-TIGHT MANIFOLD DOUBLE-WALLED SHARP POINTED GOTHIC HOOD (crisp triangular A-frame peak — ZERO oval helmet!)
+    h_seg = 14
+    # (z_top, z_bot, y_center, rx, ry_top, ry_bot, peak_add, cw, is_inner)
+    hood_z_rings = [
+        (-0.230, -0.180, 1.66, 0.032, 0.042, 0.042, 0.022, 0.36, False),  # pointed back tail of hood
+        (-0.155, -0.135, 1.67, 0.165, 0.182, 0.162, 0.078, 0.37, False),  # back skull volume
+        (-0.040, -0.030, 1.68, 0.194, 0.198, 0.182, 0.102, 0.39, False),  # sharp tall Gothic A-frame ridge
+        ( 0.088,  0.076, 1.67, 0.188, 0.188, 0.172, 0.092, 0.41, False),  # forward pointed canopy
+        ( 0.168,  0.136, 1.66, 0.170, 0.172, 0.156, 0.072, 0.42, False),  # crisp pointed overhanging Gothic brow lip
+        # Rolled thick cloth rim turning cleanly INSIDE into pitch-black cowl cavity!
+        ( 0.154,  0.125, 1.66, 0.140, 0.145, 0.136, 0.045, 0.42, True),
+        ( 0.045,  0.040, 1.66, 0.132, 0.140, 0.132, 0.026, 0.40, True),
+        (-0.095, -0.090, 1.66, 0.045, 0.055, 0.055, 0.010, 0.38, True),   # closed dark interior backcap
     ]
     hood_rings = []
     hood_cw = []
-    for v, crown_y, crown_z, peak_add, half_w, drop_y, edge_z in hood_specs:
+    for zt, zb, yc, rx, ryt, ryb, pk, cw, _ in hood_z_rings:
         ring = []
-        for c in range(h_seg):
-            su = (c / (h_seg - 1)) * 2.0 - 1.0  # -1 (left collar) .. 0 (Gothic peak) .. +1 (right collar)
-            au = abs(su)
-            s = -1.0 if su < 0 else 1.0
-            apex = peak_add * ((1.0 - au) ** 1.8)
-            y_curve = au ** 1.25
-            y = crown_y * (1.0 - y_curve) + drop_y * y_curve + apex
-            x = s * (au ** 0.82) * half_w
-            z = crown_z * (1.0 - au * 0.35) + edge_z * (au * 0.35)
-            ring.append((x, y, z))
+        for i in range(h_seg):
+            a = (i / h_seg) * math.tau
+            sa, ca = math.sin(a), math.cos(a)
+            top_f = max(0.0, ca)
+            # Crisp Gothic A-frame triangular peak crease + slight cheek drapery folds!
+            apex = pk * (top_f ** 2.4)
+            arch_x = sa * rx * (1.0 - 0.24 * (top_f ** 1.6)) * (1.0 + 0.04 * math.sin(a * 5.0))
+            ry = ryt if ca >= 0 else ryb
+            y = yc + ca * ry + apex
+            z = zt * (0.5 + 0.5 * ca) + zb * (0.5 - 0.5 * ca)
+            ring.append((arch_x, y, z))
         hood_rings.append(ring)
-        hood_cw.append(0.36 + v * 0.06)
-    mb.add_loft(hood_rings, close_u=False, cap_start=False, cap_end=False, color=rgb(0.06, 0.09, 0.13), mat_id=2, smooth=True, shade_fn=hood_shade, cloth_ring_weights=hood_cw)
+        hood_cw.append(cw)
 
-    # 4. SHADOWED GAUNT HEAD / FACE RECESSED DEEP INSIDE THE HOOD CAVITY (eerie hooded silhouette up close!)
+    def hood_cavity_shade(co):
+        radial = math.hypot(co.x, (co.y - 1.66) * 0.92)
+        in_cavity = (co.z > -0.10 and co.z < 0.158 and radial < 0.148)
+        if in_cavity:
+            return rgb(0.002, 0.003, 0.005)
+        h = max(0.0, min(1.0, (co.y - 1.48) / 0.48))
+        k = 0.52 + 0.48 * h
+        return rgb(0.095 * k, 0.120 * k, 0.152 * k)
+
+    mb.add_loft(hood_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.075, 0.098, 0.128), mat_id=2, smooth=True, shade_fn=hood_cavity_shade, cloth_ring_weights=hood_cw)
+
+    # 4. SCULPTED GAUNT SCREAMING FACE + DEEP OPEN MOUTH CAVITY (mouth center aligned EXACTLY to y=1.578, z=0.088!)
     head_levels = [
-        (1.52, 0.058, 0.060, 0.005),
-        (1.58, 0.072, 0.088, 0.018),  # gaunt chin/jaw
-        (1.66, 0.092, 0.105, 0.016),  # cheekbones & nose bridge
-        (1.74, 0.094, 0.104, 0.008),  # brow under cowl shadow
-        (1.81, 0.072, 0.082, -0.005), # cranium tucked inside hood
+        (1.500, 0.050, 0.055,  0.002),  # sunken neck/throat
+        (1.535, 0.060, 0.078,  0.015),  # gaunt dropped screaming chin
+        (1.578, 0.072, 0.086,  0.014),  # OPEN MOUTH LEVEL (exact match to vLocal.y - 1.578!)
+        (1.622, 0.084, 0.092,  0.012),  # upper lip & gaunt hollow cheeks
+        (1.668, 0.092, 0.098,  0.010),  # sharp cheekbones & hooked nose bridge
+        (1.716, 0.090, 0.094,  0.004),  # heavy shadowed brow ridge
+        (1.785, 0.068, 0.074, -0.012),  # cranium tucked far inside hood
     ]
     hd_rings = []
-    hd_cw = [0.35, 0.37, 0.39, 0.40, 0.41]
+    hd_cw = [0.35, 0.36, 0.37, 0.38, 0.39, 0.40, 0.41]
     for hy, hrx, hrz, hz0 in head_levels:
         ring = []
-        for i in range(10):
-            a = (i / 10.0) * math.tau
+        for i in range(12):
+            a = (i / 12.0) * math.tau
             ca, sa = math.cos(a), math.sin(a)
-            # Subtle brow/nose prominence on +Z
-            nose = 0.014 * max(0.0, ca) ** 4 if (1.63 <= hy <= 1.70) else 0.0
-            ring.append((sa * hrx, hy, hz0 + ca * hrz + nose))
+            front_c = max(0.0, ca)
+            cheek_c = abs(sa) * front_c
+            nose = 0.022 * (front_c ** 6) if abs(hy - 1.668) < 0.025 else 0.0
+            cheeks = 0.010 * cheek_c if abs(hy - 1.668) < 0.030 else 0.0
+            brow = 0.014 * (front_c ** 3) if abs(hy - 1.716) < 0.025 else 0.0
+            mouth_indent = -0.016 * (front_c ** 6) if abs(hy - 1.578) < 0.022 else 0.0
+            ring.append((sa * hrx + math.copysign(cheeks, sa), hy, hz0 + ca * hrz + nose + brow + mouth_indent))
         hd_rings.append(ring)
-    mb.add_loft(hd_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.016, 0.020, 0.028), mat_id=3, smooth=True, cloth_ring_weights=hd_cw)
+    mb.add_loft(hd_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.018, 0.022, 0.030), mat_id=3, smooth=True, cloth_ring_weights=hd_cw)
 
-    # 5. ARTICULATED DRAPED MONASTIC SLEEVES + HANDS (tucked inside shoulder mantle, flare at cuff — ZERO penguin flippers!)
+    # 5. WIDE DRAPED MONASTIC BELL-SLEEVES WITH DEEP UNDERSIDE WOOL FOLDS (10-seg flared monastic cuffs — ZERO stiff tubes!)
     for side in (-1, 1):
-        # (x, y, z, rx, rz, cw) — smoothly bends slightly forward at elbow & flares into draped monastic sleeve cuff!
         arm_levels = [
-            (side * 0.245, 1.36,  0.005, 0.086, 0.086, 0.86),  # seated inside shoulder mantle pivot
-            (side * 0.295, 1.22,  0.020, 0.088, 0.092, 0.94),  # upper sleeve
-            (side * 0.318, 1.05,  0.055, 0.094, 0.104, 1.00),  # draped elbow bend
-            (side * 0.298, 0.87,  0.115, 0.102, 0.118, 1.00),  # wide monastic bell-sleeve cuff
-            (side * 0.292, 0.85,  0.125, 0.055, 0.062, 1.00),  # inner cuff lip tuck
+            (side * 0.255, 1.35,  0.005, 0.092, 0.092, 0.86),  # seated inside shoulder mantle
+            (side * 0.365, 1.24,  0.048, 0.098, 0.104, 0.94),  # upper sleeve reaching outward
+            (side * 0.468, 1.12,  0.112, 0.112, 0.126, 1.00),  # draped forearm with heavy gravity sag
+            (side * 0.555, 1.00,  0.185, 0.128, 0.148, 1.00),  # wide monastic bell-sleeve rim
+            (side * 0.505, 1.04,  0.150, 0.070, 0.082, 1.00),  # recessed hollow dark inner cuff lip!
         ]
         arm_rings = []
         arm_cw = []
-        for ax, ay, az, arx, arz, acw in arm_levels:
+        for idx_a, (ax, ay, az, arx, arz, acw) in enumerate(arm_levels):
             ring = []
-            for k in range(8):
-                a = (k / 8.0) * math.tau
+            for k in range(10):
+                a = (k / 10.0) * math.tau
                 ca, sa = math.cos(a), math.sin(a)
-                # Hanging gravity drape under the sleeve cuff
-                drop_y = -0.025 * max(0.0, -sa) if ay < 1.10 else 0.0
-                ring.append((ax + ca * arx, ay + drop_y, az + sa * arz))
+                fold = 1.0 + 0.065 * math.sin(a * 5.0 + idx_a * 0.8) if idx_a >= 1 else 1.0
+                drop_y = -0.068 * (max(0.0, -sa) ** 1.4) if idx_a >= 2 else 0.0
+                ring.append((ax + ca * arx * 0.82 * fold, ay + sa * arz * fold + drop_y, az + ca * arx * 0.58 * fold))
             arm_rings.append(ring)
             arm_cw.append(acw)
-        mb.add_loft(arm_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.05, 0.08, 0.11), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=arm_cw)
+        mb.add_loft(arm_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.068, 0.090, 0.120), mat_id=2, smooth=True, shade_fn=robe_shade, cloth_ring_weights=arm_cw)
 
-        # Dark gloved monastic hand emerging cleanly from the bell-sleeve cuff!
-        hand_levels = [
-            (side * 0.290, 0.86, 0.125, 0.042, 0.036),
-            (side * 0.282, 0.78, 0.152, 0.038, 0.030),
-            (side * 0.274, 0.72, 0.172, 0.026, 0.018),
+    return mb.export_quantized(scale_inv=4000.0)
+
+
+def build_sorcerer_spirit():
+    """
+    Crisp, proportional bare anatomical ethereal humanoid spirit for Act IV-A Ascension (~1,020 tris, 1 draw call!).
+    Sculpted with realistic human proportions (NO elongated neck or coat lapels!): sculpted chest/pectorals,
+    lean waist dissolving smoothly into wispy tail below hips, natural human head tilted gently upward in ecstasy,
+    and slender arms flung wide open with radiant outstretched palms & splayed fingers!
+    """
+    mb = MeshBuilder("sorcerer_spirit")
+    sp_col = rgb(0.55, 0.88, 1.0)
+
+    # 1. Proportional arched bare anatomical torso + neck + sculpted head (realistic 1.82m human proportions!)
+    torso_levels = [
+        (0.60, 0.038, 0.034, -0.015),  # wispy tapering spirit tail below hips (dissolved by shader!)
+        (0.78, 0.105, 0.082, -0.010),  # dissolving lower pelvis
+        (0.96, 0.148, 0.108,  0.008),  # slender hips
+        (1.12, 0.132, 0.098,  0.028),  # lean sculpted waist (arching gently forward)
+        (1.27, 0.165, 0.116,  0.044),  # lower ribcage / sternum
+        (1.42, 0.212, 0.126,  0.040),  # broad sculpted bare chest / pectorals
+        (1.51, 0.220, 0.108,  0.018),  # clavicles / shoulder line
+        (1.58, 0.072, 0.070,  0.002),  # neck base
+        (1.64, 0.062, 0.064, -0.010),  # short proportional human neck
+        (1.69, 0.076, 0.088, -0.006),  # sculpted chin / jaw tilted gently up
+        (1.76, 0.092, 0.104, -0.014),  # cheekbones, nose & open face
+        (1.83, 0.094, 0.102, -0.024),  # brow / forehead
+        (1.89, 0.066, 0.078, -0.036),  # natural rounded human skull crown (NOT elongated!)
+    ]
+    n_t = 16
+    t_rings = []
+    for y, rx, rz, z0 in torso_levels:
+        ring = []
+        for i in range(n_t):
+            a = (i / n_t) * math.tau
+            sa, ca = math.sin(a), math.cos(a)
+            chest_def = 1.0 + (0.06 * (sa * sa) - 0.04 * max(0.0, ca) * (1.0 - sa * sa)) if (1.27 <= y <= 1.48) else 1.0
+            nose = 0.018 * (max(0.0, ca) ** 5) if abs(y - 1.76) < 0.025 else 0.0
+            ring.append((sa * rx * chest_def, y, z0 + ca * rz + nose))
+        t_rings.append(ring)
+    mb.add_loft(t_rings, close_u=True, cap_start=True, cap_end=True, color=sp_col, mat_id=2, smooth=True)
+
+    # 2. Slender bare anatomical arms flung wide outward in ecstatic surrender + splayed fingers!
+    for side in (-1, 1):
+        arm_path = [
+            (side * 0.175, 1.490,  0.018, 0.062, 0.058),  # embedded cleanly inside sculpted deltoid
+            (side * 0.265, 1.475,  0.014, 0.056, 0.052),  # deltoid cap
+            (side * 0.425, 1.425,  0.028, 0.046, 0.044),  # lean bicep
+            (side * 0.575, 1.380,  0.055, 0.041, 0.039),  # graceful slight elbow dip
+            (side * 0.725, 1.365,  0.095, 0.037, 0.034),  # slender forearm
+            (side * 0.855, 1.362,  0.135, 0.028, 0.022),  # wrist
+            (side * 0.935, 1.360,  0.160, 0.040, 0.017),  # open palm
+            (side * 0.995, 1.358,  0.178, 0.034, 0.011),  # knuckles
         ]
-        h_rings = []
-        h_cw = [1.0, 1.0, 1.0]
-        for hx, hy, hz, hrx, hrz in hand_levels:
+        a_rings = []
+        for ax, ay, az, r1, r2 in arm_path:
             ring = []
-            for k in range(6):
-                a = (k / 6.0) * math.tau
-                ring.append((hx + math.cos(a) * hrx, hy, hz + math.sin(a) * hrz))
-            h_rings.append(ring)
-        mb.add_loft(h_rings, close_u=True, cap_start=True, cap_end=True, color=rgb(0.024, 0.030, 0.040), mat_id=3, smooth=True, cloth_ring_weights=h_cw)
+            for k in range(10):
+                a = (k / 10.0) * math.tau
+                ring.append((ax, ay + math.cos(a) * r1, az + math.sin(a) * r2))
+            a_rings.append(ring)
+        mb.add_loft(a_rings, close_u=True, cap_start=True, cap_end=True, color=sp_col, mat_id=2, smooth=True)
+
+        finger_specs = [
+            (-0.48,  0.042, 0.065),
+            (-0.18,  0.020, 0.084),
+            ( 0.02,  0.002, 0.092),
+            ( 0.22, -0.016, 0.082),
+            ( 0.42, -0.034, 0.068),
+        ]
+        for spread, y_off, flen in finger_specs:
+            f_rings = []
+            base_x = side * 0.975
+            base_y = 1.358 + y_off
+            base_z = 0.172 + spread * 0.042
+            dx = side * math.cos(spread * 0.55)
+            dy = math.sin(-spread * 0.48) + 0.08
+            dz = 0.28 + spread * 0.18
+            dl = math.hypot(dx, dy, dz)
+            dx /= dl; dy /= dl; dz /= dl
+            for t_f, rf in ((0.0, 0.009), (0.55, 0.007), (1.0, 0.0032)):
+                fx = base_x + dx * flen * t_f
+                fy = base_y + dy * flen * t_f
+                fz = base_z + dz * flen * t_f
+                f_rings.append([(fx, fy + math.cos(k * math.tau / 5) * rf, fz + math.sin(k * math.tau / 5) * rf) for k in range(5)])
+            mb.add_loft(f_rings, close_u=True, cap_start=True, cap_end=True, color=sp_col, mat_id=2, smooth=True)
 
     return mb.export_quantized(scale_inv=4000.0)
 
@@ -1297,6 +1664,88 @@ def build_stadium_arena():
             bx = sa * (r_in + 0.45)
             bz = 4.0 + ca * (r_in + 0.45)
             mb.add_box(size=(1.0, 5.2, 1.8), pos=(bx, yf - 0.8, bz), rot=(0, a, 0), color=rib_col, mat_id=0, bevel=0.08)
+
+        # Sculpted individual chipped basalt coping stones along Tier 2 hero close-up parapet (Shot II-B!)
+        if t_idx == 1:
+            p_rng = random.Random(2026)
+            n_blocks = 26
+            a_start = math.radians(-10.0)
+            a_end = math.radians(66.0)
+            for bi in range(n_blocks):
+                u_b = (bi + 0.5) / n_blocks
+                ab = a_start + u_b * (a_end - a_start)
+                sab, cab = math.sin(ab), math.cos(ab)
+                r_cop = r_in + 0.36
+                cx = sab * r_cop
+                cz = 4.0 + cab * r_cop
+                # Continuous tightly-fitted chipped monolithic basalt coping stones (bw=1.78 eliminates gaps -> authentic continuous masonry!)
+                bw = 1.78 + p_rng.uniform(-0.02, 0.03)
+                bh = 0.34 + p_rng.uniform(-0.020, 0.024)
+                bd = 0.98 + p_rng.uniform(-0.03, 0.04)
+                mb.add_chipped_coping_stone(
+                    size=(bw, bh, bd),
+                    pos=(cx, yf + ph - bh * 0.24 + p_rng.uniform(-0.014, 0.014), cz),
+                    rot=(p_rng.uniform(-0.014, 0.014), ab, p_rng.uniform(-0.012, 0.012)),
+                    color=tier_col, mat_id=1, seed=4000 + bi
+                )
+                # Tightly fitted lower recessed carved basalt masonry courses underneath (zero gaps!)
+                for row_k in range(2):
+                    ab_off = ab + (0.016 if row_k == 1 else 0.0)
+                    r_wall = r_in - 0.04
+                    mb.add_chipped_block(
+                        size=(1.76, 0.56, 0.38),
+                        pos=(math.sin(ab_off) * r_wall, yf + ph - 0.64 - row_k * 0.57, 4.0 + math.cos(ab_off) * r_wall),
+                        rot=(0.0, ab_off, 0.0),
+                        color=obs_dark, mat_id=1, bevel=0.03, jitter=0.022, disp_scale=1.1
+                    )
+
+    # 2B. MONUMENTAL DARK VOLCANIC CAVERN CLIFF LEDGES & CURVED BACK ROCK WALLS BEHIND/FLANKING THRONE!
+    # Replaces empty black void behind the throne spikes (Opening, Eruption III, Ascension IV-A) with atmospheric 5-12% lit cave rock!
+    cav_rng = random.Random(888)
+    # Tiered rocky chasm ledges ringing the throne promontory on left/back/right (never blocking front +Z amphitheater!)
+    ledge_angles_deg = list(range(92, 270, 14))
+    for li, deg in enumerate(ledge_angles_deg):
+        a = math.radians(deg)
+        sa, ca = math.sin(a), math.cos(a)
+        r_ledge = 15.8 + cav_rng.uniform(-1.6, 2.2)
+        lx = sa * r_ledge
+        lz = -1.2 + ca * r_ledge
+        lh = cav_rng.uniform(7.5, 13.5)
+        lw = cav_rng.uniform(4.2, 6.8)
+        ld = cav_rng.uniform(4.0, 6.5)
+        top_y = cav_rng.uniform(-0.6, 1.4)
+        mb.add_chipped_block(
+            size=(lw, lh, ld),
+            pos=(lx, top_y - lh * 0.5, lz),
+            rot=(cav_rng.uniform(-0.05, 0.05), a + cav_rng.uniform(-0.18, 0.18), cav_rng.uniform(-0.05, 0.05)),
+            color=obs_dark, mat_id=1, bevel=0.22, jitter=0.48, disp_scale=0.22
+        )
+    # Curved subterranean cavern cliff wall & jagged rock buttresses arching behind the throne (r = 21..27m, y = -8..+32m)
+    wall_degs = list(range(108, 254, 12))
+    for wi, deg in enumerate(wall_degs):
+        a = math.radians(deg)
+        sa, ca = math.sin(a), math.cos(a)
+        r_wall = 22.5 + cav_rng.uniform(-1.8, 2.6)
+        wx = sa * r_wall
+        wz = -1.8 + ca * r_wall
+        wh = cav_rng.uniform(28.0, 42.0)
+        ww = cav_rng.uniform(5.2, 8.2)
+        wd = cav_rng.uniform(4.4, 7.2)
+        mb.add_chipped_block(
+            size=(ww, wh, wd),
+            pos=(wx, -6.0 + wh * 0.5, wz),
+            rot=(cav_rng.uniform(-0.06, 0.06), a + cav_rng.uniform(-0.12, 0.12), cav_rng.uniform(-0.05, 0.05)),
+            color=obs_dark, mat_id=1, bevel=0.28, jitter=0.82, disp_scale=0.14
+        )
+        # Upper cavern rock overhang / stalactite shelf framing the dome shaft!
+        if wi % 2 == 0:
+            r_oh = r_wall - 3.6
+            mb.add_chipped_block(
+                size=(ww * 0.82, 4.8, 5.2),
+                pos=(sa * r_oh, 16.5 + cav_rng.uniform(-2.0, 3.0), -1.8 + ca * r_oh),
+                rot=(0.14, a, cav_rng.uniform(-0.08, 0.08)),
+                color=obs_dark, mat_id=1, bevel=0.24, jitter=0.62, disp_scale=0.20
+            )
 
     # 3. TWELVE SOARING 50m GOTHIC-MONOLITHIC CATHEDRAL VAULT RIBS hugging the inner stone dome ceiling up to the parted starry rift!
     for i in range(12):
@@ -1411,6 +1860,7 @@ def main():
         "sorcerer_forearm": build_sorcerer_forearm,
         "sorcerer_hand_l":  lambda: build_sorcerer_hand(-1),
         "sorcerer_hand_r":  lambda: build_sorcerer_hand(1),
+        "sorcerer_spirit":  build_sorcerer_spirit,
         "cultist_lod":      build_cultist_lod,
         "stadium_arena":    build_stadium_arena,
     }
