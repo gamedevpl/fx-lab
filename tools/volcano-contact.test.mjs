@@ -48,3 +48,33 @@ test("pinch-off, landing, runout, secondary fall and solidification survive a re
   }
   assert.deepEqual(run(), run());
 });
+
+test("returning melt crosses the lake surface before submerged rock", () => {
+  const submerged = (a, b) => a[1] > -1 && b[1] <= -1
+    ? { point: [a[0], -1, a[2]], n: [0, 1, 0] } : null;
+  const state = createContactSystem(submerged);
+  state.burst(0, 1, true);
+  const hits = [];
+  for (let i = 0; i < 300; i++) state.step(1 / 60, 0, (...hit) => hits.push(hit));
+  assert.equal(hits.length, 9);
+  assert.equal(state.getStats().lakeReturns, hits.length);
+  assert.equal(state.getStats().impacts, 0);
+  for (const [point, amount, heat, speed] of hits) {
+    assert.ok(Math.abs(point[1]) < 1e-8);
+    assert.ok(amount > 0 && heat > 0 && speed > 0);
+  }
+  assert.ok(hits.some(([p]) => p[0] > 10 && p[2] > 6));
+});
+
+test("the base of a growing tongue travels with its breaker", () => {
+  const state = createContactSystem(() => null);
+  state.burst(-4, 1);
+  function radiusAfter(ticks) {
+    for (let i = 0; i < ticks; i++) state.step(1 / 60, -4);
+    state.pack([0, 0, 0, 0], -4);
+    assert.ok(state.data[1] > -4.27 && state.data[1] < -1);
+    return Math.hypot(state.data[0], state.data[2]);
+  }
+  const start = radiusAfter(12);
+  assert.ok(Math.abs(radiusAfter(30) - start - 3.2) < 0.12);
+});

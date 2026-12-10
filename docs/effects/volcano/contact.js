@@ -1,3 +1,5 @@
+import { BREAKERS, lipRoot } from "./surge.js";
+
 // The contact geometry uses the same triangles that are rendered. A small XZ index
 // keeps segment queries local to the forge, including overhangs and the anvil lip.
 const CELL = 1.5;
@@ -110,21 +112,22 @@ export function ribbonGeometry() {
   };
 }
 
-function tongueShape(t, age) {
+function tongueShape(t, age, surfaceLevel) {
   const grow = clamp(age / 0.85, 0, 1),
     reach = grow * grow * (3 - 2 * grow);
   const retreat = clamp((age - 0.98) / 0.7, 0, 1);
-  const end = t.start.map((v, i) =>
+  const root = lipRoot(t.angle, t.level, age + t.delay, t.power, surfaceLevel);
+  const end = root.map((v, i) =>
     mix(v, t.target[i], reach * (1 - retreat * retreat)),
   );
   end[0] += Math.max(0, age - 0.75) * 0.26;
   end[2] += Math.max(0, age - 0.75) * 0.16;
   end[1] += Math.sin(grow * Math.PI) * 1.25 - Math.max(0, age - 0.82) * 1.65;
-  const mid = t.start.map((v, i) => mix(v, end[i], 0.57));
+  const mid = root.map((v, i) => mix(v, end[i], 0.57));
   mid[1] +=
     reach * (1 - retreat) * (t.arch + 0.22 * Math.sin(age * 5 + t.seed));
   mid[0] += Math.sin(t.seed * 2.7) * reach * (1 - retreat) * 0.85;
-  return { a: t.start, b: mid, c: end };
+  return { a: root, b: mid, c: end };
 }
 
 export function createContactSystem(trace) {
@@ -163,24 +166,21 @@ export function createContactSystem(trace) {
       [-3.4, -3.15],
     ];
     const [x, z] = sites[k % sites.length];
-    const y = trace([x, 12, z], [x, -8, z])?.point[1] ?? 6.2;
+    const y = Math.max(level, trace([x, 12, z], [x, -8, z])?.point[1] ?? 6.2);
     const targets = [
       [x, y + 0.73, z],
       [-4.8, 6.6, -3.7],
-      [5.3, 6.5, -3.9],
+      [13.5, level + 3.2, 8.3],
     ];
     const count = eruption ? 3 : 2;
     for (let i = 0; i < count; i++) {
       if (tongues.length >= MAX_TONGUES) tongues.shift();
-      const direction = i === 0 ? 1 : i === 1 ? -1 : 1;
+      const delay = i * 0.12;
       const target = targets[i];
       tongues.push({
-        age: -i * 0.12,
-        start: [
-          target[0] + direction * (3.25 + 0.4 * i),
-          level - 0.3,
-          -10.0 - i * 1.35,
-        ],
+        age: -delay,
+        delay, level, power,
+        angle: BREAKERS[i][0],
         target,
         arch: (4.0 + 1.6 * i) * power,
         width: (i === 0 ? 0.93 : 1.55) * Math.sqrt(power),
@@ -223,14 +223,14 @@ export function createContactSystem(trace) {
     if (drops.length < MAX_DROPS)
       drops.push({ p: p.slice(), vel, amount, heat, seed });
   }
-  function step(dt, level) {
+  function step(dt, level, onLakeImpact) {
     for (let i = tongues.length - 1; i >= 0; i--) {
       const t = tongues[i];
       t.age += dt;
       while (t.released < 3 && t.age >= 0.79 + 0.085 * t.released) {
         const at = 0.79 + 0.085 * t.released;
-        const tip = tongueShape(t, at).c;
-        const vel = sub(tip, tongueShape(t, at - 0.004).c).map(
+        const tip = tongueShape(t, at, level).c;
+        const vel = sub(tip, tongueShape(t, at - 0.004, level).c).map(
           (v) => v / 0.004,
         );
         release(
@@ -250,7 +250,13 @@ export function createContactSystem(trace) {
         next = add(d.p, d.vel, dt);
       next[1] -= 0.5 * GRAVITY * dt * dt;
       d.vel[1] -= GRAVITY * dt;
-      const hit = trace(d.p, next);
+      // Compare the two contacts along the same swept segment. A submerged
+      // triangle cannot catch the drop before it reaches the lake surface.
+      const entersLake = next[1] <= level && d.p[1] >= level && next[1] < d.p[1];
+      const lakePoint = entersLake
+        ? d.p.map((v, k) => mix(v, next[k], (d.p[1] - level) / (d.p[1] - next[1])))
+        : null;
+      const hit = trace(d.p, lakePoint || next);
       if (hit) {
         const tangent = sub(
           d.vel,
@@ -270,8 +276,11 @@ export function createContactSystem(trace) {
           });
         stats.impacts++;
         drops.splice(i, 1);
-      } else if (next[1] < level) {
-        stats.lakeReturns++;
+      } else if (lakePoint || next[1] < level) {
+        if (lakePoint) {
+          stats.lakeReturns++;
+          onLakeImpact?.(lakePoint, d.amount, d.heat, Math.abs(d.vel[1]));
+        }
         drops.splice(i, 1);
       } else {
         d.p = next;
@@ -362,11 +371,7 @@ export function createContactSystem(trace) {
       );
     }
     if (wave[3] > 0.025) {
-      for (const [angle, span] of [
-        [-0.94, 0.66],
-        [-2.28, 0.49],
-        [0.67, 0.41],
-      ]) {
+      for (const [angle, span] of BREAKERS) {
         write(
           [angle, wave[0], level],
           [span, wave[3], wave[0] * 0.15],
@@ -382,7 +387,7 @@ export function createContactSystem(trace) {
     }
     for (const t of tongues) {
       if (t.age < 0) continue;
-      const s = tongueShape(t, t.age);
+      const s = tongueShape(t, t.age, level);
       const env = Math.max(0.025, Math.min(1, t.age * 6, (1.68 - t.age) * 2.1));
       if (tip[3] === 0) tip.set([...s.c, env]);
       write(

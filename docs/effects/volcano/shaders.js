@@ -1,4 +1,5 @@
-import { CAMERA_RAY, SURGE_GLSL } from "./air.js";
+import { CAMERA_RAY } from "./air.js";
+import { SURGE_GLSL } from "./surge.js";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -132,12 +133,24 @@ vec3 forgeLight(vec3 p,vec3 n,vec3 eye,float metal){
 }
 `;
 
+// The analytic rotation carries the steady current. Store only its residual so a
+// half-float texel can retain small displacements even far from the origin.
+const MATERIAL_FRAME = `
+vec2 plateFrame(vec2 p,float time){
+  float angle=time*.048/(1.+length(p)*.035);
+  return mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*p;
+}
+`;
+
 export const SIM_FS = `#version 300 es
 precision highp float;
 precision highp int;
 in vec2 vUv;
-out vec4 outColor;
-uniform sampler2D uPrev, uShore;
+layout(location=0) out vec4 outColor;
+layout(location=1) out vec4 outCrust;
+uniform sampler2D uPrev, uShore, uPrevCrust;
+uniform float uMaterialTime;
+${MATERIAL_FRAME}
 uniform float uLevel;
 uniform float uTime;
 uniform vec4 uStrike;   // xy = world xz, z = strength, w = radius
@@ -157,6 +170,7 @@ void main() {
   const float invN = 1.0 / 384.0;
   vec2 w = (vUv - 0.5) * LAKE_DOMAIN;
   if (isRock(vUv)) {
+    outCrust=vec4(0.);
     outColor = vec4(0.0);
     return;
   }
@@ -164,10 +178,13 @@ void main() {
   vec4 c = texture(uPrev, vUv);
   vec2 o[4] = vec2[4](vec2(invN, 0.0), vec2(-invN, 0.0), vec2(0.0, invN), vec2(0.0, -invN));
   float hs = 0.0, bs = 0.0, cs = 0.0;
+  vec2 slope=vec2(0.), bank=vec2(0.);
   for (int i = 0; i < 4; i++) {
     vec2 u = vUv + o[i];
     bool solid = isRock(u) || u.x <= 0.0 || u.y <= 0.0 || u.x >= 1.0 || u.y >= 1.0;
     vec4 n = solid ? c : texture(uPrev, u);
+    slope+=o[i]*(n.r-c.r)/invN;
+    if(solid)bank+=o[i]/invN;
     hs += n.r;
     bs += n.b;
     cs += n.a;
@@ -179,9 +196,18 @@ void main() {
   float h = (c.r + v) * 0.982;
 
   // Heat & crest stay razor-focused on the actual moving shockwave ring!
-  vec2 drift=normalize(vec2(-w.y,w.x)+vec2(0.01))*.85;
-  vec2 back=vUv-drift/60.0/LAKE_DOMAIN;
-  float previousHeat=isRock(back)?c.b:texture(uPrev,back).b;
+  const float dt=1./60.;
+  vec2 drift=vec2(-w.y,w.x)*(.048/(1.+length(w)*.035))-slope*2.7;
+  if(dot(bank,bank)>.01){
+    vec2 normal=normalize(bank);
+    drift-=normal*max(0.,dot(drift,normal));
+  }
+  vec2 back=vUv-drift*dt/LAKE_DOMAIN;
+  if(isRock(back))back=vUv;
+  vec4 memory=texture(uPrevCrust,back);
+  vec2 oldWorld=(back-.5)*LAKE_DOMAIN;
+  vec2 residual=memory.rg+plateFrame(oldWorld,uMaterialTime-dt)-plateFrame(w,uMaterialTime);
+  float previousHeat=texture(uPrev,back).b;
   float heat = mix(previousHeat, bs * 0.25, 0.012) * 0.997 + smoothstep(0.08, 0.38, abs(v)) * 0.14;
   float crest = mix(c.a, cs * 0.25, 0.08) * 0.875 + smoothstep(0.12, 0.44, abs(v) + max(h, 0.0) * 0.22) * 0.20;
 
@@ -199,6 +225,12 @@ void main() {
     crest = min(1.05, crest + k * uStrike.z * 0.52);
   }
 
+  float stress=clamp(length(slope)*.75+abs(v)*.36,0.,1.);
+  float fracture=max(memory.b*.993,smoothstep(.04,.40,stress)*smoothstep(.10,.70,heat));
+  float compression=mix(memory.a,clamp(-lap*3.+length(bank)*length(drift)*.15,0.,1.),.045);
+  // Fresh melt relaxes the strained crust, while cooled plates retain their displacement.
+  residual*=1.-.015*smoothstep(.82,1.,heat);
+  outCrust=vec4(clamp(residual,vec2(-9.),vec2(9.)),fracture,compression);
   outColor = vec4(clamp(h, -1.2, 1.4), clamp(v, -1.1, 1.1), clamp(heat, 0.0, 1.1), clamp(crest, 0.0, 1.1));
 }
 `;
@@ -343,6 +375,9 @@ uniform vec4 uFall[7];
 uniform vec4 uGeyser[10];
 uniform vec4 uCym;
 
+uniform sampler2D uCrust;
+uniform float uMaterialTime;
+${MATERIAL_FRAME}
 ${GLSL_NOISE}
 
 vec2 warpedVoronoi(vec2 p) {
@@ -507,13 +542,14 @@ void main() {
   // ---- Organic folded dark pahoehoe crust vs. molten braided fissures ----
   // Material coordinates rotate continuously with the local current. Plates retain
   // identity across a surge; transported heat opens the seams along the crest.
-  float angle=uTime*.048/(1.+vRad*.035);
-  vec2 plate=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*xz;
+  vec4 history=vec4(0.);
+  if(stage>=5 && uSimOn>.5)history=texture(uCrust,worldToSimUv(xz));
+  vec2 plate=plateFrame(xz,uSimOn>.5?uMaterialTime:uTime)+history.rg;
   vec2 vor=stage>=5?warpedVoronoi(plate*.31+vec2(.055*vWaveH,0.)):flowVoronoi(xz*.16,flow*.9,.06);
-  float fineCrack = ridgeFbm(xz * 0.48 - flow * 0.22);
-
-  float crackWidth = mix(0.02, 0.17, clamp((temp - 0.28) * 0.95, 0.0, 1.0));
-  float mainFissure = 1.0 - smoothstep(0.0, crackWidth, vor.y);
+  float fineCrack=ridgeFbm(stage>=5?plate*.48:xz*.48-flow*.22);
+  float crackWidth=mix(.02,.17,clamp((temp-.28)*.95,0.,1.));
+  crackWidth*=1.+1.8*history.b-.30*history.a;
+  float mainFissure=1.-smoothstep(0.,max(.004,crackWidth),vor.y);
   float braidedVein = smoothstep(0.72 - clamp(temp * 0.22, 0.0, 0.30), 0.94, fineCrack);
 
   // Even on raging shockwave crests, dark shredded basalt crust rides the wave for intense turbulent texture!
@@ -545,7 +581,7 @@ void main() {
   vec3 col = mix(crustCol, meltCol, moltenMask);
   if(stage>=5){
     float clinker=fbm(plate*1.14+vec2(.13*vWaveH,0.));
-    float rind=smoothstep(.25,.62,clinker+.18*vor.y-.16*vSimHeat);
+    float rind=smoothstep(.25,.62,clinker+.18*vor.y-.16*vSimHeat-.18*history.b+.13*history.a);
     col=mix(col,crustCol*.74+.017*vec3(1.,.24,.08),rind*(.53+.28*ropy));
   }
 
@@ -858,7 +894,7 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
   float nodalLine = smoothstep(0.72, 0.97, abs(pat)) * exp(-r * r * 6.5);
   float beadBreak = smoothstep(0.44, 0.80, vnoise(vec2(a * 14.0 + m * 3.1, rr * 42.0 - energy * 1.2)));
   float goldMask = clamp(ringCore * 0.95 + nodalLine * beadBreak * 1.15, 0.0, 1.0);
-  goldMask *= smoothstep(0.44, 0.12, r);
+  goldMask *= 1.0 - smoothstep(0.12, 0.44, r);
 
   return vec2(dune, goldMask);
 }
@@ -879,7 +915,8 @@ void main() {
   }
 
   vec2 ap = vec2(vLocalPos.x, vLocalPos.z - 0.02);
-  float fineGrain = hash12(floor(ap * 280.0));
+  float footprint = max(fwidth(ap.x), fwidth(ap.y)) * 280.;
+  float fineGrain = mix(hash12(floor(ap * 280.0)), .5, smoothstep(.40, 1.35, footprint));
   float pitted = fbm(vLocalPos.xz * 18.0 + vLocalPos.y * 12.0);
 
   vec3 col;
@@ -890,12 +927,12 @@ void main() {
 
     vec2 ch0 = evalChladni(ap, m, n, uCym.x);
     float eps = 0.0045;
-    float chX = evalChladni(ap + vec2(eps, 0.0), m, n, uCym.x).x;
-    float chZ = evalChladni(ap + vec2(0.0, eps), m, n, uCym.x).x;
+    vec2 chX = evalChladni(ap + vec2(eps, 0.0), m, n, uCym.x);
+    vec2 chZ = evalChladni(ap + vec2(0.0, eps), m, n, uCym.x);
 
-    vec3 ashN = normalize(vec3((ch0.x - chX) * 7.2 + (fineGrain - 0.5) * 0.28,
+    vec3 ashN = normalize(vec3((ch0.x - chX.x) * 7.2 + (fineGrain - 0.5) * 0.28,
                                1.0,
-                               (ch0.x - chZ) * 7.2 + (pitted - 0.5) * 0.24));
+                               (ch0.x - chZ.x) * 7.2 + (pitted - 0.5) * 0.24));
 
     vec3 Lfire = normalize(vec3(0.22, 0.30, -0.92));
     vec3 Lfire2 = normalize(vec3(-0.75, 0.26, 0.45));
@@ -910,14 +947,17 @@ void main() {
     vec3 ashLit = ashAlbedo * (vec3(0.03, 0.012, 0.008) + vec3(2.8, 0.72, 0.10) * diff1 * firePow + vec3(0.85, 0.24, 0.04) * diff2 * firePow)
                 + vec3(1.1, 0.36, 0.07) * ashSpec * (0.25 + 0.35 * fineGrain) * firePow;
 
-    // Blazing liquid gold droplets pooled in the Chladni valleys!
-    float goldMask = ch0.y * smoothstep(0.08, 0.35, cymVis) * (1.0 - 0.75 * cool);
-    float pulse = 0.84 + 0.16 * sin(uTime * 16.0 + length(ap) * 42.0);
-    float heatBoost = (0.85 + 0.85 * uCym.x + 0.4 * uFlash) * pulse;
-    vec3 goldCol = vec3(5.2, 2.15, 0.28) * heatBoost;
-    float halo = smoothstep(0.05, 0.65, goldMask) * (1.0 - goldMask * 0.5);
-
-    col = mix(ashLit + vec3(1.4, 0.35, 0.04) * halo * heatBoost * 0.42, goldCol, smoothstep(0.28, 0.84, goldMask));
+    // A cooled bead reflects the furnace along its curved edge. Heat from a blow
+    // briefly opens the bright core; grazing light reveals the cold ash between beads.
+    float goldMask = ch0.y * smoothstep(0.08, 0.35, cymVis);
+    float pulse = .9 + .10 * sin(uTime * 16. + length(ap) * 42.);
+    float heat = (.055 + .61 * uCym.x + .26 * uFlash) * pulse * (1. - .86 * cool);
+    vec3 beadN = normalize(ashN + vec3(ch0.y - chX.y, 0., ch0.y - chZ.y) * 1.8);
+    float glint = pow(max(dot(reflect(-V, beadN), Lfire), 0.), 12.);
+    float rim = pow(1. - max(dot(V,beadN),0.), 3.);
+    vec3 bead = vec3(.047,.024,.009) + vec3(.95,.31,.06) * (.63 * glint + .31 * rim)
+                + vec3(2.35,.67,.085) * heat * goldMask;
+    col = mix(ashLit, bead, smoothstep(.25, .83, goldMask));
   } else {
     vec3 ironN = normalize(N + vec3(pitted - 0.5, 0.0, fineGrain - 0.5) * 0.20);
     float ndv = max(dot(ironN, V), 0.0);
@@ -1443,10 +1483,19 @@ vec3 aces(vec3 x) {
 void main() {
   int stage = vUv.x < uSplitX ? uStageLeft : uStageRight;
   vec2 uv = vUv;
+  float focusLod = 0.;
 
   if (stage >= 4 && uHeatView < 0.5) {
     vec3 ray=cameraRay(uv);
     float limit=sceneDistance(uv,ray);
+    if(stage==7){
+      vec3 toAnvil=vec3(.62,7.13,0.)-uEye;
+      float focus=dot(toAnvil,uForward);
+      float close=1.-smoothstep(2.1,4.0,length(toAnvil));
+      float z=limit*dot(ray,uForward);
+      float coc=abs(z-focus)/max(z,.22)*float(textureSize(uSrc,0).y)*.019*close;
+      focusLod=clamp(log2(1.+coc),0.,3.2);
+    }
     float hMask=heatAlongRay(uEye,ray,limit,uTongue+vec4(0,.35,0,0),1.25)
               +heatAlongRay(uEye,ray,limit,uContact+vec4(0,.17,0,0),.24);
     float lakeT=(uLevel+1.25-uEye.y)/(abs(ray.y)>.001?ray.y:.001);
@@ -1460,7 +1509,7 @@ void main() {
     uv = clamp(uv + shimmer, 0.002, 0.998);
   }
 
-  vec3 col = texture(uSrc, uv).rgb;
+  vec3 col = textureLod(uSrc, uv, focusLod).rgb;
 
   // Cleanly thresholded 4-level mip bloom (only HDR molten highlights > 1.15 bleed warmly!)
   if (stage >= 4 && uHeatView < 0.5) {

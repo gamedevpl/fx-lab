@@ -25,6 +25,7 @@ import {
 import { createVolcanoAudio } from "./audio.js?v=5";
 
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js";
+import { frontRadius, frontGain } from "./surge.js";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js";
 
 const MAX_PULSES = 4, N_FALLS = 7, N_GEYSERS = 10;
@@ -119,12 +120,13 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uStageRight",
   ]);
 
-  const uSim = uLoc(progSim, ["uPrev", "uLevel", "uTime", "uStrike", "uRing","uShore"]);
+  const uSim = uLoc(progSim, ["uPrev", "uLevel", "uTime", "uStrike", "uRing", "uShore", "uPrevCrust", "uMaterialTime"]);
   const uBg = uLoc(progBg, [
     "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uAspect", "uTime",
     "uSplitX", "uErupt", "uCool", "uLevel", "uStageLeft", "uStageRight",
   ]);
   const uLava = uLoc(progLava, [
+    "uCrust", "uMaterialTime",
     "uViewProj", "uSim", "uLevel", "uTime", "uSplitX", "uSimOn", "uErupt", "uCool",
     "uStageLeft", "uStageRight", "uPulse", "uRes", "uCamPos", "uHeatView",
     "uFall", "uGeyser", "uCym",
@@ -394,8 +396,10 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   // ---- 384x384 RGBA16F ping-pong lake wave/heat/crest simulation ----
   const simOk = fmt.isFloat;
-  const simTex = [], simFbo = [];
+  const simTex = [], crustTex = [], simFbo = [];
+  let materialTime = 0;
   function clearSim() {
+    materialTime = 0;
     if (!simOk) return;
     for (const f of simFbo) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f);
@@ -407,9 +411,12 @@ export function createVolcanoEffect(gl, opts = {}) {
   if (simOk) {
     for (let i = 0; i < 2; i++) {
       simTex[i] = makeTex2D(gl, SIM_N, SIM_N, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR);
+      crustTex[i] = makeTex2D(gl, SIM_N, SIM_N, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR);
       simFbo[i] = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[i]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, simTex[i], 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, crustTex[i], 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     }
     clearSim();
   }
@@ -419,6 +426,19 @@ export function createVolcanoEffect(gl, opts = {}) {
   let level = 0, levelTarget = 0, wet = 0;
   let simTime = 0, heatView = false, curStage = 7;
 
+  function landInLake(point, amount, heat, speed) {
+    const [x, y, z] = point;
+    const strength = Math.min(0.7, Math.cbrt(amount) * (0.45 + speed * 0.18));
+    if (simOk) strikes.push([x, z, strength, 0.68, 0]);
+    // The rebound and the heat impulse originate at the same intersection.
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI / 2 + x + z;
+      emitSplash(x, y + 0.03, z, simTime, Math.cos(angle) * strength * 2,
+        0.7 + strength * 2.8, Math.sin(angle) * strength * 2,
+        0.38 + strength * 0.32, 0.035 + strength * 0.05, 1, heat);
+    }
+  }
+
   function stepSim() {
     const s = strikes.shift();
     gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[1 - simCur]);
@@ -426,6 +446,11 @@ export function createVolcanoEffect(gl, opts = {}) {
     gl.useProgram(progSim);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, simTex[simCur]);
+    materialTime += SIM_DT;
+    gl.uniform1f(uSim.uMaterialTime, materialTime);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, crustTex[simCur]);
+    gl.uniform1i(uSim.uPrevCrust, 2);
     gl.uniform1i(uSim.uPrev, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,shoreTex);gl.uniform1i(uSim.uShore,1);
     gl.uniform1f(uSim.uLevel, level);
@@ -676,7 +701,7 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   let simSteps = 0,
     waveAge = 99,
-    waveOrigin = 14,
+    waveLevel = 0,
     wavePower = 0;
   const wave = new Float32Array(4),
     tongueLight = new Float32Array(4);
@@ -685,7 +710,7 @@ export function createVolcanoEffect(gl, opts = {}) {
   function forgeSurge(power, giant = false, lakeLevel = level) {
     waveAge = 0;
     wavePower = power;
-    waveOrigin = 11.2 - lakeLevel * 0.68;
+    waveLevel = lakeLevel;
     contact.burst(lakeLevel, power, giant);
   }
   function bindForgeLight(u) {
@@ -1054,17 +1079,16 @@ export function createVolcanoEffect(gl, opts = {}) {
       updateColumns(dt);
       waveAge += dt;
       wave.set([
-        waveOrigin + waveAge * 6.4,
+        frontRadius(waveLevel, waveAge),
         0,
         0,
-        wavePower * Math.exp(-waveAge * 0.49) * Math.min(1, waveAge * 9),
+        frontGain(waveAge, wavePower),
       ]);
-      if (waveAge > 6.2) wave[3] = 0;
       if (curStage >= 5) {
         let remain = dt;
         while (remain > 0.000001) {
           const substep = Math.min(1 / 60, remain);
-          contact.step(substep, level);
+          contact.step(substep, level, landInLake);
           remain -= substep;
         }
       }
@@ -1193,6 +1217,10 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.uniformMatrix4fv(uLava.uViewProj, false, viewProj);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, simOk ? simTex[simCur] : null);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, simOk ? crustTex[simCur] : shoreTex);
+      gl.uniform1i(uLava.uCrust, 3);
+      gl.uniform1f(uLava.uMaterialTime, materialTime);
       gl.uniform1i(uLava.uSim, 0);
       gl.uniform1f(uLava.uLevel, level);
       gl.uniform1f(uLava.uTime, simTime);
@@ -1497,6 +1525,8 @@ export function createVolcanoEffect(gl, opts = {}) {
         transparencyTargetBytes: fmt.isFloat ? w * h * 8 : 0,
         volumeTargetBytes: airW * airH * (fmt.isFloat ? 8 : 4),
         simulatedTexels: simSteps * SIM_N * SIM_N,
+        crustTargetBytes: simOk ? 2 * SIM_N * SIM_N * 8 : 0,
+        crustWrittenTexels: simSteps * SIM_N * SIM_N,
       };
       lastDrawCalls = drawCalls + simSteps;
       simSteps = 0;

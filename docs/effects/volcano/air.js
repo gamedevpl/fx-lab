@@ -1,3 +1,5 @@
+import { SURGE_GLSL } from "./surge.js";
+
 // Tileable noise is resident on the GPU. Density and light move through it in world space.
 export function airNoise(size = 32) {
   let seed = 3391;
@@ -37,11 +39,6 @@ export function airNoise(size = 32) {
   for (let i = 0; i < tile.length; i++) tile[i] = Math.round(field[i] * 255);
   return tile;
 }
-
-export const SURGE_GLSL = `
-float crestRadius(float angle,float radius){return radius+1.6*sin(angle*3.+.4)+.70*cos(angle*5.);}
-float crestStrength(float angle){return .12+.88*pow(clamp(.5+.5*cos(angle*2.-.72),0.,1.),2.1);}
-`;
 
 export const CAMERA_RAY = `
 uniform vec3 uEye, uRight, uUp, uForward;

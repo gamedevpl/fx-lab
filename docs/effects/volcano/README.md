@@ -19,7 +19,9 @@ One world unit represents one metre. The cavern radius is about 64 m and the anv
 
 ## Material and atmosphere
 
-A tongue and its detached drops share a curve and a release velocity. Segment tests hit the actual rock and anvil triangles. Hot material spreads along the surface, merges with nearby deposits, flows under gravity and may detach again at an edge. A bounded pool stores up to 96 deposits. Once full, it reuses the coldest entry. Cooler, thinner deposits lose their emission while retaining a raised silhouette.
+The float simulation writes a second 384² RGBA16F attachment in the same draw. It transports material-coordinate offsets, fracture and compression with the surface current. The two crust targets occupy 2,359,296 bytes and write 147,456 texels per solver step. The RGBA8 path uses the analytic material coordinates.
+
+A tongue grows from the moving lip. Its detached drops inherit the tip velocity. A return to the lake adds a heat and height impulse at the crossing and emits a small rebound. Segment tests hit the actual rock and anvil triangles. Hot material spreads along the surface, merges with nearby deposits, flows under gravity and may detach again at an edge. A bounded pool stores up to 96 deposits. Once full, it reuses the coldest entry. Cooler, thinner deposits lose their emission while retaining a raised silhouette.
 
 The atmosphere integrates 20 samples per half-resolution pixel. Terrain height attenuates incident light, lake heat lights the surrounding gas, and the hottest deposit drives a local flame and refractive plume. Directional smoke atlases are generated once. On HDR targets the renderer accumulates particle colour weighted by optical depth, then resolves the layers against the opaque scene. The RGBA8 path uses direct alpha blending.
 
@@ -31,8 +33,8 @@ The atmosphere integrates 20 samples per half-resolution pixel. Terrain height a
 
 ## Inspection
 
-`window.FXLAB.volcano.getPerfStats()` reports draws (including simulation steps since the last render), submitted triangles and instances, dynamic buffer bytes, depth-copy pixels, mip chains, target sizes and volume samples. `getContactStats()` reports releases, landings, edge drips, runout segments, merges, returns to the lake and solid deposits. `setForgeTime(t)` restores the forging events and contact history for a shot.
+`window.FXLAB.volcano.getPerfStats()` reports draws (including simulation steps since the last render), submitted triangles and instances, dynamic buffer bytes, depth-copy pixels, mip chains, target sizes and volume samples. `getContactStats()` reports releases, landings, edge drips, runout segments, merges, returns to the lake and solid deposits. `setForgeTime(t)` restores the forging events and contact history for a shot. The GPU wave and crust fields start afresh on a seek.
 
-Run the collision regression with `node --test tools/volcano-contact.test.mjs`. To capture four views, pass an output directory to `node tools/volcano-capture.mjs`. It serves the local checkout and uses one headless Chrome process with a disposable profile. Set `CHROME_BIN` to select the Chrome executable and `VOLCANO_REV` to capture a committed baseline. `--loop` also records the full forging cycle and verifies the eight stages, manual strike, heat view, seek and RGBA8 path. `--checks-only` skips recording.
+Run the collision regression with `node --test tools/volcano-contact.test.mjs`. To capture four views, pass an output directory to `node tools/volcano-capture.mjs`. It serves the local checkout and uses one headless Chrome process with a disposable profile. Set `CHROME_BIN` to select the Chrome executable and `VOLCANO_REV` to capture a committed baseline. `--loop` also records the full forging cycle and verifies the eight stages, manual strike, heat view, seek and RGBA8 path. A separate GPU readback checks crust fracture at rest, after a strike, after transport and after reset. `--checks-only` skips recording.
 
 The capture uses a fixed random seed and a 1/60 s simulation step. Its GL call counters describe the last update and draw in each sampled frame. The engine counters also include intervening simulation-only ticks. Two samples per camera replay the transparent geometry into a diagnostic buffer and count visible overlapping fragments. Diagnostic commands are excluded from the recorded draw totals.

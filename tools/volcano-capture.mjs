@@ -285,21 +285,41 @@ try {
     }
     const actions = await evaluate(`(async()=>{
       d.setStep(7); d.setSplit(false); d.resetEffect(); seedCapture(); v.setDirectorCut(false);
-      d.triggerAction(); for(let i=0;i<90;i++)await d.step(1/60,i===89);
+      resetCounts(); d.triggerAction(); for(let i=0;i<90;i++)await d.step(1/60,i===89);
+      const strikeUploads={textureBytes:counts.textureBytes,bufferBytes:counts.bufferBytes};
       const manual=v.getContactStats();
       v.setHeatView(true);await d.step(1/60);const heat=v.getPerfStats();
       v.setHeatView(false);v.setForgeTime(42);const first=v.getContactStats();v.setForgeTime(42);
-      return {manual,heat,seekStable:JSON.stringify(first)===JSON.stringify(v.getContactStats()),
+      return {manual,heat,strikeUploads,seekStable:JSON.stringify(first)===JSON.stringify(v.getContactStats()),
         error:document.querySelector('#c').getContext('webgl2').getError()};
     })()`);
     if (
       !actions.manual.released ||
       actions.heat.volumeSteps ||
+      actions.strikeUploads.textureBytes ||
       !actions.seekStable ||
       actions.error
     )
       throw new Error("Forge actions: " + JSON.stringify(actions));
     stats.actions = actions;
+    const material = await evaluate(`(async()=>{
+      d.setStep(5); d.resetEffect();
+      async function sample(ticks){
+        for(let i=0;i<ticks;i++) await d.step(1/60,i===ticks-1);
+        return readCrust();
+      }
+      const rest=await sample(4);
+      v.addPulse(20,0,1.3);
+      const struck=await sample(18), later=await sample(90);
+      d.resetEffect();
+      const reset=await sample(4);
+      return {rest,struck,later,reset,error:document.querySelector('#c').getContext('webgl2').getError()};
+    })()`);
+    if (material.error || material.rest.fracture !== 0 ||
+        material.struck.fracture <= 0.05 || material.later.fracture <= 0.01 ||
+        material.struck.displaced === 0 || material.reset.fracture !== 0)
+      throw new Error("Crust history: " + JSON.stringify(material));
+    stats.material = material;
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
@@ -318,6 +338,7 @@ try {
     if (
       fallback.error ||
       fallback.metrics.simulationDraws ||
+      fallback.metrics.crustTargetBytes ||
       fallback.metrics.transparencyTargetBytes
     )
       throw new Error("RGBA8 fallback: " + JSON.stringify(fallback));
@@ -356,6 +377,47 @@ function instrument() {
   };
   resetCounts();
   const proto = WebGL2RenderingContext.prototype;
+  const crustTargets = new WeakSet();
+  let drawTarget, lastCrustTarget;
+  const drawBuffers = proto.drawBuffers;
+  proto.drawBuffers = function (buffers) {
+    if (buffers[1] === this.COLOR_ATTACHMENT1 && drawTarget) crustTargets.add(drawTarget);
+    return drawBuffers.call(this, buffers);
+  };
+  window.readCrust = () => {
+    const gl = document.querySelector("#c").getContext("webgl2");
+    const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    if (!lastCrustTarget) throw new Error("Missing crust simulation target");
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, lastCrustTarget);
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    try {
+      const size = 384;
+      const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+      const half = type === gl.HALF_FLOAT;
+      if (!half && type !== gl.FLOAT) throw new Error("Unexpected crust format " + type);
+      const pixels = half ? new Uint16Array(size * size * 4) : new Float32Array(size * size * 4);
+      gl.readPixels(0, 0, size, size, gl.RGBA, type, pixels);
+      function value(v) {
+        if (!half) return v;
+        const exp = (v >>> 10) & 31, mantissa = v & 1023;
+        if (exp === 31) return NaN;
+        return (v & 32768 ? -1 : 1) * (exp ? (1 + mantissa / 1024) * 2 ** (exp - 15) : mantissa * 2 ** -24);
+      }
+      let fracture = 0, fractured = 0, displaced = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const f = value(pixels[i + 2]);
+        const off = Math.hypot(value(pixels[i]), value(pixels[i + 1]));
+        if (!Number.isFinite(f + off + value(pixels[i + 3]))) throw new Error("Nonfinite crust");
+        fracture = Math.max(fracture, f);
+        if (f > .01) fractured++;
+        if (off > .01) displaced++;
+      }
+      return {fracture, fractured, displaced};
+    } finally {
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
+    }
+  };
   const shaderSource = proto.shaderSource,
     programs = new WeakMap();
   proto.shaderSource = function (shader, source) {
@@ -472,7 +534,10 @@ function instrument() {
     "drawElements",
     "drawElementsInstanced",
     "bufferSubData",
+    "texImage2D",
     "texSubImage2D",
+    "texImage3D",
+    "texSubImage3D",
     "blitFramebuffer",
     "generateMipmap",
     "bindFramebuffer",
@@ -491,12 +556,19 @@ function instrument() {
       if (name === "bufferSubData")
         counts.bufferBytes +=
           a[4] === undefined ? a[2].byteLength : a[4] * a[2].BYTES_PER_ELEMENT;
-      if (name === "texSubImage2D")
-        counts.textureBytes += a[8]?.byteLength || 0;
+      if (name.startsWith("tex")) {
+        // The forge creates textures from typed arrays. A null source only allocates storage.
+        const data = a.find(ArrayBuffer.isView);
+        if (data) counts.textureBytes += data.byteLength;
+      }
       if (name === "blitFramebuffer")
         counts.blitPixels += Math.abs((a[2] - a[0]) * (a[3] - a[1]));
       if (name === "generateMipmap") counts.mipChains++;
-      if (name === "bindFramebuffer") counts.fbBinds++;
+      if (name === "bindFramebuffer") {
+        counts.fbBinds++;
+        if (a[0] !== this.READ_FRAMEBUFFER) drawTarget = a[1];
+      }
+      if (name === "drawArrays" && crustTargets.has(drawTarget)) lastCrustTarget = drawTarget;
       const result = original.apply(this, a);
       if (
         window.auditFrame &&
