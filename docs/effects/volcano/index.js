@@ -1,78 +1,285 @@
-// FX Lab #44: Living Volcano — "Forge in the Volcano".
-// A ~110 m cave, a rock island with a hooded smith and an anvil, and a lake of lava built up in
-// stacked layers, in the order games learned them:
-//   0: 1996  two scrolling noise layers + palette lookup (an animated "lava texture")
-//   1: 2010  flow map: noise advected along a flow field in two blended phases
-//   2: 2015  one temperature field -> blackbody emission + crust plates that crack where it is hot
-//   3: 2018  lava as the light source: rock lit from below, glossy reflections, shore glow, burblers
-//   4: 2026  atmosphere: height fog lit from below, heat haze, embers, mip-pyramid bloom
-//   5: SIM   256x256 wave + heat simulation, falling lake level
-//   6: FALLS lava falls from the ceiling + geysers
-//   7: FORGE a five-act timeline: command, offering, hammer blows with ring waves, splash crowns
-//            and cymatic patterns, eruption and aftermath
-// Everything is procedural (no textures, no meshes): raymarched HDR pass + sim pass + composite.
+// FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
+// Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
+//   0: 1996  two scrolling noise layers + palette lookup
+//   1: 2010  2-phase Valve flow map swirling around the basalt ridge
+//   2: 2015  one temperature field -> HDR blackbody glow + folded dark pahoehoe crust
+//   3: 2018  lava as the light source: jagged obsidian silhouettes, rim-light, specular, burblers
+//   4: 2026  atmosphere: fiery volcanic height fog, soft-particle smoke plumes, embers, heat haze, mip bloom
+//   5: SIM   384x384 wave/heat/crest simulation driving real 3D vertex-displaced magma waves & lowering lake
+//   6: FALLS volumetric 3D ceiling lava falls + 5,400 GPU-instanced fluid ballistic magma fountains
+//   7: FORGE 5-act 47 s forging choreography with Chladni black-ash & molten-gold anvil close-ups, eruption & audio
 
 import {
-  clamp, smoothstep, cameraBasisFromOrbit,
+  clamp, lerp, smoothstep, cameraBasisFromOrbit, makeLookAt, makePerspective,
   FULL_VS, linkPrograms, makeTex2D, hdrFormat,
 } from "../../src/gl-utils.js";
-import { SCENE_FS, FINAL_FS, SIM_FS } from "./shaders.js?v=4";
+import {
+  buildLavaSeaMesh, buildVolcanoEnvironmentMesh, buildAnvilMesh,
+  buildSmithMesh, buildLavaFallTubeGeo, buildBillboardQuadGeo,
+} from "./mesh.js?v=5";
+import {
+  SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
+  ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
+  SMOKE_VS, SMOKE_FS, POST_FS,
+} from "./shaders.js?v=5";
+import { createVolcanoAudio } from "./audio.js?v=5";
 
 const MAX_PULSES = 4, N_FALLS = 7, N_GEYSERS = 10;
-const SIM_N = 256, SIM_DT = 1 / 60, LOW_LEVEL = -4.0;
-const FALLS = [[-19, -12], [-9, -26], [8, -20], [21, -10], [-28, -27], [16, -33], [-4, -40]];
+const SIM_N = 384, SIM_DT = 1 / 60, LOW_LEVEL = -4.0;
+const FALLS = [
+  [-21, -14], [-10, -28], [9, -23], [22, -12],
+  [-30, -29], [18, -35], [-3, -41],
+];
 
-// The forging timeline (seconds). Loops.
+const ANVIL_POS = [0.62, 6.20, 0.0];
+const SMITH_POS = [-0.58, 6.20, 0.0];
+const ANVIL_FACE = [0.62, 7.14, 0.0];
+
+// GPU-instanced fluid ballistic splash ring buffer (torn magma sheets + liquid droplets + anvil sparks)
+const MAX_SPLASHES = 5400;
+const SPLASH_FLOATS = 12;
+
+// Static GPU-instanced soft-particle smoke plumes + rising embers
+const N_SMOKE = 115;
+const N_EMBERS = 240;
+const N_ATMOS = N_SMOKE + N_EMBERS;
+
 const FORGE_LOOP = 47;
 const ACTS = [
-  [0, "ACT I · THE SLEEPING LAKE"],
-  [6, "ACT II · THE COMMAND"],
+  [0,  "ACT I · THE SLEEPING LAKE"],
+  [6,  "ACT II · THE COMMAND"],
   [14, "ACT III · THE OFFERING"],
   [24, "ACT IV · THE FORGING"],
   [38, "ACT V · THE ERUPTION"],
 ];
-const BLOWS = [26, 28.4, 30.8, 33.2, 35.6, 37.4];
-const MODES = [[1, 2], [2, 3], [1, 4], [3, 4], [2, 5], [3, 5]];
+const BLOWS = [26.0, 28.4, 30.8, 33.2, 35.6, 37.4];
+const MODES = [[1, 2], [2, 4], [3, 5], [1, 6], [2, 3], [4, 6]];
 
-export function createVolcanoEffect(gl) {
+function mulMat4(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) {
+    const b0 = b[c * 4], b1 = b[c * 4 + 1], b2 = b[c * 4 + 2], b3 = b[c * 4 + 3];
+    out[c * 4 + 0] = a[0] * b0 + a[4] * b1 + a[8]  * b2 + a[12] * b3;
+    out[c * 4 + 1] = a[1] * b0 + a[5] * b1 + a[9]  * b2 + a[13] * b3;
+    out[c * 4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+    out[c * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+  }
+  return out;
+}
+
+export function createVolcanoEffect(gl, opts = {}) {
   const fmt = hdrFormat(gl);
-  const [progScene, progFinal, progSim] = linkPrograms(gl, [
-    [FULL_VS, SCENE_FS],
-    [FULL_VS, FINAL_FS],
+  const vAudio = createVolcanoAudio(opts.audio || null);
+
+  const [
+    progSim, progBg, progLava, progRock, progAnvil,
+    progFall, progSplash, progSmoke, progPost,
+  ] = linkPrograms(gl, [
     [FULL_VS, SIM_FS],
+    [FULL_VS, SKY_BG_FS],
+    [LAVA_VS, LAVA_FS],
+    [ROCK_VS, ROCK_FS],
+    [ANVIL_VS, ANVIL_FS],
+    [FALL_VS, FALL_FS],
+    [SPLASH_VS, SPLASH_FS],
+    [SMOKE_VS, SMOKE_FS],
+    [FULL_VS, POST_FS],
   ]);
+
   const uLoc = (p, names) => Object.fromEntries(names.map(n => [n, gl.getUniformLocation(p, n)]));
-  const uScene = uLoc(progScene, [
-    "uCamPos", "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uAspect", "uTime",
-    "uSplitX", "uHeatView", "uStageLeft", "uStageRight", "uPulse",
-    "uSim", "uLevel", "uWet", "uSimOn", "uFall", "uGeyser", "uPose", "uCym",
-  ]);
   const uSim = uLoc(progSim, ["uPrev", "uLevel", "uTime", "uStrike", "uRing"]);
-  const uFinal = uLoc(progFinal, ["uSrc", "uTime", "uSplitX", "uHeatView", "uFlash", "uStageLeft", "uStageRight"]);
+  const uBg = uLoc(progBg, [
+    "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uAspect", "uTime",
+    "uSplitX", "uErupt", "uCool", "uLevel", "uStageLeft", "uStageRight",
+  ]);
+  const uLava = uLoc(progLava, [
+    "uViewProj", "uSim", "uLevel", "uTime", "uSplitX", "uSimOn", "uErupt", "uCool",
+    "uStageLeft", "uStageRight", "uPulse", "uRes", "uCamPos", "uHeatView",
+    "uFall", "uGeyser", "uCym",
+  ]);
+  const uRock = uLoc(progRock, [
+    "uViewProj", "uIsSmith", "uSmithOrigin", "uPose", "uTime",
+    "uRes", "uCamPos", "uSplitX", "uLevel", "uWet", "uErupt", "uFlash", "uHeatView",
+    "uStageLeft", "uStageRight", "uFall", "uGeyser", "uCym",
+  ]);
+  const uAnvil = uLoc(progAnvil, [
+    "uViewProj", "uAnvilOrigin", "uRes", "uCamPos", "uTime", "uSplitX",
+    "uLevel", "uErupt", "uFlash", "uHeatView", "uStageLeft", "uStageRight", "uCym",
+  ]);
+  const uFall = uLoc(progFall, [
+    "uViewProj", "uFallInfo", "uLevel", "uTime", "uFallSeed",
+    "uRes", "uCamPos", "uSplitX", "uErupt", "uStageLeft", "uStageRight", "uCym",
+  ]);
+  const uSplash = uLoc(progSplash, [
+    "uViewProj", "uCamPos", "uCamRight", "uCamUp", "uTime", "uLevel",
+    "uRes", "uSplitX", "uErupt", "uStageLeft", "uStageRight", "uCym",
+  ]);
+  const uSmoke = uLoc(progSmoke, [
+    "uViewProj", "uCamRight", "uCamUp", "uTime", "uLevel", "uErupt",
+    "uDepth", "uRes", "uNear", "uFar", "uSplitX", "uStageLeft", "uStageRight", "uCym",
+  ]);
+  const uPost = uLoc(progPost, [
+    "uSrc", "uTime", "uSplitX", "uHeatView", "uFlash", "uErupt", "uStageLeft", "uStageRight",
+  ]);
+
   const vaoEmpty = gl.createVertexArray();
 
-  let bufW = 0, bufH = 0, texScene = null, fboScene = null;
+  function makeIndexedVao(verts, indices, attribs, idxType = gl.UNSIGNED_INT) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+    const ebo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    for (const [loc, size, stride, offset] of attribs) {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride * 4, offset * 4);
+    }
+    gl.bindVertexArray(null);
+    return { vao, count: indices.length, idxType };
+  }
+
+  const lavaGeo = buildLavaSeaMesh(140, 180, 66.0);
+  const meshLava = makeIndexedVao(lavaGeo.verts, lavaGeo.indices, [[0, 4, 4, 0]]);
+
+  const envGeo = buildVolcanoEnvironmentMesh();
+  const meshEnv = makeIndexedVao(envGeo.verts, envGeo.indices, [
+    [0, 3, 9, 0], [1, 3, 9, 3], [2, 2, 9, 6], [3, 1, 9, 8],
+  ]);
+
+  const anvilGeo = buildAnvilMesh();
+  const meshAnvil = makeIndexedVao(anvilGeo.verts, anvilGeo.indices, [
+    [0, 3, 9, 0], [1, 3, 9, 3], [2, 2, 9, 6], [3, 1, 9, 8],
+  ]);
+
+  const smithGeo = buildSmithMesh();
+  const meshSmith = makeIndexedVao(smithGeo.verts, smithGeo.indices, [
+    [0, 3, 9, 0], [1, 3, 9, 3], [2, 2, 9, 6], [3, 1, 9, 8],
+  ]);
+
+  const fallGeo = buildLavaFallTubeGeo(14, 34);
+  const meshFall = makeIndexedVao(fallGeo.verts, fallGeo.indices, [[0, 4, 4, 0]], gl.UNSIGNED_SHORT);
+
+  // ---- GPU-instanced velocity-aligned fluid ballistic splashes & droplets VAO ----
+  const quadGeo = buildBillboardQuadGeo();
+  const splashData = new Float32Array(MAX_SPLASHES * SPLASH_FLOATS);
+  let splashHead = 0;
+  let splashDirty = true;
+  const vaoSplash = gl.createVertexArray();
+  gl.bindVertexArray(vaoSplash);
+  const vboSplashQuad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vboSplashQuad);
+  gl.bufferData(gl.ARRAY_BUFFER, quadGeo.verts, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+  const eboSplashQuad = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eboSplashQuad);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, quadGeo.indices, gl.STATIC_DRAW);
+  const vboSplashInst = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vboSplashInst);
+  gl.bufferData(gl.ARRAY_BUFFER, splashData.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 48, 0);  gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 48, 16); gl.vertexAttribDivisor(2, 1);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 48, 32); gl.vertexAttribDivisor(3, 1);
+  gl.bindVertexArray(null);
+
+  // ---- Static GPU-instanced volcanic smoke plumes & rising embers VAO ----
+  const atmosData = new Float32Array(N_ATMOS * 8);
+  {
+    let seed = 1337;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    let p = 0;
+    for (let i = 0; i < N_SMOKE; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rad = 14.0 + Math.pow(rnd(), 0.72) * 40.0;
+      atmosData[p++] = Math.cos(a) * rad;
+      atmosData[p++] = 0;
+      atmosData[p++] = Math.sin(a) * rad;
+      atmosData[p++] = 5.5 + rnd() * 9.0;
+      atmosData[p++] = rnd();
+      atmosData[p++] = 0.032 + rnd() * 0.042;
+      atmosData[p++] = 0.0;
+      atmosData[p++] = 15.0 + rnd() * 17.0;
+    }
+    for (let i = 0; i < N_EMBERS; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rad = 3.0 + rnd() * 44.0;
+      atmosData[p++] = Math.cos(a) * rad;
+      atmosData[p++] = 0;
+      atmosData[p++] = Math.sin(a) * rad;
+      atmosData[p++] = 0.048 + rnd() * 0.095;
+      atmosData[p++] = rnd();
+      atmosData[p++] = 0.06 + rnd() * 0.12;
+      atmosData[p++] = 1.0;
+      atmosData[p++] = 22.0 + rnd() * 16.0;
+    }
+  }
+  const vaoSmoke = gl.createVertexArray();
+  gl.bindVertexArray(vaoSmoke);
+  const vboQuad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vboQuad);
+  gl.bufferData(gl.ARRAY_BUFFER, quadGeo.verts, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+  const eboQuad = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, eboQuad);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, quadGeo.indices, gl.STATIC_DRAW);
+  const vboAtmos = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vboAtmos);
+  gl.bufferData(gl.ARRAY_BUFFER, atmosData, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 0);  gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(2, 1);
+  gl.bindVertexArray(null);
+
+  // ---- HDR Scene FBO + Depth Texture + Depth Copy FBO ----
+  let bufW = 0, bufH = 0;
+  let texScene = null, texDepth = null, texDepthCopy = null;
+  let fboScene = null, fboDepthCopy = null;
+
   function allocTargets(w, h) {
     if (w === bufW && h === bufH) return;
     if (texScene) gl.deleteTexture(texScene);
+    if (texDepth) gl.deleteTexture(texDepth);
+    if (texDepthCopy) gl.deleteTexture(texDepthCopy);
     if (fboScene) gl.deleteFramebuffer(fboScene);
+    if (fboDepthCopy) gl.deleteFramebuffer(fboDepthCopy);
     bufW = w; bufH = h;
+
     texScene = makeTex2D(gl, w, h, fmt.internalFmt, fmt.fmt, fmt.type, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+
+    const makeDepthTex = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    };
+    texDepth = makeDepthTex();
+    texDepthCopy = makeDepthTex();
+
     fboScene = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texScene, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texDepth, 0);
+
+    fboDepthCopy = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboDepthCopy);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texDepthCopy, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  // ---- lake simulation: ping-pong (wave height, velocity, heat). Needs a float render target.
+  // ---- 384x384 RGBA16F ping-pong lake wave/heat/crest simulation ----
   const simOk = fmt.isFloat;
   const simTex = [], simFbo = [];
   function clearSim() {
     if (!simOk) return;
     for (const f of simFbo) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-      gl.clearColor(0, 0, 0, 1);
+      gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -86,10 +293,11 @@ export function createVolcanoEffect(gl) {
     }
     clearSim();
   }
+
   let simCur = 0, simAcc = 0;
-  const strikes = [];            // queued [x, z, strength, radius, ringRadius], one consumed per sim step
+  const strikes = [];
   let level = 0, levelTarget = 0, wet = 0;
-  let simTime = 0, heatView = false, curStage = 0;
+  let simTime = 0, heatView = false, curStage = 7;
 
   function stepSim() {
     const s = strikes.shift();
@@ -107,188 +315,470 @@ export function createVolcanoEffect(gl) {
     simCur = 1 - simCur;
   }
 
-  // ---- analytic pulses (steps 3-5) + strikes
+  // ---- Fluid Ballistic Magma Splash & Droplet Spawners ("mega chlupanie do góry"!) ----
+  function emitSplash(ox, oy, oz, launchT, vx, vy, vz, life, size, kind = 1, heat = 1.0) {
+    const o = splashHead * SPLASH_FLOATS;
+    splashData[o + 0] = ox; splashData[o + 1] = oy; splashData[o + 2] = oz; splashData[o + 3] = launchT;
+    splashData[o + 4] = vx; splashData[o + 5] = vy; splashData[o + 6] = vz; splashData[o + 7] = life;
+    splashData[o + 8] = size; splashData[o + 9] = Math.random(); splashData[o + 10] = kind; splashData[o + 11] = heat;
+    splashHead = (splashHead + 1) % MAX_SPLASHES;
+    splashDirty = true;
+  }
+
+  function spawnGeyserBurst(x, z, power = 1.0, count = 240) {
+    const p = clamp(power, 0.4, 1.45);
+    // Layer A: Torn viscous fluid magma plumes/curtains rising from the fountain column (kind = 0)
+    const sheets = Math.round(count * 0.24);
+    for (let i = 0; i < sheets; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = Math.random() * 2.2;
+      const speedH = 0.8 + Math.random() * 3.8;
+      const speedY = (14.5 + Math.random() * 12.5) * (0.78 + 0.35 * p);
+      emitSplash(
+        x + Math.cos(a) * rad, level - 0.2, z + Math.sin(a) * rad,
+        simTime + Math.random() * 0.42,
+        Math.cos(a) * speedH, speedY, Math.sin(a) * speedH,
+        1.15 + Math.random() * 1.15, (1.1 + Math.random() * 1.65) * (0.85 + 0.25 * p),
+        0, 0.95 + Math.random() * 0.35
+      );
+    }
+    // Layer B: Dense shower of heavy liquid magma droplets & dark cooling clots arcing outward (kind = 1)
+    const drops = count - sheets;
+    for (let i = 0; i < drops; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = 0.3 + Math.random() * 2.8;
+      const speedH = 2.4 + Math.random() * 9.5;
+      const speedY = (12.5 + Math.random() * 16.5) * (0.78 + 0.38 * p);
+      emitSplash(
+        x + Math.cos(a) * rad, level - 0.1, z + Math.sin(a) * rad,
+        simTime + Math.random() * 0.48,
+        Math.cos(a) * speedH, speedY, Math.sin(a) * speedH,
+        1.35 + Math.random() * 1.45, 0.075 + Math.random() * 0.15,
+        1, 0.72 + Math.random() * 0.65
+      );
+    }
+  }
+
+  function spawnShockwaveCrown(ringR, power = 1.0) {
+    // Torn magma splash curtains + heavy liquid droplet crown shooting out along the expanding shockwave!
+    const sheets = Math.round(95 * clamp(power, 0.5, 1.3));
+    for (let i = 0; i < sheets; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = ringR + (Math.random() - 0.3) * 3.8;
+      const outV = 4.2 + Math.random() * 7.8;
+      const upV = (10.5 + Math.random() * 10.5) * (0.8 + 0.3 * power);
+      emitSplash(
+        Math.cos(a) * rad, level - 0.2, Math.sin(a) * rad,
+        simTime + Math.random() * 0.24,
+        Math.cos(a) * outV, upV, Math.sin(a) * outV,
+        1.05 + Math.random() * 0.9, 1.05 + Math.random() * 1.45,
+        0, 0.92 + Math.random() * 0.35
+      );
+    }
+    const drops = Math.round(280 * clamp(power, 0.5, 1.3));
+    for (let i = 0; i < drops; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = ringR + (Math.random() - 0.3) * 4.5;
+      const outV = 5.0 + Math.random() * 11.0;
+      const upV = (11.5 + Math.random() * 14.5) * (0.8 + 0.35 * power);
+      emitSplash(
+        Math.cos(a) * rad, level - 0.1, Math.sin(a) * rad,
+        simTime + Math.random() * 0.26,
+        Math.cos(a) * outV, upV, Math.sin(a) * outV,
+        1.25 + Math.random() * 1.15, 0.07 + Math.random() * 0.14,
+        1, 0.78 + Math.random() * 0.58
+      );
+    }
+  }
+
+  function spawnAnvilSparks(power = 1.0) {
+    for (let i = 0; i < 120; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spdH = 1.2 + Math.random() * 4.8;
+      const spdY = 1.8 + Math.random() * 5.2;
+      emitSplash(
+        ANVIL_FACE[0] + (Math.random() - 0.5) * 0.22,
+        ANVIL_FACE[1] + 0.03,
+        ANVIL_FACE[2] + (Math.random() - 0.5) * 0.32,
+        simTime + Math.random() * 0.04,
+        Math.cos(a) * spdH, spdY * power, Math.sin(a) * spdH,
+        0.45 + Math.random() * 0.7, 0.014 + Math.random() * 0.022,
+        2, 1.25 + Math.random() * 0.35
+      );
+    }
+  }
+
+  function spawnLakeStrikeSplash(x, z, strength = 1.0) {
+    for (let i = 0; i < 36; i++) {
+      const a = Math.random() * Math.PI * 2;
+      emitSplash(
+        x + Math.cos(a) * 0.8, level - 0.15, z + Math.sin(a) * 0.8,
+        simTime + Math.random() * 0.12,
+        Math.cos(a) * (1.8 + Math.random() * 4.8), (9.0 + Math.random() * 9.5) * strength, Math.sin(a) * (1.8 + Math.random() * 4.8),
+        0.95 + Math.random() * 0.75, 0.85 + Math.random() * 1.15, 0, 0.95
+      );
+    }
+    for (let i = 0; i < 120; i++) {
+      const a = Math.random() * Math.PI * 2;
+      emitSplash(
+        x + Math.cos(a) * 0.9, level - 0.1, z + Math.sin(a) * 0.9,
+        simTime + Math.random() * 0.15,
+        Math.cos(a) * (2.2 + Math.random() * 7.8), (10.5 + Math.random() * 12.5) * strength, Math.sin(a) * (2.2 + Math.random() * 7.8),
+        1.15 + Math.random() * 1.0, 0.065 + Math.random() * 0.13, 1, 0.88 + Math.random() * 0.45
+      );
+    }
+  }
+
+  function spawnEruptionWall() {
+    // Colossal exploding magma wall behind the dark jagged basalt ridge (inspired by 00:00-00:03!)
+    for (let i = 0; i < 340; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = 14.5 + Math.pow(Math.random(), 0.75) * 24.0;
+      const outV = 2.0 + Math.random() * 9.0;
+      const upV = 16.0 + Math.random() * 20.0;
+      emitSplash(
+        Math.cos(a) * rad, level - 0.3, Math.sin(a) * rad,
+        simTime + Math.random() * 0.75,
+        Math.cos(a) * outV, upV, Math.sin(a) * outV,
+        1.55 + Math.random() * 1.55, 1.8 + Math.random() * 2.8,
+        0, 0.88 + Math.random() * 0.48
+      );
+    }
+    for (let i = 0; i < 1050; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rad = 13.5 + Math.pow(Math.random(), 0.75) * 26.0;
+      const outV = 3.5 + Math.random() * 13.5;
+      const upV = 18.0 + Math.random() * 24.0;
+      emitSplash(
+        Math.cos(a) * rad, level - 0.2, Math.sin(a) * rad,
+        simTime + Math.random() * 0.85,
+        Math.cos(a) * outV, upV, Math.sin(a) * outV,
+        1.75 + Math.random() * 1.85, 0.09 + Math.random() * 0.19,
+        1, 0.65 + Math.random() * 0.75
+      );
+    }
+  }
+
+  // ---- Analytic pulses + click strikes ----
   const pulses = new Float32Array(MAX_PULSES * 4);
   let pulseIdx = 0;
   function addPulse(x, z, strength = 1) {
     const o = pulseIdx * 4;
     pulses[o] = x; pulses[o + 1] = z; pulses[o + 2] = simTime; pulses[o + 3] = strength;
     pulseIdx = (pulseIdx + 1) % MAX_PULSES;
-    if (strikes.length < 10) strikes.push([x, z, 1.3 * strength, 2.6, 0]);
+    if (strikes.length < 10) strikes.push([x, z, 1.35 * strength, 2.8, 0]);
+    if (curStage >= 5) spawnLakeStrikeSplash(x, z, strength);
+    vAudio.playLakeStrike(strength);
   }
   function setLowered(on) { levelTarget = on ? LOW_LEVEL : 0; }
 
-  // ---- lava falls + geysers
+  // ---- Lava falls + geysers ----
   const fallU = new Float32Array(N_FALLS * 4);
   FALLS.forEach((f, i) => { fallU[i * 4] = f[0]; fallU[i * 4 + 1] = f[1]; });
   let fallsOn = false, fallsClock = 0, fallStrikeIdx = 0, fallStrikeTimer = 0;
   const geyserU = new Float32Array(N_GEYSERS * 4);
   let geyserIdx = 0;
-  const pendingGeysers = [];     // [startTime, x, z, strength]
+  const pendingGeysers = [];
 
   function queueGeyser(delay, x, z, strength) {
     pendingGeysers.push([simTime + delay, x, z, strength]);
     pendingGeysers.sort((a, b) => a[0] - b[0]);
   }
-  function eruptGeysers(count = 4, rMin = 16, rMax = 34, power = 0.7) {
+  function eruptGeysers(count = 5, rMin = 16, rMax = 34, power = 0.95) {
     const a0 = Math.random() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
-      const a = a0 + (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.9;
+      const a = a0 + (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.7;
       const rad = rMin + Math.random() * (rMax - rMin);
-      queueGeyser(i * 0.2 + Math.random() * 0.15, Math.sin(a) * rad, Math.cos(a) * rad,
-        clamp(power * (0.7 + Math.random() * 0.6), 0.2, 1.4));
+      queueGeyser(i * 0.16 + Math.random() * 0.12, Math.sin(a) * rad, Math.cos(a) * rad,
+        clamp(power * (0.75 + Math.random() * 0.55), 0.35, 1.45));
     }
   }
+
   function updateColumns(dt) {
     fallsClock = fallsOn ? fallsClock + dt : 0;
     for (let i = 0; i < N_FALLS; i++) {
       const o = i * 4;
-      const open = fallsOn && fallsClock > i * 0.32;
-      // the head falls to the lake in ~1.8 s; closing just thins the stream away
-      fallU[o + 2] = open ? Math.min(1, fallU[o + 2] + dt / 1.8) : (fallU[o + 3] <= 0.001 ? 0 : fallU[o + 2]);
-      fallU[o + 3] = clamp(fallU[o + 3] + (open ? dt * 3 : -dt * 1.2), 0, 1);
+      const open = fallsOn && fallsClock > i * 0.28;
+      fallU[o + 2] = open ? Math.min(1, fallU[o + 2] + dt / 1.4) : (fallU[o + 3] <= 0.001 ? 0 : fallU[o + 2]);
+      fallU[o + 3] = clamp(fallU[o + 3] + (open ? dt * 3.2 : -dt * 1.4), 0, 1);
     }
     while (pendingGeysers.length && pendingGeysers[0][0] <= simTime) {
       const g = pendingGeysers.shift();
       const o = geyserIdx * 4;
       geyserU[o] = g[1]; geyserU[o + 1] = g[2]; geyserU[o + 2] = simTime; geyserU[o + 3] = g[3];
       geyserIdx = (geyserIdx + 1) % N_GEYSERS;
-      if (strikes.length < 10) strikes.push([g[1], g[2], 0.8 + 0.6 * g[3], 2.8, 0]);
+      if (strikes.length < 12) strikes.push([g[1], g[2], 0.95 + 0.55 * g[3], 3.0, 0]);
+      spawnGeyserBurst(g[1], g[2], g[3], Math.round(180 + 95 * g[3]));
+      vAudio.playGeyser(g[3]);
     }
-    // every landed stream keeps hammering the simulation: ripples and a hot pool at its base
     fallStrikeTimer += dt;
-    if (curStage >= 6 && fallStrikeTimer > 0.07) {
+    if (curStage >= 6 && fallStrikeTimer > 0.085) {
       fallStrikeTimer = 0;
       for (let k = 0; k < N_FALLS; k++) {
         fallStrikeIdx = (fallStrikeIdx + 1) % N_FALLS;
         const o = fallStrikeIdx * 4;
-        if (fallU[o + 2] >= 1 && fallU[o + 3] > 0.5) {
-          if (strikes.length < 4) strikes.push([fallU[o], fallU[o + 1], 0.32, 1.7, 0]);
+        if (fallU[o + 2] >= 0.98 && fallU[o + 3] > 0.4) {
+          if (strikes.length < 4) strikes.push([fallU[o], fallU[o + 1], 0.26, 2.0, 0]);
+          // Impact splash plume + droplets bouncing off the lake surface!
+          emitSplash(
+            fallU[o], level - 0.1, fallU[o + 1], simTime,
+            (Math.random() - 0.5) * 1.8, 6.2 + Math.random() * 4.5, (Math.random() - 0.5) * 1.8,
+            0.75 + Math.random() * 0.45, 0.85 + Math.random() * 0.7, 0, 1.05
+          );
+          for (let j = 0; j < 7; j++) {
+            const a = Math.random() * Math.PI * 2;
+            emitSplash(
+              fallU[o] + Math.cos(a) * 0.6, level - 0.05, fallU[o + 1] + Math.sin(a) * 0.6,
+              simTime, Math.cos(a) * (1.8 + Math.random() * 4.0), 6.5 + Math.random() * 7.5, Math.sin(a) * (1.8 + Math.random() * 4.0),
+              0.85 + Math.random() * 0.55, 0.10 + Math.random() * 0.16, 1, 1.05
+            );
+          }
           break;
         }
       }
     }
   }
 
-  // ---- the smith: pose, hammer blows, cymatics, timeline
-  let armPose = 1, kneel = 0, cym = 0, cool = 0, flash = 0;
+  // ---- The Smith, Forging Timeline, Camera Shake & Director Cuts ----
+  let armPose = 1, kneel = 0, strikeImpact = 0, cym = 0, cool = 0, flash = 0, erupt = 0, shake = 0;
   let cymMode = MODES[0], blowCount = 0;
-  let swingT = -1;               // manual hammer swing clock (-1 = idle)
+  let swingT = -1;
   let forgeT = 0;
+  let directorCutEnabled = true;
 
   function hammerBlow(power = 1) {
-    // The island carries the blow into the lake: a ring wave leaves its shore, a crown of
-    // splashes follows it, and the standing wave prints a new pattern into the crust.
-    const ringR = 14 - level * 1.3;
-    for (let k = 0; k < 2; k++) strikes.push([0, 0, 1.1 * power, 2.2, ringR]);
+    const ringR = 14.0 - level * 1.1;
+    strikes.push([0, 0, 1.05 * power, 2.2, ringR]);
     cymMode = MODES[blowCount % MODES.length];
+    const modeIdx = blowCount;
     blowCount++;
-    cym = 1;
-    flash = Math.max(flash, 0.1 * power);
+    cym = 1.0;
+    strikeImpact = 1.0;
+    flash = Math.max(flash, 0.18 * power);
+    shake = Math.max(shake, 0.38 * power);
+
+    spawnShockwaveCrown(ringR + 1.2, power);
+    spawnAnvilSparks(power);
+    vAudio.playHammerBlow(power, modeIdx);
+
     const n = 5, a0 = Math.random() * 6.283;
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * 6.283 + (Math.random() - 0.5) * 0.5;
-      const rad = ringR + 2 + Math.random() * 5;
-      queueGeyser(0.25 + Math.random() * 0.35, Math.sin(a) * rad, Math.cos(a) * rad, power * (0.45 + Math.random() * 0.45));
+      const rad = ringR + 3.5 + Math.random() * 9.0;
+      queueGeyser(0.24 + Math.random() * 0.35, Math.sin(a) * rad, Math.cos(a) * rad, power * (0.68 + Math.random() * 0.48));
     }
   }
+
   function eruption() {
-    flash = 1;
+    flash = 0.85;
+    erupt = 1.0;
+    shake = 0.95;
     fallsOn = false;
-    for (let k = 0; k < 3; k++) strikes.push([0, 0, 1.6, 3.0, 14 - level * 1.3]);
-    eruptGeysers(N_GEYSERS, 16, 42, 1.2);
+    for (let k = 0; k < 2; k++) strikes.push([0, 0, 1.75, 3.4, 14.0 - level * 1.1]);
+    spawnEruptionWall();
+    eruptGeysers(N_GEYSERS, 16, 38, 1.3);
+    vAudio.playEruption();
   }
+
   const FORGE_EVENTS = [
-    [7.0, () => eruptGeysers(4, 15, 30, 0.75)],
-    [9.2, () => eruptGeysers(5, 15, 34, 0.85)],
-    [11.5, () => eruptGeysers(6, 14, 36, 1.0)],
+    [7.0,  () => eruptGeysers(4, 16, 30, 0.88)],
+    [9.3,  () => eruptGeysers(5, 16, 34, 1.02)],
+    [11.6, () => eruptGeysers(6, 15, 36, 1.15)],
     [14.5, () => setLowered(true)],
     [16.5, () => { fallsOn = true; }],
-    ...BLOWS.map(t => [t, () => hammerBlow(1)]),
+    ...BLOWS.map(t => [t, () => hammerBlow(1.0)]),
     [38.2, eruption],
-    [44.0, () => setLowered(false)],
+    [44.2, () => setLowered(false)],
   ];
+
   function resetForge() {
-    forgeT = 0; blowCount = 0; cym = 0; cool = 0; flash = 0; swingT = -1;
+    forgeT = 0; blowCount = 0; cym = 0; cool = 0; flash = 0; erupt = 0; shake = 0;
+    strikeImpact = 0; swingT = -1;
     fallsOn = false; setLowered(false);
     pendingGeysers.length = 0;
   }
+
   function forgeArm(t) {
-    if (t < 6) return 0.12;
-    if (t < 14) return 0.12 + 0.88 * smoothstep(6, 7, t);
-    if (t < 24) return 1 - 0.45 * smoothstep(14, 16, t);
+    if (t < 6) return 0.15;
+    if (t < 14) return 0.15 + 0.85 * smoothstep(6, 7, t);
+    if (t < 24) return 1.0 - 0.48 * smoothstep(14, 16, t);
     if (t >= 38) return smoothstep(38.2, 39.5, t);
     let prev = 24.0, next = null;
     for (const b of BLOWS) { if (b <= t) prev = b; else { next = b; break; } }
-    let a = prev === 24.0 ? 0.55 + 0.45 * smoothstep(24.3, 25.5, t) : smoothstep(prev + 0.35, prev + 1.4, t);
+    let a = prev === 24.0 ? 0.52 + 0.48 * smoothstep(24.3, 25.5, t) : smoothstep(prev + 0.30, prev + 1.35, t);
     if (next !== null && next - t < 0.14) a *= (next - t) / 0.14;
     return a;
   }
+
   function updateForge(dt) {
     const prev = forgeT;
     forgeT += dt;
     for (const [t, fn] of FORGE_EVENTS) if (prev < t && forgeT >= t) fn();
     armPose = forgeArm(forgeT);
     kneel = smoothstep(14, 16, forgeT) * (1 - smoothstep(23.5, 25, forgeT));
-    cool = smoothstep(39.5, 42.5, forgeT) * (1 - smoothstep(45, FORGE_LOOP, forgeT));
+    cool = smoothstep(40.2, 43.2, forgeT) * (1 - smoothstep(45.2, FORGE_LOOP, forgeT));
     if (forgeT >= FORGE_LOOP) { forgeT = 0; blowCount = 0; cym = 0; }
   }
+
   function currentAct() {
     let name = ACTS[0][1];
     for (const [t, n] of ACTS) if (forgeT >= t) name = n;
     return name;
   }
 
+  // ---- Cinematic Camera Choreography for Step 8 (The Forging) ----
+  function getForgeCameraTarget(t) {
+    if (t < 6.0) {
+      const k = t / 6.0;
+      return { yaw: -0.18 + k * 0.24, pitch: 0.08, dist: 29.0, lookY: 6.4, cut: false };
+    }
+    if (t < 14.0) {
+      const k = (t - 6.0) / 8.0;
+      return { yaw: 0.06 + k * 0.32, pitch: 0.05, dist: lerp(28.0, 24.5, k), lookY: 6.6, cut: false };
+    }
+    if (t < 24.0) {
+      const k = (t - 14.0) / 10.0;
+      return { yaw: 0.38 + k * 0.44, pitch: lerp(0.08, 0.20, smoothstep(0, 0.35, k)), dist: 33.0, lookY: 5.5, cut: false };
+    }
+    if (t < 25.75) {
+      const k = (t - 24.0) / 1.75;
+      return { yaw: lerp(0.82, 0.18, k), pitch: 0.14, dist: lerp(24.0, 11.5, k), lookY: 7.0, cut: false };
+    }
+    if (t < 28.05) {
+      // Blow 1: TIGHT CHLADNI ANVIL CLOSE-UP (angled cleanly from front-right so smith's hammer & golden ash rings frame like a movie!)
+      const k = (t - 25.75) / 2.3;
+      return { yaw: 0.34 - k * 0.18, pitch: 0.68 - k * 0.06, dist: 1.56 - k * 0.10, lookY: 7.14, cut: true };
+    }
+    if (t < 30.45) {
+      // Blow 2: WIDE BACKLIT SILHOUETTE + 3D SHOCKWAVE & BALLISTIC SPLASH CROWN
+      const k = (t - 28.05) / 2.4;
+      return { yaw: 0.14 - k * 0.18, pitch: 0.06, dist: 26.5 + k * 2.5, lookY: 6.5, cut: true };
+    }
+    if (t < 32.85) {
+      // Blow 3: LOW GRAZING ANVIL CLOSE-UP (inspired by 00:44 — molten gold beads vs wall of fire!)
+      const k = (t - 30.45) / 2.4;
+      return { yaw: 0.24 - k * 0.16, pitch: 0.28 + k * 0.05, dist: 1.48, lookY: 7.15, cut: true };
+    }
+    if (t < 35.25) {
+      // Blow 4: LOW DRAMATIC WIDE SHOT across boiling magma & towering fountains
+      const k = (t - 32.85) / 2.4;
+      return { yaw: -0.34 + k * 0.24, pitch: 0.04, dist: 25.0 + k * 2.0, lookY: 6.4, cut: true };
+    }
+    if (t < 37.05) {
+      // Blow 5: OVERHEAD CHLADNI SUNBURST ANVIL CLOSE-UP (inspired by 00:54!)
+      const k = (t - 35.25) / 1.8;
+      return { yaw: 0.08 + k * 0.16, pitch: 0.92, dist: 1.55, lookY: 7.14, cut: true };
+    }
+    if (t < 38.2) {
+      const k = (t - 37.05) / 1.15;
+      return { yaw: -0.06 + k * 0.12, pitch: 0.07, dist: 27.5, lookY: 6.5, cut: true };
+    }
+    // Act V (38.2–47s): Epic eruption pullback & eerie cooling aftermath orbit
+    const k = (t - 38.2) / (FORGE_LOOP - 38.2);
+    return { yaw: 0.06 + k * 0.45, pitch: lerp(0.05, 0.16, k), dist: lerp(29.5, 35.5, k), lookY: 6.6, cut: true };
+  }
+
+  let lastCutId = -1;
+  function cutIdForTime(t) {
+    if (t < 25.75) return 0;
+    if (t < 28.05) return 1;
+    if (t < 30.45) return 2;
+    if (t < 32.85) return 3;
+    if (t < 35.25) return 4;
+    if (t < 37.05) return 5;
+    if (t < 38.2)  return 6;
+    return 7;
+  }
+
+  let lastDrawCalls = 0;
+  let lastTriangles = 0;
+
   const api = {
     addPulse, setLowered, eruptGeysers, hammerBlow,
     setFalls: (on) => { fallsOn = !!on; },
     setHeatView: (on) => { heatView = !!on; },
-    // jump the timeline; restores the state the skipped events would have left behind
+    setDirectorCut: (on) => { directorCutEnabled = !!on; },
     setForgeTime: (t) => {
       resetForge();
+      splashData.fill(0);
+      splashDirty = true;
+      clearSim();
       forgeT = Math.max(0, t);
-      const low = t >= 14.5 && t < 44, falls = t >= 16.5 && t < 38.2;
+      const low = t >= 14.5 && t < 44.2, falls = t >= 16.5 && t < 38.2;
       setLowered(low); level = low ? LOW_LEVEL : 0;
       fallsOn = falls; fallsClock = falls ? 10 : 0;
       for (let i = 0; i < N_FALLS; i++) { fallU[i * 4 + 2] = falls ? 1 : 0; fallU[i * 4 + 3] = falls ? 1 : 0; }
       blowCount = BLOWS.filter(b => b <= t).length;
+      cymMode = MODES[Math.max(0, blowCount - 1) % MODES.length];
+      const lastBlow = BLOWS.filter(b => b <= t).pop();
+      if (lastBlow !== undefined && t - lastBlow < 1.8) {
+        cym = Math.exp(-(t - lastBlow) * 0.4);
+        const ringR = 14.0 - level * 1.1;
+        strikes.push([0, 0, 1.05, 2.2, ringR]);
+        spawnShockwaveCrown(ringR + 1.2, 1.0);
+        spawnAnvilSparks(1.0);
+      }
+      if (t >= 38.2 && t < 41.2) {
+        erupt = Math.exp(-(t - 38.2) * 0.45);
+        flash = Math.exp(-(t - 38.2) * 2.5) * 0.35;
+        strikes.push([0, 0, 1.25, 2.5, 14.0 - level * 1.1]);
+        spawnEruptionWall();
+      }
+      // Force immediate director camera cut on the very next frame!
+      lastCutId = -1;
     },
-    getTime: () => simTime, getLevel: () => level, getForgeTime: () => forgeT,
+    getTime: () => simTime,
+    getLevel: () => level,
+    getForgeTime: () => forgeT,
+    getPerfStats: () => ({ drawCalls: lastDrawCalls, triangles: lastTriangles, simN: SIM_N, maxSplashes: MAX_SPLASHES }),
   };
 
   return {
     id: "volcano",
-    maxPixels: 520000,
+    maxPixels: 1200000,
     defaultCamera: {
-      yaw: 0.0, pitch: 0.1, dist: 30, lookY: 6.5, fovDeg: 50,
-      minDist: 10, maxDist: 40, minPitch: -0.03, maxPitch: 0.24,
-      autoOrbitSpeed: 0.02,
+      yaw: -0.14, pitch: 0.08, dist: 29, lookY: 6.4, fovDeg: 48,
+      minDist: 1.35, maxDist: 44, minPitch: -0.02, maxPitch: 1.22,
+      autoOrbitSpeed: 0.022,
     },
 
     setVisible(isVis) {
+      vAudio.setVisible(isVis);
       if (isVis && window.FXLAB) window.FXLAB.volcano = api;
     },
     enterStep(stepIdx) {
-      // step 7 opens as the drained cave; step 8 restarts the forging timeline from act I
-      if (stepIdx === 6) { fallsOn = true; setLowered(true); cool = 0; flash = 0; }
-      else if (stepIdx === 7) resetForge();
-      else { cool = 0; flash = 0; }
+      curStage = stepIdx;
+      lastCutId = -1;
+      splashData.fill(0);
+      splashDirty = true;
+      clearSim();
+      if (stepIdx === 6) {
+        fallsOn = true; setLowered(true); cool = 0; flash = 0; erupt = 0;
+        eruptGeysers(4, 16, 32, 0.95);
+      } else if (stepIdx === 7) {
+        resetForge();
+      } else {
+        fallsOn = false; setLowered(false); cool = 0; flash = 0; erupt = 0;
+      }
     },
     onReset() {
       heatView = false;
       pulses.fill(0);
       strikes.length = 0;
+      splashData.fill(0);
+      splashDirty = true;
       levelTarget = 0; level = 0; wet = 0;
       for (let i = 0; i < N_FALLS; i++) { fallU[i * 4 + 2] = 0; fallU[i * 4 + 3] = 0; }
       geyserU.fill(0);
       resetForge();
       armPose = 1; kneel = 0;
+      lastCutId = -1;
       clearSim();
     },
     triggerAction(actionId) {
       if (actionId === "heat") heatView = !heatView;
       else if (actionId === "level") setLowered(levelTarget === 0);
-      else if (actionId === "geyser") eruptGeysers();
+      else if (actionId === "geyser") eruptGeysers(5, 16, 33, 1.0);
       else if (actionId === "blow" && swingT < 0) swingT = 0;
     },
     isActionActive(actionId) {
@@ -302,12 +792,11 @@ export function createVolcanoEffect(gl) {
       if (k === "t") { heatView = !heatView; return true; }
       if (k === "l") { setLowered(levelTarget === 0); return true; }
       if (k === "f") { fallsOn = !fallsOn; return true; }
-      if (k === "g") { eruptGeysers(); return true; }
+      if (k === "g") { eruptGeysers(5, 16, 33, 1.0); return true; }
       if (k === "h") { if (swingT < 0) swingT = 0; return true; }
       return false;
     },
     onCanvasClick(ndcX, ndcY, w, h, step, cam) {
-      // Strike the lake: cast the click ray onto the lake plane and hit it there
       const b = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.lookY);
       const th = Math.tan(((cam.fovDeg * Math.PI) / 180) * 0.5);
       const ax = ndcX * th * (w / Math.max(1, h)), ay = ndcY * th;
@@ -317,8 +806,29 @@ export function createVolcanoEffect(gl) {
       if (dy > -1e-3) return;
       const t = (level - b.pos[1]) / dy;
       const x = b.pos[0] + dx * t, z = b.pos[2] + dz * t;
-      if (Math.hypot(x, z) > 52) return;
-      addPulse(x, z, 1);
+      if (Math.hypot(x, z) > 56) return;
+      addPulse(x, z, 1.0);
+    },
+    stepAutoOrbit(cam, dt) {
+      if (curStage === 7 && directorCutEnabled) {
+        const tgt = getForgeCameraTarget(forgeT);
+        const cid = cutIdForTime(forgeT);
+        if (cid !== lastCutId && (tgt.cut || lastCutId === -1)) {
+          cam.yaw = tgt.yaw;
+          cam.pitch = tgt.pitch;
+          cam.dist = tgt.dist;
+          cam.lookY = tgt.lookY;
+        } else {
+          const s = 1 - Math.exp(-dt * 3.8);
+          cam.yaw = lerp(cam.yaw, tgt.yaw, s);
+          cam.pitch = lerp(cam.pitch, tgt.pitch, s);
+          cam.dist = lerp(cam.dist, tgt.dist, s);
+          cam.lookY = lerp(cam.lookY, tgt.lookY, s);
+        }
+        lastCutId = cid;
+      } else {
+        cam.yaw += 0.022 * dt;
+      }
     },
     getTechBadge(stepIdx) {
       if (heatView) return "DEBUG · TEMPERATURE + FLOW";
@@ -326,41 +836,52 @@ export function createVolcanoEffect(gl) {
       return [
         "1996 · UV SCROLL + PALETTE",
         "2010 · 2-PHASE FLOW MAP",
-        "2015 · BLACKBODY + CRUST PLATES",
+        "2015 · BLACKBODY + PAHOEHOE CRUST",
         "2018 · LAVA AS LIGHT SOURCE",
-        "2026 · FOG · HAZE · EMBERS · BLOOM",
-        simOk ? "256² WAVE + HEAT SIMULATION" : "SIMULATION NEEDS FLOAT TARGETS",
-        "LAVA FALLS + GEYSERS · NO GEOMETRY",
+        "2026 · VOLCANIC FOG · SMOKE · BLOOM",
+        simOk ? "384² 3D WAVE + CREST SIMULATION" : "SIMULATION NEEDS FLOAT TARGETS",
+        "3D LAVA FALLS + 5,400 BALLISTIC SPLASHES",
       ][stepIdx] || "WEBGL2";
     },
     resize(w, h) {
       allocTargets(w, h);
     },
     update(dt, paused) {
+      let fallsAmt = 0;
+      for (let i = 0; i < N_FALLS; i++) fallsAmt = Math.max(fallsAmt, fallU[i * 4 + 3]);
+      vAudio.update(dt, { isPaused: paused, fallsAmt, coolAmt: cool, eruptAmt: erupt, stage: curStage });
+
       if (paused) return;
       simTime += dt;
 
       if (curStage >= 7) updateForge(dt);
-      else { armPose += (1 - armPose) * Math.min(1, dt * 3); kneel += (0 - kneel) * Math.min(1, dt * 3); }
+      else {
+        armPose += (1 - armPose) * Math.min(1, dt * 3);
+        kneel += (0 - kneel) * Math.min(1, dt * 3);
+      }
+
       if (swingT >= 0) {
-        // manual blow: swing down in 0.14 s, hit, then raise the hammer again
         const before = swingT;
         swingT += dt;
-        if (before < 0.14 && swingT >= 0.14) hammerBlow(1);
+        if (before < 0.14 && swingT >= 0.14) hammerBlow(1.0);
         const a = swingT < 0.14 ? 1 - swingT / 0.14 : smoothstep(0.45, 1.4, swingT);
         armPose = Math.min(armPose, a);
         if (swingT > 1.4) swingT = -1;
       }
-      cym *= Math.exp(-dt * 0.3);
-      flash *= Math.exp(-dt * 1.7);
 
-      // the lake level eases toward its target; rock it uncovers stays red-hot for a while
+      strikeImpact *= Math.exp(-dt * 8.0);
+      cym *= Math.exp(-dt * 0.28);
+      flash *= Math.exp(-dt * 2.4);
+      erupt *= Math.exp(-dt * 0.45);
+      shake *= Math.exp(-dt * 4.5);
+
       const prev = level;
-      level += (levelTarget - level) * Math.min(1, dt * 0.55);
+      level += (levelTarget - level) * Math.min(1, dt * 0.65);
       if (Math.abs(levelTarget - level) < 0.004) level = levelTarget;
-      wet = Math.max(wet - dt * 0.07, 0);
-      if (level < prev) wet = Math.min(1, wet + (prev - level) * 0.9);
-      if (level > prev) wet = Math.max(0, wet - (level - prev) * 0.8);
+      wet = Math.max(wet - dt * 0.06, 0);
+      if (level < prev) wet = Math.min(1, wet + (prev - level) * 0.95);
+      if (level > prev) wet = Math.max(0, wet - (level - prev) * 0.85);
+
       updateColumns(dt);
 
       if (simOk) {
@@ -376,63 +897,264 @@ export function createVolcanoEffect(gl) {
     render(w, h, step, split, cam) {
       allocTargets(w, h);
       const aspect = w / Math.max(1, h);
-      const basis = cameraBasisFromOrbit(cam.yaw, cam.pitch, cam.dist, cam.lookY);
-      const tanHalfFov = Math.tan(((cam.fovDeg * Math.PI) / 180) * 0.5);
-      // without float targets there is no simulation: stage 5 falls back to 4, later stages still render
       const fix = (st) => (!simOk && st === 5 ? 4 : st);
       const stageLeft = fix(split.enabled ? step.compareLeft : step.stage);
       const stageRight = fix(split.enabled ? step.compareRight : step.stage);
       const splitX = split.enabled ? clamp(split.pos, 0, 1) : 0.0;
       curStage = Math.max(stageLeft, stageRight);
 
+      // Smoothly pivot lookAt target toward the Chladni anvil face whenever zooming in close!
+      const closeBlend = smoothstep(8.0, 3.8, cam.dist);
+      const tx = lerp(0.0, ANVIL_FACE[0], closeBlend);
+      const ty = lerp(cam.lookY, ANVIL_FACE[1], closeBlend);
+      const tz = lerp(0.0, ANVIL_FACE[2], closeBlend);
+
+      const cp = Math.cos(cam.pitch);
+      let eyeX = tx + Math.sin(cam.yaw) * cp * cam.dist;
+      let eyeY = ty + Math.sin(cam.pitch) * cam.dist;
+      let eyeZ = tz + Math.cos(cam.yaw) * cp * cam.dist;
+
+      if (shake > 0.005) {
+        const amp = shake * shake * (closeBlend > 0.5 ? 0.035 : 0.36);
+        eyeX += Math.sin(simTime * 53.0) * amp;
+        eyeY += Math.cos(simTime * 67.0) * amp * 0.85;
+      }
+
+      const eye = [eyeX, eyeY, eyeZ];
+      const target = [tx, ty, tz];
+      const near = 0.22, far = 220.0;
+      const fovRad = (cam.fovDeg * Math.PI) / 180;
+      const view = makeLookAt(eye, target, [0, 1, 0]);
+      const proj = makePerspective(fovRad, aspect, near, far);
+      const viewProj = mulMat4(proj, view);
+      const tanHalfFov = Math.tan(fovRad * 0.5);
+
+      const camRight = [view[0], view[4], view[8]];
+      const camUp    = [view[1], view[5], view[9]];
+      const camFwd   = [-view[2], -view[6], -view[10]];
+
+      let drawCalls = 0, tris = 0;
+
+      if (splashDirty) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, vboSplashInst);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, splashData);
+        splashDirty = false;
+      }
+
+      // ---- PASS 1: HDR 3D SCENE INTO fboScene ----
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0.007, 0.002, 0.0015, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      // 1A) Volcanic abyss sky backdrop
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.BLEND);
       gl.disable(gl.CULL_FACE);
       gl.bindVertexArray(vaoEmpty);
-
-      // PASS 1: raymarched cave + lava lake into an HDR target (alpha = view distance)
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
-      gl.viewport(0, 0, w, h);
-      gl.useProgram(progScene);
-      gl.uniform3fv(uScene.uCamPos, basis.pos);
-      gl.uniform3fv(uScene.uCamRight, basis.right);
-      gl.uniform3fv(uScene.uCamUp, basis.up);
-      gl.uniform3fv(uScene.uCamFwd, basis.fwd);
-      gl.uniform1f(uScene.uTanHalfFov, tanHalfFov);
-      gl.uniform1f(uScene.uAspect, aspect);
-      gl.uniform1f(uScene.uTime, simTime);
-      gl.uniform1f(uScene.uSplitX, splitX);
-      gl.uniform1f(uScene.uHeatView, heatView ? 1 : 0);
-      gl.uniform1i(uScene.uStageLeft, stageLeft);
-      gl.uniform1i(uScene.uStageRight, stageRight);
-      gl.uniform4fv(uScene.uPulse, pulses);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, simOk ? simTex[simCur] : null);
-      gl.uniform1i(uScene.uSim, 1);
-      gl.uniform1f(uScene.uLevel, level);
-      gl.uniform1f(uScene.uWet, wet);
-      gl.uniform1f(uScene.uSimOn, simOk && curStage >= 5 ? 1 : 0);
-      gl.uniform4fv(uScene.uFall, fallU);
-      gl.uniform4fv(uScene.uGeyser, geyserU);
-      gl.uniform3f(uScene.uPose, armPose, kneel, 0);
-      gl.uniform4f(uScene.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
+      gl.useProgram(progBg);
+      gl.uniform3fv(uBg.uCamRight, camRight);
+      gl.uniform3fv(uBg.uCamUp, camUp);
+      gl.uniform3fv(uBg.uCamFwd, camFwd);
+      gl.uniform1f(uBg.uTanHalfFov, tanHalfFov);
+      gl.uniform1f(uBg.uAspect, aspect);
+      gl.uniform1f(uBg.uTime, simTime);
+      gl.uniform1f(uBg.uSplitX, splitX);
+      gl.uniform1f(uBg.uErupt, erupt);
+      gl.uniform1f(uBg.uCool, curStage >= 7 ? cool : 0);
+      gl.uniform1f(uBg.uLevel, level);
+      gl.uniform1i(uBg.uStageLeft, stageLeft);
+      gl.uniform1i(uBg.uStageRight, stageRight);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      drawCalls++;
 
-      // PASS 2: heat haze + mip-pyramid bloom + tone mapping
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LEQUAL);
+
+      // 1B) 3D Displaced Lava Sea
+      gl.useProgram(progLava);
+      gl.bindVertexArray(meshLava.vao);
+      gl.uniformMatrix4fv(uLava.uViewProj, false, viewProj);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, simOk ? simTex[simCur] : null);
+      gl.uniform1i(uLava.uSim, 0);
+      gl.uniform1f(uLava.uLevel, level);
+      gl.uniform1f(uLava.uTime, simTime);
+      gl.uniform1f(uLava.uSplitX, splitX);
+      gl.uniform1f(uLava.uSimOn, simOk && curStage >= 5 ? 1 : 0);
+      gl.uniform1f(uLava.uErupt, erupt);
+      gl.uniform1f(uLava.uCool, curStage >= 7 ? cool : 0);
+      gl.uniform1i(uLava.uStageLeft, stageLeft);
+      gl.uniform1i(uLava.uStageRight, stageRight);
+      gl.uniform4fv(uLava.uPulse, pulses);
+      gl.uniform2f(uLava.uRes, w, h);
+      gl.uniform3fv(uLava.uCamPos, eye);
+      gl.uniform1f(uLava.uHeatView, heatView ? 1 : 0);
+      gl.uniform4fv(uLava.uFall, fallU);
+      gl.uniform4fv(uLava.uGeyser, geyserU);
+      gl.uniform4f(uLava.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
+      gl.drawElements(gl.TRIANGLES, meshLava.count, meshLava.idxType, 0);
+      drawCalls++; tris += meshLava.count / 3;
+
+      // 1C) Jagged Black Basalt Ridge, Reefs, Cavern Walls + Articulated Hooded Smith
+      gl.useProgram(progRock);
+      gl.uniformMatrix4fv(uRock.uViewProj, false, viewProj);
+      gl.uniform1f(uRock.uTime, simTime);
+      gl.uniform2f(uRock.uRes, w, h);
+      gl.uniform3fv(uRock.uCamPos, eye);
+      gl.uniform1f(uRock.uSplitX, splitX);
+      gl.uniform1f(uRock.uLevel, level);
+      gl.uniform1f(uRock.uWet, wet);
+      gl.uniform1f(uRock.uErupt, erupt);
+      gl.uniform1f(uRock.uFlash, flash);
+      gl.uniform1f(uRock.uHeatView, heatView ? 1 : 0);
+      gl.uniform1i(uRock.uStageLeft, stageLeft);
+      gl.uniform1i(uRock.uStageRight, stageRight);
+      gl.uniform4fv(uRock.uFall, fallU);
+      gl.uniform4fv(uRock.uGeyser, geyserU);
+      gl.uniform4f(uRock.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
+
+      gl.uniform1f(uRock.uIsSmith, 0.0);
+      gl.bindVertexArray(meshEnv.vao);
+      gl.drawElements(gl.TRIANGLES, meshEnv.count, meshEnv.idxType, 0);
+      drawCalls++; tris += meshEnv.count / 3;
+
+      gl.uniform1f(uRock.uIsSmith, 1.0);
+      gl.uniform3fv(uRock.uSmithOrigin, SMITH_POS);
+      gl.uniform3f(uRock.uPose, armPose, kneel, strikeImpact);
+      gl.bindVertexArray(meshSmith.vao);
+      gl.drawElements(gl.TRIANGLES, meshSmith.count, meshSmith.idxType, 0);
+      drawCalls++; tris += meshSmith.count / 3;
+
+      // 1D) Hero Forging Anvil
+      gl.useProgram(progAnvil);
+      gl.bindVertexArray(meshAnvil.vao);
+      gl.uniformMatrix4fv(uAnvil.uViewProj, false, viewProj);
+      gl.uniform3fv(uAnvil.uAnvilOrigin, ANVIL_POS);
+      gl.uniform2f(uAnvil.uRes, w, h);
+      gl.uniform3fv(uAnvil.uCamPos, eye);
+      gl.uniform1f(uAnvil.uTime, simTime);
+      gl.uniform1f(uAnvil.uSplitX, splitX);
+      gl.uniform1f(uAnvil.uLevel, level);
+      gl.uniform1f(uAnvil.uErupt, erupt);
+      gl.uniform1f(uAnvil.uFlash, flash);
+      gl.uniform1f(uAnvil.uHeatView, heatView ? 1 : 0);
+      gl.uniform1i(uAnvil.uStageLeft, stageLeft);
+      gl.uniform1i(uAnvil.uStageRight, stageRight);
+      gl.uniform4f(uAnvil.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
+      gl.drawElements(gl.TRIANGLES, meshAnvil.count, meshAnvil.idxType, 0);
+      drawCalls++; tris += meshAnvil.count / 3;
+
+      // 1E) Volumetric 3D Ceiling Lava Falls (Stage >= 6)
+      if (curStage >= 6) {
+        gl.useProgram(progFall);
+        gl.bindVertexArray(meshFall.vao);
+        gl.uniformMatrix4fv(uFall.uViewProj, false, viewProj);
+        gl.uniform1f(uFall.uLevel, level);
+        gl.uniform1f(uFall.uTime, simTime);
+        gl.uniform2f(uFall.uRes, w, h);
+        gl.uniform3fv(uFall.uCamPos, eye);
+        gl.uniform1f(uFall.uSplitX, splitX);
+        gl.uniform1f(uFall.uErupt, erupt);
+        gl.uniform1i(uFall.uStageLeft, stageLeft);
+        gl.uniform1i(uFall.uStageRight, stageRight);
+        gl.uniform4f(uFall.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
+        for (let i = 0; i < N_FALLS; i++) {
+          const o = i * 4;
+          if (fallU[o + 3] < 0.02) continue;
+          gl.uniform4f(uFall.uFallInfo, fallU[o], fallU[o + 1], fallU[o + 2], fallU[o + 3]);
+          gl.uniform1f(uFall.uFallSeed, i * 1.73 + 0.5);
+          gl.drawElements(gl.TRIANGLES, meshFall.count, meshFall.idxType, 0);
+          drawCalls++; tris += meshFall.count / 3;
+        }
+      }
+
+      // Copy scene depth BEFORE alpha passes for soft-particle volcanic smoke depth fade!
+      if (curStage >= 4 && !heatView) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fboScene);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fboDepthCopy);
+        gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
+      }
+
+      // 1F) 5,400 GPU-Instanced Fluid-Erosion Ballistic Magma Splashes, Droplets & Anvil Sparks!
+      if (curStage >= 5 && !heatView) {
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.useProgram(progSplash);
+        gl.bindVertexArray(vaoSplash);
+        gl.uniformMatrix4fv(uSplash.uViewProj, false, viewProj);
+        gl.uniform3fv(uSplash.uCamPos, eye);
+        gl.uniform3fv(uSplash.uCamRight, camRight);
+        gl.uniform3fv(uSplash.uCamUp, camUp);
+        gl.uniform1f(uSplash.uTime, simTime);
+        gl.uniform1f(uSplash.uLevel, level);
+        gl.uniform2f(uSplash.uRes, w, h);
+        gl.uniform1f(uSplash.uSplitX, splitX);
+        gl.uniform1f(uSplash.uErupt, erupt);
+        gl.uniform1i(uSplash.uStageLeft, stageLeft);
+        gl.uniform1i(uSplash.uStageRight, stageRight);
+        gl.uniform4f(uSplash.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
+        gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, MAX_SPLASHES);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        drawCalls++; tris += 2 * MAX_SPLASHES;
+      }
+
+      // 1G) Soft-Particle Volcanic Smoke Plumes & Drifting Embers
+      if (curStage >= 4 && !heatView) {
+        gl.enable(gl.BLEND);
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.useProgram(progSmoke);
+        gl.bindVertexArray(vaoSmoke);
+        gl.uniformMatrix4fv(uSmoke.uViewProj, false, viewProj);
+        gl.uniform3fv(uSmoke.uCamRight, camRight);
+        gl.uniform3fv(uSmoke.uCamUp, camUp);
+        gl.uniform1f(uSmoke.uTime, simTime);
+        gl.uniform1f(uSmoke.uLevel, level);
+        gl.uniform1f(uSmoke.uErupt, erupt);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texDepthCopy);
+        gl.uniform1i(uSmoke.uDepth, 0);
+        gl.uniform2f(uSmoke.uRes, w, h);
+        gl.uniform1f(uSmoke.uNear, near);
+        gl.uniform1f(uSmoke.uFar, far);
+        gl.uniform1f(uSmoke.uSplitX, splitX);
+        gl.uniform1i(uSmoke.uStageLeft, stageLeft);
+        gl.uniform1i(uSmoke.uStageRight, stageRight);
+        gl.uniform4f(uSmoke.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
+        gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, N_ATMOS);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        drawCalls++; tris += 2 * N_ATMOS;
+      }
+
+      // ---- PASS 2: COMPOSITE (HEAT HAZE + 4-LEVEL MIP BLOOM + ACES + SPLIT LINE) ----
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, w, h);
-      gl.useProgram(progFinal);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+      gl.bindVertexArray(vaoEmpty);
+      gl.useProgram(progPost);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, texScene);
       gl.generateMipmap(gl.TEXTURE_2D);
-      gl.uniform1i(uFinal.uSrc, 0);
-      gl.uniform1f(uFinal.uTime, simTime);
-      gl.uniform1f(uFinal.uSplitX, splitX);
-      gl.uniform1f(uFinal.uHeatView, heatView ? 1 : 0);
-      gl.uniform1f(uFinal.uFlash, flash);
-      gl.uniform1i(uFinal.uStageLeft, stageLeft);
-      gl.uniform1i(uFinal.uStageRight, stageRight);
+      gl.uniform1i(uPost.uSrc, 0);
+      gl.uniform1f(uPost.uTime, simTime);
+      gl.uniform1f(uPost.uSplitX, splitX);
+      gl.uniform1f(uPost.uHeatView, heatView ? 1 : 0);
+      gl.uniform1f(uPost.uFlash, flash);
+      gl.uniform1f(uPost.uErupt, erupt);
+      gl.uniform1i(uPost.uStageLeft, stageLeft);
+      gl.uniform1i(uPost.uStageRight, stageRight);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      drawCalls++;
+
+      lastDrawCalls = drawCalls;
+      lastTriangles = Math.round(tris);
     },
   };
 }

@@ -3,28 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Living Volcano: The Lava Lake — FX Lab | gamedev.pl</title>
-<meta name="description" content="A lake of lava inside a volcano in real-time WebGL2, built up in five layers: 1996 scrolling textures, the 2010 flow map, a temperature field with blackbody glow and cracking crust, lava as the only light source, then fog, heat haze, embers and bloom. Click the lake to strike it.">
+<title>Living Volcano: Forge in the Lava Lake — FX Lab | gamedev.pl</title>
+<meta name="description" content="A living volcanic forge inside a 110 m lava cavern in real-time 3D WebGL2, built up in eight layers: 1996 scrolling textures, 2010 flow map, blackbody pahoehoe crust, lava as light source, soft-particle volcanic smoke &amp; bloom, 384² 3D displaced wave simulation, volumetric lava falls with 5,400 ballistic magma splashes, and a five-act forging scene with Chladni anvil close-ups and procedural Web Audio.">
 <link rel="canonical" href="https://gamedevpl.github.io/fx-lab/volcano/">
 <meta property="og:site_name" content="FX Lab · gamedev.pl">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://gamedevpl.github.io/fx-lab/volcano/">
-<meta property="og:title" content="Living Volcano: The Lava Lake — FX Lab">
-<meta property="og:description" content="A lake of lava inside a volcano in real-time WebGL2, built up in five layers: 1996 scrolling textures, the 2010 flow map, a temperature field with blackbody glow and cracking crust, lava as the only light source, then fog, heat haze, embers and bloom. Click the lake to strike it.">
-<meta property="og:image" content="https://gamedevpl.github.io/fx-lab/og.png">
+<meta property="og:title" content="Living Volcano: Forge in the Lava Lake — FX Lab">
+<meta property="og:description" content="A living volcanic forge in real-time 3D WebGL2: 8 interactive layers from 1996 UV scroll to 384² 3D lava waves, 5,400 ballistic magma splashes, Chladni anvil close-ups and procedural Web Audio.">
+<meta property="og:image" content="https://gamedevpl.github.io/fx-lab/og-volcano.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@plgamedev">
-<meta name="twitter:title" content="Living Volcano: The Lava Lake — FX Lab">
-<meta name="twitter:description" content="A lake of lava inside a volcano in real-time WebGL2, built up in five layers: 1996 scrolling textures, the 2010 flow map, a temperature field with blackbody glow and cracking crust, lava as the only light source, then fog, heat haze, embers and bloom. Click the lake to strike it.">
-<meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og.png">
+<meta name="twitter:title" content="Living Volcano: Forge in the Lava Lake — FX Lab">
+<meta name="twitter:description" content="A living volcanic forge in real-time 3D WebGL2: 8 interactive layers from 1996 UV scroll to 384² 3D lava waves, 5,400 ballistic magma splashes, Chladni anvil close-ups and procedural Web Audio.">
+<meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-volcano.png">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=100">
-<link rel="modulepreload" href="../src/catalog.js?v=48">
+<link rel="modulepreload" href="../src/app.js?v=101">
+<link rel="modulepreload" href="../src/catalog.js?v=49">
 <link rel="modulepreload" href="../src/icons.js?v=3">
-<link rel="modulepreload" href="../effects/volcano/shaders.js?v=4">
-<link rel="modulepreload" href="../effects/volcano/index.js?v=4">
+<link rel="modulepreload" href="../effects/volcano/mesh.js?v=5">
+<link rel="modulepreload" href="../effects/volcano/shaders.js?v=5">
+<link rel="modulepreload" href="../effects/volcano/audio.js?v=5">
+<link rel="modulepreload" href="../effects/volcano/index.js?v=5">
 <link rel="stylesheet" href="../ask/ask.css">
 <link rel="stylesheet" href="../style.css?v=7">
 </head>
@@ -48,7 +50,7 @@
       <button id="catalogBtn" class="fx-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="fx-dot" id="pickerDot" aria-hidden="true"></span>
         <span class="fx-name" id="pickerName">Living Volcano</span>
-        <span class="fx-count" id="pickerCount">43/43</span>
+        <span class="fx-count" id="pickerCount">45/45</span>
         <span class="fx-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -112,7 +114,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=100"></script>
+<script type="module" src="../src/app.js?v=101"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js?v=15").catch(() => {});

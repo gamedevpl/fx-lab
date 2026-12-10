@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**43 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
+**45 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-43%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-45%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -400,7 +400,7 @@ python3 -m http.server 8080 --directory docs
 Then open <http://localhost:8080/>.
 
 <details>
-<summary><b>Project layout</b> (all 43 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (all 45 self-contained effect modules)</summary>
 
 ```text
 docs/

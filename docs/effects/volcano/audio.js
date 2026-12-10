@@ -1,0 +1,365 @@
+// Procedural Web Audio API soundscape for Living Volcano ("Forge in the Volcano").
+// Zero external audio files — 100% real-time Web Audio synthesis:
+//   - Deep sub-bass magma chamber rumble & tectonic drone
+//   - Viscous lava crackling / sizzling & periodic gas burbler pops
+//   - Roaring lava falls bed (fades in smoothly when falls are active)
+//   - Heavy metallic anvil hammer strikes + haunting cymatic harmonic resonance
+//   - Ballistic geyser eruption roars, lake strike splashes & Act V cataclysmic eruption
+
+export function createVolcanoAudio(hostAudio) {
+  let ctx = null;
+  let master = null;
+  let rumbleGain = null;
+  let sizzleGain = null;
+  let fallsGain = null;
+  let subOsc = null;
+  let brownBuf = null;
+  let pinkBuf = null;
+  let built = false;
+  let visible = false;
+  let paused = false;
+  let curFalls = 0;
+  let curCool = 0;
+  let curErupt = 0;
+  let bubbleTimer = 0;
+
+  function canPlay() {
+    if (!visible || paused || document.hidden) return false;
+    if (hostAudio && typeof hostAudio.getState === "function") {
+      const st = hostAudio.getState();
+      if (!st.soundEnabled) return false;
+    }
+    return true;
+  }
+
+  function makeNoiseBuffer(ac, secs, type) {
+    const len = Math.floor(ac.sampleRate * secs);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    if (type === "brown") {
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        last = (last + 0.024 * w) / 1.024;
+        d[i] = Math.max(-1, Math.min(1, last * 3.4));
+      }
+    } else {
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.055;
+        b6 = w * 0.115926;
+      }
+    }
+    return buf;
+  }
+
+  function ensureBuilt() {
+    if (built) return true;
+    const ac = hostAudio?.getContext ? hostAudio.getContext() : null;
+    if (!ac) return false;
+    ctx = ac;
+    built = true;
+
+    brownBuf = makeNoiseBuffer(ctx, 4.0, "brown");
+    pinkBuf = makeNoiseBuffer(ctx, 3.0, "pink");
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -10;
+    comp.knee.value = 14;
+    comp.ratio.value = 5;
+    comp.attack.value = 0.004;
+    comp.release.value = 0.16;
+
+    master = ctx.createGain();
+    master.gain.value = 0.0001;
+    master.connect(comp);
+    comp.connect(ctx.destination);
+
+    // 1) Deep cavern magma rumble bed (lowpass brown noise + subtle 42 Hz tectonic sub-drone)
+    const rSrc = ctx.createBufferSource();
+    rSrc.buffer = brownBuf;
+    rSrc.loop = true;
+    const rFlt = ctx.createBiquadFilter();
+    rFlt.type = "lowpass";
+    rFlt.frequency.value = 115;
+    rFlt.Q.value = 1.4;
+    rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0.28;
+    rSrc.connect(rFlt);
+    rFlt.connect(rumbleGain);
+    rumbleGain.connect(master);
+    rSrc.start();
+
+    subOsc = ctx.createOscillator();
+    subOsc.type = "sine";
+    subOsc.frequency.value = 41.0;
+    const subG = ctx.createGain();
+    subG.gain.value = 0.09;
+    subOsc.connect(subG);
+    subG.connect(rumbleGain);
+    subOsc.start();
+
+    // 2) Molten lava surface sizzle / distant churning roar
+    const sSrc = ctx.createBufferSource();
+    sSrc.buffer = pinkBuf;
+    sSrc.loop = true;
+    const sFlt = ctx.createBiquadFilter();
+    sFlt.type = "bandpass";
+    sFlt.frequency.value = 620;
+    sFlt.Q.value = 0.7;
+    sizzleGain = ctx.createGain();
+    sizzleGain.gain.value = 0.075;
+    sSrc.connect(sFlt);
+    sFlt.connect(sizzleGain);
+    sizzleGain.connect(master);
+    sSrc.start();
+
+    // 3) Roaring ceiling lava falls cascade bed
+    const fSrc = ctx.createBufferSource();
+    fSrc.buffer = brownBuf;
+    fSrc.loop = true;
+    const fFlt = ctx.createBiquadFilter();
+    fFlt.type = "bandpass";
+    fFlt.frequency.value = 280;
+    fFlt.Q.value = 0.55;
+    fallsGain = ctx.createGain();
+    fallsGain.gain.value = 0.0001;
+    fSrc.connect(fFlt);
+    fFlt.connect(fallsGain);
+    fallsGain.connect(master);
+    fSrc.start();
+
+    return true;
+  }
+
+  function playBubblePop() {
+    if (!built || !ctx || ctx.state !== "running" || !canPlay()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    const f0 = 65 + Math.random() * 95;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 2.3, now + 0.08);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.045, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  function playHammerBlow(power = 1, modeIdx = 0) {
+    if (!canPlay()) return;
+    if (!ensureBuilt() || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const p = Math.max(0.4, Math.min(1.5, power));
+
+    // A) Heavy forged iron anvil metallic clang (inharmonic modal partials)
+    const baseF = 310 + (modeIdx % 6) * 28;
+    const ratios = [1.0, 1.51, 2.28, 3.19, 4.46, 6.12];
+    ratios.forEach((ratio, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i < 2 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(baseF * ratio, now);
+      osc.frequency.exponentialRampToValueAtTime(baseF * ratio * 0.992, now + 1.8);
+      const amp = (0.16 / (1 + i * 0.65)) * p;
+      const dur = 1.9 / (1 + i * 0.38);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(amp, now + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now);
+      osc.stop(now + dur + 0.05);
+    });
+
+    // B) Shimmering cymatic singing harmonic (the magical vibrating ash & molten gold resonance!)
+    const ringF = 440 + (modeIdx % 6) * 55;
+    for (let k = 0; k < 2; k++) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(ringF * (k === 0 ? 1.0 : 1.007), now + 0.02);
+      g.gain.setValueAtTime(0.0001, now + 0.02);
+      g.gain.linearRampToValueAtTime(0.042 * p, now + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now + 0.02);
+      osc.stop(now + 2.5);
+    }
+
+    // C) Tectonic mountain shockwave sub-thud
+    const sub = ctx.createOscillator();
+    const subG = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(92, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.72);
+    subG.gain.setValueAtTime(0.0001, now);
+    subG.gain.linearRampToValueAtTime(0.38 * p, now + 0.008);
+    subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+    sub.connect(subG);
+    subG.connect(master);
+    sub.start(now);
+    sub.stop(now + 1.0);
+
+    // D) Metallic impact transient crack
+    const nSrc = ctx.createBufferSource();
+    nSrc.buffer = pinkBuf;
+    const nFlt = ctx.createBiquadFilter();
+    nFlt.type = "highpass";
+    nFlt.frequency.value = 1800;
+    const nG = ctx.createGain();
+    nG.gain.setValueAtTime(0.24 * p, now);
+    nG.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+    nSrc.connect(nFlt);
+    nFlt.connect(nG);
+    nG.connect(master);
+    nSrc.start(now);
+    nSrc.stop(now + 0.1);
+  }
+
+  function playGeyser(power = 0.8) {
+    if (!canPlay()) return;
+    if (!ensureBuilt() || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const p = Math.max(0.3, Math.min(1.4, power));
+
+    // Viscous surging magma fountain roar + heavy splash tail
+    const nSrc = ctx.createBufferSource();
+    nSrc.buffer = brownBuf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = "bandpass";
+    flt.frequency.setValueAtTime(160, now);
+    flt.frequency.exponentialRampToValueAtTime(520, now + 0.25);
+    flt.frequency.exponentialRampToValueAtTime(140, now + 1.6);
+    flt.Q.value = 0.8;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.22 * p, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.75);
+    nSrc.connect(flt);
+    flt.connect(g);
+    g.connect(master);
+    nSrc.start(now);
+    nSrc.stop(now + 1.85);
+  }
+
+  function playLakeStrike(power = 1.0) {
+    if (!canPlay()) return;
+    if (!ensureBuilt() || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(110, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.26 * power, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.6);
+    playGeyser(0.45 * power);
+  }
+
+  function playEruption() {
+    if (!canPlay()) return;
+    if (!ensureBuilt() || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+
+    // Massive volcanic explosion sub-drop + roaring debris wall
+    const sub = ctx.createOscillator();
+    const subG = ctx.createGain();
+    sub.type = "sawtooth";
+    const subF = ctx.createBiquadFilter();
+    subF.type = "lowpass";
+    subF.frequency.setValueAtTime(160, now);
+    subF.frequency.exponentialRampToValueAtTime(42, now + 2.8);
+    sub.frequency.setValueAtTime(75, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 2.6);
+    subG.gain.setValueAtTime(0.0001, now);
+    subG.gain.linearRampToValueAtTime(0.42, now + 0.06);
+    subG.gain.exponentialRampToValueAtTime(0.0001, now + 3.4);
+    sub.connect(subF);
+    subF.connect(subG);
+    subG.connect(master);
+    sub.start(now);
+    sub.stop(now + 3.6);
+
+    const nSrc = ctx.createBufferSource();
+    nSrc.buffer = brownBuf;
+    const nFlt = ctx.createBiquadFilter();
+    nFlt.type = "lowpass";
+    nFlt.frequency.setValueAtTime(1200, now);
+    nFlt.frequency.exponentialRampToValueAtTime(180, now + 3.6);
+    const nG = ctx.createGain();
+    nG.gain.setValueAtTime(0.0001, now);
+    nG.gain.linearRampToValueAtTime(0.46, now + 0.08);
+    nG.gain.exponentialRampToValueAtTime(0.0001, now + 4.0);
+    nSrc.connect(nFlt);
+    nFlt.connect(nG);
+    nG.connect(master);
+    nSrc.start(now);
+    nSrc.stop(now + 4.2);
+  }
+
+  function update(dt, { isPaused, fallsAmt, coolAmt, eruptAmt, stage }) {
+    paused = !!isPaused;
+    curFalls = fallsAmt;
+    curCool = coolAmt;
+    curErupt = eruptAmt;
+
+    const active = canPlay();
+    if (active && !built && hostAudio?.getState?.().unlocked) {
+      ensureBuilt();
+    }
+    if (!built || !ctx || !master) return;
+
+    const now = ctx.currentTime;
+    const wantMaster = active && ctx.state === "running" ? 0.82 : 0.0001;
+    master.gain.setTargetAtTime(wantMaster, now, 0.08);
+
+    const heatLife = Math.max(0.12, 1.0 - curCool * 0.82);
+    const stageScale = stage >= 3 ? 1.0 : 0.45;
+    rumbleGain.gain.setTargetAtTime((0.26 + 0.24 * curErupt) * heatLife * stageScale, now, 0.12);
+    sizzleGain.gain.setTargetAtTime((0.065 + 0.08 * curErupt) * heatLife * stageScale, now, 0.12);
+    fallsGain.gain.setTargetAtTime((stage >= 6 ? curFalls * 0.26 : 0.0001) * heatLife, now, 0.18);
+
+    if (active && stage >= 3 && curCool < 0.65) {
+      bubbleTimer -= dt;
+      if (bubbleTimer <= 0) {
+        bubbleTimer = 0.28 + Math.random() * 0.75;
+        playBubblePop();
+      }
+    }
+  }
+
+  function setVisible(v) {
+    visible = !!v;
+    if (!visible && master && ctx) {
+      master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05);
+    }
+  }
+
+  return {
+    setVisible,
+    update,
+    playHammerBlow,
+    playGeyser,
+    playLakeStrike,
+    playEruption,
+  };
+}

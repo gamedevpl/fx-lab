@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=48";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=49";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=3";
 import { createAudioEngine } from "./audio.js?v=13";
@@ -65,7 +65,7 @@ const LOADERS = {
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   citadel: () => import("../effects/citadel/index.js?v=40").then(m => m.createCitadelEffect),
-  volcano: () => import("../effects/volcano/index.js?v=4").then(m => m.createVolcanoEffect),
+  volcano: () => import("../effects/volcano/index.js?v=5").then(m => m.createVolcanoEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
   music: () => import("../effects/music/index.js?v=29").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),
