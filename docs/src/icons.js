@@ -209,6 +209,18 @@ const ICONS = {
     `<rect x="10" y="3" width="1" height="1" fill="#ffcf5c"/>`,
 
   // Gothic stained-glass rose window beaming golden & cyan volumetric god rays through dark misty air
+  volcano:
+    `<rect x="1" y="1" width="10" height="10" fill="#120806"/>` +
+    `<rect x="5" y="2" width="2" height="2" fill="#2a1410"/>` +
+    `<rect x="4" y="5" width="4" height="2" fill="#1c0d0a"/>` +
+    `<rect x="5" y="4" width="2" height="1" fill="#0a0504"/>` +
+    `<rect x="1" y="8" width="10" height="3" fill="#ff5a0a"/>` +
+    `<rect x="2" y="8" width="3" height="1" fill="#ffd147"/>` +
+    `<rect x="7" y="9" width="3" height="1" fill="#ffb020"/>` +
+    `<rect x="3" y="10" width="2" height="1" fill="#3a1206"/>` +
+    `<rect x="8" y="8" width="2" height="1" fill="#3a1206"/>` +
+    `<rect x="3" y="4" width="1" height="1" fill="#ff8a1a"/>` +
+    `<rect x="9" y="3" width="1" height="1" fill="#ff8a1a"/>`,
   fog:
     `<rect x="1" y="1" width="10" height="10" fill="#101829"/>` +
     `<rect x="4" y="1" width="4" height="4" fill="#2a3550"/>` +

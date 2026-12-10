@@ -20,8 +20,8 @@
 <meta name="twitter:description" content="43 interactive WebGL2, WebGPU, Node Graph &amp; Web Audio effects running live in your browser — wire shaders visually, scrub eras, drag split-screen, and inspect every shader.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og.png?v=6">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="modulepreload" href="src/app.js?v=99">
-<link rel="modulepreload" href="src/catalog.js?v=46">
+<link rel="modulepreload" href="src/app.js?v=100">
+<link rel="modulepreload" href="src/catalog.js?v=48">
 <link rel="modulepreload" href="src/gl-utils.js">
 <link rel="modulepreload" href="effects/splats/index.js">
 <link rel="modulepreload" href="effects/splats/scene.js">
@@ -74,7 +74,7 @@
       <p id="stepNote"></p>
       <div class="row">
         <button id="prev" type="button" aria-label="Previous step">◀</button>
-        <span id="count">01 / 05</span>
+        <span id="count">01 / 08</span>
         <button id="next" type="button" aria-label="Next step">▶</button>
         <button id="splitBtn" type="button" aria-pressed="false">Split: OFF</button>
         <button id="actionBtn" type="button" hidden></button>
@@ -113,7 +113,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="src/app.js?v=99"></script>
+<script type="module" src="src/app.js?v=100"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("./src/assistant.js?v=15").catch(() => {});

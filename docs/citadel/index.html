@@ -20,9 +20,9 @@
 <meta name="twitter:description" content="Invoke occult decrees or speak into your mic — hear a 10,000-cultist obsidian stadium roar your exact words back in real time.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-citadel.png">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=95">
-<link rel="modulepreload" href="../src/catalog.js?v=43">
-<link rel="modulepreload" href="../src/icons.js?v=2">
+<link rel="modulepreload" href="../src/app.js?v=100">
+<link rel="modulepreload" href="../src/catalog.js?v=48">
+<link rel="modulepreload" href="../src/icons.js?v=3">
 <link rel="modulepreload" href="../effects/citadel/crowd-audio.js?v=25">
 <link rel="modulepreload" href="../effects/citadel/cloth-sim.js?v=24">
 <link rel="modulepreload" href="../effects/citadel/renderer.js?v=39">
@@ -75,7 +75,7 @@
       <p id="stepNote"></p>
       <div class="row">
         <button id="prev" type="button" aria-label="Previous ritual">◀</button>
-        <span id="count">01 / 06</span>
+        <span id="count">01 / 08</span>
         <button id="next" type="button" aria-label="Next ritual">▶</button>
         <button id="splitBtn" type="button" aria-pressed="false">Split: OFF</button>
         <button id="actionBtn" type="button" hidden></button>
@@ -114,7 +114,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=95"></script>
+<script type="module" src="../src/app.js?v=100"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js?v=15").catch(() => {});
