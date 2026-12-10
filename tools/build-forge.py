@@ -1,0 +1,230 @@
+"""Build the forge in background Blender. Optional argument after -- is the editable blend path."""
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+import bpy
+import bmesh
+from mathutils import Vector
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs/effects/volcano"
+rest = json.loads((OUT / "smith-rest.json").read_text())
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+smith = bpy.data.collections.new("Smith")
+anvil = bpy.data.collections.new("Anvil")
+for collection in (smith, anvil):
+    scene.collection.children.link(collection)
+current = smith
+materials = {}
+for key, rgb in dict(cloth=(.10,.075,.05), leather=(.22,.085,.037), skin=(.46,.236,.13),
+                     scale=(.15,.135,.11), iron=(.21,.22,.21), horn=(.10,.07,.04),
+                     brass=(.42,.25,.075), coal=(.028,.018,.012), ash=(.08,.063,.05),
+                     timber=(.19,.10,.043), eye=(.56,.49,.39)).items():
+    mat = bpy.data.materials.new(key)
+    mat.diffuse_color = (*rgb,1)
+    materials[key] = mat
+
+def blender(v):
+    return Vector((v[0], -v[2], v[1]))
+
+def engine(v):
+    return (v.x, v.z, -v.y)
+
+def mesh(name, verts, faces, bone, material, smooth=True):
+    data = bpy.data.meshes.new(name)
+    data.from_pydata([blender(v) for v in verts], [], faces)
+    bm = bmesh.new()
+    bm.from_mesh(data)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.to_mesh(data)
+    bm.free()
+    for poly in data.polygons:
+        poly.use_smooth = smooth
+    obj = bpy.data.objects.new(name, data)
+    current.objects.link(obj)
+    data.materials.append(materials[material])
+    obj["joint"] = bone
+    return obj
+
+def tube(name, rings, sides, bone, material, folds=0, opening=None):
+    verts, faces = [], []
+    for j,(cx,y,cz,rx,rz) in enumerate(rings):
+        gap = opening[j] if opening else 0
+        for i in range(sides+1 if opening else sides):
+            a = gap+(2*math.pi-2*gap)*i/sides
+            r = 1+folds*(.65*math.cos(9*a+y*3)+.35*math.sin(13*a-y*4))
+            verts.append((cx+r*rx*math.cos(a),y,cz+r*rz*math.sin(a)))
+    stride = sides + bool(opening)
+    for j in range(len(rings)-1):
+        for i in range(sides):
+            k=j*stride+i
+            n=j*stride+(i+1)%stride
+            faces.append((k,n,n+stride,k+stride))
+    if not opening:
+        faces.extend([tuple(reversed(range(sides))),tuple(range(len(verts)-sides,len(verts)))])
+    return mesh(name,verts,faces,bone,material)
+
+def spindle(name, a, b, profile, bone, material, sides=14):
+    a,b=Vector(a),Vector(b)
+    axis=(b-a).normalized()
+    side=axis.cross(Vector((0,0,1)) if abs(axis.z)<.92 else Vector((1,0,0))).normalized()
+    up=axis.cross(side)
+    verts=[]
+    for t,r,h in profile:
+        for i in range(sides):
+            angle=math.tau*i/sides
+            verts.append(a.lerp(b,t)+side*(r*math.cos(angle))+up*(h*math.sin(angle)))
+    faces=[(j*sides+i,j*sides+(i+1)%sides,(j+1)*sides+(i+1)%sides,(j+1)*sides+i)
+           for j in range(len(profile)-1) for i in range(sides)]
+    faces.extend([tuple(reversed(range(sides))),tuple(range(len(verts)-sides,len(verts)))])
+    return mesh(name,verts,faces,bone,material)
+
+def rod(name,a,b,radius,bone,material,sides=10):
+    return spindle(name,a,b,[(0,radius*.82,radius*.82),(.07,radius,radius),(.93,radius,radius),(1,radius*.82,radius*.82)],bone,material,sides)
+
+def box(name,center,half,bone,material,bevel):
+    p=Vector(center)
+    verts=[p+Vector((i*half[0],j*half[1],k*half[2])) for i in (-1,1) for j in (-1,1) for k in (-1,1)]
+    obj=mesh(name,verts,[(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)],bone,material,False)
+    mod=obj.modifiers.new("Rounded forged edges","BEVEL")
+    mod.width=bevel
+    mod.segments=3
+    return obj
+
+tube("Linen shirt",[(0,.91,0,.19,.235),(-.012,1.06,0,.18,.22),(.015,1.27,0,.18,.245),(.04,1.45,0,.183,.296),(.055,1.53,0,.15,.25),(.065,1.58,0,.106,.12)],32,"chest","cloth",.044)
+tube("Split skirt of coat",[(0,.62,0,.23,.266),(0,.75,0,.227,.28),(0,.91,0,.19,.25),(0,1.03,0,.17,.22)],32,"pelvis","cloth",.08)
+tube("Hide belt",[(.012,.937,0,.204,.259),(.012,.948,0,.212,.263),(.012,1.016,0,.20,.247)],32,"pelvis","leather")
+box("Hammered belt clasp",(.218,.973,0),(.016,.036,.048),"pelvis","brass",.009)
+# A separate front panel, hanging from shoulder straps, with a folded lower hem.
+rows=[(.49,.19,.248),(.55,.21,.251),(.82,.228,.226),(1.02,.198,.213),(1.25,.18,.210),(1.44,.14,.212)]
+verts=[]
+for y,width,x in rows:
+    for i in range(13):
+        t=i/6-1
+        verts.append((x-.095*t*t+.012*math.cos(4*math.pi*t+y*6),y+.018*math.cos(t*4)*(1.45-y),t*width))
+mesh("Scorched leather bib",verts,[(i,i+1,i+14,i+13) for j in range(len(rows)-1) for i in range(j*13,j*13+12)],"chest","leather")
+for side in [-1,1]:
+    rod("Apron strap",(.202,1.39,side*.126),(.07,1.553,side*.18),.022,"chest","leather")
+    rod("Brass rivet",(.208,1.39,side*.124),(.227,1.39,side*.124),.012,"chest","brass")
+for side in ("left","right"):
+    for which,mat,rad in [("Arm","cloth",.112),("Forearm","leather",.085),("Thigh","cloth",.139),("Shin","leather",.099)]:
+        key=side+which
+        a,b=map(Vector,rest[key])
+        spindle(key,a,b,[(-.07,rad*.66,rad*.72),(.09,rad,rad*1.03),(.30,rad*1.08,rad),(.66,rad*.87,rad*.9),(.92,rad*.70,rad*.70),(1.08,rad*.53,rad*.54)],key,mat)
+        if which in ("Forearm","Shin"):
+            for t in (.16,.64):
+                aa=a.lerp(b,t)
+                rr=rad*(1.09-.29*t)
+                rod("Leather wrap",aa,aa+(b-a)*.084,rr,key,"leather")
+    foot=side+"Foot"
+    x,y,z=rest[foot][0]
+    box("Welted boot sole",(x+.071,.029,z),(.165,.029,.084),foot,"coal",.023)
+    spindle("Boot upper",(x-.07,.095,z),(x+.215,.078,z),[(0,.043,.058),(.20,.091,.087),(.55,.081,.082),(.9,.048,.077),(1,.032,.05)],foot,"leather")
+
+# Realistic head from the Blender Studio CC0 Human Base Meshes supplied by this repository.
+with bpy.data.libraries.load(str(ROOT/"tools/cc0-human-parts.blend")) as (source,dest):
+    dest.objects=[n for n in source.objects if n.startswith("GEO-head_animation_realistic")]
+heads={o.name:o for o in dest.objects}
+head=heads["GEO-head_animation_realistic"]
+for source in heads.values(): scene.collection.objects.link(source)
+bpy.context.view_layer.update()
+for name,source in heads.items():
+    transform=head.matrix_world.inverted() @ source.matrix_world
+    coords=[transform@v.co for v in source.data.vertices]
+    faces=[list(f.vertices) for f in source.data.polygons if all(coords[i].y>.153 for i in f.vertices)]
+    obj=mesh("Face" if source==head else "Eye",[(.04+p.z,1.39+p.y*1.22,-p.x*1.07) for p in coords],faces,"head","skin" if source==head else "eye")
+    mod=obj.modifiers.new("Game silhouette","DECIMATE")
+    mod.ratio=.52
+for source in heads.values(): bpy.data.objects.remove(source,do_unlink=True)
+tube("Open wool cowl",[(.025,1.48,0,.193,.226),(.015,1.56,0,.20,.19),(.018,1.68,0,.184,.174),(.014,1.81,0,.178,.169),(.005,1.91,0,.155,.15),(-.012,1.965,0,.062,.07),(-.012,1.978,0,.01,.018)],36,"head","cloth",.05,[.45,.75,1.12,1.21,.92,.35,.01])
+tube("Folded shoulder mantle",[(.03,1.35,0,.204,.315),(.04,1.42,0,.231,.326),(.055,1.52,0,.187,.273),(.058,1.57,0,.132,.16)],32,"chest","cloth",.077,[.62,.65,.38,.30])
+for bone in ("hammer","tongs"):
+    w=Vector(rest[bone][0])
+    spindle("Glove palm",w-Vector((.056,0,0)),w+Vector((.075,0,0)),[(0,.044,.043),(.32,.058,.063),(.72,.055,.06),(1,.04,.038)],bone,"leather")
+    for j in range(4):
+        z=(j-1.5)*.021
+        rod("Curled glove finger",w+Vector((.053,.009,z)),w+Vector((.051,-.047,z+.004)),.014,bone,"leather",8)
+w=Vector(rest["hammer"][0])
+rod("Ashwood handle",w-Vector((.13,0,0)),w+Vector((.566,0,0)),.025,"hammer","horn")
+box("Forged cross peen",w+Vector((.53,.022,0)),(.079,.097,.068),"hammer","iron",.019)
+box("Polished striking face",w+Vector((.53,-.075,0)),(.073,.010,.065),"hammer","scale",.007)
+w=Vector(rest["tongs"][0])
+for sign in [-1,1]:
+    points=[w+Vector((x,y,sign*z)) for x,y,z in [(-.08,0,.028),(.19,0,.007),(.32,-.02,-.04),(.43,-.04,-.013)]]
+    for a,b in zip(points,points[1:]): rod("Forging tongs",a,b,.012,"tongs","iron",8)
+# Face, waist, tapered horn and heel are a continuous forged section.
+current=anvil
+tube("Charred stump",[(0,.005,0,.39,.45),(0,.08,0,.389,.434),(0,.36,0,.356,.41),(0,.39,0,.34,.40)],30,"","timber",.045)
+for y in (.075,.307):
+    tube("Stump hoop",[(0,y,0,.385-y*.071,.451-y*.09),(0,y+.031,0,.385-y*.071,.451-y*.09)],30,"","iron")
+box("Anvil foot",(0,.413,0),(.32,.049,.374),"","iron",.034)
+tube("Forged waist",[(0,.411,0,.335,.366),(0,.467,0,.32,.351),(0,.526,0,.202,.263),(0,.605,0,.151,.209),(0,.702,0,.177,.239),(0,.789,0,.26,.324)],28,"","iron")
+for x in (-.263,.263):
+    for z in (-.30,.30):
+        rod("Anchor bolt",(x,.45,z),(x,.482,z),.026,"","scale",6)
+stations=[(-.982,.026,.759,.79),(-.84,.086,.713,.825),(-.64,.148,.681,.869),(-.42,.216,.691,.90),(-.30,.287,.714,.922),(-.19,.323,.724,.922),(.26,.32,.718,.922),(.555,.288,.759,.922),(.61,.271,.777,.913)]
+verts=[]
+for z,hw,lo,hi in stations:
+    chamfer=min(hw*.18,.018)
+    verts.extend([(x,y,z) for x,y in [(-hw+chamfer,hi),(hw-chamfer,hi),(hw,hi-.01),(hw,lo+.018),(hw-chamfer,lo),(-hw+chamfer,lo),(-hw,lo+.018),(-hw,hi-.01)]])
+faces=[(j*8+i,j*8+(i+1)%8,(j+1)*8+(i+1)%8,(j+1)*8+i) for j in range(len(stations)-1) for i in range(8)]
+faces += [tuple(range(8)),tuple(range(len(verts)-8,len(verts)))]
+face=mesh("Polished table and tapered horn",verts,faces,"","iron",False)
+
+# Real armature for the editable file. WebGL applies the same rest transforms from the palette.
+arm=bpy.data.armatures.new("Forge skeleton")
+rig=bpy.data.objects.new("Forge skeleton",arm)
+smith.objects.link(rig)
+bpy.context.view_layer.objects.active=rig
+bpy.ops.object.mode_set(mode="EDIT")
+parents=["","pelvis","chest","chest","rightArm","rightForearm","chest","leftArm","leftForearm","pelvis","rightThigh","rightShin","pelvis","leftThigh","leftShin"]
+for (name,(a,b)),parent in zip(rest.items(),parents):
+    bone=arm.edit_bones.new(name); bone.head=blender(a); bone.tail=blender(b)
+    if parent: bone.parent=arm.edit_bones[parent]
+bpy.ops.object.mode_set(mode="OBJECT")
+for obj in smith.objects:
+    if obj.type!="MESH": continue
+    group=obj.vertex_groups.new(name=obj["joint"])
+    group.add(list(range(len(obj.data.vertices))),1.,"REPLACE")
+    obj.parent=rig
+    mod=obj.modifiers.new("Forge skeleton","ARMATURE");mod.object=rig
+
+def serialize(collection):
+    rows=[]; indices=[]; unique={}
+    deps=bpy.context.evaluated_depsgraph_get()
+    for obj in collection.objects:
+        if obj.type!="MESH": continue
+        ev=obj.evaluated_get(deps)
+        m=ev.to_mesh(); m.calc_loop_triangles()
+        bone=list(rest).index(obj["joint"]) if obj["joint"] else 0
+        material=obj.data.materials[0].name
+        for tri in m.loop_triangles:
+            poly=m.polygons[tri.polygon_index]
+            if collection==smith:
+                mat={"cloth":0,"leather":2,"skin":4,"horn":5,"iron":6,"scale":7,"brass":8,"coal":1,"eye":9}[material]
+            else:
+                mat=1 if obj==face and poly.normal.z>.97 else (2 if material=="timber" else 0)
+            for loop in tri.loops:
+                v=m.vertices[m.loops[loop].vertex_index]
+                pos=engine(v.co); normal=engine(m.corner_normals[loop].vector)
+                row=struct.pack("<6hBB",*(round(x*8192) for x in pos),*(round(max(-1,min(1,x))*32767) for x in normal),mat,bone)
+                if row not in unique:
+                    unique[row]=len(rows); rows.append(row)
+                indices.append(unique[row])
+        ev.to_mesh_clear()
+    assert len(rows)<65536
+    print(collection.name,len(rows),"vertices",len(indices)//3,"triangles")
+    return struct.pack("<II",len(rows),len(indices))+b"".join(rows)+struct.pack("<%dH"%len(indices),*indices)
+
+(OUT/"forge-mesh.bin").write_bytes(b"FRG1"+serialize(smith)+serialize(anvil))
+if "--" in sys.argv:
+    path=Path(sys.argv[sys.argv.index("--")+1])
+    path.parent.mkdir(parents=True,exist_ok=True)
+    anvil_offset=blender((1.04,0,0))
+    for obj in anvil.objects: obj.location+=anvil_offset
+    bpy.context.preferences.filepaths.save_version=0
+    bpy.ops.wm.save_as_mainfile(filepath=str(path),compress=True)

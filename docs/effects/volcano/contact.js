@@ -1,4 +1,4 @@
-import { BREAKERS, lipRoot } from "./surge.js";
+import { BREAKERS, lipRoot, surgeHeight } from "./surge.js";
 
 // The contact geometry uses the same triangles that are rendered. A small XZ index
 // keeps segment queries local to the forge, including overhangs and the anvil lip.
@@ -141,12 +141,14 @@ export function createContactSystem(trace) {
     stats,
     focus = new Float32Array(4);
   const tip = new Float32Array(4);
+  const hotSegments=[];
   function reset() {
     tongues.length = drops.length = patches.length = flows.length = 0;
     stats = {
       released: 0,
       impacts: 0,
       edgeDrops: 0,
+      impactSpray: 0,
       merged: 0,
       lakeReturns: 0,
       runoutSegments: 0,
@@ -154,6 +156,7 @@ export function createContactSystem(trace) {
     serial = 0;
     frameCount = 0;
     focus.fill(0);
+    hotSegments.length=0;
     tip.fill(0);
   }
   reset();
@@ -161,7 +164,7 @@ export function createContactSystem(trace) {
     const k = serial++;
     const sites = [
       [0.66, 0.12],
-      [0.974, 0.34],
+      [0.346, -0.07],
       [3.5, -2.5],
       [-3.4, -3.15],
     ];
@@ -219,11 +222,12 @@ export function createContactSystem(trace) {
     }
     return patch;
   }
-  function release(p, vel, amount, heat, seed) {
+  function release(p, vel, amount, heat, seed, secondary=false) {
     if (drops.length < MAX_DROPS)
-      drops.push({ p: p.slice(), vel, amount, heat, seed });
+      drops.push({ p: p.slice(), vel, amount, heat, seed, secondary });
   }
-  function step(dt, level, onLakeImpact) {
+  function step(dt, level, onLakeImpact, onStoneImpact, wave) {
+    hotSegments.length=0;
     for (let i = tongues.length - 1; i >= 0; i--) {
       const t = tongues[i];
       t.age += dt;
@@ -252,17 +256,35 @@ export function createContactSystem(trace) {
       d.vel[1] -= GRAVITY * dt;
       // Compare the two contacts along the same swept segment. A submerged
       // triangle cannot catch the drop before it reaches the lake surface.
-      const entersLake = next[1] <= level && d.p[1] >= level && next[1] < d.p[1];
-      const lakePoint = entersLake
-        ? d.p.map((v, k) => mix(v, next[k], (d.p[1] - level) / (d.p[1] - next[1])))
-        : null;
+      const above=d.p[1]-surgeHeight(d.p[0],d.p[2],level,wave);
+      const after=next[1]-surgeHeight(next[0],next[2],level,wave);
+      const lakePoint=above>=0 && after<=0 && above>after
+        ? d.p.map((v,k)=>mix(v,next[k],above/(above-after))) : null;
       const hit = trace(d.p, lakePoint || next);
+      hotSegments.push({a:d.p,b:hit?.point || lakePoint || next,heat:d.heat,radius:Math.cbrt(d.amount)*.137});
       if (hit) {
         const tangent = sub(
           d.vel,
           hit.n.map((v) => v * dot(d.vel, hit.n)),
         );
         const velocity = tangent.map((v) => v * 0.41);
+        // A fast bead striking the anvil ejects a small part of its mass across the table.
+        // Secondary beads cannot spawn another crown.
+        const hardLanding=!d.secondary && d.amount>.011 && d.vel[1]<-1.6 && hit.n[1]>.86 &&
+          Math.abs(hit.point[1]-7.122)<.10 && Math.abs(hit.point[0]-.62)<.46;
+        if(hardLanding && drops.length+4<=MAX_DROPS) {
+          const eject=d.amount*.16;
+          d.amount-=eject;
+          for(let k=0;k<4;k++){
+            const outward=Math.atan2(hit.point[2],hit.point[0]-.62);
+            const angle=outward+k*Math.PI*.5+.18*Math.sin(d.seed*3.1);
+            const speed=1.65+Math.min(1.5,Math.abs(d.vel[1])*.20);
+            release(add(hit.point,hit.n,.025),
+              [Math.cos(angle)*speed+velocity[0]*.15,2.12+.32*Math.cos(k+d.seed),Math.sin(angle)*speed],
+              eject*.25,d.heat,d.seed+k*.29,true);
+            stats.impactSpray++;
+          }
+        }
         deposit(hit.point, hit.n, d.amount * 0.45, d.heat, velocity);
         if (flows.length < 24)
           flows.push({
@@ -274,9 +296,10 @@ export function createContactSystem(trace) {
             dist: 0,
             lastMark: hit.point,
           });
+        onStoneImpact?.(hit.point,d.amount,d.heat);
         stats.impacts++;
         drops.splice(i, 1);
-      } else if (lakePoint || next[1] < level) {
+      } else if (lakePoint || after < 0) {
         if (lakePoint) {
           stats.lakeReturns++;
           onLakeImpact?.(lakePoint, d.amount, d.heat, Math.abs(d.vel[1]));
@@ -422,10 +445,10 @@ export function createContactSystem(trace) {
       let dir = add(p.heading, p.n, -dot(p.n, p.heading));
       if (Math.hypot(...dir) < 0.08) dir = cross(p.n, [0, 0, 1]);
       dir = unit(dir);
-      const wide = Math.sqrt(p.amount) * 0.53 + 0.011,
+      const wide = Math.sqrt(p.amount) * 0.39 + 0.009,
         h = wide * 0.23;
       const mid = add(p.point, p.n, h * 0.28);
-      const halfLength = Math.max(wide * 1.45, p.runLength + 0.012);
+      const halfLength = Math.max(wide * 2.7, p.runLength + 0.012);
       write(
         add(mid, dir, -halfLength),
         mid,
@@ -440,11 +463,30 @@ export function createContactSystem(trace) {
     }
     return frameCount;
   }
+  // Check a glove against the swept paths from this fixed step and the hot deposited skin.
+  function probeHeat(point) {
+    let radiance=0,touch=false;
+    function source(x,y,z,heat,radius) {
+      if(heat<.28)return;
+      const dx=x-point[0],dy=y-point[1],dz=z-point[2];
+      const d2=dx*dx+dy*dy+dz*dz;
+      radiance=Math.max(radiance,heat/(1.+8.*d2));
+      if(heat>.66 && d2<(radius+.065)**2)touch=true;
+    }
+    for(const s of hotSegments){
+      const vx=s.b[0]-s.a[0],vy=s.b[1]-s.a[1],vz=s.b[2]-s.a[2];
+      const t=clamp(((point[0]-s.a[0])*vx+(point[1]-s.a[1])*vy+(point[2]-s.a[2])*vz)/(vx*vx+vy*vy+vz*vz+1e-10),0,1);
+      source(s.a[0]+t*vx,s.a[1]+t*vy,s.a[2]+t*vz,s.heat,s.radius);
+    }
+    for(const p of patches)source(...p.point,p.heat,Math.sqrt(p.amount)*.39);
+    return {radiance,touch};
+  }
   return {
     reset,
     burst,
     step,
     pack,
+    probeHeat,
     data,
     focus,
     tip,

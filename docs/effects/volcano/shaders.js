@@ -614,57 +614,42 @@ layout(location = 3) in float aMat;
 uniform mat4 uViewProj;
 uniform float uIsSmith;
 uniform vec3 uSmithOrigin;
-uniform vec3 uPose; // x = armPose, y = kneel, z = strikeImpact
 uniform float uTime;
 
 out vec3 vWorldPos;
 out vec3 vNorm;
 out float vMat;
+out vec3 vBindPos;
+flat out float vGlove;
 
-mat3 rotZ(float a) {
-  float c = cos(a), s = sin(a);
-  return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0);
-}
-
+uniform mat4 uBones[15];
+uniform vec4 uDetail;
 void main() {
-  vec3 p = aPos;
-  vec3 n = aNorm;
-
-  if (uIsSmith > 0.5) {
-    float arm = uPose.x;
-    float kneel = uPose.y;
-    float impact = uPose.z;
-
-    if ((aMat >= 3. && aMat < 4.) || aMat >= 6.) {
-      vec3 sh = vec3(0.05, 1.46, 0.25);
-      float ang = mix(-0.78, 0.85, arm);
-      mat3 R = rotZ(ang);
-      p = sh + R * (p - sh);
-      n = R * n;
-    } else if (aMat >= 2. && aMat < 3.) {
-      vec3 shL = vec3(0.05, 1.44, -0.26);
-      float angL = mix(-0.12, 0.32, arm * (1.0 - kneel * 0.5));
-      mat3 RL = rotZ(angL);
-      p = shL + RL * (p - shL);
-      n = RL * n;
+  vec3 p=aPos, n=aNorm;
+  if(uIsSmith>.5){
+    if(aMat==4.){
+      // Bind-space eyelid and jaw masks stay aligned with the Blender head while it turns.
+      float front=smoothstep(.102,.157,aPos.x);
+      float eyeBand=exp(-dot(vec2((abs(aPos.z)-.038)/.026,(aPos.y-1.773)/.022),
+                                  vec2((abs(aPos.z)-.038)/.026,(aPos.y-1.773)/.022)));
+      p.y-=front*eyeBand*smoothstep(1.765,1.779,aPos.y)*.014*uDetail.x;
+      float jaw=front*(1.-smoothstep(1.657,1.682,aPos.y))*smoothstep(1.57,1.62,aPos.y);
+      p.xy-=vec2(.004,.012)*jaw*uDetail.y;
+    }else if(aMat==9.){
+      p.y=mix(p.y,1.767+(p.y-1.767)*.10,uDetail.x);
+    }else if(aMat==2. && aUv.x==1.){
+      float hem=1.-smoothstep(.50,1.08,p.y);
+      p.x+=hem*(uDetail.z*.046+uDetail.w*.005)*(.65+.35*cos(p.z*18.));
     }
-
-    float upperW = smoothstep(0.55, 1.55, p.y);
-    float lean = mix(-0.20, 0.16, arm) - impact * 0.12 + sin(uTime * 1.9) * 0.015;
-    if (upperW > 0.001) {
-      vec3 hip = vec3(0.0, 0.85, 0.0);
-      mat3 Rt = rotZ(lean * upperW);
-      p = hip + Rt * (p - hip);
-      n = Rt * n;
-    }
-
-    p.y -= kneel * 0.58 * smoothstep(0.0, 0.45, p.y);
-    p += uSmithOrigin;
+    mat4 bone=uBones[int(aUv.x+.5)];
+    p=(bone*vec4(p,1.)).xyz+uSmithOrigin;
+    n=mat3(bone)*aNorm;
   }
-
   vWorldPos = p;
   vNorm = normalize(n);
   vMat = aMat;
+  vBindPos=aPos;
+  vGlove = aUv.x==5.?1.:aUv.x==8.?-1.:0.;
   gl_Position = uViewProj * vec4(p, 1.0);
 }
 `;
@@ -675,6 +660,9 @@ precision highp int;
 in vec3 vWorldPos;
 in vec3 vNorm;
 in float vMat;
+in vec3 vBindPos;
+flat in float vGlove;
+uniform float uBurn;
 
 out vec4 outColor;
 
@@ -778,16 +766,37 @@ void main() {
   }
 
   if(uIsSmith>.5 && stage>=5){
-    float bevel=clamp(dot(N,normalize(vec3(.8,.27,.39))),0.,1.);
-    float bounce=.32+.68*underAtten;
+    vec2 weave=vBindPos.zy*vec2(71.,57.)+vBindPos.x*vec2(23.,12.);
+    float fleck=vnoise(weave), soot=fbm(vBindPos.zy*9.+vBindPos.x*vec2(4.,3.));
+    float warm=max(dot(N,normalize(vec3(.24,-.26,-.86))),0.);
+    float key=max(dot(N,normalize(vec3(.58,.14,.71))),0.);
+    vec3 fill=vec3(.039,.032,.031)+vec3(.72,.31,.14)*(key*.72+warm*.39);
     if(vMat>3.5 && vMat<4.5){
-      col+=vec3(.24,.076,.033)*bevel*bounce*(.60+.36*grain);
+      float z=abs(vBindPos.z), y=vBindPos.y;
+      vec2 browUV=vec2((y-1.785+z*.10)/.008,(z-.045)/.030);
+      float brow=exp(-dot(browUV,browUV));
+      vec2 socketUV=vec2((y-1.766)/.019,(z-.040)/.030);
+      float socket=exp(-dot(socketUV,socketUV));
+      float stubble=(1.-smoothstep(1.678,1.718,y))*(.48+.45*fleck);
+      float grime=smoothstep(.33,.73,soot)*(.21+.26*(1.-max(N.y,0.)));
+      vec3 skin=mix(vec3(.37,.193,.112),vec3(.082,.045,.032),clamp(grime+brow*.82+socket*.32+stubble*.75,0.,.92));
+      col=skin*fill+.08*col+vec3(.09,.039,.022)*pow(max(dot(N,H),0.),19.);
+    }else if(vMat>8.5){
+      vec2 uv=vec2(abs(vBindPos.z)-.038,vBindPos.y-1.767);
+      float iris=1.-smoothstep(.007,.009,length(uv));
+      float pupil=1.-smoothstep(.003,.0045,length(uv));
+      vec3 eye=mix(vec3(.48,.40,.30),vec3(.11,.062,.025),iris);
+      col=mix(eye,vec3(.010),pupil)*fill+.45*pow(max(dot(N,normalize(V+vec3(.7,.19,.59))),0.),44.);
     }else if(vMat>5.5){
-      col+=vec3(.68,.23,.060)*pow(max(dot(N,H),0.),18.)+.027*bevel;
+      col+=mix(vec3(.48,.22,.07),vec3(.8,.45,.13),step(7.5,vMat))*pow(max(dot(N,H),0.),18.)+.012*key;
     }else{
-      float cloth=ridgeFbm(vWorldPos.xy*11.+vWorldPos.z*vec2(4.,8.));
-      col+=vec3(.065,.027,.015)*bevel*(.36+cloth)*bounce;
+      float leather=1.-step(.4,abs(vMat-2.));
+      vec3 alb=mix(vec3(.067,.064,.057),vec3(.146,.065,.028),leather);
+      float pores=(.58+.52*soot)*(.80+.23*fleck);
+      vec3 sheen=vec3(.21,.10,.045)*pow(max(dot(N,normalize(V+vec3(.65,.22,.69))),0.),14.);
+      col=alb*fill*pores+rimCol*.048+sheen*leather*(.35+.55*fleck);
     }
+    if(vMat==2.) col*=1.-.56*max(0.,vGlove*uBurn);
   }
   // Shore molten cling + cooling wet basalt glow when lake drains
   if (uIsSmith < 0.5 && vMat < 0.5) {
@@ -827,6 +836,7 @@ layout(location = 3) in float aTopMask;
 
 uniform mat4 uViewProj;
 uniform vec3 uAnvilOrigin;
+uniform float uImpactAge;
 
 out vec3 vWorldPos;
 out vec3 vLocalPos;
@@ -836,6 +846,9 @@ out float vTopMask;
 
 void main() {
   vec3 wp = aPos + uAnvilOrigin;
+  // Millimetre-scale elastic response above the fixed base.
+  float envelope=exp(-uImpactAge*18.)*smoothstep(.41,.90,aPos.y);
+  wp.y+=.0011*envelope*sin(114.*uImpactAge-length(aPos.xz)*3.);
   vWorldPos = wp;
   vLocalPos = aPos;
   vNorm = normalize(aNorm);
@@ -861,6 +874,7 @@ uniform vec3 uCamPos;
 uniform float uTime, uSplitX, uLevel, uErupt, uFlash, uHeatView;
 uniform int uStageLeft, uStageRight;
 uniform vec4 uCym;
+uniform float uImpactAge;
 
 ${GLSL_NOISE}
 
@@ -868,7 +882,11 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
   float r = length(p);
   float a = atan(p.y, p.x);
 
-  float vib = energy * sin(uTime * 48.0 - r * 32.0) * 0.032;
+  float front=uImpactAge-r*.29;
+  float primary=front>0.?sin(76.*front)*exp(-9.*front):0.;
+  float reflected=uImpactAge-length(vec2(p.x,p.y-.73))*.29;
+  float echo=reflected>0.?sin(68.*reflected)*exp(-11.*reflected):0.;
+  float vib=energy*(.023*primary+.009*echo);
   float rr = r + vib;
 
   // 3 signature film Chladni patterns in black volcanic ash:
@@ -890,7 +908,7 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
 
   // Molten liquid gold droplets & broken central crescent ring pooled in the Chladni nodes (00:32, 00:40, 00:54)!
   float crescent = smoothstep(-0.25, 0.35, sin(a + m * 1.4));
-  float ringCore = exp(-pow((r - 0.056), 2.0) * 2600.0) * crescent;
+  float ringCore = exp(-(r-.056)*(r-.056)*2600.) * crescent;
   float nodalLine = smoothstep(0.72, 0.97, abs(pat)) * exp(-r * r * 6.5);
   float beadBreak = smoothstep(0.44, 0.80, vnoise(vec2(a * 14.0 + m * 3.1, rr * 42.0 - energy * 1.2)));
   float goldMask = clamp(ringCore * 0.95 + nodalLine * beadBreak * 1.15, 0.0, 1.0);
@@ -920,7 +938,7 @@ void main() {
   float pitted = fbm(vLocalPos.xz * 18.0 + vLocalPos.y * 12.0);
 
   vec3 col;
-  if (vTopMask > 0.5) {
+  if (abs(vTopMask-1.) < .25) {
     float cymVis = (stage >= 7) ? max(0.45, uCym.x) : 0.20;
     float m = max(1.0, uCym.y);
     float n = max(2.0, uCym.z);
@@ -945,19 +963,23 @@ void main() {
     vec3 ashAlbedo = vec3(0.018, 0.014, 0.013) * (0.72 + 0.55 * fineGrain);
     float firePow = (1.0 + 0.75 * erupt + uFlash * 0.7) * (1.0 - 0.78 * cool);
     vec3 ashLit = ashAlbedo * (vec3(0.03, 0.012, 0.008) + vec3(2.8, 0.72, 0.10) * diff1 * firePow + vec3(0.85, 0.24, 0.04) * diff2 * firePow)
-                + vec3(1.1, 0.36, 0.07) * ashSpec * (0.25 + 0.35 * fineGrain) * firePow;
+                + vec3(.49, .163, .045) * ashSpec * (0.25 + 0.35 * fineGrain) * firePow;
 
     // A cooled bead reflects the furnace along its curved edge. Heat from a blow
     // briefly opens the bright core; grazing light reveals the cold ash between beads.
     float goldMask = ch0.y * smoothstep(0.08, 0.35, cymVis);
     float pulse = .9 + .10 * sin(uTime * 16. + length(ap) * 42.);
-    float heat = (.055 + .61 * uCym.x + .26 * uFlash) * pulse * (1. - .86 * cool);
+    float heat = (.021 + .44 * uCym.x + .21 * uFlash) * pulse * (1. - .86 * cool);
     vec3 beadN = normalize(ashN + vec3(ch0.y - chX.y, 0., ch0.y - chZ.y) * 1.8);
     float glint = pow(max(dot(reflect(-V, beadN), Lfire), 0.), 12.);
     float rim = pow(1. - max(dot(V,beadN),0.), 3.);
-    vec3 bead = vec3(.047,.024,.009) + vec3(.95,.31,.06) * (.63 * glint + .31 * rim)
+    vec3 bead = vec3(.026,.015,.008) + vec3(.95,.31,.06) * (.63 * glint + .31 * rim)
                 + vec3(2.35,.67,.085) * heat * goldMask;
     col = mix(ashLit, bead, smoothstep(.25, .83, goldMask));
+    vec3 dp=vWorldPos-uContact.xyz;
+    float localHeat=uContact.w*exp(-dot(dp,dp)*66.);
+    col*=1.-.24*localHeat;
+    col+=vec3(.17,.041,.009)*localHeat*(.25+.75*ashSpec);
   } else {
     vec3 ironN = normalize(N + vec3(pitted - 0.5, 0.0, fineGrain - 0.5) * 0.20);
     float ndv = max(dot(ironN, V), 0.0);
@@ -967,6 +989,10 @@ void main() {
     vec3 back = vec3(1.9, 0.42, 0.05) * rim * firePow;
     vec3 ironAlb = vec3(0.022, 0.017, 0.016) * (0.75 + 0.5 * pitted);
     col = ironAlb * (vec3(0.025, 0.01, 0.008) + under) + back * 0.34;
+    if(vTopMask>1.5){
+      float wood=sin(atan(vLocalPos.x,vLocalPos.z)*52.+3.*pitted+vLocalPos.y*.9);
+      col=vec3(.106,.044,.019)*(.64+.25*wood+.22*pitted)*(.31+under)+back*.06;
+    }
   }
 
   if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.95);
@@ -1465,11 +1491,24 @@ uniform vec4 uContact,uTongue;
 uniform float uLevel;
 ${CAMERA_RAY}
 ${AIR_FILTER}
-float heatAlongRay(vec3 ro,vec3 rd,float limit,vec4 source,float width){
-  vec3 d=source.xyz-ro;
-  float t=clamp(dot(d,rd),0.,limit);
-  vec3 offset=ro+rd*t-source.xyz;
-  return source.w*exp(-dot(offset,offset)/(width*width))*smoothstep(-.02,width,limit-dot(d,rd));
+uniform float uHaze;
+uniform vec3 uFocusPoint;
+uniform vec4 uVent;
+// Closest approach in an ellipsoid elongated along the rising hot column.
+// Evaluate the curls in world space so they remain anchored as the camera moves.
+vec2 bendColumn(vec3 ray,float limit,vec4 src,float radius,float height){
+  if(src.w<=.015)return vec2(0);
+  vec3 center=src.xyz+vec3(0.,height*.52,0.);
+  vec3 scale=vec3(radius,height*.59,radius);
+  vec3 origin=(uEye-center)/scale, dir=ray/scale;
+  float t=clamp(-dot(origin,dir)/max(dot(dir,dir),.0001),0.,limit);
+  vec3 local=origin+dir*t;
+  float weight=exp(-2.6*dot(local,local))*smoothstep(0.,radius,limit-t)*src.w;
+  vec3 world=uEye+ray*t;
+  vec2 q=vec2(dot(world.xz,vec2(.86,.50))/radius,(world.y-uTime*(.71+radius*.42))/radius);
+  float eddy=sin(q.y*4.+2.1*sin(q.x*2.7+uTime*1.6));
+  float gust=.18+.82*smoothstep(-.40,.75,sin(uTime*2.9+src.x*.7)+.35*sin(q.y*.7));
+  return weight*gust*vec2(eddy, .58*cos(q.y*3.1-q.x*2.+eddy));
 }
 uniform int uStageLeft, uStageRight;
 
@@ -1489,24 +1528,30 @@ void main() {
     vec3 ray=cameraRay(uv);
     float limit=sceneDistance(uv,ray);
     if(stage==7){
-      vec3 toAnvil=vec3(.62,7.13,0.)-uEye;
+      vec3 toAnvil=uFocusPoint-uEye;
       float focus=dot(toAnvil,uForward);
       float close=1.-smoothstep(2.1,4.0,length(toAnvil));
       float z=limit*dot(ray,uForward);
       float coc=abs(z-focus)/max(z,.22)*float(textureSize(uSrc,0).y)*.019*close;
       focusLod=clamp(log2(1.+coc),0.,3.2);
     }
-    float hMask=heatAlongRay(uEye,ray,limit,uTongue+vec4(0,.35,0,0),1.25)
-              +heatAlongRay(uEye,ray,limit,uContact+vec4(0,.17,0,0),.24);
-    float lakeT=(uLevel+1.25-uEye.y)/(abs(ray.y)>.001?ray.y:.001);
-    if(lakeT>0. && lakeT<limit){
-      vec3 p=uEye+ray*lakeT;
-      hMask+=smoothstep(10.,17.,length(p.xz))*exp(-lakeT*.022)*.78;
+    if(uHaze>.5){
+      vec2 bend=bendColumn(ray,limit,uContact,.22,.85)*2.8
+               +bendColumn(ray,limit,uTongue,1.14,3.8)*3.1
+               +bendColumn(ray,limit,uVent,2.4,8.)*2.7;
+      float lakeT=(uLevel+1.15-uEye.y)/(abs(ray.y)>.001?ray.y:.001);
+      if(lakeT>0. && lakeT<limit){
+        vec2 p=(uEye+ray*lakeT).xz;
+        float gust=smoothstep(.18,.79,vnoise(p*.27+vec2(.17,-.22)*uTime));
+        bend+=vec2(sin(p.x*.9+p.y*.46+uTime*3.6),.5*cos(p.y*.77-uTime*2.1))*
+          smoothstep(9.,16.,length(p))*exp(-lakeT*.021)*gust*3.2;
+      }
+      vec2 size=vec2(textureSize(uSrc,0));
+      vec2 offset=clamp(bend,vec2(-4.),vec2(4.))*(size.y/360.)/size;
+      vec2 shifted=clamp(uv+offset,.001,.999);
+      // A closer foreground edge must not bleed into the background through the hot air.
+      if(dot(offset,offset)>1e-12 && sceneDistance(shifted,cameraRay(shifted))>=limit-max(.10,limit*.028))uv=shifted;
     }
-    float n1=vnoise(vec2(uv.x*38.,uv.y*23.-uTime*2.7));
-    float n2=vnoise(vec2(uv.x*58.+7.1,uv.y*34.-uTime*4.6));
-    vec2 shimmer=vec2(n1-.5,(n2-.5)*.60)*.005*min(hMask,1.3);
-    uv = clamp(uv + shimmer, 0.002, 0.998);
   }
 
   vec3 col = textureLod(uSrc, uv, focusLod).rgb;
@@ -1622,6 +1667,12 @@ void main(){
   if(kind>1.5 && kind<2.5) temp-=.23*abs(vParam.y)+.16*abs(2.*t-1.);
   vec3 stone=vec3(.037,.022,.018)*(.55+.6*pores)+vec3(.10,.037,.012)*pow(1.-facing,3.);
   vec3 col=mix(stone,magmaBlackbody(clamp(temp,.04,1.36)),smoothstep(.14,.66,temp));
+  if(kind>1.5 && kind<2.5){
+    float margins=abs(vParam.y)*.17+abs(t-.5)*.24;
+    float seam=smoothstep(.38,.74,ridgeFbm(grainUv*2.1)+.14*pores);
+    float core=smoothstep(.28,.92,heat-margins)*(.21+.79*seam);
+    col=mix(stone,col,core);
+  }
   if(kind<1.5 || kind>2.5){
     float shell=smoothstep(.31,.67,fold+.15*pores);
     float ridges=ridgeFbm(grainUv*2.7+vWorld.xz*.19);

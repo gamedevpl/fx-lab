@@ -12,6 +12,7 @@ if (!output)
   throw new Error("Usage: node tools/volcano-capture.mjs OUTPUT [--loop]");
 const longRun = process.argv.includes("--loop");
 const checksOnly = process.argv.includes("--checks-only");
+const sound = process.argv.includes("--sound");
 const revision = process.env.VOLCANO_REV;
 const chrome =
   process.env.CHROME_BIN ||
@@ -135,9 +136,10 @@ try {
       );
     });
   }
-  async function evaluate(expression) {
+  async function evaluate(expression,userGesture=false) {
     const ans = await call("Runtime.evaluate", {
       expression,
+      userGesture,
       returnByValue: true,
       awaitPromise: true,
     });
@@ -176,9 +178,9 @@ try {
     for (let i = 0; i < 120; i++) {
       if (
         await evaluate(
-          "location.search.includes('capture=" +
+          "window.captureTake==='" +
             take +
-            "') && !!window.FXLAB?.__director",
+            "' && !!window.FXLAB?.__director",
         )
       )
         break;
@@ -254,7 +256,7 @@ try {
           await d.step(1/60,k===${ticks - 1});
         }
         const gl=document.querySelector('#c').getContext('webgl2');
-        return {image:gl.canvas.toDataURL('image/jpeg',.91).split(',')[1],t:v.getForgeTime(),counts:{...counts},state:v.getContactStats?.(),error:gl.getError()}
+        return {image:gl.canvas.toDataURL('image/jpeg',.91).split(',')[1],t:v.getForgeTime(),counts:{...counts},state:v.getContactStats?.(),smith:v.getSmithState?.(),error:gl.getError()}
       })()`);
       if (result.error) throw new Error("Loop GL error " + result.error);
       const { image, ...sample } = result;
@@ -302,6 +304,57 @@ try {
     )
       throw new Error("Forge actions: " + JSON.stringify(actions));
     stats.actions = actions;
+    const haze=await evaluate(`(async()=>{
+      d.resetEffect();d.setCamera({yaw:.25,pitch:.16,dist:17,lookY:6.1});v.hammerBlow(1);
+      for(let i=0;i<56;i++)await d.step(1/60,false);
+      const gl=document.querySelector('#c').getContext('webgl2');
+      async function sample(enabled){
+        v.setHeatHaze(enabled);await d.step(0);
+        const pixels=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+        gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        return pixels;
+      }
+      const cold=await sample(false),hot=await sample(true),repeat=await sample(true);
+      let changed=0,unstable=0;
+      for(let i=0;i<hot.length;i+=4){
+        if(Math.max(...[0,1,2].map(k=>Math.abs(hot[i+k]-cold[i+k])))>=3)changed++;
+        if(hot[i]!==repeat[i])unstable++;
+      }
+      return {changed,unstable};
+    })()`);
+    if(!haze.changed || haze.unstable)throw new Error("Haze at fixed time: "+JSON.stringify(haze));
+    stats.haze=haze;
+    if(process.argv.includes("--haze-pair")){
+      const dir=join(output,"haze-frames");
+      await mkdir(dir,{recursive:true});
+      await evaluate(`d.resetEffect();d.setCamera({yaw:.25,pitch:.16,dist:17,lookY:6.1});v.hammerBlow(1);
+        window.pair=document.createElement("canvas");pair.width=880;pair.height=304;`);
+      for(let i=0;i<96;i++){
+        const ticks=Math.floor((i+1)*2.5)-Math.floor(i*2.5);
+        const jpeg=await evaluate(`(async()=>{
+          for(let k=0;k<${ticks};k++)await d.step(1/60,false);
+          const ctx=pair.getContext("2d");const source=document.querySelector("#c");
+          for(let side=0;side<2;side++){
+            v.setHeatHaze(!!side);await d.step(0);
+            ctx.drawImage(source,104,75,404,256,side*440,0,440,280);
+          }
+          ctx.fillStyle="#151110";ctx.fillRect(0,280,880,24);ctx.fillStyle="#eee";ctx.font="14px sans-serif";
+          ctx.fillText("Refrakcja wyłączona",10,297);ctx.fillText("Refrakcja włączona",450,297);
+          return pair.toDataURL("image/jpeg",.94).split(",")[1];})()`);
+        await writeFile(join(dir,String(i).padStart(3,"0")+".jpg"),Buffer.from(jpeg,"base64"));
+      }
+    }
+    const liveAudio=await evaluate(`(async()=>{
+      const host=window.FXLAB.audio;
+      if(!host.getState().soundEnabled)host.toggleSound();
+      await host.getContext().resume();await v.prepareAudio();v.hammerBlow(1);
+      const report={state:host.getContext().state,...v.getAudioState()};
+      if(host.getState().soundEnabled)host.toggleSound();
+      return report;
+    })()`,true);
+    if(liveAudio.state!=="running"||liveAudio.loaded.length!==5||!liveAudio.played.hammer)
+      throw new Error("Live audio: "+JSON.stringify(liveAudio));
+    stats.liveAudio=liveAudio;
     const material = await evaluate(`(async()=>{
       d.setStep(5); d.resetEffect();
       async function sample(ticks){
@@ -344,6 +397,15 @@ try {
       throw new Error("RGBA8 fallback: " + JSON.stringify(fallback));
     stats.fallback = fallback;
   }
+  if(sound) {
+    const {pcm,...report}=await evaluate("("+soundTake.toString()+")()");
+    if(report.smith.contacts<1 || report.audio.loaded.length!==5 || report.audio.played.hammer!==6 || !report.audio.played.quench ||
+       !report.audio.played.recoil || !report.audio.played.step || !report.audio.played.surge)
+      throw new Error("Sound take: "+JSON.stringify(report));
+    await writeFile(join(output,"forge.wav"),Buffer.from(pcm,"base64"));
+    stats.sound=report;
+    console.log("Sound take",JSON.stringify(report));
+  }
   if (errors.length) throw new Error(errors.join("\n"));
   await writeFile(
     join(output, checksOnly ? "runtime-checks.json" : "metrics.json"),
@@ -354,6 +416,7 @@ try {
 }
 
 function instrument() {
+  window.captureTake=new URLSearchParams(location.search).get("capture");
   let seed;
   window.seedCapture = () => {
     seed = 443771;
@@ -623,4 +686,48 @@ function finiteTargets() {
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, original);
   gl.deleteFramebuffer(target);
   return bad;
+}
+
+// The actual forge schedules its Web Audio nodes on the same 60 Hz clock as the camera.
+// An offline context advances only during rendering, so supply the simulation scheduling time.
+async function soundTake() {
+  const hz=44100,frames=47*hz, offline=new OfflineAudioContext(1,frames,hz);
+  let time=0;
+  const clock=new Proxy(offline,{get(target,key){
+    if(key==="currentTime")return time;
+    if(key==="state")return "running";
+    const value=Reflect.get(target,key,target);
+    return typeof value==="function"?value.bind(target):value;
+  }});
+  const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
+  const gl=document.querySelector('#c').getContext('webgl2');
+  const get=gl.getExtension.bind(gl);
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=6');
+  let fx;
+  try {
+    gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);
+    fx=createVolcanoEffect(gl,{audio});
+  }finally{delete gl.getExtension;}
+  fx.setVisible(true);fx.enterStep(7);fx.onReset();
+  const api=window.FXLAB.volcano;
+  try {
+    await api.prepareAudio();
+    for(let i=0;i<47*60;i++){time=(i+1)/60;fx.update(1/60,false);}
+    const mixed=await offline.startRendering(), data=mixed.getChannelData(0);
+    const bytes=new Uint8Array(44+frames*2), dv=new DataView(bytes.buffer);
+    for(const [offset,label] of [[0,"RIFF"],[8,"WAVEfmt "],[36,"data"]]){
+      for(let i=0;i<label.length;i++)bytes[offset+i]=label.charCodeAt(i);
+    }
+    for(const [offset,value] of [[4,bytes.length-8],[16,16],[24,hz],[28,2*hz],[40,frames*2]])dv.setUint32(offset,value,true);
+    for(const [offset,value] of [[20,1],[22,1],[32,2],[34,16]])dv.setUint16(offset,value,true);
+    let peak=0,sum=0;
+    for(let i=0;i<frames;i++){
+      const v=data[i];peak=Math.max(peak,Math.abs(v));sum+=v*v;
+      dv.setInt16(44+2*i,Math.round(Math.max(-1,Math.min(1,v))*32767),true);
+    }
+    if(!Number.isFinite(peak)||peak<.01||peak>=1)throw new Error("Unexpected audio peak "+peak);
+    const chunks=[];
+    for(let i=0;i<bytes.length;i+=16384)chunks.push(String.fromCharCode(...bytes.subarray(i,i+16384)));
+    return {audio:api.getAudioState(),smith:api.getSmithState(),peak,rms:Math.sqrt(sum/frames),pcm:btoa(chunks.join(""))};
+  }finally{fx.setVisible(false);}
 }

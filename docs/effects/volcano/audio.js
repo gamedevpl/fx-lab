@@ -1,11 +1,3 @@
-// Procedural Web Audio API soundscape for Living Volcano ("Forge in the Volcano").
-// Zero external audio files — 100% real-time Web Audio synthesis:
-//   - Deep sub-bass magma chamber rumble & tectonic drone
-//   - Viscous lava crackling / sizzling & periodic gas burbler pops
-//   - Roaring lava falls bed (fades in smoothly when falls are active)
-//   - Heavy metallic anvil hammer strikes + haunting cymatic harmonic resonance
-//   - Ballistic geyser eruption roars, lake strike splashes & Act V cataclysmic eruption
-
 export function createVolcanoAudio(hostAudio) {
   let ctx = null;
   let master = null;
@@ -23,6 +15,43 @@ export function createVolcanoAudio(hostAudio) {
   let curErupt = 0;
   let bubbleTimer = 0;
 
+  // Decode each of the five static samples once per unlocked context.
+  const buffers=new Map(), voices=new Set(), lastPlayed=new Map();
+  const played={hammer:0,quench:0,recoil:0,step:0,surge:0};
+  let ready;
+  function loadSamples() {
+    if(!ctx)return;
+    if(!ready) ready=(async()=>{
+      for(const name of Object.keys(played)){
+        try {
+          const resp=await fetch(new URL("./sfx/"+name+".mp3",import.meta.url));
+          if(!resp.ok)throw new Error(String(resp.status));
+          buffers.set(name,await ctx.decodeAudioData(await resp.arrayBuffer()));
+        }catch(error){console.warn("Forge sound unavailable",name,error.message);}
+      }
+    })();
+    return ready;
+  }
+  function foley(name,power=1,force=false) {
+    if(!canPlay() || !ensureBuilt() || ctx.state!=="running" || !buffers.has(name))return false;
+    const now=ctx.currentTime;
+    const interval=name==="surge"?1.25:name==="quench"?.14:.075;
+    if(!force && now-(lastPlayed.get(name)??-10)<interval)return false;
+    for(const voice of voices) if(voice.end<=now)voices.delete(voice);
+    if(voices.size>=12)return false;
+    const source=ctx.createBufferSource(), gain=ctx.createGain();
+    source.buffer=buffers.get(name);
+    source.playbackRate.value=.965+.035*(played[name]%3);
+    gain.gain.value=({hammer:.65,quench:.32,recoil:.47,step:.36,surge:.50})[name]*Math.max(.15,Math.min(1.3,power));
+    source.connect(gain);gain.connect(master);
+    const voice={end:now+source.buffer.duration/source.playbackRate.value};
+    voices.add(voice);
+    source.onended=()=>{voices.delete(voice);source.disconnect();gain.disconnect();};
+    lastPlayed.set(name,now);played[name]++;
+    const offset=({quench:.13,step:.105,recoil:.028})[name] || 0;
+    source.start(now,offset);
+    return true;
+  }
   function canPlay() {
     if (!visible || paused || document.hidden) return false;
     if (hostAudio && typeof hostAudio.getState === "function") {
@@ -66,6 +95,7 @@ export function createVolcanoAudio(hostAudio) {
     if (!ac) return false;
     ctx = ac;
     built = true;
+    loadSamples();
 
     brownBuf = makeNoiseBuffer(ctx, 4.0, "brown");
     pinkBuf = makeNoiseBuffer(ctx, 3.0, "pink");
@@ -163,6 +193,8 @@ export function createVolcanoAudio(hostAudio) {
     const now = ctx.currentTime;
     const p = Math.max(0.4, Math.min(1.5, power));
 
+    if(foley("hammer",p)) return;
+
     // A) Heavy forged iron anvil metallic clang (inharmonic modal partials)
     const baseF = 310 + (modeIdx % 6) * 28;
     const ratios = [1.0, 1.51, 2.28, 3.19, 4.46, 6.12];
@@ -235,6 +267,7 @@ export function createVolcanoAudio(hostAudio) {
     const now = ctx.currentTime;
     const p = Math.max(0.3, Math.min(1.4, power));
 
+    if(foley("surge",p*.77)) return;
     // Viscous surging magma fountain roar + heavy splash tail
     const nSrc = ctx.createBufferSource();
     nSrc.buffer = brownBuf;
@@ -280,6 +313,7 @@ export function createVolcanoAudio(hostAudio) {
     if (!ensureBuilt() || ctx.state !== "running") return;
     const now = ctx.currentTime;
 
+    foley("surge",1.24,true);
     // Massive volcanic explosion sub-drop + roaring debris wall
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
@@ -356,6 +390,9 @@ export function createVolcanoAudio(hostAudio) {
 
   return {
     setVisible,
+    foley,
+    loaded:()=>{ensureBuilt();return ready;},
+    stats:()=>({loaded:Array.from(buffers.keys()),played:{...played}}),
     update,
     playHammerBlow,
     playGeyser,

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildAnvilMesh,
   buildVolcanoEnvironmentMesh,
 } from "../docs/effects/volcano/mesh.js";
 import {
@@ -10,9 +9,13 @@ import {
   CONTACT_CAPACITY,
 } from "../docs/effects/volcano/contact.js";
 
+import { readFile } from "node:fs/promises";
+import { decodeForgeMeshes } from "../docs/effects/volcano/forge-mesh.js";
+const bytes = await readFile(new URL("../docs/effects/volcano/forge-mesh.bin", import.meta.url));
+const {anvil} = decodeForgeMeshes(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
 const trace = contactGeometry([
   { mesh: buildVolcanoEnvironmentMesh(), origin: [0, 0, 0] },
-  { mesh: buildAnvilMesh(), origin: [0.62, 6.2, 0] },
+  { mesh: anvil, origin: [0.62, 6.2, 0] },
 ]);
 
 test("forge surface, inclined rock and the drop beyond the anvil lip are distinct", () => {
@@ -77,4 +80,34 @@ test("the base of a growing tongue travels with its breaker", () => {
   }
   const start = radiusAfter(12);
   assert.ok(Math.abs(radiusAfter(30) - start - 3.2) < 0.12);
+});
+
+import { createSmith } from "../docs/effects/volcano/smith.js";
+import { surgeHeight } from "../docs/effects/volcano/surge.js";
+
+test("the hammer sole meets the Blender face and the left boot stays planted during a heat reflex", () => {
+  const smith=createSmith(), sounds=[];
+  smith.evaluate(26,0,0);
+  const {hammer,feet}=smith.state();
+  const hit=trace([hammer[0],8,hammer[2]],[hammer[0],7,hammer[2]]);
+  assert.ok(Math.abs(hit.point[1]-hammer[1])<.001);
+  for(let i=0;i<50;i++) smith.tick(1/60,i/60,.72,0,
+    ()=>({touch:i===0,radiance:i<25?.95:0}),(name)=>sounds.push(name));
+  const hot=smith.state();
+  assert.equal(hot.contacts,1);
+  assert.ok(hot.burn>.4 && hot.step>.10);
+  assert.ok(sounds.includes("step") && sounds.includes("recoil"));
+  assert.ok(Math.hypot(...feet[0].map((n,i)=>n-hot.feet[0][i]))<.002);
+  assert.ok(smith.palette.every(Number.isFinite));
+  smith.reset();
+  assert.equal(smith.state().burn,0);
+});
+
+test("molten drops intersect the displaced analytical breaker", () => {
+  const state=createContactSystem(()=>null);
+  state.burst(0,1,true);
+  const wave=[14,0,0,1.3],hits=[];
+  for(let i=0;i<250;i++)state.step(1/60,0,p=>hits.push(p),null,wave);
+  assert.ok(hits.some(p=>Math.abs(p[1])>.03));
+  for(const p of hits)assert.ok(Math.abs(p[1]-surgeHeight(p[0],p[2],0,wave))<.003);
 });
