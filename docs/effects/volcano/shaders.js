@@ -1,3 +1,4 @@
+import { CAMERA_RAY, SURGE_GLSL } from "./air.js";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -49,8 +50,8 @@ vec3 magmaBlackbody(float t) {
   vec3 c1 = vec3(0.24, 0.014, 0.002);
   vec3 c2 = vec3(0.92, 0.10, 0.005);
   vec3 c3 = vec3(2.05, 0.38, 0.018);
-  vec3 c4 = vec3(3.15, 0.88, 0.065);
-  vec3 c5 = vec3(4.35, 1.65, 0.20);
+  vec3 c4 = vec3(2.88, 0.61, 0.05);
+  vec3 c5 = vec3(4.12, 1.21, 0.15);
   vec3 col = mix(c0, c1, smoothstep(0.05, 0.30, t));
   col = mix(col, c2, smoothstep(0.28, 0.58, t));
   col = mix(col, c3, smoothstep(0.56, 0.88, t));
@@ -85,6 +86,7 @@ vec3 applyVolcanoFog(vec3 col, vec3 wPos, vec3 camPos, float level, float erupt,
   if (stage < 4) return col;
   float dist = length(wPos - camPos);
   float fogDist = max(0.0, dist - 22.0);
+  if(stage>=4) fogDist*=0.30;
   float hAbove = max(wPos.y - level, 0.0);
   float lowDens = exp(-hAbove * 0.14);
   float fogAmt = 1.0 - exp(-fogDist * (0.016 + 0.022 * lowDens));
@@ -102,12 +104,40 @@ vec3 applyVolcanoFog(vec3 col, vec3 wPos, vec3 camPos, float level, float erupt,
 // ---------------------------------------------------------------------------
 // 1) 384x384 RGBA16F PING-PONG WAVE + HEAT + CREST FOAM SIMULATION (TUNED!)
 // ---------------------------------------------------------------------------
+const CREST_LIGHT = `
+${SURGE_GLSL}
+uniform sampler2D uThermal;
+uniform float uHasThermal;
+uniform vec4 uWave, uContact, uTongue;
+float waveOffset(vec2 p) {
+  float a=atan(p.y,p.x);
+  return length(p)-crestRadius(a,uWave.x);
+}
+vec3 forgeLight(vec3 p,vec3 n,vec3 eye,float metal){
+  vec3 c=vec3(0);
+  for(int i=0;i<2;i++){
+    vec4 src=i==0?uContact:uTongue;
+    vec3 d=src.xyz+vec3(0,.085,0)-p;
+    float d2=max(dot(d,d),.002);
+    vec3 L=d*inversesqrt(d2), H=normalize(L+normalize(eye-p));
+    float diffuse=max(dot(n,L),0.);
+    float gloss=pow(max(0.,dot(n,H)),mix(12.,44.,metal));
+    c+=vec3(1.,.226,.034)*src.w*(.14*diffuse+gloss*(.28+metal*.74))/(1.+d2*(i==0?13.:1.3));
+  }
+  float crest=uWave.w*exp(-abs(waveOffset(p.xz))*.16);
+  float angle=atan(p.z,p.x);
+  vec2 shore=normalize(p.xz+vec2(.0001))*max(length(p.xz),ridgeRadiusAtAngle(angle)+1.);
+  float bed=uHasThermal>.5?texture(uThermal,worldToSimUv(shore)).b:0.;
+  return c+vec3(.11,.026,.004)*(crest*crestStrength(angle)+bed*.7)*(.25+max(0.,dot(n,normalize(vec3(p.x,-2.,p.z)+.001))));
+}
+`;
+
 export const SIM_FS = `#version 300 es
 precision highp float;
 precision highp int;
 in vec2 vUv;
 out vec4 outColor;
-uniform sampler2D uPrev;
+uniform sampler2D uPrev, uShore;
 uniform float uLevel;
 uniform float uTime;
 uniform vec4 uStrike;   // xy = world xz, z = strength, w = radius
@@ -115,13 +145,12 @@ uniform float uRing;    // > 0: ring shockwave radius around xy
 
 ${GLSL_NOISE}
 
+${SURGE_GLSL}
 bool isRock(vec2 uv) {
   vec2 w = (uv - 0.5) * LAKE_DOMAIN;
   float r = length(w);
   if (r > 58.0) return true;
-  float ang = atan(w.y, w.x);
-  float isleR = ridgeRadiusAtAngle(ang) * (0.88 - uLevel * 0.065);
-  return r < isleR;
+  return texture(uShore, uv).r * 40.0 - 12.0 >= uLevel;
 }
 
 void main() {
@@ -150,13 +179,20 @@ void main() {
   float h = (c.r + v) * 0.982;
 
   // Heat & crest stay razor-focused on the actual moving shockwave ring!
-  float heat = mix(c.b, bs * 0.25, 0.05) * 0.942 + smoothstep(0.08, 0.38, abs(v)) * 0.14;
+  vec2 drift=normalize(vec2(-w.y,w.x)+vec2(0.01))*.85;
+  vec2 back=vUv-drift/60.0/LAKE_DOMAIN;
+  float previousHeat=isRock(back)?c.b:texture(uPrev,back).b;
+  float heat = mix(previousHeat, bs * 0.25, 0.012) * 0.997 + smoothstep(0.08, 0.38, abs(v)) * 0.14;
   float crest = mix(c.a, cs * 0.25, 0.08) * 0.875 + smoothstep(0.12, 0.44, abs(v) + max(h, 0.0) * 0.22) * 0.20;
 
   if (uStrike.z > 0.001) {
-    float dist = uRing > 0.0 ? abs(length(w - uStrike.xy) - uRing) : length(w - uStrike.xy);
-    float rad = max(uStrike.w, 1.2);
-    float k = exp(-(dist * dist) / (rad * rad));
+    vec2 delta=w-uStrike.xy;
+    float angle=atan(delta.y,delta.x);
+    float radius=crestRadius(angle,uRing);
+    float dist=uRing>0.?abs(length(delta)-radius):length(delta);
+    float rad=max(uStrike.w,1.2);
+    float k=exp(-(dist*dist)/(rad*rad));
+    if(uRing>0.) k*=crestStrength(angle)+.12*sin(angle*7.)*sin(angle*7.);
     v += k * uStrike.z * 0.28;
     h += k * uStrike.z * 0.20;
     heat = min(1.05, heat + k * uStrike.z * 0.45);
@@ -237,49 +273,43 @@ out float vRad;
 
 ${GLSL_NOISE}
 
-float sampleWaveH(vec2 xz, float amp) {
-  vec2 uv = worldToSimUv(xz);
-  vec4 s = texture(uSim, uv);
-  float swell = (sin(xz.x * 0.15 + uTime * 0.85) * cos(xz.y * 0.13 - uTime * 0.65) * 0.15
-              + (vnoise(xz * 0.11 + uTime * 0.22) - 0.5) * 0.26);
-  return s.r * amp + swell * (0.35 + 0.65 * clamp(amp, 0.0, 1.0));
-}
-
-void main() {
-  vec2 xz = aGrid.xy;
-  float r = length(xz);
-  vRad = r;
-
-  vec4 flatClip = uViewProj * vec4(xz.x, uLevel, xz.y, 1.0);
-  float sx = (flatClip.x / max(abs(flatClip.w), 0.001)) * 0.5 + 0.5;
-  int vStage = sx < uSplitX ? uStageLeft : uStageRight;
-
-  float dispAmp = (uSimOn > 0.5 && vStage >= 5) ? 2.45 : (vStage >= 3 ? 0.24 : 0.0);
-  vec4 simVal = texture(uSim, worldToSimUv(xz));
-
-  float pulseH = 0.0;
-  if (vStage >= 3 && vStage < 5) {
-    for (int i = 0; i < 4; i++) {
-      if (uPulse[i].w <= 0.0) continue;
-      float age = uTime - uPulse[i].z;
-      if (age < 0.0 || age > 5.0) continue;
-      float d = length(xz - uPulse[i].xy) - age * 9.5;
-      pulseH += exp(-d * d * 0.35) * exp(-age * 0.65) * uPulse[i].w * 0.55;
+${CREST_LIGHT}
+float surfaceHeight(vec2 p,vec4 s,int stage,float amp){
+  float r=length(p);
+  float swell=sin(p.x*.15+uTime*.85)*cos(p.y*.13-uTime*.65)*.15+(vnoise(p*.11+uTime*.22)-.5)*.26;
+  float h=s.r*amp+swell*(.35+.65*clamp(amp,0.,1.));
+  if(stage>=5){
+    float d=waveOffset(p);
+    float angle=atan(p.y,p.x);
+    float power=crestStrength(angle);
+    float shoulder=exp(-d*d/(d<0.?12.:3.2))*power;
+    h+=s.a*.55+uWave.w*(3.25*shoulder-.62*exp(-(d+5.)*(d+5.)/6.25));
+  } else {
+    for(int i=0;i<4;i++){
+      float age=uTime-uPulse[i].z;
+      if(uPulse[i].w<=0. || age<0. || age>5.) continue;
+      float d=length(p-uPulse[i].xy)-age*9.5;
+      h+=exp(-d*d*.35-age*.65)*uPulse[i].w*.55;
     }
   }
-
-  float h = 0.0;
-  vec3 wn = vec3(0.0, 1.0, 0.0);
-  if (dispAmp > 0.01) {
-    h = sampleWaveH(xz, dispAmp) + pulseH;
-    if (vStage >= 5) h += simVal.a * 0.55;
-    float edgeFade = smoothstep(64.0, 52.0, r);
-    h *= edgeFade;
-
-    float eps = 0.55;
-    float hx = sampleWaveH(xz + vec2(eps, 0.0), dispAmp) * edgeFade;
-    float hz = sampleWaveH(xz + vec2(0.0, eps), dispAmp) * edgeFade;
-    wn = normalize(vec3(h - hx, eps, h - hz));
+  return h*(1.-smoothstep(52.,64.,r));
+}
+void main() {
+  vec2 xz=aGrid.xy;
+  vRad=length(xz);
+  vec4 flatClip=uViewProj*vec4(xz.x,uLevel,xz.y,1.);
+  float sx=(flatClip.x/max(abs(flatClip.w),.001))*.5+.5;
+  int vStage=sx<uSplitX?uStageLeft:uStageRight;
+  float amp=(uSimOn>.5 && vStage>=5)?2.0:(vStage>=3?.24:0.);
+  vec4 simVal=texture(uSim,worldToSimUv(xz));
+  float h=0.;vec3 wn=vec3(0,1,0);
+  if(amp>.01){
+    float eps=.48;
+    vec2 dx=xz+vec2(eps,0), dz=xz+vec2(0,eps);
+    h=surfaceHeight(xz,simVal,vStage,amp);
+    float hx=surfaceHeight(dx,texture(uSim,worldToSimUv(dx)),vStage,amp);
+    float hz=surfaceHeight(dz,texture(uSim,worldToSimUv(dz)),vStage,amp);
+    wn=normalize(vec3(h-hx,eps,h-hz));
   }
 
   vec3 wp = vec3(xz.x, uLevel + h, xz.y);
@@ -459,7 +489,7 @@ void main() {
       float m = uCym.y, n = uCym.z;
       float pat = cos(rNorm * m * 2.1) * cos(ang * n * 2.0) + 0.5 * sin(rNorm * (m + n) * 1.3);
       float nodal = smoothstep(0.62, 0.96, abs(pat));
-      temp += nodal * exp(-shoreDist * 0.04) * uCym.x * 0.52;
+      temp += nodal * exp(-shoreDist * 0.10) * uCym.x * 0.16;
     }
     temp += erupt * (0.28 + 0.32 * conv2);
     temp *= (1.0 - 0.85 * cool);
@@ -475,7 +505,11 @@ void main() {
   }
 
   // ---- Organic folded dark pahoehoe crust vs. molten braided fissures ----
-  vec2 vor = flowVoronoi(xz * 0.16, flow * 0.9, 0.06);
+  // Material coordinates rotate continuously with the local current. Plates retain
+  // identity across a surge; transported heat opens the seams along the crest.
+  float angle=uTime*.048/(1.+vRad*.035);
+  vec2 plate=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*xz;
+  vec2 vor=stage>=5?warpedVoronoi(plate*.31+vec2(.055*vWaveH,0.)):flowVoronoi(xz*.16,flow*.9,.06);
   float fineCrack = ridgeFbm(xz * 0.48 - flow * 0.22);
 
   float crackWidth = mix(0.02, 0.17, clamp((temp - 0.28) * 0.95, 0.0, 1.0));
@@ -485,6 +519,11 @@ void main() {
   // Even on raging shockwave crests, dark shredded basalt crust rides the wave for intense turbulent texture!
   float crustShred = smoothstep(0.22, 0.86, ropy * 0.55 + fineCrack * 0.45);
   float moltenMask = clamp(max(mainFissure * 0.92, braidedVein * 0.72) + crestOpen * (0.24 + 0.72 * crustShred) + smoothstep(0.98, 1.48, temp) * 0.30, 0.0, 1.0);
+  if(stage>=5){
+    float intact=smoothstep(.04,.31,vor.y)*(1.-smoothstep(.19,.84,vSimHeat));
+    moltenMask*=1.-intact*.74;
+    moltenMask=max(moltenMask,mainFissure*(.53+.35*waveChurn));
+  }
   moltenMask *= (1.0 - 0.80 * cool);
 
   // Dark charcoal folded basalt crust with wet grazing firelight reflection
@@ -501,9 +540,14 @@ void main() {
 
   // Turbulent crimson troughs + blazing amber peaks across 3D wave faces (00:14-00:15, 00:59!)
   float meltTemp = clamp(temp * (0.68 + 0.46 * ropy) + crestOpen * (0.14 + 0.42 * fineCrack) - (1.0 - ropy) * 0.24 + burb * 0.22, 0.08, 1.32);
-  vec3 meltCol = magmaBlackbody(meltTemp);
+  vec3 meltCol = magmaBlackbody(meltTemp*(stage>=5?.88:1.));
 
   vec3 col = mix(crustCol, meltCol, moltenMask);
+  if(stage>=5){
+    float clinker=fbm(plate*1.14+vec2(.13*vWaveH,0.));
+    float rind=smoothstep(.25,.62,clinker+.18*vor.y-.16*vSimHeat);
+    col=mix(col,crustCol*.74+.017*vec3(1.,.24,.08),rind*(.53+.28*ropy));
+  }
 
   // Directional 3D wave slope shading & fire-glint so 3D waves read physically in depth!
   if (stage >= 5) {
@@ -555,13 +599,13 @@ void main() {
     float kneel = uPose.y;
     float impact = uPose.z;
 
-    if (aMat > 2.5) {
+    if ((aMat >= 3. && aMat < 4.) || aMat >= 6.) {
       vec3 sh = vec3(0.05, 1.46, 0.25);
       float ang = mix(-0.78, 0.85, arm);
       mat3 R = rotZ(ang);
       p = sh + R * (p - sh);
       n = R * n;
-    } else if (aMat > 1.5) {
+    } else if (aMat >= 2. && aMat < 3.) {
       vec3 shL = vec3(0.05, 1.44, -0.26);
       float angL = mix(-0.12, 0.32, arm * (1.0 - kneel * 0.5));
       mat3 RL = rotZ(angL);
@@ -570,7 +614,7 @@ void main() {
     }
 
     float upperW = smoothstep(0.55, 1.55, p.y);
-    float lean = mix(-0.18, 0.14, arm) - impact * 0.08 + sin(uTime * 1.9) * 0.015;
+    float lean = mix(-0.20, 0.16, arm) - impact * 0.12 + sin(uTime * 1.9) * 0.015;
     if (upperW > 0.001) {
       vec3 hip = vec3(0.0, 0.85, 0.0);
       mat3 Rt = rotZ(lean * upperW);
@@ -608,6 +652,7 @@ uniform vec4 uCym;
 
 ${GLSL_NOISE}
 
+${CREST_LIGHT}
 void main() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
   int stage = sx < uSplitX ? uStageLeft : uStageRight;
@@ -655,7 +700,7 @@ void main() {
 
   // 2) RAZOR-SHARP fiery orange backlight/rim carving the dark jagged rock & smith silhouettes!
   float ndv = max(dot(N, V), 0.0);
-  float rim = pow(1.0 - ndv, 4.2);
+  float rim = pow(1.0 - ndv, 4.2) * mix(.35,1.,smoothstep(.18,.72,grain));
   float backBias = smoothstep(-0.2, 0.8, dot(N, normalize(vec3(-V.x, 0.3, -V.z))));
   vec3 rimCol = vec3(2.6, 0.62, 0.07) * rim * (0.35 + 0.85 * backBias) * (0.35 + 0.65 * underAtten) * lavaPower;
 
@@ -691,16 +736,43 @@ void main() {
            + rimCol * (uIsSmith > 0.5 ? 0.48 : 0.26)
            + specCol;
 
+  if(stage>=5 && uIsSmith<.5) {
+    float seam=ridgeFbm(vWorldPos.xz*.78+vWorldPos.y*vec2(.60,.34));
+    col*=.70+.42*smoothstep(.18,.72,seam);
+  }
+
+  if(uIsSmith>.5 && stage>=5){
+    float bevel=clamp(dot(N,normalize(vec3(.8,.27,.39))),0.,1.);
+    float bounce=.32+.68*underAtten;
+    if(vMat>3.5 && vMat<4.5){
+      col+=vec3(.24,.076,.033)*bevel*bounce*(.60+.36*grain);
+    }else if(vMat>5.5){
+      col+=vec3(.68,.23,.060)*pow(max(dot(N,H),0.),18.)+.027*bevel;
+    }else{
+      float cloth=ridgeFbm(vWorldPos.xy*11.+vWorldPos.z*vec2(4.,8.));
+      col+=vec3(.065,.027,.015)*bevel*(.36+cloth)*bounce;
+    }
+  }
   // Shore molten cling + cooling wet basalt glow when lake drains
   if (uIsSmith < 0.5 && vMat < 0.5) {
     float shoreBand = exp(-hAbove * 1.45) * (1.0 - 0.85 * cool);
     col += magmaBlackbody(0.72 * shoreBand + 0.32 * grain * shoreBand) * shoreBand * 0.68;
     if (uWet > 0.01 && vWorldPos.y > uLevel && vWorldPos.y < 0.35) {
-      float wetBand = smoothstep(0.35, -0.3, vWorldPos.y) * uWet * (0.45 + 0.55 * d1);
-      col += magmaBlackbody(0.82 * wetBand) * wetBand * 0.75;
+      float above=vWorldPos.y-uLevel;
+      float fissure=smoothstep(.42,.72,ridgeFbm(vWorldPos.xz*1.7+vWorldPos.y*vec2(.18,.31)));
+      float fresh=exp(-above*1.7);
+      float wetBand=uWet*(.16+.84*fissure)*(.18+.82*fresh);
+      col+=magmaBlackbody(.78*wetBand)*wetBand*.58;
+      col+=vec3(.063,.022,.010)*uWet*pow(1.-ndv,4.)*d1;
     }
   }
 
+  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.2);
+  if(stage>=4 && uIsSmith<.5 && vMat>.5){
+    float soot=smoothstep(.5,18.,vWorldPos.y-uLevel);
+    col*=mix(.48,.085,soot);
+    col+=vec3(.010,.004,.004)*(1.-soot)*grain;
+  }
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, erupt, cool, stage);
   outColor = vec4(col, 1.0);
 }
@@ -791,6 +863,7 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
   return vec2(dune, goldMask);
 }
 
+${CREST_LIGHT}
 void main() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
   int stage = sx < uSplitX ? uStageLeft : uStageRight;
@@ -856,6 +929,7 @@ void main() {
     col = ironAlb * (vec3(0.025, 0.01, 0.008) + under) + back * 0.34;
   }
 
+  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.95);
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, erupt, cool, stage);
   outColor = vec4(col, 1.0);
 }
@@ -870,8 +944,9 @@ precision highp int;
 layout(location = 0) in vec4 aTube;
 
 uniform mat4 uViewProj;
-uniform vec4 uFallInfo; // xy = pos, z = headFrac, w = open
-uniform float uLevel, uTime, uFallSeed;
+uniform vec4 uFalls[7]; // xy = pos, z = headFrac, w = open
+uniform float uLevel, uTime;
+flat out float vFallSeed;
 
 out vec3 vWorldPos;
 out vec3 vNorm;
@@ -879,6 +954,9 @@ out vec2 vUv;
 out float vOpen;
 
 void main() {
+  vec4 uFallInfo=uFalls[gl_InstanceID];
+  float uFallSeed=fract(dot(uFallInfo.xy,vec2(.13,.317)))*9.;
+  vFallSeed=uFallSeed;
   float a = aTube.x;
   float v = aTube.y;
   float topY = 36.0;
@@ -893,11 +971,18 @@ void main() {
   float swayX = sin(v * 4.5 - uTime * 2.8 + uFallSeed * 5.0) * 0.65 * v;
   float swayZ = cos(v * 3.8 - uTime * 2.4 + uFallSeed * 9.0) * 0.65 * v;
 
-  vec3 n = normalize(vec3(aTube.z, 0.0, aTube.w));
-  vec3 wp = vec3(uFallInfo.x + swayX + n.x * baseRad, y, uFallInfo.y + swayZ + n.z * baseRad);
-
-  vWorldPos = wp;
-  vNorm = n;
+  float twist=uFallSeed+.39*sin(v*6.+uTime*.65);
+  vec2 across=vec2(cos(twist),sin(twist)),along=vec2(-across.y,across.x);
+  float veil=(.62+.77*fract(uFallSeed))*mix(.85,1.42,v);
+  float width=baseRad*veil*(1.55+.28*sin(v*22.-uTime*4.8));
+  float thick=baseRad*(.28+.17*sin(a*3.+v*24.-uTime*4.));
+  vec2 crossSection=across*aTube.z*width+along*aTube.w*thick;
+  float fold=sin(aTube.z*6.+v*9.-uTime*1.6)*sin(aTube.z*3.14)*.21;
+  crossSection+=along*fold;
+  vec3 wp=vec3(uFallInfo.x+swayX+crossSection.x,y,uFallInfo.y+swayZ+crossSection.y);
+  vec2 normal=normalize(across*aTube.z/max(width,.02)+along*aTube.w/max(thick,.02));
+  vWorldPos=wp;
+  vNorm=normalize(vec3(normal.x,.09*cos(v*19.-uTime*2.),normal.y));
   vUv = vec2(a / 6.2831853, v);
   vOpen = uFallInfo.w;
   gl_Position = uViewProj * vec4(wp, 1.0);
@@ -916,7 +1001,8 @@ out vec4 outColor;
 
 uniform vec2 uRes;
 uniform vec3 uCamPos;
-uniform float uTime, uSplitX, uLevel, uErupt, uFallSeed;
+uniform float uTime, uSplitX, uLevel, uErupt;
+flat in float vFallSeed;
 uniform int uStageLeft, uStageRight;
 uniform vec4 uCym;
 
@@ -932,14 +1018,17 @@ void main() {
   float ndv = max(dot(N, V), 0.0);
 
   // Spiraling dark cooling crust streaks over rich molten amber-orange core (NO neon white sticks!)
-  vec2 flowUv = vec2(vUv.x * 3.5 + uFallSeed + vUv.y * 0.8, vUv.y * 6.5 - uTime * 2.1);
+  vec2 flowUv = vec2(vUv.x * 3.5 + vFallSeed + vUv.y * 0.8, vUv.y * 6.5 - uTime * 2.1);
   float n1 = fbm(flowUv);
   float crustStreak = ridgeFbm(flowUv * 1.9 + vec2(0.0, -uTime * 1.4));
 
-  float temp = 0.55 + 0.42 * ndv + 0.28 * n1 - 0.48 * crustStreak * (1.0 - ndv * 0.55);
+  float braid=ridgeFbm(vec2(vUv.x*15.+vFallSeed,vUv.y*5.-uTime*1.5));
+  float temp=.36+.23*ndv+.35*n1+.27*braid-.46*crustStreak;
   temp += smoothstep(0.86, 1.0, vUv.y) * 0.35;
 
-  vec3 col = magmaBlackbody(clamp(temp, 0.08, 1.32)) * smoothstep(0.0, 0.15, vOpen);
+  vec3 col=magmaBlackbody(clamp(temp,.07,1.32));
+  float rind=smoothstep(.37,.70,crustStreak+.16*n1)*(.46+.40*vUv.y);
+  col=mix(col,vec3(.078,.018,.009)*(1.+braid),rind)*smoothstep(0.,.15,vOpen);
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, uErupt, uCym.w, stage);
   outColor = vec4(col, 1.0);
 }
@@ -1027,6 +1116,58 @@ void main() {
 }
 `;
 
+// Accumulate optical thickness additively. Transmittance then multiplies exactly
+// irrespective of instance order. Scattered colour is an optical-depth weighted approximation.
+const TRANSPARENT_LAYER = `
+uniform int uAccumulate;
+uniform sampler2D uMedia, uOpaqueDepth;
+void accumulateLayer(inout vec4 color,vec2 uv,float viewZ){
+  if(uAccumulate==0)return;
+  float depth=texture(uOpaqueDepth,uv).r;
+  float opaqueZ=(.22*220.)/(220.-depth*(220.-.22));
+  vec4 medium=texture(uMedia,uv);
+  float nearT=pow(clamp(medium.a,.0001,1.),clamp(viewZ/max(.22,opaqueZ),0.,1.));
+  vec3 illumination=medium.rgb*(1.-nearT)/max(.0001,1.-medium.a);
+  float thickness=-log(max(.004,1.-clamp(color.a,0.,1.)));
+  color=vec4((illumination+nearT*color.rgb)*thickness,thickness);
+}
+`;
+const AIR_FILTER = `
+uniform sampler2D uAir;
+vec4 sampleAir(vec2 uv) {
+  vec2 texels=vec2(textureSize(uAir,0));
+  vec2 xy=uv*texels-.5, f=fract(xy);
+  float z=texture(uDepth,uv).r;
+  vec4 air=vec4(0.); float total=0.;
+  for(int j=0;j<4;j++){
+    vec2 off=vec2(j&1,j>>1);
+    vec2 sampleUv=(floor(xy)+off+.5)/texels;
+    float z2=texture(uDepth,sampleUv).r;
+    vec2 weight=mix(1.-f,f,off);
+    float w=weight.x*weight.y/(1.+3500.*abs(z-z2));
+    air+=texture(uAir,sampleUv)*w;total+=w;
+  }
+  return air/max(total,.000001);
+}
+`;
+export const LAYERS_FS=`#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uDepth, uLayers;
+uniform int uStageLeft,uStageRight;
+uniform float uSplitX;
+${AIR_FILTER}
+void main(){
+  int stage=vUv.x<uSplitX?uStageLeft:uStageRight;
+  if(stage<4){outColor=vec4(0,0,0,1);return;}
+  vec4 air=sampleAir(vUv), layers=texture(uLayers,vUv);
+  float through=exp(-layers.a);
+  vec3 color=layers.rgb/max(.0001,layers.a);
+  outColor=vec4((1.-through)*color+through*air.rgb,through*air.a);
+}
+`;
+
 export const SPLASH_FS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -1048,7 +1189,8 @@ uniform vec4 uCym;
 
 ${GLSL_NOISE}
 
-void main() {
+${TRANSPARENT_LAYER}
+void shadeParticle() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
   int stage = sx < uSplitX ? uStageLeft : uStageRight;
   if (stage < 5) discard;
@@ -1114,6 +1256,10 @@ void main() {
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, uErupt, uCym.w, stage);
   outColor = vec4(col, alpha);
 }
+void main(){
+  shadeParticle();
+  accumulateLayer(outColor,gl_FragCoord.xy/uRes,1./gl_FragCoord.w);
+}
 `;
 
 // ---------------------------------------------------------------------------
@@ -1136,6 +1282,9 @@ out float vKind;
 out float vLife;
 out float vViewZ;
 out float vHeight;
+out vec3 vCenter;
+out vec2 vRotation;
+uniform vec4 uFalls[7],uVent;
 
 void main() {
   float seed = aData1.x;
@@ -1147,6 +1296,8 @@ void main() {
   vec3 wp = aData0.xyz;
 
   if (kind < 0.5) {
+    if(gl_InstanceID<21 && uFalls[gl_InstanceID%7].w>.10)wp.xz=uFalls[gl_InstanceID%7].xy+vec2(sin(seed*52.),cos(seed*42.))*.65;
+    if(gl_InstanceID>=21 && gl_InstanceID<30 && uVent.w>.32)wp.xz=uVent.xz;
     wp.y = uLevel + 0.8 + t * riseH;
     wp.x += sin(uTime * 0.32 + seed * 19.0 + t * 2.5) * (2.5 + t * 3.0);
     wp.z += cos(uTime * 0.28 + seed * 27.0 + t * 2.1) * (2.5 + t * 3.0);
@@ -1154,12 +1305,14 @@ void main() {
     float rot = seed * 6.283 + uTime * (0.07 + fract(seed * 7.3) * 0.1) * (seed > 0.5 ? 1.0 : -1.0);
     float ca = cos(rot), sa = sin(rot);
     vec2 q = vec2(aQuad.x * ca - aQuad.y * sa, aQuad.x * sa + aQuad.y * ca) * sz;
+    vCenter=wp;vRotation=vec2(ca,sa);
     wp += uCamRight * q.x + uCamUp * q.y;
   } else {
     wp.y = uLevel + 0.5 + t * riseH;
     wp.x += sin(uTime * (1.5 + fract(seed * 5.1)) + seed * 31.0) * 1.5;
     wp.z += cos(uTime * 1.2 + seed * 17.0) * 1.4;
     float sz = aData0.w * (0.65 + 0.55 * sin(uTime * 8.0 + seed * 40.0));
+    vCenter=wp;vRotation=vec2(1,0);
     wp += uCamRight * (aQuad.x * sz) + uCamUp * (aQuad.y * sz * 1.8);
   }
 
@@ -1183,6 +1336,14 @@ in float vKind;
 in float vLife;
 in float vViewZ;
 in float vHeight;
+in vec3 vCenter;
+in vec2 vRotation;
+uniform vec3 uCamRight,uCamUp,uCamPos;
+uniform vec4 uTongue,uVent;
+uniform sampler2D uPositive,uNegative;
+vec2 atlasUv(float frame,vec2 uv){
+  return (vec2(mod(frame,4.),floor(frame/4.))+(clamp(uv,0.,1.)*31.+.5)/32.)/vec2(4.,2.);
+}
 
 out vec4 outColor;
 
@@ -1199,7 +1360,8 @@ float linearizeDepth(float d) {
   return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
 }
 
-void main() {
+${TRANSPARENT_LAYER}
+void shadeParticle() {
   vec2 screenUv = gl_FragCoord.xy / max(uRes, vec2(1.0));
   int stage = screenUv.x < uSplitX ? uStageLeft : uStageRight;
   if (stage < 4) discard;
@@ -1224,20 +1386,26 @@ void main() {
   }
 
   // Dark volcanic smoke lit warmly from below (adds atmospheric depth without milking out foreground!)
-  float n = fbm(vUv * 3.1 + vec2(vSeed * 9.0, -uTime * 0.14));
-  float n2 = vnoise(vUv * 6.5 - vec2(uTime * 0.18, vSeed * 13.0));
-  float mask = smoothstep(1.0, 0.14, r2) * smoothstep(0.28, 0.84, n * 0.72 + n2 * 0.28);
-  float nearFade = smoothstep(6.0, 16.0, vViewZ);
-  float alpha = mask * env * depthFade * nearFade * 0.20;
-  if (alpha < 0.004) discard;
-
-  float under = smoothstep(0.8, -0.7, p.y) * exp(-max(vHeight, 0.0) * 0.11);
-  float power = (1.0 + 0.85 * uErupt) * (1.0 - 0.82 * cool);
-  vec3 soot = vec3(0.022, 0.007, 0.005);
-  vec3 glow = vec3(0.95, 0.20, 0.024) * power;
-  vec3 col = mix(soot, glow, clamp(under * 0.88 + 0.08 * n2, 0.0, 1.0));
-
+  float frame=fract(vSeed+uTime*.22)*8.;
+  vec2 uv0=atlasUv(floor(frame),vUv), uv1=atlasUv(mod(floor(frame)+1.,8.),vUv);
+  vec4 front=mix(texture(uPositive,uv0),texture(uPositive,uv1),fract(frame));
+  vec3 back=mix(texture(uNegative,uv0).rgb,texture(uNegative,uv1).rgb,fract(frame));
+  vec3 source=mix(vec3(vCenter.x*.86,0.,vCenter.z*.86),uVent.xyz,.48*uVent.w);
+  vec3 direction=normalize(source-vCenter+vec3(.001,-.15,0));
+  vec3 L=vec3(dot(direction,uCamRight),dot(direction,uCamUp),dot(direction,normalize(uCamPos-vCenter)));
+  L.xy=mat2(vRotation.x,-vRotation.y,vRotation.y,vRotation.x)*L.xy;
+  vec3 weights=L*L;
+  float lit=dot(weights,mix(front.rgb,back,step(vec3(0),L)));
+  float alpha=front.a*env*depthFade*smoothstep(3.,11.,vViewZ)*.19;
+  if(alpha<.003)discard;
+  float bounce=exp(-max(vHeight,0.)*.095)*(1.-.84*cool);
+  float nearHeat=uTongue.w/(1.+.32*dot(vCenter-uTongue.xyz,vCenter-uTongue.xyz));
+  vec3 col=vec3(.031,.020,.023)+vec3(.74,.162,.030)*lit*(bounce+nearHeat);
   outColor = vec4(col, alpha);
+}
+void main(){
+  shadeParticle();
+  accumulateLayer(outColor,gl_FragCoord.xy/uRes,vViewZ);
 }
 `;
 
@@ -1252,6 +1420,17 @@ out vec4 outColor;
 
 uniform sampler2D uSrc;
 uniform float uTime, uSplitX, uHeatView, uFlash, uErupt;
+uniform int uResolved;
+uniform vec4 uContact,uTongue;
+uniform float uLevel;
+${CAMERA_RAY}
+${AIR_FILTER}
+float heatAlongRay(vec3 ro,vec3 rd,float limit,vec4 source,float width){
+  vec3 d=source.xyz-ro;
+  float t=clamp(dot(d,rd),0.,limit);
+  vec3 offset=ro+rd*t-source.xyz;
+  return source.w*exp(-dot(offset,offset)/(width*width))*smoothstep(-.02,width,limit-dot(d,rd));
+}
 uniform int uStageLeft, uStageRight;
 
 ${GLSL_NOISE}
@@ -1266,10 +1445,18 @@ void main() {
   vec2 uv = vUv;
 
   if (stage >= 4 && uHeatView < 0.5) {
-    float hMask = smoothstep(0.85, 0.15, uv.y);
-    float n1 = vnoise(vec2(uv.x * 26.0, uv.y * 16.0 - uTime * 3.8));
-    float n2 = vnoise(vec2(uv.x * 48.0 + 7.1, uv.y * 28.0 - uTime * 6.2));
-    vec2 shimmer = vec2(n1 - 0.5, (n2 - 0.5) * 0.6) * (0.0026 + 0.0022 * uErupt) * hMask;
+    vec3 ray=cameraRay(uv);
+    float limit=sceneDistance(uv,ray);
+    float hMask=heatAlongRay(uEye,ray,limit,uTongue+vec4(0,.35,0,0),1.25)
+              +heatAlongRay(uEye,ray,limit,uContact+vec4(0,.17,0,0),.24);
+    float lakeT=(uLevel+1.25-uEye.y)/(abs(ray.y)>.001?ray.y:.001);
+    if(lakeT>0. && lakeT<limit){
+      vec3 p=uEye+ray*lakeT;
+      hMask+=smoothstep(10.,17.,length(p.xz))*exp(-lakeT*.022)*.78;
+    }
+    float n1=vnoise(vec2(uv.x*38.,uv.y*23.-uTime*2.7));
+    float n2=vnoise(vec2(uv.x*58.+7.1,uv.y*34.-uTime*4.6));
+    vec2 shimmer=vec2(n1-.5,(n2-.5)*.60)*.005*min(hMask,1.3);
     uv = clamp(uv + shimmer, 0.002, 0.998);
   }
 
@@ -1282,11 +1469,15 @@ void main() {
     vec3 b3 = max(textureLod(uSrc, uv, 4.3).rgb - 1.05, 0.0);
     vec3 b4 = max(textureLod(uSrc, uv, 5.6).rgb - 1.00, 0.0);
     vec3 bloom = b1 * 0.22 + b2 * 0.26 + b3 * 0.26 + b4 * 0.22;
-    col += bloom * (0.45 + 0.22 * uErupt);
+    col += bloom * (0.30 + 0.18 * uErupt);
   }
 
+  if(stage>=4 && uHeatView<.5 && uResolved==0){
+    vec4 air=sampleAir(uv);
+    col=air.rgb+col*air.a;
+  }
   if (uFlash > 0.001) {
-    col += vec3(2.2, 0.85, 0.18) * uFlash * uFlash;
+    col += vec3(.34,.080,.016)*uFlash*uFlash;
   }
 
   col = (uHeatView > 0.5) ? col : aces(col * 0.92);
@@ -1295,7 +1486,7 @@ void main() {
   vec2 d = vUv - 0.5;
   float vig = 1.0 - dot(d, d) * 0.62;
   col *= clamp(vig, 0.45, 1.0);
-  float grain = (hash12(gl_FragCoord.xy + fract(uTime) * 231.0) - 0.5) * 0.018;
+  float grain = (hash12(gl_FragCoord.xy + fract(uTime) * 231.0) - 0.5) * 0.0045;
   col = pow(max(col + grain, 0.0), vec3(1.0 / 2.2));
 
   if (uSplitX > 0.01 && uSplitX < 0.99) {
@@ -1304,5 +1495,94 @@ void main() {
   }
 
   outColor = vec4(col, 1.0);
+}
+`;
+
+export const CONTACT_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aRing;
+layout(location=1) in vec4 aStart;
+layout(location=2) in vec4 aMid;
+layout(location=3) in vec4 aEnd;
+layout(location=4) in vec4 aMaterial;
+uniform mat4 uViewProj;
+out vec3 vWorld,vNormal,vParam;
+flat out vec3 vMaterial;
+${SURGE_GLSL}
+void main(){
+  float t=aRing.x,kind=aMaterial.x;
+  if(kind>2.5){
+    float angle=aStart.x+(t-.5)*aMid.x*2.;
+    vec2 radial=vec2(cos(angle),sin(angle));
+    float envelope=pow(max(0.,sin(t*3.141593)),.78);
+    float power=crestStrength(angle)*aMid.y;
+    float support=3.25*power;
+    float edge=.13*sin(angle*26.+aMid.z)+.18*cos(angle*15.-aMid.z);
+    // Closed cross-section rolls towards the direction of travel and back under the lip.
+    float turn=atan(aRing.z,aRing.y);
+    float outward=(.62+.58*cos(turn)+.48*sin(turn))*envelope*power;
+    float rise=(.84+.85*sin(turn)-.13*cos(2.*turn))*envelope*power;
+    float r=crestRadius(angle,aStart.y)+outward;
+    vWorld=vec3(radial.x*r,aStart.z+support-.27+rise+edge*envelope,radial.y*r);
+    vNormal=normalize(vec3(radial.x*cos(turn),sin(turn),radial.y*cos(turn)));
+    vParam=vec3(t,aRing.yz);vMaterial=vec3(kind,aMaterial.y,aEnd.w);
+    gl_Position=uViewProj*vec4(vWorld,1.);return;
+  }
+  vec3 ab=mix(aStart.xyz,aMid.xyz,t),bc=mix(aMid.xyz,aEnd.xyz,t);
+  vec3 center=mix(ab,bc,t),axis=normalize(bc-ab+vec3(.000001,0,0));
+  vec3 ref=vec3(0,1,0);
+  if(kind>1.5) ref=vec3(aMaterial.z,sqrt(max(.0,1.-dot(aMaterial.zw,aMaterial.zw))),aMaterial.w);
+  if(abs(dot(ref,axis))>.96) ref=vec3(0,0,1);
+  vec3 side=normalize(cross(axis,ref)),up=normalize(cross(side,axis));
+  float section=sqrt(max(0.,4.*t*(1.-t)));
+  float width=aStart.w*section, thick=aMid.w*section;
+  if(kind<.5){
+    float neck=1.-.72*exp(-(t-.85)*(t-.85)/.003844);
+    width*=mix(1.48,.21,t)*neck*(1.+.22*sin(14.*t+aMaterial.y));
+    thick*=mix(1.,.54,t)*neck;
+    center+=up*(.23*aStart.w*sin(t*9.+aMaterial.y)*section);
+  }
+  vWorld=center+side*(width*aRing.y)+up*(thick*aRing.z);
+  vNormal=normalize(side*aRing.y*max(thick,.001)+up*aRing.z*max(width,.001)+axis*(2.*t-1.)*.02);
+  vParam=vec3(t,aRing.yz);vMaterial=vec3(kind,aMaterial.y,aEnd.w);
+  gl_Position=uViewProj*vec4(vWorld,1);
+}
+`;
+export const CONTACT_FS = `#version 300 es
+precision highp float;
+in vec3 vWorld,vNormal,vParam;
+flat in vec3 vMaterial;
+uniform vec2 uRes;
+uniform int uStageLeft,uStageRight;
+uniform float uSplitX,uHeatView,uTime;
+uniform vec3 uCamPos;
+out vec4 outColor;
+${GLSL_NOISE}
+void main(){
+  int stage=gl_FragCoord.x/uRes.x<uSplitX?uStageLeft:uStageRight;
+  if(stage<5)discard;
+  float kind=vMaterial.x,t=vParam.x,heat=vMaterial.z;
+  vec3 v=normalize(uCamPos-vWorld);
+  float facing=abs(dot(v,normalize(vNormal)));
+  vec2 grainUv=vec2(t*9.,vParam.y*2.7+vParam.z*.8)+vMaterial.y;
+  if(kind<.5)grainUv.x-=uTime*2.8;
+  if(kind>2.5)grainUv+=vWorld.xz*.65;
+  float fold=ridgeFbm(grainUv), pores=vnoise(grainUv*4.);
+  float skin=smoothstep(.30,.75,fold+.29*pores);
+  float temp=heat*(.50+.41*skin+.22*facing);
+  if(kind>1.5 && kind<2.5) temp-=.23*abs(vParam.y)+.16*abs(2.*t-1.);
+  vec3 stone=vec3(.037,.022,.018)*(.55+.6*pores)+vec3(.10,.037,.012)*pow(1.-facing,3.);
+  vec3 col=mix(stone,magmaBlackbody(clamp(temp,.04,1.36)),smoothstep(.14,.66,temp));
+  if(kind<1.5 || kind>2.5){
+    float shell=smoothstep(.31,.67,fold+.15*pores);
+    float ridges=ridgeFbm(grainUv*2.7+vWorld.xz*.19);
+    shell*=.50+.50*smoothstep(.22,.72,ridges);
+    col=mix(vec3(.091,.018,.009)*(1.+pores),col,shell);
+    col*=.40+.40*facing;
+    col+=vec3(.43,.090,.016)*pow(1.-facing,3.)*skin;
+    if(kind>.5 && kind<1.5)col=mix(vec3(.32,.058,.013),col,.7);
+  }
+  if(uHeatView>.5)col=vec3(temp,temp*temp,.10);
+  outColor=vec4(col,1);
 }
 `;

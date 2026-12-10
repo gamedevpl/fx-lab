@@ -1,0 +1,554 @@
+// Run with Node 22+ and a local Chrome. All recorded frames go into the supplied directory.
+import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const output = process.argv[2];
+if (!output)
+  throw new Error("Usage: node tools/volcano-capture.mjs OUTPUT [--loop]");
+const longRun = process.argv.includes("--loop");
+const checksOnly = process.argv.includes("--checks-only");
+const revision = process.env.VOLCANO_REV;
+const chrome =
+  process.env.CHROME_BIN ||
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const root = fileURLToPath(new URL("../docs/", import.meta.url));
+const server = createServer(async (req, res) => {
+  try {
+    let path = resolve(
+      root,
+      "." + decodeURIComponent(new URL(req.url, "http://localhost").pathname),
+    );
+    if (!path.startsWith(root.replace(/\/$/, "") + sep))
+      throw new Error("outside root");
+    if (req.url.split("?")[0].endsWith("/")) path = join(path, "index.html");
+    const mime = {
+      ".js": "text/javascript",
+      ".css": "text/css",
+      ".html": "text/html",
+      ".json": "application/json",
+    };
+    res.setHeader(
+      "Content-Type",
+      mime[extname(path)] || "application/octet-stream",
+    );
+    const rel = path.slice(root.length);
+    const bytes = revision
+      ? execFileSync("git", ["show", revision + ":docs/" + rel], {
+          cwd: root,
+          stdio: ["ignore", "pipe", "ignore"],
+          maxBuffer: 12_000_000,
+        })
+      : await readFile(path);
+    res.end(bytes);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+await mkdir(output, { recursive: true });
+const profile = await mkdtemp(join(output, ".headless-chrome-"));
+let browser;
+let exiting;
+const pending = new Map();
+async function cleanup() {
+  if (browser && browser.exitCode === null && browser.signalCode === null) {
+    browser.kill("SIGTERM");
+    await exiting;
+  }
+  server.closeAllConnections();
+  server.close();
+  await rm(profile, {
+    recursive: true,
+    force: true,
+    maxRetries: 4,
+    retryDelay: 200,
+  });
+}
+process.once("SIGINT", () => {
+  void cleanup().finally(() => process.exit(130));
+});
+process.once("SIGTERM", () => {
+  void cleanup().finally(() => process.exit(143));
+});
+try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  browser = spawn(
+    chrome,
+    [
+      "--headless=new",
+      "--remote-debugging-pipe",
+      "--no-first-run",
+      "--disable-background-networking",
+      "--disable-extensions",
+      "--disable-sync",
+      "--mute-audio",
+      "--renderer-process-limit=1",
+      "--window-size=640,360",
+      "--user-data-dir=" + profile,
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
+  );
+  exiting = once(browser, "exit");
+  exiting.then(() => {
+    for (const p of pending.values()) p.reject(new Error("Chrome closed"));
+  });
+  let input = "",
+    seq = 0,
+    session;
+  const errors = [];
+  browser.stdio[4].setEncoding("utf8").on("data", (chunk) => {
+    input += chunk;
+    let end;
+    while ((end = input.indexOf("\0")) >= 0) {
+      const msg = JSON.parse(input.slice(0, end));
+      input = input.slice(end + 1);
+      const p = pending.get(msg.id);
+      if (p) {
+        pending.delete(msg.id);
+        clearTimeout(p.timer);
+        if (msg.error) p.reject(new Error(msg.error.message));
+        else p.resolve(msg.result);
+      } else if (msg.method === "Runtime.exceptionThrown") {
+        errors.push(
+          msg.params.exceptionDetails.exception?.description ||
+            msg.params.exceptionDetails.text,
+        );
+      }
+    }
+  });
+  function call(method, params = {}, sessionId = session) {
+    const id = ++seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("Timeout: " + method));
+      }, 90000);
+      pending.set(id, { resolve, reject, timer });
+      browser.stdio[3].write(
+        JSON.stringify({ id, method, params, sessionId }) + "\0",
+      );
+    });
+  }
+  async function evaluate(expression) {
+    const ans = await call("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (ans.exceptionDetails)
+      throw new Error(
+        ans.exceptionDetails.exception?.description ||
+          ans.exceptionDetails.text,
+      );
+    return ans.result.value;
+  }
+  const { targetInfos } = await call("Target.getTargets");
+  const target = targetInfos.find((t) => t.type === "page");
+  ({ sessionId: session } = await call("Target.attachToTarget", {
+    targetId: target.targetId,
+    flatten: true,
+  }));
+  await call("Runtime.enable");
+  await call("Page.enable");
+  await call("Emulation.setDeviceMetricsOverride", {
+    width: 640,
+    height: 360,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await call("Page.addScriptToEvaluateOnNewDocument", {
+    source: "(" + instrument.toString() + ")()",
+  });
+  async function loadTake(take) {
+    await call("Page.navigate", {
+      url:
+        "http://127.0.0.1:" +
+        server.address().port +
+        "/volcano/?director=1&hud=0&mute=1&split=0&step=8&capture=" +
+        take,
+    });
+    for (let i = 0; i < 120; i++) {
+      if (
+        await evaluate(
+          "location.search.includes('capture=" +
+            take +
+            "') && !!window.FXLAB?.__director",
+        )
+      )
+        break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await evaluate("window.d=FXLAB.__director; d.waitReady()");
+    await evaluate(
+      "d.setStep(7); d.setSplit(false); d.setHud(false); window.v=FXLAB.volcano; v.setDirectorCut(false)",
+    );
+  }
+  const shots = [
+    ["wide", 0.1, 0.12, 27, 5.3],
+    ["crest", -0.75, 0.13, 16, 5.8],
+    ["anvil", 0.26, 0.41, 2.45, 7.12],
+    ["orbit", 1.08, 0.27, 5.2, 6.8],
+  ];
+  const stats = {};
+  for (const [name, yaw, pitch, dist, lookY] of checksOnly ? [] : shots) {
+    // Older builds retain the simulation clock on reset. Each angle starts with a fresh document.
+    await loadTake(name);
+    await evaluate(
+      "d.resetEffect(); seedCapture(); v.setDirectorCut(false); d.setCamera(" +
+        JSON.stringify({ yaw, pitch, dist, lookY }) +
+        "); v.hammerBlow(1)",
+    );
+    const frames = [];
+    for (let i = 0; i < 25; i++) {
+      const result =
+        await evaluate(`(async()=>{ window.auditFrame=${i === 8 || i === 18}; if(auditFrame)resetCoverage();
+        ${name === "orbit" ? "d.setCamera({yaw:" + String(yaw + i * 0.018) + "});" : ""}
+        for(let k=0;k<6;k++){if(k===5)resetCounts();await d.step(1/60,k===5)}
+        const gl=document.querySelector('#c').getContext('webgl2');
+        return {image:gl.canvas.toDataURL('image/jpeg',0.88).split(',')[1],counts:{...counts},coverage:auditFrame?coverage(gl):undefined,state:v.getContactStats?.(),engine:v.getPerfStats(),error:gl.getError()} })()`);
+      if (result.error) throw new Error("WebGL error " + result.error);
+      if (i === 0 && !revision) {
+        const invalid = await evaluate("(" + finiteTargets.toString() + ")()");
+        if (invalid.length)
+          throw new Error(
+            "Non-finite render targets: " + JSON.stringify(invalid),
+          );
+      }
+      await writeFile(
+        join(output, name + "-" + String(i).padStart(2, "0") + ".jpg"),
+        Buffer.from(result.image, "base64"),
+      );
+      frames.push({
+        frame: i,
+        counts: result.counts,
+        coverage: result.coverage,
+        state: result.state,
+        engine: result.engine,
+      });
+    }
+    stats[name] = frames;
+    console.log("Recorded " + name);
+  }
+  if (longRun) {
+    await evaluate(
+      "d.resetEffect(); seedCapture(); v.setDirectorCut(false); d.setCamera({yaw:.1,pitch:.16,dist:27,lookY:5.7})",
+    );
+    const loop = [];
+    const sequence = join(output, "sequence");
+    await mkdir(sequence, { recursive: true });
+    await evaluate("window.auditFrame=false");
+    const captureRate = 24;
+    for (let i = 0; i < 48 * captureRate; i++) {
+      const ticks =
+        Math.floor(((i + 1) * 60) / captureRate) -
+        Math.floor((i * 60) / captureRate);
+      const result = await evaluate(`(async()=>{
+        for(let k=0;k<${ticks};k++){
+          if(k===${ticks - 1}){resetCounts();const camera=v.getForgeCamera?.();if(camera)d.setCamera(camera);}
+          await d.step(1/60,k===${ticks - 1});
+        }
+        const gl=document.querySelector('#c').getContext('webgl2');
+        return {image:gl.canvas.toDataURL('image/jpeg',.91).split(',')[1],t:v.getForgeTime(),counts:{...counts},state:v.getContactStats?.(),error:gl.getError()}
+      })()`);
+      if (result.error) throw new Error("Loop GL error " + result.error);
+      const { image, ...sample } = result;
+      await writeFile(
+        join(sequence, String(i).padStart(4, "0") + ".jpg"),
+        Buffer.from(image, "base64"),
+      );
+      loop.push(sample);
+      if ((i + 1) % (4 * captureRate) === 0) {
+        const invalid = await evaluate("(" + finiteTargets.toString() + ")()");
+        if (invalid.length)
+          throw new Error(
+            "Non-finite loop targets: " + JSON.stringify(invalid),
+          );
+      }
+      if ((i + 1) % (12 * captureRate) === 0)
+        console.log("Forge seconds " + (i + 1) / captureRate);
+    }
+    stats.loop = loop;
+  }
+  if (longRun || checksOnly) {
+    if (checksOnly) await loadTake("actions");
+    for (let i = 0; i < 8; i++) {
+      const e = await evaluate(
+        `(async()=>{d.setStep(${i});d.setSplit(true,.42);await d.step(1/60);return document.querySelector('#c').getContext('webgl2').getError()})()`,
+      );
+      if (e) throw new Error("Stage " + i + " GL error " + e);
+    }
+    const actions = await evaluate(`(async()=>{
+      d.setStep(7); d.setSplit(false); d.resetEffect(); seedCapture(); v.setDirectorCut(false);
+      d.triggerAction(); for(let i=0;i<90;i++)await d.step(1/60,i===89);
+      const manual=v.getContactStats();
+      v.setHeatView(true);await d.step(1/60);const heat=v.getPerfStats();
+      v.setHeatView(false);v.setForgeTime(42);const first=v.getContactStats();v.setForgeTime(42);
+      return {manual,heat,seekStable:JSON.stringify(first)===JSON.stringify(v.getContactStats()),
+        error:document.querySelector('#c').getContext('webgl2').getError()};
+    })()`);
+    if (
+      !actions.manual.released ||
+      actions.heat.volumeSteps ||
+      !actions.seekStable ||
+      actions.error
+    )
+      throw new Error("Forge actions: " + JSON.stringify(actions));
+    stats.actions = actions;
+    const fallback = await evaluate(`(async()=>{
+      const gl=document.querySelector('#c').getContext('webgl2');
+      const original=gl.getExtension.bind(gl);
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=6');
+      let fx;
+      try{
+        gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
+        fx=createVolcanoEffect(gl);
+      }finally{delete gl.getExtension;}
+      fx.setVisible(true);fx.enterStep(7);window.FXLAB.volcano.hammerBlow(1);
+      fx.update(1/60,false);fx.render(gl.drawingBufferWidth,gl.drawingBufferHeight,
+        {stage:7,compareLeft:6,compareRight:7},{enabled:false,pos:.5},fx.defaultCamera);
+      const metrics=window.FXLAB.volcano.getPerfStats();fx.setVisible(false);
+      return {metrics,error:gl.getError()};
+    })()`);
+    if (
+      fallback.error ||
+      fallback.metrics.simulationDraws ||
+      fallback.metrics.transparencyTargetBytes
+    )
+      throw new Error("RGBA8 fallback: " + JSON.stringify(fallback));
+    stats.fallback = fallback;
+  }
+  if (errors.length) throw new Error(errors.join("\n"));
+  await writeFile(
+    join(output, checksOnly ? "runtime-checks.json" : "metrics.json"),
+    JSON.stringify(stats, null, 2),
+  );
+} finally {
+  await cleanup();
+}
+
+function instrument() {
+  let seed;
+  window.seedCapture = () => {
+    seed = 443771;
+  };
+  seedCapture();
+  Math.random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  window.resetCounts = () => {
+    window.counts = {
+      draws: 0,
+      triangles: 0,
+      instances: 0,
+      bufferBytes: 0,
+      textureBytes: 0,
+      blitPixels: 0,
+      mipChains: 0,
+      fbBinds: 0,
+    };
+  };
+  resetCounts();
+  const proto = WebGL2RenderingContext.prototype;
+  const shaderSource = proto.shaderSource,
+    programs = new WeakMap();
+  proto.shaderSource = function (shader, source) {
+    if (
+      source.includes("in float vKind;") &&
+      source.includes("out vec4 outColor;")
+    ) {
+      source =
+        source.replace(
+          "void main()",
+          "uniform bool uAuditLayers;\nvoid materialMain()",
+        ) +
+        "\nvoid main(){materialMain();if(uAuditLayers){if(outColor.a<.00392)discard;outColor=vec4(1./255.,0.,0.,1.);}}";
+    }
+    shaderSource.call(this, shader, source);
+  };
+  let target = null,
+    reset = true,
+    diagnostic = false;
+  window.resetCoverage = () => {
+    reset = true;
+  };
+  function replay(gl, draw, args) {
+    const program = gl.getParameter(gl.CURRENT_PROGRAM);
+    if (!programs.has(program))
+      programs.set(program, gl.getUniformLocation(program, "uAuditLayers"));
+    const loc = programs.get(program);
+    if (loc === null) return;
+    const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
+      write = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+    diagnostic = true;
+    try {
+      if (!target) {
+        const fb = gl.createFramebuffer(),
+          color = gl.createRenderbuffer(),
+          depth = gl.createRenderbuffer();
+        const w = gl.drawingBufferWidth,
+          h = gl.drawingBufferHeight;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, color);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+        gl.framebufferRenderbuffer(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.RENDERBUFFER,
+          color,
+        );
+        gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+        gl.framebufferRenderbuffer(
+          gl.FRAMEBUFFER,
+          gl.DEPTH_ATTACHMENT,
+          gl.RENDERBUFFER,
+          depth,
+        );
+        target = { fb, w, h };
+      }
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fb);
+      if (reset) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, write);
+        gl.blitFramebuffer(
+          0,
+          0,
+          target.w,
+          target.h,
+          0,
+          0,
+          target.w,
+          target.h,
+          gl.DEPTH_BUFFER_BIT,
+          gl.NEAREST,
+        );
+        gl.clearBufferfv(gl.COLOR, 0, new Float32Array(4));
+        reset = false;
+      }
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.uniform1i(loc, 1);
+      draw.apply(gl, args);
+      gl.uniform1i(loc, 0);
+      gl.blendFuncSeparate(
+        gl.SRC_ALPHA,
+        gl.ONE_MINUS_SRC_ALPHA,
+        gl.ONE,
+        gl.ONE_MINUS_SRC_ALPHA,
+      );
+    } finally {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, write);
+      diagnostic = false;
+    }
+  }
+  window.coverage = (gl) => {
+    if (!target || reset) return null;
+    const pixels = new Uint8Array(target.w * target.h * 4),
+      read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    diagnostic = true;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target.fb);
+    gl.readPixels(0, 0, target.w, target.h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+    diagnostic = false;
+    let fragments = 0,
+      covered = 0,
+      peak = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const n = pixels[i];
+      fragments += n;
+      if (n) covered++;
+      peak = Math.max(peak, n);
+    }
+    return { fragments, covered, peak };
+  };
+  for (const name of [
+    "drawArrays",
+    "drawElements",
+    "drawElementsInstanced",
+    "bufferSubData",
+    "texSubImage2D",
+    "blitFramebuffer",
+    "generateMipmap",
+    "bindFramebuffer",
+  ]) {
+    const original = proto[name];
+    proto[name] = function (...a) {
+      if (diagnostic) return original.apply(this, a);
+      if (name.startsWith("draw")) {
+        counts.draws++;
+        const n = name === "drawArrays" ? a[2] : a[1],
+          inst = name === "drawElementsInstanced" ? a[4] : 1;
+        counts.triangles +=
+          (a[0] === this.TRIANGLE_STRIP ? n - 2 : n / 3) * inst;
+        if (name === "drawElementsInstanced") counts.instances += inst;
+      }
+      if (name === "bufferSubData")
+        counts.bufferBytes +=
+          a[4] === undefined ? a[2].byteLength : a[4] * a[2].BYTES_PER_ELEMENT;
+      if (name === "texSubImage2D")
+        counts.textureBytes += a[8]?.byteLength || 0;
+      if (name === "blitFramebuffer")
+        counts.blitPixels += Math.abs((a[2] - a[0]) * (a[3] - a[1]));
+      if (name === "generateMipmap") counts.mipChains++;
+      if (name === "bindFramebuffer") counts.fbBinds++;
+      const result = original.apply(this, a);
+      if (
+        window.auditFrame &&
+        name === "drawElementsInstanced" &&
+        this.isEnabled(this.BLEND)
+      )
+        replay(this, original, a);
+      return result;
+    };
+  }
+}
+
+function finiteTargets() {
+  const gl = document.querySelector("#c").getContext("webgl2");
+  const unit = gl.getParameter(gl.ACTIVE_TEXTURE),
+    original = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  const target = gl.createFramebuffer(),
+    bad = [];
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
+  for (const [slot, scale, label] of [
+    [0, 1, "scene"],
+    [2, 2, "air"],
+  ]) {
+    gl.activeTexture(gl.TEXTURE0 + slot);
+    const texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.framebufferTexture2D(
+      gl.READ_FRAMEBUFFER,
+      gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D,
+      texture,
+      0,
+    );
+    const w = Math.ceil(gl.drawingBufferWidth / scale),
+      h = Math.ceil(gl.drawingBufferHeight / scale);
+    const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+    if (type === gl.FLOAT || type === gl.HALF_FLOAT) {
+      const pixels =
+        type === gl.FLOAT
+          ? new Float32Array(w * h * 4)
+          : new Uint16Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, type, pixels);
+      const n = pixels.reduce(
+        (sum, v) =>
+          sum +
+          (type === gl.FLOAT ? !Number.isFinite(v) : (v & 0x7c00) === 0x7c00),
+        0,
+      );
+      if (n) bad.push([label, n]);
+    }
+  }
+  gl.activeTexture(unit);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, original);
+  gl.deleteFramebuffer(target);
+  return bad;
+}

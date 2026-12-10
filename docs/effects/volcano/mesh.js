@@ -365,12 +365,13 @@ export function buildSmithMesh() {
     pos.push(x, y, z, nx, ny, nz, u, v, partId);
     return id;
   }
-  function addLathe(profile, segs, ox, oy, oz, partId, foldAmp = 0.0) {
+  function addLathe(profile, segs, ox, oy, oz, partId, foldAmp = 0.0, opening = null) {
     const start = pos.length / stride;
     for (let j = 0; j < profile.length; j++) {
       const [y, rx, rz, offZ = 0] = profile[j];
       for (let i = 0; i <= segs; i++) {
-        const a = (i / segs) * Math.PI * 2;
+        const gap=opening?opening[j]:0;
+        const a = gap+(i/segs)*(Math.PI*2-2*gap);
         const folds = 1.0 + foldAmp * Math.sin(a * 7.0 + y * 2.2) * (1.0 - j / profile.length);
         addV(ox + Math.cos(a) * rx * folds, oy + y, oz + offZ + Math.sin(a) * rz * folds,
              Math.cos(a), 0.1, Math.sin(a), i / segs, j / (profile.length - 1), partId);
@@ -450,13 +451,82 @@ export function buildSmithMesh() {
     [1.64, 0.12, 0.12,  0.01],
   ], 18, 0, 0, 0, 0.0, 0.09);
 
-  addLathe([
-    [1.55, 0.16, 0.18,  0.01],
-    [1.68, 0.20, 0.23,  0.02],
-    [1.82, 0.21, 0.25,  0.01],
-    [1.96, 0.15, 0.19, -0.04],
-    [2.08, 0.04, 0.05, -0.10],
-  ], 16, 0, 0, 0, 1.0, 0.04);
+  // Cut the cowl around a recessed face. The rolled edge and inner lining
+  // keep their silhouettes from the side and in the anvil close-up.
+  const hood = [
+    [1.51, 0.19, 0.215, -0.015],
+    [1.6, 0.206, 0.238, 0.0],
+    [1.72, 0.24, 0.254, 0.0],
+    [1.85, 0.245, 0.242, -0.008],
+    [1.94, 0.204, 0.212, -0.018],
+    [2.015, 0.145, 0.154, -0.031],
+    [2.07, 0.024, 0.044, -0.054],
+  ];
+  const opening = [0.1, 0.74, 1.17, 1.04, 0.64, 0.2, 0];
+  addLathe(hood, 32, -0.007, 0, 0, 1.0, 0.045, opening);
+  for (const sign of [-1, 1]) {
+    let prev = null;
+    for (let i = 0; i < hood.length; i++) {
+      const [y, rx, rz, z] = hood[i],
+        angle = opening[i] * sign;
+      const pt = [Math.cos(angle) * rx - 0.007, y, z + Math.sin(angle) * rz];
+      if (prev) addCapsule(prev, pt, 0.013, 0.012, 6, 1);
+      prev = pt;
+    }
+  }
+  addLathe(
+    [
+      [1.59, 0.055, 0.052],
+      [1.64, 0.106, 0.085],
+      [1.7, 0.127, 0.123],
+      [1.8, 0.151, 0.136],
+      [1.88, 0.141, 0.129],
+      [1.925, 0.083, 0.086],
+    ],
+    20,
+    0.034,
+    0,
+    0,
+    4,
+    0.015,
+  );
+  addCapsule([0.174, 1.827, 0], [0.213, 1.742, 0.002], 0.02, 0.025, 8, 4);
+  for (const side of [-1, 1]) {
+    addCapsule([0.166, 1.825, 0.027 * side], [0.142, 1.819, 0.09 * side], 0.016, 0.009, 8, 4);
+    addCapsule([0.1, 1.71, 0.095 * side], [0.132, 1.656, 0.055 * side], 0.024, 0.018, 8, 4);
+  }
+  addLathe(
+    [
+      [0.77, 0.274, 0.312],
+      [0.795, 0.278, 0.315],
+      [0.86, 0.267, 0.3],
+      [0.88, 0.253, 0.288],
+    ],
+    28,
+    0,
+    0,
+    -0.013,
+    5,
+    0.025,
+  );
+  addBox(0.261, 0.83, 0, 0.018, 0.036, 0.049, 5);
+  addLathe(
+    [
+      [1.22, 0.25, 0.305],
+      [1.38, 0.316, 0.38],
+      [1.48, 0.285, 0.37],
+      [1.55, 0.18, 0.23],
+    ],
+    28,
+    0,
+    0,
+    0.006,
+    1,
+    0.09,
+  );
+  addCapsule([0.3, 1.25, -0.22], [0.38, 1.14, -0.2], 0.094, 0.075, 10, 2);
+  addCapsule([0.66, 1.46, 0.13], [0.8, 1.46, 0.08], 0.086, 0.072, 12, 3);
+  addCapsule([0.8, 1.46, 0.07], [0.86, 1.43, 0.04], 0.073, 0.063, 10, 3);
 
   addCapsule([0.05, 1.44, -0.26], [0.36, 1.16, -0.22], 0.09, 0.07, 10, 2.0);
   addCapsule([0.36, 1.16, -0.22], [0.64, 1.08, -0.08], 0.07, 0.06, 10, 2.0);
@@ -464,7 +534,9 @@ export function buildSmithMesh() {
   addCapsule([0.05, 1.46, 0.25], [0.46, 1.46, 0.20], 0.095, 0.075, 10, 3.0);
   addCapsule([0.46, 1.46, 0.20], [0.84, 1.46, 0.06], 0.075, 0.06, 10, 3.0);
   addCapsule([0.80, 1.32, 0.06], [1.14, 1.88, 0.02], 0.028, 0.026, 8, 3.0);
-  addBox(1.18, 1.94, 0.02, 0.14, 0.09, 0.09, 3.0);
+  addBox(1.18, 1.94, 0.02, 0.14, 0.085, 0.087, 6.0);
+  addBox(1.31,1.94,.02,.027,.077,.077,6.0);
+  addBox(1.06,1.94,.02,.033,.075,.069,6.0);
 
   const verts = new Float32Array(pos);
   const indices = new Uint32Array(idx);
@@ -507,4 +579,43 @@ export function buildBillboardQuadGeo() {
   ]);
   const indices = new Uint16Array([0, 1, 2, 1, 3, 2]);
   return { verts, indices };
+}
+
+// Highest rock surface in each lake cell, shared by wave reflection and gas lighting.
+export function bakeShoreHeight(mesh, size = 192) {
+  const values = new Uint8Array(size * size);
+  const { verts, indices } = mesh;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 9,
+      b = indices[i + 1] * 9,
+      c = indices[i + 2] * 9;
+    const ax = verts[a],
+      az = verts[a + 2],
+      bx = verts[b],
+      bz = verts[b + 2],
+      cx = verts[c],
+      cz = verts[c + 2];
+    const det = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+    if (Math.abs(det) < 0.00001) continue;
+    const grid = (v) => (v / 136 + 0.5) * size - 0.5;
+    const x0 = Math.max(0, Math.ceil(grid(Math.min(ax, bx, cx)))),
+      x1 = Math.min(size - 1, Math.floor(grid(Math.max(ax, bx, cx))));
+    const z0 = Math.max(0, Math.ceil(grid(Math.min(az, bz, cz)))),
+      z1 = Math.min(size - 1, Math.floor(grid(Math.max(az, bz, cz))));
+    for (let z = z0; z <= z1; z++)
+      for (let x = x0; x <= x1; x++) {
+        const dx = ((x + 0.5) / size - 0.5) * 136 - ax,
+          dz = ((z + 0.5) / size - 0.5) * 136 - az;
+        const u = (dx * (cz - az) - dz * (cx - ax)) / det,
+          v = ((bx - ax) * dz - (bz - az) * dx) / det;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const height =
+          verts[a + 1] + u * (verts[b + 1] - verts[a + 1]) + v * (verts[c + 1] - verts[a + 1]);
+        values[z * size + x] = Math.max(
+          values[z * size + x],
+          Math.min(255, Math.round(((height + 12) * 255) / 40)),
+        );
+      }
+  }
+  return values;
 }

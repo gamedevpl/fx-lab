@@ -1,0 +1,456 @@
+// The contact geometry uses the same triangles that are rendered. A small XZ index
+// keeps segment queries local to the forge, including overhangs and the anvil lip.
+const CELL = 1.5;
+const GRAVITY = 12;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const add = (a, b, s = 1) => a.map((v, i) => v + b[i] * s);
+const sub = (a, b) => a.map((v, i) => v - b[i]);
+const dot = (a, b) => a.reduce((n, v, i) => n + v * b[i], 0);
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const unit = (a) => a.map((v) => v / (Math.hypot(...a) || 1));
+const down = [0, -1, 0];
+
+export function contactGeometry(surfaces) {
+  const bins = new Map();
+  const key = (x, z) => x * 256 + z;
+  for (const { mesh, origin } of surfaces) {
+    const { verts, indices } = mesh;
+    const point = (i) => [0, 1, 2].map((k) => verts[i * 9 + k] + origin[k]);
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = point(indices[i]),
+        b = point(indices[i + 1]),
+        c = point(indices[i + 2]);
+      const x0 = Math.floor(Math.min(a[0], b[0], c[0]) / CELL),
+        x1 = Math.floor(Math.max(a[0], b[0], c[0]) / CELL);
+      const z0 = Math.floor(Math.min(a[2], b[2], c[2]) / CELL),
+        z1 = Math.floor(Math.max(a[2], b[2], c[2]) / CELL);
+      if (x1 < -12 || x0 > 12 || z1 < -12 || z0 > 12) continue;
+      const e = sub(b, a),
+        f = sub(c, a),
+        normal = unit(cross(e, f));
+      const tri = { a, e, f, normal };
+      for (let x = x0; x <= x1; x++)
+        for (let z = z0; z <= z1; z++) {
+          const id = key(x, z);
+          if (!bins.has(id)) bins.set(id, []);
+          bins.get(id).push(tri);
+        }
+    }
+  }
+  return function trace(from, to) {
+    const dir = sub(to, from);
+    let time = 1.00001,
+      hit = null;
+    for (
+      let x = Math.floor(Math.min(from[0], to[0]) / CELL);
+      x <= Math.floor(Math.max(from[0], to[0]) / CELL);
+      x++
+    ) {
+      for (
+        let z = Math.floor(Math.min(from[2], to[2]) / CELL);
+        z <= Math.floor(Math.max(from[2], to[2]) / CELL);
+        z++
+      ) {
+        for (const tri of bins.get(key(x, z)) || []) {
+          const p = cross(dir, tri.f),
+            det = dot(tri.e, p);
+          if (Math.abs(det) < 1e-9) continue;
+          const s = sub(from, tri.a),
+            u = dot(s, p) / det;
+          if (u < 0 || u > 1) continue;
+          const q = cross(s, tri.e),
+            v = dot(dir, q) / det;
+          if (v < 0 || v + u > 1) continue;
+          const t = dot(tri.f, q) / det;
+          if (t < 0 || t >= time || t > 1) continue;
+          time = t;
+          const n =
+            dot(tri.normal, dir) > 0 ? tri.normal.map((a) => -a) : tri.normal;
+          hit = { point: add(from, dir, t), n };
+        }
+      }
+    }
+    return hit;
+  };
+}
+
+const MAX_PATCHES = 96;
+const MAX_TONGUES = 9;
+const MAX_DROPS = 32;
+export const CONTACT_CAPACITY = MAX_PATCHES + MAX_TONGUES + MAX_DROPS + 3;
+export const CONTACT_STRIDE = 16;
+
+// A closed swept sheet for the lip, reused as a stretched drop and flattened rivulet.
+export function ribbonGeometry() {
+  const rings = 24,
+    sides = 12,
+    vertices = [],
+    indices = [];
+  for (let i = 0; i <= rings; i++)
+    for (let j = 0; j <= sides; j++) {
+      vertices.push(
+        i / rings,
+        Math.cos((2 * Math.PI * j) / sides),
+        Math.sin((2 * Math.PI * j) / sides),
+      );
+      if (i < rings && j < sides) {
+        const a = i * (sides + 1) + j,
+          b = a + sides + 1;
+        indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  return {
+    verts: new Float32Array(vertices),
+    indices: new Uint16Array(indices),
+  };
+}
+
+function tongueShape(t, age) {
+  const grow = clamp(age / 0.85, 0, 1),
+    reach = grow * grow * (3 - 2 * grow);
+  const retreat = clamp((age - 0.98) / 0.7, 0, 1);
+  const end = t.start.map((v, i) =>
+    mix(v, t.target[i], reach * (1 - retreat * retreat)),
+  );
+  end[0] += Math.max(0, age - 0.75) * 0.26;
+  end[2] += Math.max(0, age - 0.75) * 0.16;
+  end[1] += Math.sin(grow * Math.PI) * 1.25 - Math.max(0, age - 0.82) * 1.65;
+  const mid = t.start.map((v, i) => mix(v, end[i], 0.57));
+  mid[1] +=
+    reach * (1 - retreat) * (t.arch + 0.22 * Math.sin(age * 5 + t.seed));
+  mid[0] += Math.sin(t.seed * 2.7) * reach * (1 - retreat) * 0.85;
+  return { a: t.start, b: mid, c: end };
+}
+
+export function createContactSystem(trace) {
+  const tongues = [],
+    drops = [],
+    patches = [],
+    flows = [];
+  const data = new Float32Array(CONTACT_CAPACITY * CONTACT_STRIDE);
+  let frameCount = 0,
+    serial = 0,
+    stats,
+    focus = new Float32Array(4);
+  const tip = new Float32Array(4);
+  function reset() {
+    tongues.length = drops.length = patches.length = flows.length = 0;
+    stats = {
+      released: 0,
+      impacts: 0,
+      edgeDrops: 0,
+      merged: 0,
+      lakeReturns: 0,
+      runoutSegments: 0,
+    };
+    serial = 0;
+    frameCount = 0;
+    focus.fill(0);
+    tip.fill(0);
+  }
+  reset();
+  function burst(level, power, eruption = false) {
+    const k = serial++;
+    const sites = [
+      [0.66, 0.12],
+      [0.974, 0.34],
+      [3.5, -2.5],
+      [-3.4, -3.15],
+    ];
+    const [x, z] = sites[k % sites.length];
+    const y = trace([x, 12, z], [x, -8, z])?.point[1] ?? 6.2;
+    const targets = [
+      [x, y + 0.73, z],
+      [-4.8, 6.6, -3.7],
+      [5.3, 6.5, -3.9],
+    ];
+    const count = eruption ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      if (tongues.length >= MAX_TONGUES) tongues.shift();
+      const direction = i === 0 ? 1 : i === 1 ? -1 : 1;
+      const target = targets[i];
+      tongues.push({
+        age: -i * 0.12,
+        start: [
+          target[0] + direction * (3.25 + 0.4 * i),
+          level - 0.3,
+          -10.0 - i * 1.35,
+        ],
+        target,
+        arch: (4.0 + 1.6 * i) * power,
+        width: (i === 0 ? 0.93 : 1.55) * Math.sqrt(power),
+        seed: k * 1.71 + i + 0.23,
+        released: 0,
+      });
+    }
+  }
+  function deposit(point, normal, amount, heat, heading, runLength = 0) {
+    let patch = patches.find(
+      (p) =>
+        Math.hypot(...sub(point, p.point)) < 0.064 && dot(normal, p.n) > 0.84,
+    );
+    if (patch) {
+      patch.heat = Math.min(1.35, Math.max(patch.heat, heat) + 0.085);
+      patch.amount = Math.min(0.18, patch.amount + amount);
+      patch.runLength = Math.max(patch.runLength, runLength);
+      stats.merged++;
+    } else {
+      if (patches.length >= MAX_PATCHES) {
+        let cold = 0;
+        for (let i = 1; i < patches.length; i++)
+          if (patches[i].heat < patches[cold].heat) cold = i;
+        patches.splice(cold, 1);
+      }
+      patch = {
+        point: point.slice(),
+        n: normal.slice(),
+        amount,
+        heat,
+        runLength,
+        heading: unit(heading),
+        seed: serial + point[0] * 2.1,
+      };
+      patches.push(patch);
+    }
+    return patch;
+  }
+  function release(p, vel, amount, heat, seed) {
+    if (drops.length < MAX_DROPS)
+      drops.push({ p: p.slice(), vel, amount, heat, seed });
+  }
+  function step(dt, level) {
+    for (let i = tongues.length - 1; i >= 0; i--) {
+      const t = tongues[i];
+      t.age += dt;
+      while (t.released < 3 && t.age >= 0.79 + 0.085 * t.released) {
+        const at = 0.79 + 0.085 * t.released;
+        const tip = tongueShape(t, at).c;
+        const vel = sub(tip, tongueShape(t, at - 0.004).c).map(
+          (v) => v / 0.004,
+        );
+        release(
+          tip,
+          vel,
+          0.032 / (1 + t.released * 0.52),
+          1.22,
+          t.seed + t.released,
+        );
+        stats.released++;
+        t.released++;
+      }
+      if (t.age > 1.68) tongues.splice(i, 1);
+    }
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i],
+        next = add(d.p, d.vel, dt);
+      next[1] -= 0.5 * GRAVITY * dt * dt;
+      d.vel[1] -= GRAVITY * dt;
+      const hit = trace(d.p, next);
+      if (hit) {
+        const tangent = sub(
+          d.vel,
+          hit.n.map((v) => v * dot(d.vel, hit.n)),
+        );
+        const velocity = tangent.map((v) => v * 0.41);
+        deposit(hit.point, hit.n, d.amount * 0.45, d.heat, velocity);
+        if (flows.length < 24)
+          flows.push({
+            p: hit.point,
+            n: hit.n,
+            vel: velocity,
+            heat: d.heat,
+            amount: d.amount * 0.55,
+            dist: 0,
+            lastMark: hit.point,
+          });
+        stats.impacts++;
+        drops.splice(i, 1);
+      } else if (next[1] < level) {
+        stats.lakeReturns++;
+        drops.splice(i, 1);
+      } else {
+        d.p = next;
+        d.heat = Math.max(0.56, d.heat - dt * 0.17);
+      }
+    }
+    for (let i = flows.length - 1; i >= 0; i--) {
+      const f = flows[i];
+      f.heat -= dt * 0.42;
+      const tangent = add(down, f.n, -dot(down, f.n));
+      f.vel = add(
+        f.vel.map((v) => v * Math.exp(-dt * (f.heat > 0.72 ? 1.1 : 4.7))),
+        tangent,
+        dt * 4.3,
+      );
+      if (
+        f.heat < 0.47 ||
+        f.amount < 0.001 ||
+        (Math.hypot(...f.vel) < 0.045 && f.heat < 0.92)
+      ) {
+        deposit(f.p, f.n, f.amount, f.heat, f.vel);
+        flows.splice(i, 1);
+        continue;
+      }
+      const next = add(f.p, f.vel, dt);
+      const probe = trace(add(next, f.n, 0.055), add(next, f.n, -0.09));
+      if (!probe || dot(probe.n, f.n) < 0.6) {
+        release(add(next, f.n, 0.018), f.vel, f.amount, f.heat, i + 0.37);
+        stats.edgeDrops++;
+        flows.splice(i, 1);
+        continue;
+      }
+      f.dist += Math.hypot(...sub(probe.point, f.p));
+      f.p = probe.point;
+      f.n = probe.n;
+      if (f.dist > 0.055) {
+        const laid = f.amount * 0.16;
+        const segment = sub(f.p, f.lastMark),
+          center = add(f.lastMark, segment, 0.5);
+        deposit(
+          center,
+          f.n,
+          laid,
+          f.heat,
+          segment,
+          Math.hypot(...segment) * 0.52,
+        );
+        stats.runoutSegments++;
+        f.lastMark = f.p;
+        f.amount -= laid;
+        f.dist = 0;
+      }
+    }
+    for (const p of patches)
+      p.heat = Math.max(
+        0,
+        p.heat - dt * (0.09 + 0.023 / Math.sqrt(Math.max(0.003, p.amount))),
+      );
+    let source = null;
+    for (const p of patches)
+      if (
+        !source ||
+        p.heat * Math.sqrt(p.amount) > source.heat * Math.sqrt(source.amount)
+      )
+        source = p;
+    if (source) focus.set([...source.point, source.heat]);
+    else focus.fill(0);
+  }
+  function pack(wave, level) {
+    frameCount = 0;
+    tip.fill(0);
+    function write(a, b, c, width, thickness, heat, kind, seed, normal) {
+      const o = frameCount++ * CONTACT_STRIDE;
+      data.set(
+        [
+          ...a,
+          width,
+          ...b,
+          thickness,
+          ...c,
+          heat,
+          kind,
+          seed,
+          normal[0],
+          normal[2],
+        ],
+        o,
+      );
+    }
+    if (wave[3] > 0.025) {
+      for (const [angle, span] of [
+        [-0.94, 0.66],
+        [-2.28, 0.49],
+        [0.67, 0.41],
+      ]) {
+        write(
+          [angle, wave[0], level],
+          [span, wave[3], wave[0] * 0.15],
+          [0, 0, 0],
+          0.9,
+          0.35,
+          1.05,
+          3,
+          angle,
+          [0, 1, 0],
+        );
+      }
+    }
+    for (const t of tongues) {
+      if (t.age < 0) continue;
+      const s = tongueShape(t, t.age);
+      const env = Math.max(0.025, Math.min(1, t.age * 6, (1.68 - t.age) * 2.1));
+      if (tip[3] === 0) tip.set([...s.c, env]);
+      write(
+        s.a,
+        s.b,
+        s.c,
+        t.width * env,
+        (0.19 + 0.23 * env) * env,
+        1.1,
+        0,
+        t.seed,
+        [0, 1, 0],
+      );
+    }
+    for (const d of drops) {
+      const axis = unit(d.vel),
+        radius = Math.cbrt(d.amount) * 0.137,
+        stretch = radius * (1 + Math.min(1.8, Math.hypot(...d.vel) * 0.12));
+      write(
+        add(d.p, axis, -stretch),
+        d.p,
+        add(d.p, axis, stretch),
+        radius,
+        radius,
+        d.heat,
+        1,
+        d.seed,
+        [0, 1, 0],
+      );
+    }
+    for (const p of patches) {
+      let dir = add(p.heading, p.n, -dot(p.n, p.heading));
+      if (Math.hypot(...dir) < 0.08) dir = cross(p.n, [0, 0, 1]);
+      dir = unit(dir);
+      const wide = Math.sqrt(p.amount) * 0.53 + 0.011,
+        h = wide * 0.23;
+      const mid = add(p.point, p.n, h * 0.28);
+      const halfLength = Math.max(wide * 1.45, p.runLength + 0.012);
+      write(
+        add(mid, dir, -halfLength),
+        mid,
+        add(mid, dir, halfLength),
+        wide,
+        h,
+        p.heat,
+        2,
+        p.seed,
+        p.n,
+      );
+    }
+    return frameCount;
+  }
+  return {
+    reset,
+    burst,
+    step,
+    pack,
+    data,
+    focus,
+    tip,
+    getStats: () => ({
+      ...stats,
+      tongues: tongues.length,
+      drops: drops.length,
+      flows: flows.length,
+      patches: patches.length,
+      hot: Array.from(focus),
+      solid: patches.filter((p) => p.heat < 0.25).length,
+    }),
+  };
+}

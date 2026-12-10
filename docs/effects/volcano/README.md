@@ -10,22 +10,18 @@ A 110 m subterranean volcanic cavern, a jagged black basalt ridge with an articu
 | 2 | 2010 Flow Map | Valve two-phase flow field swirling around the basalt ridge without stretch buildup. |
 | 3 | Heat + Crust | Single temperature field driving a filmic HDR blackbody ramp and folded dark *pahoehoe* volcanic crust. |
 | 4 | Lava Lights | The lava lake becomes the sole light source: fiery under-lighting, sharp backlit obsidian rim-light, glossy basalt specular, shore glow, and organic gas burblers. |
-| 5 | Living Lake | Volcanic height fog, depth-faded soft-particle billowing smoke plumes, rising embers, screen-space heat shimmer, 4-level mip-pyramid HDR bloom, and ACES tonemapping. |
-| 6 | Wave Sim | A **384×384 RGBA16F** ping-pong wave, heat & foaming-crest simulation that physically displaces the 3D radial lava sea mesh and bounces off the basalt ridge and cavern walls. Lake level can drain by 4 m (`L`). |
-| 7 | Falls + Geysers | Seven volumetric 3D undulating ceiling lava falls + **5,400 GPU-instanced velocity-aligned fluid ballistic splashes** (torn molten sheets and cooling dark magma droplets arcing under gravity). |
-| 8 | The Forging | A 47-second five-act choreography with procedural Web Audio: sleeping lake, geyser command, draining cave & lava falls, six hammer blows alternating between tight **Chladni volcanic-ash & molten-gold anvil close-ups** and wide backlit 3D shockwave shots, colossal magma-wall eruption, and cooling aftermath. |
+| 5 | Living Lake | Depth-limited world-space gas, six-direction smoke lighting, local heat refraction and HDR bloom. |
+| 6 | Wave Sim | A 384² damped height field with advected heat, reflection against a baked terrain-height map, a travelling crest and overhanging sheets. |
+| 7 | Falls + Geysers | Seven folded lava curtains share an instanced draw. Distant spray uses a bounded ballistic pool. |
+| 8 | The Forging | Six strikes in a 47-second loop stir the lake and throw tongues toward the forge. Close cameras follow molten drops, Chladni patterns and cooling deposits. |
 
-World scale is `1 unit = 1 m`: cavern radius ~64 m, basalt ridge plateau 6.2 m tall, smith ~2.0 m. Runs at **2.6–3.9 ms** (250–380+ FPS on Apple M4 Metal at 1280×720, 8 draw calls, zero external dependencies or textures).
+One world unit represents one metre. The cavern radius is about 64 m and the anvil face is 7.12 m above the nominal lake.
 
-## Hammer blow (`H` or Act IV)
+## Material and atmosphere
 
-Each blow triggers five synchronized systems:
+A tongue and its detached drops share a curve and a release velocity. Segment tests hit the actual rock and anvil triangles. Hot material spreads along the surface, merges with nearby deposits, flows under gravity and may detach again at an edge. A bounded pool stores up to 96 deposits. Once full, it reuses the coldest entry. Cooler, thinner deposits lose their emission while retaining a raised silhouette.
 
-1. **3D Shockwave Ring:** injects a raised molten wave crest around the basalt ridge into the 384×384 simulation, sending a physical 3D wave across the lake.
-2. **Ballistic Splash Crown & Geysers:** launches hundreds of torn fluid magma sheets and cooling liquid droplets skyward around the shore, followed by trailing geyser fountains.
-3. **Chladni Cymatics:** switches the acoustic standing-wave mode (`concentric rings → 6-petal rosette → radial sunburst`) rippling both the lake crust and the granular black volcanic ash + vibrating molten-gold beads on the anvil face.
-4. **Anvil Sparks & Camera Shake:** sprays incandescent forging sparks off the anvil with subtle impact recoil.
-5. **Procedural Web Audio:** synthesizes an inharmonic forged-iron clang, shimmering cymatic harmonic resonance, and tectonic sub-bass shockwave.
+The atmosphere integrates 20 samples per half-resolution pixel. Terrain height attenuates incident light, lake heat lights the surrounding gas, and the hottest deposit drives a local flame and refractive plume. Directional smoke atlases are generated once. On HDR targets the renderer accumulates particle colour weighted by optical depth, then resolves the layers against the opaque scene. The RGBA8 path uses direct alpha blending.
 
 ## Controls
 
@@ -33,14 +29,10 @@ Each blow triggers five synchronized systems:
 - **H** hammer blow · **G** erupt geysers · **F** toggle lava falls · **L** lower/raise lake level · **T** temperature & flow debug view.
 - **Drag** to take over the camera at any time (overrides director cuts), **scroll** to zoom right onto the anvil, **R** to reset, **S** for A|B split comparison.
 
-## Files
+## Inspection
 
-- `index.js` — WebGL2 3D renderer, 384² ping-pong simulation, 5,400-instance ballistic splash ring buffer, five-act timeline, and director camera choreography.
-- `mesh.js` — procedural 3D geometry builders: concentrated radial lava sea grid, jagged black basalt promontory & reefs, sculpted forging anvil, articulated hooded smith + hammer, volumetric lava fall tubes.
-- `shaders.js` — 9 GLSL ES 3.00 passes (`SIM`, `SKY_BG`, `LAVA`, `ROCK`, `ANVIL`, `FALL`, `SPLASH`, `SMOKE` with depth-copy soft fade, `POST` mip-pyramid bloom & ACES).
-- `audio.js` — zero-asset procedural Web Audio volcanic soundscape (cavern rumble, bubbling sizzle, roaring lava falls, metallic anvil strikes + cymatic ring, geyser bursts, eruption).
+`window.FXLAB.volcano.getPerfStats()` reports draws (including simulation steps since the last render), submitted triangles and instances, dynamic buffer bytes, depth-copy pixels, mip chains, target sizes and volume samples. `getContactStats()` reports releases, landings, edge drips, runout segments, merges, returns to the lake and solid deposits. `setForgeTime(t)` restores the forging events and contact history for a shot.
 
-## Console API
+Run the collision regression with `node --test tools/volcano-contact.test.mjs`. To capture four views, pass an output directory to `node tools/volcano-capture.mjs`. It serves the local checkout and uses one headless Chrome process with a disposable profile. Set `CHROME_BIN` to select the Chrome executable and `VOLCANO_REV` to capture a committed baseline. `--loop` also records the full forging cycle and verifies the eight stages, manual strike, heat view, seek and RGBA8 path. `--checks-only` skips recording.
 
-Exposed on `window.FXLAB.volcano`:
-`addPulse(x, z, strength)`, `hammerBlow(power)`, `eruptGeysers(count, rMin, rMax, power)`, `setFalls(on)`, `setLowered(on)`, `setHeatView(on)`, `setDirectorCut(on)`, `setForgeTime(t)`, `getTime()`, `getLevel()`, `getForgeTime()`, `getPerfStats()`.
+The capture uses a fixed random seed and a 1/60 s simulation step. Its GL call counters describe the last update and draw in each sampled frame. The engine counters also include intervening simulation-only ticks. Two samples per camera replay the transparent geometry into a diagnostic buffer and count visible overlapping fragments. Diagnostic commands are excluded from the recorded draw totals.
