@@ -337,6 +337,45 @@ test("the three swings take distinct paths and hit the held blank with planted f
   assert.ok(Math.hypot(...backswing[0].map((x,i)=>x-backswing[2][i]))>.07);
 });
 
+test("a heavy swing shifts support before contact, keeps the billet on the face and lifts it to inspect afterwards",()=>{
+  const smith=createSmith(), frames=new Map(),quiet=()=>({radiance:0,touch:false});
+  for(let i=-90;i<=150;i++){
+    const pose=hammerStroke(i/60,1,2);
+    if(i===0)smith.impact(1.12);
+    smith.tick(1/60,30.85+i/60,pose.lift,0,quiet,undefined,pose.work,pose);
+    frames.set(i,smith.state());
+  }
+  for(const i of [-24,-17,-7,0]){
+    const {billet}=frames.get(i);
+    const top=trace([billet[0],8,billet[2]],[billet[0],7,billet[2]]);
+    assert.ok(top && Math.abs(billet[1]-top.point[1]-.024)<.001);
+  }
+  const apex=frames.get(-24),contact=frames.get(0),inspect=frames.get(85);
+  assert.ok(apex.balance.frontLoad<.35 && contact.balance.frontLoad>.70);
+  assert.ok(Math.hypot(...contact.hammer.map((x,i)=>x-contact.billet[i]))<.004);
+  assert.ok(inspect.billet[1]>contact.billet[1]+.18 && inspect.billet[0]<contact.billet[0]-.2);
+});
+
+test("a recovery step lifts, plants with a single footfall, holds its ground, then steps home",()=>{
+  const smith=createSmith(), atRest=smith.state().feet, landings=[];
+  let peak=0,firstPlant;
+  for(let i=0;i<600;i++){
+    smith.tick(1/60,i/60,0,0,()=>({touch:i===0,radiance:0}),(name,power,where)=>{
+      if(name==="step")landings.push(where);
+    },0);
+    const {feet,balance}=smith.state();
+    peak=Math.max(peak,feet[1][1]-atRest[1][1]);
+    assert.ok(Math.hypot(...feet[0].map((n,k)=>n-atRest[0][k]))<.0001);
+    if(i===60)firstPlant=feet[1];
+    if(i===85)assert.deepEqual(feet[1],firstPlant);
+    if(i===599)assert.ok(Math.abs(balance.hip)<.002 && Math.abs(balance.lean)<.002);
+  }
+  assert.ok(peak>.09 && firstPlant[0]<atRest[1][0]-.15);
+  assert.equal(landings.length,2);
+  for(const boot of landings)assert.ok(Math.abs(boot[1]-atRest[1][1])<.0001);
+  assert.ok(Math.hypot(...smith.state().feet[1].map((v,i)=>v-atRest[1][i]))<.0001);
+});
+
 test("a hot drop reaching a glove during its heat reflex produces one breath", () => {
   const smith=createSmith(), sounds=[];
   function tick(touch) {

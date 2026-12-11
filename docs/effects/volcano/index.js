@@ -31,7 +31,7 @@ import { createVolcanoAudio } from "./audio.js?v=8";
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=15";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=15";
 
-import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=9";
+import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=10";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
 const meshResponse = await fetch(new URL("./forge-mesh.bin?v=8", import.meta.url));
@@ -950,9 +950,9 @@ export function createVolcanoEffect(gl, opts = {}) {
       const k=smoothstep(25.65,28.35,t);
       return {yaw:.93-.08*k,pitch:.52+.13*k,dist:21.5+6*k,lookY:7.6-1.0*k,cut:true};
     }
-    if (t >= 28.68 && t < 31.03) {
+    if (t < 31.48) {
       const recoilShot=smoothstep(29.74,30.56,t);
-      return {yaw:.57+(t-28.68)*.08,pitch:.13,dist:lerp(3.55,2.75,recoilShot),lookY:lerp(7.24,7.47,recoilShot),cut:true};
+      return {yaw:.57+(t-28.68)*.08,pitch:.13,dist:lerp(3.72,3.98,recoilShot),lookY:lerp(7.36,7.47,recoilShot),cut:true};
     }
     if (t < 32.85) {
       // Blow 3: LOW GRAZING ANVIL CLOSE-UP (inspired by 00:44 — molten gold beads vs wall of fire!)
@@ -984,7 +984,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     if (t < 22) return 0;
     if (t < 24.6) return 9;
     if (t < 28.68) return 1;
-    if (t < 31.03) return 8;
+    if (t < 31.48) return 8;
     if (t < 32.85) return 3;
     if (t < 35.25) return 4;
     if (t < 37.05) return 5;
@@ -1078,6 +1078,15 @@ export function createVolcanoEffect(gl, opts = {}) {
       const warmFrom=Math.max(0,t-6);
       for(let clock=warmFrom;clock<Math.min(BLOWS[0],t)-1e-6;clock+=SIM_DT)
         stepSim(SIM_DT,simOk,clock);
+      // Seeking into the first backswing must restore momentum and planted
+      // feet as well as the hammer target. No loose iron exists before blow 1.
+      const firstContact=Math.min(BLOWS[0],forgeT);
+      for(let clock=Math.max(0,firstContact-3);clock<firstContact-1e-8;){
+        const dt=Math.min(1/60,firstContact-clock);
+        clock+=dt;
+        const pose=forgeStroke(clock), crouch=smoothstep(14,16,clock)*(1-smoothstep(23.5,25,clock));
+        smith.tick(dt,clock,pose.lift,crouch,contact.probeHeat,undefined,pose.work,pose);
+      }
       const events = [...BLOWS, 38.2].filter((at) => at <= t);
       for (let i = 0; i < events.length; i++) {
         const at = events[i],
@@ -1095,8 +1104,8 @@ export function createVolcanoEffect(gl, opts = {}) {
           contact.arrive(simTime,level);
           contact.step(dt,level,null,null,spawnShoreSpray,spawnRimDrops);
           simTime=displayClock;
-          const pose=forgeStroke(at+age);
-          smith.tick(dt,at+age,pose.lift,0,contact.probeHeat,undefined,pose.work,pose);
+          const pose=forgeStroke(at+age+dt);
+          smith.tick(dt,at+age+dt,pose.lift,0,contact.probeHeat,undefined,pose.work,pose);
         }
       }
 
