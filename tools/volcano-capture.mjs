@@ -312,6 +312,11 @@ try {
       throw new Error("Forge actions: " + JSON.stringify(actions));
     stats.actions = actions;
     if(!revision){
+      stats.gust=await evaluate("("+measureImpactGust.toString()+")()");
+      const {windup,early,optics,dust,wake,end,seek}=stats.gust;
+      if(windup.pixels || end.pixels || early.pixels<40 || wake.pixels<40 || seek.pixels<40 ||
+         optics.pixels<8 || dust.pixels<40 || Math.abs(seek.age-.31)>.002 || early.age>=wake.age)
+        throw Error("Hammer gust timing: "+JSON.stringify(stats.gust));
       stats.visibility=await evaluate("("+shadowProbe.toString()+")()");
       const v=stats.visibility;
       if(v.rock>3 || v.table>3 || v.armDown>3 || v.clear<245 || v.armRaised<245)
@@ -423,7 +428,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=12');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=13');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -487,6 +492,15 @@ function instrument() {
   };
   resetCounts();
   const proto = WebGL2RenderingContext.prototype;
+  const gustUniforms=new WeakMap(), lookup=proto.getUniformLocation;
+  proto.getUniformLocation=function(program,name){
+    const loc=lookup.call(this,program,name);
+    if(name==="uGust" && loc){
+      const layer=lookup.call(this,program,"uSrc") ? "optics" : (lookup.call(this,program,"uNoise") ? "dust" : "embers");
+      gustUniforms.set(loc,layer);
+    }
+    return loc;
+  };
   const crustTargets = new WeakSet();
   let drawTarget, lastCrustTarget;
   const drawBuffers = proto.drawBuffers;
@@ -704,6 +718,10 @@ function instrument() {
   ]) {
     const original = proto[name];
     proto[name] = function (...a) {
+      if(name==="uniform3fv" && window.inspectGust && gustUniforms.has(a[0])){
+        window.observedGustAge=a[1][0];
+        if(window.gustLayer && window.gustLayer!==gustUniforms.get(a[0]))a[1]=[8,0,0];
+      }
       if (diagnostic) return original.apply(this, a);
       if(name==="readPixels" || name==="getBufferSubData")counts.readbacks++;
       if(name.startsWith("uniform") && a[0]!==null){
@@ -792,6 +810,36 @@ function finiteTargets() {
 }
 
 // Read the production visibility function on both sides of known occluders.
+// Two renders of the same state isolate optical air, dust and entrained embers
+// from the hammer sparks, flash, camera motion and continuously moving lake.
+async function measureImpactGust(){
+  d.resetEffect();d.setStep(7);seedCapture();v.setDirectorCut(false);
+  d.setCamera({yaw:.83,pitch:.16,dist:3,lookY:7.23});
+  const gl=document.querySelector("#c").getContext("webgl2");
+  const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+  const pixels=()=>{const image=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,image);return image;};
+  async function sample(layer){
+    window.gustLayer=layer;await d.step(0);const effect=pixels();
+    window.gustLayer="off";await d.step(0);const base=pixels();window.gustLayer=null;
+    let changed=0;
+    for(let i=0;i<effect.length;i+=4){
+      if(Math.max(Math.abs(effect[i]-base[i]),Math.abs(effect[i+1]-base[i+1]),Math.abs(effect[i+2]-base[i+2]))>=4)changed++;
+    }
+    return {pixels:changed,age:window.observedGustAge};
+  }
+  async function advance(n){for(let i=0;i<n;i++)await d.step(1/60,false);}
+  window.inspectGust=true;
+  try{
+    d.triggerAction();await advance(25);const windup=await sample();
+    await advance(9);const early=await sample();
+    const optics=await sample("optics"), dust=await sample("dust");
+    await advance(19);const wake=await sample();
+    await advance(69);const end=await sample();
+    v.setForgeTime(26.31);const seek=await sample();
+    return {windup,early,optics,dust,wake,end,seek};
+  }finally{window.inspectGust=false;window.gustLayer=null;}
+}
+
 async function shadowProbe(){
   const {FORGE_LIGHT}=await import("/effects/volcano/forge-light.js");
   const {FULL_VS,linkProgram,makeTex2D}=await import("/src/gl-utils.js");
@@ -851,7 +899,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=12');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=13');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

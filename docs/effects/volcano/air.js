@@ -51,6 +51,46 @@ float sceneDistance(vec2 uv,vec3 ray) {
 }
 `;
 
+// The contact point is shared with the camera, sparks and anvil surface.
+export const ANVIL_FACE = [.62,7.14,0];
+export const GUST_ORIGIN = `const vec3 gustOrigin=vec3(${ANVIL_FACE.map(n=>n.toFixed(3)).join(",")});`;
+
+// Bound the extra samples to the air above the struck billet and clip them at
+// the first opaque surface. Both optics and dust use this same moving field.
+export const IMPACT_AIR = `
+${GUST_ORIGIN}
+uniform vec3 uGust; // seconds from contact, strike strength, azimuth
+bool gustInterval(vec3 ray,float limit,out vec2 interval,out float reach){
+  if(uGust.y<=0. || uGust.x>=1.30)return false;
+  reach=(1.-exp(-3.1*uGust.x))*sqrt(uGust.y);
+  float radius=.28+reach*3.1;
+  vec3 axes=vec3(radius,.16+.52*reach+.55*uGust.x,radius);
+  vec3 o=(uEye-gustOrigin-vec3(0.,.11+.30*uGust.x,0.))/axes,d=ray/axes;
+  float inv=1./dot(d,d),mid=-dot(o,d)*inv;
+  vec3 closest=o+mid*d;
+  float disc=1.-dot(closest,closest);
+  if(disc<=0.)return false;
+  float halfSpan=sqrt(disc*inv);
+  interval=vec2(max(0.,mid-halfSpan),min(limit,mid+halfSpan));
+  return interval.y>interval.x;
+}
+float gustField(vec3 p,float reach){
+  vec2 axis=vec2(cos(uGust.z),sin(uGust.z)),side=vec2(-axis.y,axis.x);
+  float along=dot(p.xz,axis),across=dot(p.xz,side);
+  float r=length(p.xz);
+  // Roll off the edges of the face in two unequal streams. The wake broadens
+  // and lifts while the low sheet at the point of contact clears.
+  float bend=.22*sin(along*2.4-uGust.x*4.+uGust.z)*reach;
+  float width=.18+reach*.86;
+  vec2 q=vec2((along-.32*reach)/(.29+reach*2.18),(across-bend)/width);
+  float rise=.04+.09*r+.36*uGust.x*uGust.x+.10*reach*sin(along*2.2+uGust.z);
+  float y=(p.y-rise)/(.060+.19*reach+.20*uGust.x);
+  float wake=mix(1.,.26+.74*smoothstep(.04,1.05,r),reach);
+  return exp(-1.6*dot(q,q)-y*y)*wake*uGust.y*
+      smoothstep(0.,.032,uGust.x)*(1.-smoothstep(.43,1.30,uGust.x));
+}
+`;
+
 export const AIR_FS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -61,8 +101,9 @@ uniform sampler2D uShore,uThermal;
 uniform float uHasThermal;
 uniform vec4 uVent;
 ${FORGE_LIGHT}
-uniform float uTime,uLevel,uCool,uDust;
+uniform float uTime,uLevel,uCool;
 ${CAMERA_RAY}
+${IMPACT_AIR}
 float sq(float v){return v*v;}
 float plume(vec3 p,vec4 vent,float size){
   vec3 d=p-vent.xyz;
@@ -90,9 +131,8 @@ void main() {
       +plume(p,vec4(farVent.x,uLevel,farVent.z,farVent.w/6.5),2.8);
     float local=0.;
     for(int j=0;j<4;j++)local+=plume(p,uPatches[j],.165)*exp(-max(0.,p.y-uPatches[j].y)*1.9);
-    float dust=plume(p,vec4(.62,7.13,0.,uDust),.38)*exp(-max(p.y-7.13,0.)*4.);
     float curl=smoothstep(.22,.73,.68*n+.32*detail);
-    float density=air*(.002+sheet*.052*curl+column*.28*curl+local*.55*curl+dust*.62*detail);
+    float density=air*(.002+sheet*.052*curl+column*.28*curl+local*.55*curl);
     vec2 radial=p.xz/max(r,.1);
     float blocker=texture(uShore,(p.xz+radial*3.)/136.+.5).r*40.-12.;
     float visibility=mix(.17,1.,smoothstep(-.6,1.8,p.y-1.1-blocker));
@@ -106,6 +146,26 @@ void main() {
     incoming+=vec3(.97,.24,.046)*scatteredForgeLight(p);
     float absorb=1.-exp(-density*ds);
     scatter+=T*absorb*incoming; T*=1.-absorb;
+  }
+  vec2 interval;float reach;
+  if(gustInterval(ray,limit,interval,reach)){
+    float ds=(interval.y-interval.x)/8.;
+    vec3 base=uEye-gustOrigin+ray*(interval.x+.5*ds);
+    vec3 axis=vec3(cos(uGust.z),0.,sin(uGust.z));
+    float opticalDepth=0.,backlit=0.;
+    for(int j=0;j<8;j++){
+      vec3 p=base+ray*(float(j)*ds);
+      vec3 moving=p-.65*reach*axis*tanh(dot(p,axis)*2.)-vec3(0.,.34*uGust.x,0.);
+      float coarse=textureLod(uNoise,moving*.42+vec3(.23,uGust.z,.31),0.).r;
+      float fine=textureLod(uNoise,moving*1.1+vec3(coarse,.3,-uGust.x*.28),0.).r;
+      float roll=smoothstep(.25,.72,coarse*.71+fine*.29);
+      float depth=ds*gustField(p,reach)*(.18+2.9*roll);
+      opticalDepth+=depth;backlit+=depth*roll;
+    }
+    float opacity=1.-exp(-opticalDepth);
+    vec3 tint=mix(vec3(.045,.022,.016),vec3(.34,.115,.038),backlit/max(.0001,opticalDepth));
+    scatter=mix(scatter,tint,opacity);
+    T*=1.-opacity;
   }
   // Small flame at a fresh contact is integrated analytically to survive the coarse ray spacing.
   for(int i=0;i<4;i++){

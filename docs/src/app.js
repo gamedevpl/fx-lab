@@ -65,7 +65,7 @@ const LOADERS = {
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   citadel: () => import("../effects/citadel/index.js?v=40").then(m => m.createCitadelEffect),
-  volcano: () => import("../effects/volcano/index.js?v=12").then(m => m.createVolcanoEffect),
+  volcano: () => import("../effects/volcano/index.js?v=13").then(m => m.createVolcanoEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
   music: () => import("../effects/music/index.js?v=29").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),

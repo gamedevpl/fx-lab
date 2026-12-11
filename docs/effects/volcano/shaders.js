@@ -1,6 +1,6 @@
 import { BUBBLE_GLSL } from "./bubbles.js";
 import { FORGE_LIGHT } from "./forge-light.js?v=11";
-import { CAMERA_RAY } from "./air.js?v=11";
+import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=13";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -1367,7 +1367,7 @@ void main() {
 
   float env = smoothstep(0.0, 0.07, age01) * (lands?1.:(1.0 - smoothstep(0.72, 1.0, age01)));
   float sz = aMeta.x * env;
-  float stretch = (kind > 1.5)
+  float stretch = kind>2.5 ? .55+abs(sin(age*19.+aMeta.y*26.)) : (kind > 1.5)
     ? clamp(1.6 + spd * 0.42, 1.6, 5.5)
     : (kind > 0.5
         ? clamp(1.15 + spd * 0.075, 1.15, 2.6)
@@ -1467,6 +1467,14 @@ void shadeParticle() {
 
   vec2 p = vUv * 2.0 - 1.0;
 
+  if(vKind>2.5){
+    float edge=abs(p.x+.27*p.y)+.65*abs(p.y);
+    if(edge>1.)discard;
+    float core=exp(-6.*vAge01)*vHeat;
+    vec3 scale=mix(vec3(.038,.019,.012),magmaBlackbody(.92),core);
+    outColor=vec4(scale,(1.-smoothstep(.68,1.,edge))*vCamFade);
+    return;
+  }
   // ---- KIND 2: Crisp incandescent anvil forging sparks ----
   if (vKind > 1.5) {
     float r2 = dot(p, p);
@@ -1616,7 +1624,9 @@ out float vViewZ;
 out float vHeight;
 out vec3 vCenter;
 out vec2 vRotation;
-uniform vec4 uFalls[2],uVent;
+uniform vec3 uGust;
+${GUST_ORIGIN}
+uniform vec4 uFalls[2];
 
 void main() {
   float seed = aData1.x;
@@ -1646,6 +1656,17 @@ void main() {
     wp.y = uLevel + 0.5 + t * riseH;
     wp.x += sin(uTime * (1.5 + fract(seed * 5.1)) + seed * 31.0) * 1.5;
     wp.z += cos(uTime * 1.2 + seed * 17.0) * 1.4;
+    if(aData1.z>1.5){
+      // Forge embers drift through the working area before the pressure front arrives.
+      wp=aData0.xyz+vec3(.095*sin(uTime*1.7+seed*22.),(t-.5)*.62,.08*cos(uTime+seed*15.));
+    }
+    if(uGust.y>0. && uGust.x<1.30){
+      vec3 delta=wp-gustOrigin;
+      float r=length(delta.xz), passed=uGust.x-r/(6.8*sqrt(uGust.y));
+      float gust=smoothstep(0.,.13,passed)*(1.-smoothstep(.24,1.30,uGust.x));
+      gust*=exp(-r*.64-abs(delta.y-.13)*3.)*uGust.y;
+      wp+=gust*vec3(delta.x/(r+.04),.19+.38*seed,delta.z/(r+.04));
+    }
     float sz = aData0.w * (0.65 + 0.55 * sin(uTime * 8.0 + seed * 40.0));
     vCenter=wp;vRotation=vec2(1,0);
     wp += uCamRight * (aQuad.x * sz) + uCamUp * (aQuad.y * sz * 1.8);
@@ -1674,7 +1695,6 @@ in float vHeight;
 in vec3 vCenter;
 in vec2 vRotation;
 uniform vec3 uCamRight,uCamUp,uCamPos;
-uniform vec4 uVent;
 ${FORGE_LIGHT}
 uniform sampler2D uPositive,uNegative;
 vec2 atlasUv(float frame,vec2 uv){
@@ -1766,6 +1786,7 @@ uniform int uResolved;
 uniform vec4 uContact,uTongue,uLeak;
 uniform float uLevel;
 ${CAMERA_RAY}
+${IMPACT_AIR}
 ${AIR_FILTER}
 uniform float uHaze;
 uniform vec3 uFocusPoint;
@@ -1816,6 +1837,19 @@ void main() {
                +bendColumn(ray,limit,uTongue,1.14,3.8)*3.1
                +bendColumn(ray,limit,uVent,2.4,8.)*2.7
                +bendColumn(ray,limit,uLeak,.68,2.35)*2.1;
+      vec2 interval;float reach;
+      if(gustInterval(ray,limit,interval,reach)){
+        vec3 deflect=vec3(0);
+        float ds=(interval.y-interval.x)/3.;
+        for(int j=0;j<3;j++){
+          vec3 p=uEye-gustOrigin+ray*(interval.x+(float(j)+.5)*ds);
+          vec3 direction=vec3(p.x,.17+uGust.x*.43,p.z)/(length(p.xz)+.38);
+          float curl=sin(dot(p,vec3(8.7,14.,4.3))-uGust.x*13.);
+          direction.y+=cos(dot(p,vec3(4.,11.,6.))-uGust.x*8.)*.68;
+          deflect+=ds*gustField(p,reach)*direction*(.37+.63*curl);
+        }
+        bend+=vec2(dot(deflect,uRight),dot(deflect,uUp))*8.;
+      }
       float lakeT=(uLevel+1.15-uEye.y)/(abs(ray.y)>.001?ray.y:.001);
       if(lakeT>0. && lakeT<limit){
         vec2 p=(uEye+ray*lakeT).xz;

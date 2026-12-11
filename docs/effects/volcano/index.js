@@ -24,11 +24,11 @@ import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=12";
+} from "./shaders.js?v=13";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=10";
-import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=11";
+import { AIR_FS, ANVIL_FACE, airNoise, bakeSmokeLighting } from "./air.js?v=13";
 
 import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=8";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
@@ -50,7 +50,6 @@ const VENT_BEATS = [
 ];
 const ANVIL_POS = [0.62, 6.20, 0.0];
 
-const ANVIL_FACE = [0.62, 7.14, 0.0];
 
 // GPU-instanced fluid ballistic splash ring buffer (torn magma sheets + liquid droplets + anvil sparks)
 const MAX_SPLASHES = 5400;
@@ -119,7 +118,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uTime",
     "uLevel",
     "uCool",
-    "uDust",
+    "uGust",
     "uVent",
   ]);
   const uContact = uLoc(progContact, [
@@ -169,12 +168,12 @@ export function createVolcanoEffect(gl, opts = {}) {
   const uSmoke = uLoc(progSmoke, [
     ...forgeUniforms,
     ...layerUniforms,
-    "uPositive","uNegative","uFalls","uVent","uCamPos","uTongue",
+    "uPositive","uNegative","uFalls","uGust","uCamPos","uTongue",
     "uViewProj", "uCamRight", "uCamUp", "uTime", "uLevel", "uErupt",
     "uDepth", "uRes", "uNear", "uFar", "uSplitX", "uStageLeft", "uStageRight", "uCym",
   ]);
   const uPost = uLoc(progPost, [
-    ...rayUniforms,...forgeUniforms,"uAir","uLevel","uResolved","uVent","uHaze","uFocusPoint","uLeak",
+    ...rayUniforms,...forgeUniforms,"uAir","uLevel","uResolved","uVent","uHaze","uGust","uFocusPoint","uLeak",
     "uSrc", "uTime", "uSplitX", "uHeatView", "uFlash", "uErupt", "uStageLeft", "uStageRight",
   ]);
 
@@ -329,13 +328,14 @@ export function createVolcanoEffect(gl, opts = {}) {
     for (let i = 0; i < N_EMBERS; i++) {
       const a = rnd() * Math.PI * 2;
       const rad = 3.0 + rnd() * 44.0;
-      atmosData[p++] = Math.cos(a) * rad;
-      atmosData[p++] = 0;
-      atmosData[p++] = Math.sin(a) * rad;
-      atmosData[p++] = 0.048 + rnd() * 0.095;
+      const atForge=i<16, nearby=.32+(rad-3.)*.063;
+      atmosData[p++] = atForge ? ANVIL_FACE[0]+Math.cos(a)*nearby : Math.cos(a)*rad;
+      atmosData[p++] = atForge ? ANVIL_FACE[1]+.38+.27*Math.sin(a*4.) : 0;
+      atmosData[p++] = atForge ? ANVIL_FACE[2]+Math.sin(a)*nearby : Math.sin(a)*rad;
+      atmosData[p++] = (.048+rnd()*.095)*(atForge ? .072 : 1);
       atmosData[p++] = rnd();
       atmosData[p++] = 0.06 + rnd() * 0.12;
-      atmosData[p++] = 1.0;
+      atmosData[p++] = atForge ? 2 : 1;
       atmosData[p++] = 22.0 + rnd() * 16.0;
     }
   }
@@ -635,19 +635,20 @@ export function createVolcanoEffect(gl, opts = {}) {
     }
   }
 
-  function spawnAnvilSparks(power = 1.0) {
+  function spawnAnvilSparks(power = 1.0, at = simTime) {
     for (let i = 0; i < 120; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spdH = 1.2 + Math.random() * 4.8;
-      const spdY = 1.8 + Math.random() * 5.2;
+      const scale=i%3!==0;
+      const spdH = (scale ? 1.25 : .76) + Math.random()*(scale ? 3.3 : 3.6);
+      const spdY = (scale ? .55 : 1.1) + Math.random()*(scale ? 1.65 : 3.75);
       emitSplash(
-        ANVIL_FACE[0] + (Math.random() - 0.5) * 0.22,
+        ANVIL_FACE[0] + (Math.random() - 0.5) * 0.10,
         ANVIL_FACE[1] + 0.024,
-        ANVIL_FACE[2] + (Math.random() - 0.5) * 0.32,
-        simTime + Math.random() * 0.04,
+        ANVIL_FACE[2] + (Math.random() - 0.5) * 0.15,
+        at + Math.random() * 0.032,
         Math.cos(a) * spdH, spdY * power, Math.sin(a) * spdH,
-        0.45 + Math.random() * 0.7, 0.014 + Math.random() * 0.022,
-        2, 1.25 + Math.random() * 0.35
+        (scale ? .28 : .34) + Math.random() * .52, .006 + Math.random() * .011,
+        scale ? 3 : 2, (scale ? .60 : 1.1) + Math.random() * .24
       );
     }
   }
@@ -763,7 +764,9 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   // ---- The Smith, Forging Timeline, Camera Shake & Director Cuts ----
-  let stroke = restingStroke, kneel = 0, strikeImpact = 0, cym = 0, cool = 0, flash = 0, erupt = 0, shake = 0;
+  const gust=new Float32Array(3);
+  let impactTime=-Infinity;
+  let stroke = restingStroke, kneel = 0, cym = 0, cool = 0, flash = 0, erupt = 0, shake = 0;
   let cymMode = MODES[0], blowCount = 0;
   let swingT = -1;
   const manualContactAt=.46;
@@ -809,7 +812,9 @@ export function createVolcanoEffect(gl, opts = {}) {
     const modeIdx = blowCount;
     blowCount++;
     cym = 1.0;
-    strikeImpact = 1.0;
+    impactTime=simTime;
+    gust[1]=clamp(power,0,1.8);
+    gust[2]=blowCount*2.39996;
     flash = Math.max(flash, 0.18 * power);
     shake = Math.max(shake, 0.38 * power);
 
@@ -844,7 +849,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     stroke=restingStroke; kneel=0;
     smithClockOffset=-simTime;
     forgeT = 0; blowCount = 0; cym = 0; cool = 0; flash = 0; erupt = 0; shake = 0;
-    strikeImpact = 0; swingT = -1;
+    impactTime=-Infinity; gust.fill(0); swingT = -1;
     fallsOn = false; ceiling.reset(); setLowered(false);
     pendingGeysers.length = 0; geyserU.fill(0); geyserIdx=0;
   }
@@ -1009,7 +1014,9 @@ export function createVolcanoEffect(gl, opts = {}) {
       const lastBlow = BLOWS.filter(b => b <= t).pop();
       if (lastBlow !== undefined && t - lastBlow < 1.8) {
         cym = Math.exp(-(t - lastBlow) * 0.4);
-        spawnAnvilSparks(1.0);
+        impactTime=simTime-(t-lastBlow);
+        gust[1]=1; gust[2]=blowCount*2.39996;
+        spawnAnvilSparks(1,impactTime);
       }
       if (t >= 38.2 && t < 41.2) {
         erupt = Math.exp(-(t - 38.2) * 0.45);
@@ -1091,6 +1098,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     },
     enterStep(stepIdx) {
       curStage = stepIdx;
+      impactTime=-Infinity; gust.fill(0);
       lastCutId = -1;
       resetSpray();
       ceiling.reset();
@@ -1210,7 +1218,6 @@ export function createVolcanoEffect(gl, opts = {}) {
         if (age>=.83) swingT = -1;
       }
 
-      strikeImpact *= Math.exp(-dt * 8.0);
       cym *= Math.exp(-dt * 0.28);
       flash *= Math.exp(-dt * 2.4);
       erupt *= Math.exp(-dt * 0.45);
@@ -1259,6 +1266,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       const viewProj=mulMat4(proj,view);
       let drawCalls = 0, tris = 0;
 
+      gust[0]=Math.min(8,Math.max(0,simTime-impactTime));
       let uploadBytes = 0,
         instanceCount = 0,
         airPixels = 0;
@@ -1440,7 +1448,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.bindVertexArray(meshAnvil.vao);
       gl.uniformMatrix4fv(uAnvil.uViewProj, false, viewProj);
       gl.uniform3fv(uAnvil.uAnvilOrigin, ANVIL_POS);
-      gl.uniform1f(uAnvil.uImpactAge,-Math.log(Math.max(.000001,strikeImpact))/8);
+      gl.uniform1f(uAnvil.uImpactAge,gust[0]);
       gl.uniform2f(uAnvil.uRes, w, h);
       gl.uniform3fv(uAnvil.uCamPos, eye);
       gl.uniform1f(uAnvil.uTime, simTime);
@@ -1533,7 +1541,7 @@ export function createVolcanoEffect(gl, opts = {}) {
         gl.uniform1f(uAir.uTime, simTime);
         gl.uniform1f(uAir.uLevel, level);
         gl.uniform1f(uAir.uCool, curStage >= 7 ? cool : 0);
-        gl.uniform1f(uAir.uDust, strikeImpact);
+        gl.uniform3fv(uAir.uGust,gust);
         gl.uniform4fv(uAir.uVent, vent);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         drawCalls++;
@@ -1601,7 +1609,7 @@ export function createVolcanoEffect(gl, opts = {}) {
         gl.useProgram(progSmoke);bindForgeLight(uSmoke);bindParticleLayer(uSmoke);
         gl.bindVertexArray(vaoSmoke);
         gl.uniform3fv(uSmoke.uCamPos,eye); gl.uniform4fv(uSmoke.uFalls,fallU);
-        gl.uniform4fv(uSmoke.uVent,vent);
+        gl.uniform3fv(uSmoke.uGust,gust);
         gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,smokeMaps[0]);gl.uniform1i(uSmoke.uPositive,2);
         gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,smokeMaps[1]);gl.uniform1i(uSmoke.uNegative,3);
         gl.uniformMatrix4fv(uSmoke.uViewProj, false, viewProj);
@@ -1659,6 +1667,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.bindVertexArray(vaoEmpty);
       gl.useProgram(progPost);
       gl.uniform3f(uPost.uFocusPoint,lerp(ANVIL_FACE[0],-.30,portrait),lerp(ANVIL_FACE[1],7.91,portrait),0);
+      gl.uniform3fv(uPost.uGust,gust);
       gl.uniform4fv(uPost.uLeak,ceiling.lamp);
       gl.uniform4fv(uPost.uVent,vent[3]>=farVent[3]?vent:farVent); gl.uniform1f(uPost.uHaze,heatHaze?1:0);
       gl.uniform1i(uPost.uResolved,accumulate?1:0);
@@ -1678,6 +1687,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       drawCalls++;
 
+      const gustActive=airPixels>0 && gust[1]>0 && gust[0]<1.30;
       lastWork = {
         sceneDraws: drawCalls,
         simulationDraws: simSteps,
@@ -1688,6 +1698,8 @@ export function createVolcanoEffect(gl, opts = {}) {
         mipChains: 1,
         volumePixels: airPixels,
         volumeSteps: airPixels * 20,
+        gustSamplesPerCoveredRay: gustActive ? 8 : 0,
+        gustRefractionSamplesPerCoveredRay: gustActive && heatHaze ? 3 : 0,
         transparencyTargetBytes: fmt.isFloat ? w * h * 8 : 0,
         volumeTargetBytes: airW * airH * (fmt.isFloat ? 8 : 4),
         simulatedTexels: simSteps * SIM_N * SIM_N,
