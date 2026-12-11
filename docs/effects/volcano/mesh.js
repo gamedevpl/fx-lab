@@ -1,5 +1,5 @@
 import {shelfRelief} from "./shelf-relief.js";
-import {ceilingHeight,outlets} from "./ceiling.js?v=9";
+import {ceilingHeight,outlets} from "./ceiling.js?v=10";
 // Procedural 3D geometry builders for Living Volcano (v5.1, zero external assets).
 // World scale: 1 unit = 1 meter. Cave radius ~64 m, basalt ridge top ~6.2 m, smith ~2.0 m.
 

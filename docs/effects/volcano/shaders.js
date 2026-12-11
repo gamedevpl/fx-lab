@@ -54,7 +54,7 @@ vec3 magmaBlackbody(float t) {
   vec3 c2 = vec3(0.92, 0.10, 0.005);
   vec3 c3 = vec3(2.05, 0.38, 0.018);
   vec3 c4 = vec3(2.88, 0.61, 0.05);
-  vec3 c5 = vec3(4.12, 1.21, 0.15);
+  vec3 c5 = vec3(4.41, 1.54, 0.241);
   vec3 col = mix(c0, c1, smoothstep(0.05, 0.30, t));
   col = mix(col, c2, smoothstep(0.28, 0.58, t));
   col = mix(col, c3, smoothstep(0.56, 0.88, t));
@@ -792,6 +792,25 @@ void main() {
     vec3 vein=magmaBlackbody(.54+.36*viscous+.19*min(1.,vSimHeat)+.21*history.b);
     col=mix(col,vein,channel*(.72-.58*clast)*(1.-.94*cool));
     col=mix(col,coal*(.56+.61*grain),clast*(.45+.32*history.a));
+    // Short, broken rafts retain their own orientation as a crest rolls
+    // under them. Advect them with the same material coordinates as the skin.
+    vec2 rubble=mat2(.86,.51,-.51,.86)*plate*vec2(4.4,6.7);
+    rubble+=.42*vec2(viscous,crustDetail);
+    float px=length(fwidth(rubble));
+    float cover=1.-smoothstep(.44,2.1,px);
+    float cleave=ridgeFbm(rubble+.63*grain);
+    float shard=vnoise(rubble*.62+vec2(2.4,7.8));
+    float crag=.41*cleave+.59*shard;
+    float rimSize=clamp(.65*fwidth(crag),.026,.108);
+    float seamBase=.415+.12*grain+.14*history.b-.08*history.a;
+    float shell=smoothstep(seamBase-rimSize,seamBase+rimSize,crag);
+    float moltenRim=1.-smoothstep(.006,.026+rimSize,abs(crag-seamBase));
+    float opening=max(channel,max(mainFissure,crestOpen));
+    vec3 glass=vec3(.039,.024,.021)*(.38+1.23*cleave)+coal*.38;
+    col=mix(col,glass,cover*(.42+.43*opening)*shell);
+    col+=vec3(1.37,.242,.019)*moltenRim*opening*cover*(1.-shell)*(1.-cool);
+    vec3 slope=vec3(cleave-.39,0.,shard-.51);
+    N=normalize(N+slope*.58*cover*shell);
     col+=vec3(.72,.106,.007)*(.6+grain)*burb*(1.-cool);
     col*=mix(.53,1.,smoothstep(-.62,.02,vWaveH));
     // Lifted plates expose a bright, intermittent lip above the darker trough.
@@ -826,6 +845,21 @@ void main() {
 // Directional bounce from the hot cavern wall. The two opaque programs
 // share a light-space depth image of the animated forge.
 const SHELF_LIGHT = `
+uniform vec4 uIronGlow;
+// The moving end of the bar is a small area source. Use its reflected
+// direction for the plane of the table and broad wrap on the gloves.
+vec3 workLight(vec3 p,vec3 n,vec3 v,float metallic){
+  vec3 offset=uIronGlow.xyz+vec3(0.,.019,0.)-p;
+  float d2=dot(offset,offset);
+  if(d2>2.6 || uIronGlow.w<.006)return vec3(0.);
+  vec3 l=offset*inversesqrt(max(d2,.00001));
+  float facing=clamp(.19+.81*dot(n,l),0.,1.);
+  float spec=pow(max(0.,dot(n,normalize(l+v))),mix(11.,52.,metallic));
+  float edge=pow(1.-max(0.,dot(v,n)),3.);
+  return vec3(1.,.28,.032)*uIronGlow.w*(.76*facing+spec*(.44+1.15*metallic)+.11*edge)
+     *(1.-smoothstep(1.40,2.60,d2))/(1.+d2*15.);
+}
+
 uniform highp sampler2DShadow uShelfDepth;
 uniform mat4 uShelfFrame;
 vec3 shelfLightDir(){return -normalize(vec3(uShelfFrame[0].z,uShelfFrame[1].z,uShelfFrame[2].z));}
@@ -918,6 +952,13 @@ void main() {
         float sleeve=4.*weight*(1.-weight);
         float fold=sin(p.y*94.+p.z*20.)*sleeve*bend;
         p+=n*(.017*fold+.012*sleeve*bend);
+      }
+      if(aMat==0. && pair==1 && max(base,other)>=6){
+        float bend=1.-abs(dot(q,uJointDQ[other]));
+        float tension=4.*weight*(1.-weight)*sqrt(max(bend,0.));
+        float angle=atan(p.x-.04,p.z);
+        p+=n*tension*(.013+.011*cos(6.*angle+31.*p.y+uDetail.z));
+        p.y-=.019*tension*(1.-smoothstep(1.33,1.56,p.y));
       }
       float hemisphere=dot(q,uJointDQ[other])<0.?-1.:1.;
       q=mix(q,hemisphere*uJointDQ[other],weight);
@@ -1137,6 +1178,13 @@ void main() {
     vec3 fill=vec3(.054,.059,.069)*(.48+.52*floorBounce)+vec3(.36,.285,.245)*key+
       lavaPower*(visible*wall*vec3(1.38,.73,.38)+warm*vec3(.32,.104,.035));
     rimCol*=.27+.73*visible;
+    vec3 kiln=normalize(vec3(-.72,.23,-.88));
+    float edgeLight=pow(1.-max(dot(V,N),0.),2.2)*max(.0,dot(N,kiln)+.28);
+    float islandOcclusion=1.-.49*exp(-abs(vWorldPos.y-6.21)*18.);
+    float shade=1.-.52*smoothstep(1.48,1.57,vBindPos.y)*(1.-smoothstep(1.58,1.68,vBindPos.y));
+    fill=(fill+.13*vec3(.39,.60,.92)*max(0.,N.y))*shade*islandOcclusion;
+    vec3 reflected=workLight(vWorldPos,N,V,0.);
+    fill+=reflected*1.35;
 
     if(vMat>3.5 && vMat<4.5){
       float z=abs(vBindPos.z), y=vBindPos.y;
@@ -1150,6 +1198,8 @@ void main() {
       vec3 skin=mix(vec3(.37,.193,.112),vec3(.082,.045,.032),clamp(grime+brow*.82+socket*.32+stubble*.75,0.,.92));
       float hoodShade=1.-.26*smoothstep(1.776,1.884,y);
       float sweat=pow(max(dot(N,normalize(V+vec3(.65,.48,.59))),0.),39.);
+      float lip=smoothstep(.093,.14,vBindPos.x)*exp(-pow(abs(y-1.674)*218.,2.))*(1.-smoothstep(.021,.048,z));
+      skin*=1.-.43*lip;
       float cheeks=exp(-pow(abs(y-1.727)*32.,2.))*smoothstep(.038,.065,z);
       col=skin*(fill+vec3(.125,.067,.036))*hoodShade*(1.12+.28*cheeks)
           +vec3(.14,.08,.055)*sweat*(.24+fleck)+.06*col+vec3(.064,.029,.015)*pow(max(dot(N,H),0.),19.);
@@ -1159,7 +1209,9 @@ void main() {
       col=skin*(fill+vec3(.059,.035,.021))*(.77+.30*tendons)+rimCol*.048;
     }else if(vMat>10.5){
       float strand=vnoise(vec2(vBindPos.z*188.+vBindPos.y*16.,vBindPos.y*42.));
-      col=mix(vec3(.045,.037,.033),vec3(.21,.158,.108),strand*soot)*fill+rimCol*.062;
+      float ridge=pow(max(0.,dot(N,normalize(V+vec3(.64,.65,-.43)))),24.);
+      col=mix(vec3(.022,.015,.013),vec3(.17,.115,.07),strand*soot)*fill+
+          vec3(.23,.105,.04)*ridge*(.15+.85*strand)+rimCol*.12;
     }else if(vMat>9.5){
       float hotEnd=smoothstep(-.193,-.082,vBindPos.z);
       float oxide=smoothstep(.33,.75,soot*.6+fleck*.4);
@@ -1176,9 +1228,16 @@ void main() {
       float pupil=1.-smoothstep(.003,.0045,length(uv));
       vec3 eye=mix(vec3(.48,.40,.30),vec3(.11,.062,.025),iris);
       col=mix(eye,vec3(.010),pupil)*fill+.16*pow(max(dot(N,normalize(V+vec3(.7,.19,.59))),0.),44.);
+    }else if(vMat>.5 && vMat<1.5 && vBindPos.y>1.8){
+      vec3 reflectedDir=reflect(-V,N);
+      float horizon=exp(-pow(abs(reflectedDir.y+.36)*4.,2.));
+      col=vec3(.009,.014,.026)+vec3(.53,.135,.018)*horizon+
+        vec3(.77,.57,.34)*pow(max(0.,dot(reflectedDir,normalize(vec3(.67,.19,.61)))),22.);
     }else if(vMat>5.5){
       vec3 metal=vMat>7.5?vec3(.33,.17,.052):vec3(.115,.131,.143);
-      float worn=smoothstep(.48,.74,soot+.17*fleck);
+      float worn=smoothstep(.43,.71,soot+.24*fleck);
+      float pit=1.-smoothstep(.24,.43,fbm(weave*2.7));
+      metal*=1.-.57*pit;
       col=metal*(.38+.48*worn)*fill+(.35+.42*worn)*rimCol*.14+
           mix(vec3(.61,.43,.27),vec3(.94,.49,.14),step(7.5,vMat))*pow(max(dot(N,H),0.),mix(14.,42.,worn));
     }else{
@@ -1191,7 +1250,15 @@ void main() {
       vec3 sheen=vec3(.21,.10,.045)*pow(max(dot(N,normalize(V+vec3(.65,.22,.69))),0.),14.);
       float scuff=smoothstep(.55,.79,soot+.20*fleck);
       col=alb*(.38+.96*pores)*fill+rimCol*.043+sheen*leather*.28*(.29+.55*fleck);
-      col+=leather*scuff*vec3(.037,.022,.012);
+      float scrape=ridgeFbm(weave*vec2(.55,.18)+.93*soot);
+      float scratches=smoothstep(.54,.87,scrape+.23*fleck);
+      col+=leather*(scuff+scratches)*vec3(.024,.012,.006);
+      col*=mix(.71,1.15,smoothstep(.21,.71,.55*scrape+.45*fleck));
+      col+=mix(vec3(.035,.043,.058),vec3(.14,.08,.026),leather)*edge*scuff;
+    }
+    if(vMat<9.5 || vMat>10.5){
+      col+=vec3(.96,.24,.029)*edgeLight*(.34+.82*visible)*(.71+.36*fleck)*lavaPower;
+      col+=reflected*(vMat>5.5 && vMat<8.5?.71:.095);
     }
     if(vMat==2.) col*=1.-.56*max(0.,vGlove*uBurn);
   }
@@ -1429,6 +1496,11 @@ void main() {
     ashLit+=vec3(.043,.031,.023)*scuff*(1.-dent)*(.47+.53*visible);
     col=mix(ashLit,polished,polish);
     col=mix(col,bead,smoothstep(.25,.83,goldMask));
+    vec3 fireReflection=workLight(vWorldPos,ashN,V,.93);
+    float dToBar=length(vWorldPos.xz-uIronGlow.xz);
+    float contactShadow=exp(-dToBar*dToBar*125.)*exp(-max(.0,uIronGlow.y-7.15)*16.);
+    col*=1.-.67*contactShadow;
+    col+=fireReflection*(.21+.53*scuff+.16*fineGrain)+bead*fireReflection*.56*goldMask;
     float localHeat=scatteredForgeLight(vWorldPos+N*.016);
     col*=1.-.24*localHeat;
     col+=vec3(.17,.041,.009)*localHeat*(.25+.75*ashSpec);
@@ -1466,6 +1538,7 @@ void main() {
     float facing=abs(vTopMask-1.)<.25?.36:(vTopMask>1.5?.14:.43);
     vec3 banks=forgeLight(vWorldPos,N,uCamPos,.95);
     col+=banks*facing*(1.-.56*cool);
+    if(vTopMask<.5)col+=workLight(vWorldPos,N,V,.88)*.24;
     if(vTopMask<.5){
       float oxidized=fbm(vec2(ap.y*23.,vLocalPos.y*46.)+.78*pitted);
       vec3 scale=mix(vec3(.54,.56,.58),vec3(.98,.94,.87),smoothstep(.24,.74,oxidized));
@@ -1532,12 +1605,16 @@ void main() {
     return;
   }
   bool attached=shape.y>.5;
-  float neck=1.-.965*smoothstep(.46,.998,shape.z)*exp(-((v-.43)*(v-.43)/.0441));
-  float body=attached ? (mix(.82,.43,v)+.65*exp(-((v-.78)*(v-.78)/.0324)))*neck*
-      (1.-smoothstep(.88,1.,v)) : sqrt(max(0.,1.-((2.*v-1.)*(2.*v-1.))));
+  float throat=.38+.094*shape.z;
+  float neck=1.-.973*smoothstep(.46,.997,shape.z)*exp(-pow(abs(v-throat)*4.85,2.));
+  float bulb=sqrt(max(0.,1.-pow(abs(v-.79)/.21,2.)));
+  float gather=.78*(1.-smoothstep(.0,.42,v))+.36*(1.-smoothstep(.69,.94,v));
+  float body=attached ? mix(gather,bulb,.98*smoothstep(.58,.8,v))*neck :
+        sqrt(max(0.,1.-((2.*v-1.)*(2.*v-1.))));
   float ligament=attached?1.:mix(.33,1.22,smoothstep(.04,.65,v));
   float r=shape.x*body*ligament*(1.+.12*cos(a*3.+v*5.+shape.w)+.055*sin(6.*a-v*9.));
-  vec2 tilt=vec2(.24,-.13)*shape.x*v*v;
+  vec2 tilt=vec2(.19,-.11)*shape.x*v*v;
+  tilt+=vec2(.074,.10)*shape.x*sin(v*6.+shape.w)*sin(v*3.14159);
   vWorldPos=vec3(segment.x+tilt.x+aTube.z*r,mix(segment.z,segment.w,v),segment.y+tilt.y+aTube.w*r*.83);
   vNorm=normalize(vec3(aTube.z,attached?.48-v:1.-2.*v,aTube.w/.83));
   vUv=vec2(a/6.2831853,v);vOpen=1.;vFallSeed=shape.w;
@@ -1584,7 +1661,13 @@ void main() {
 
   vec3 col=magmaBlackbody(clamp(temp,.07,1.32));
   float rind=smoothstep(.37,.70,crustStreak+.16*n1)*(.46+.40*vUv.y);
-  col=mix(col,vec3(.078,.018,.009)*(1.+braid),rind)*smoothstep(0.,.15,vOpen);
+  float chill=ridgeFbm(vec2(vUv.x*20.+vFallSeed+1.7*n1,vUv.y*7.-uTime*.68));
+  float fissure=smoothstep(.44,.67,chill+.14*n1)*(1.-rind);
+  float veil=smoothstep(.31,.77,.42*n1+.42*crustStreak+.16*chill);
+  vec3 skin=vec3(.056,.013,.008)*(.63+braid)+vec3(.16,.041,.009)*pow(1.-ndv,2.);
+  col=mix(col,skin,clamp(.68*rind+.45*veil,0.,.87))*smoothstep(0.,.15,vOpen);
+  col+=magmaBlackbody(1.19)*fissure*(.35+.48*ndv);
+  col+=vec3(.49,.075,.008)*pow(1.-ndv,3.)*braid;
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, uErupt, uCym.w, stage);
   outColor = vec4(col, 1.0);
 }
@@ -2214,9 +2297,15 @@ void main() {
 
   // Filmic warm vignette & fine grain
   vec2 d = vUv - 0.5;
-  float vig = 1.0 - dot(d, d) * 0.62;
+  if(stage==7 && uHeatView<.5){
+    float lumi=dot(col,vec3(.2126,.7152,.0722));
+    float shade=1.-smoothstep(.025,.25,lumi);
+    col=col*(1.+.096*(1.-shade)-.19*shade)+vec3(.0006,.0023,.0042)*shade;
+  }
+  float vig = 1.0 - dot(d, d) * 0.64;
   col *= clamp(vig, 0.45, 1.0);
-  float grain = (hash12(gl_FragCoord.xy + fract(uTime) * 231.0) - 0.5) * 0.0045;
+  float grain = (hash12(gl_FragCoord.xy + fract(uTime) * 231.0) - 0.5)
+      * mix(.00055,.0045,smoothstep(.012,.065,col.r));
   col = pow(max(col + grain, 0.0), vec3(1.0 / 2.2));
 
   if (uSplitX > 0.01 && uSplitX < 0.99) {

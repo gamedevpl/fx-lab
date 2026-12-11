@@ -457,3 +457,22 @@ test("last blow through the eruption is a continuous camera move that closes the
   }
   assert.deepEqual(previous,getForgeCameraTarget(0));
 });
+
+test("the light follows the hot end through impact, cooling, inspection and reset",()=>{
+  const smith=createSmith();
+  const rest=Array.from(smith.ironGlow);
+  let impact,minimum=Infinity,highest=-Infinity;
+  for(let i=0;i<145;i++){
+    const pose=hammerStroke(i/60,1,2);
+    if(!i)smith.impact(1.12);
+    smith.tick(1/60,30.85+i/60,pose.lift,0,()=>({touch:false,radiance:0}),undefined,pose.work,pose);
+    const {billet}=smith.state();
+    const [x,y,z,flux]=smith.ironGlow;
+    assert.ok(Math.hypot(x-billet[0],y-billet[1],z-billet[2])<1e-5);
+    assert.ok(smith.joints.every(Number.isFinite));
+    if(!i)impact=flux;
+    highest=Math.max(highest,y);minimum=Math.min(minimum,flux);
+  }
+  assert.ok(highest>7.30 && minimum<impact && minimum>0);
+  smith.reset();assert.deepEqual(Array.from(smith.ironGlow),rest);
+});

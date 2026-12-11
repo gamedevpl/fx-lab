@@ -755,7 +755,17 @@ export function createContactSystem(trace, lake) {
       const wide=Math.sqrt(p.amount)*(p.iron?.39:.55+.36*spread)+.009;
       const h=wide*(p.iron?.23:.09+.19*(1-spread));
       const mid = add(p.point, p.n, h * 0.28);
-      const halfLength = Math.max(wide * (p.iron?2.7:1.22), p.runLength + 0.012);
+      let halfLength = Math.max(wide * (p.iron?2.7:1.22), p.runLength + 0.012);
+      // A bead stuck to the upright side of the iron can trail below
+      // the rim but its upstream end cannot grow into open air.
+      if(p.iron && Math.abs(dir[1])>.15 && p.point[1]<7.122){
+        const room=Math.max(0,7.122-mid[1])/Math.abs(dir[1]);
+        if(room<halfLength){
+          const excess=.5*(halfLength-room);
+          for(let k=0;k<3;k++)mid[k]-=Math.sign(dir[1])*dir[k]*excess;
+          halfLength-=excess;
+        }
+      }
       write(
         add(mid, dir, -halfLength),
         [p.skin, mid[1], mid[2]],

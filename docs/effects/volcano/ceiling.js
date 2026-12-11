@@ -62,6 +62,7 @@ export function createCeiling() {
         for (let j = 0; j < (fill > .55 ? 2 : 1); j++)
           beads.push({
             i,
+            seed: cycles[i]-1+i+j*.81,
             x: x + j * 0.13,
             z: z - j * 0.17,
             y: y + j * size * 2.16,
@@ -111,7 +112,7 @@ export function createCeiling() {
         b.r*Math.sqrt(1.38*b.r/stretch),
         0,
         b.age,
-        b.i + j * 0.81,
+        b.seed,
       );
       const power = b.r * 1.55;
       if (power > lamp[3]) lamp.set([b.x, b.y, b.z, power]);

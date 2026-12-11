@@ -2,7 +2,7 @@ import { bubbleSites, ruptured } from "./bubbles.js";
 import { getForgeCameraTarget } from "./cinematography.js?v=1";
 import { ANVIL_FACE, COAST_ANGLES, COAST_LEVELS } from "./impact-wave.js?v=2";
 import { curtainPoint } from "./curtain.js?v=10";
-import {createCeiling,outlets} from "./ceiling.js?v=9";
+import {createCeiling,outlets} from "./ceiling.js?v=10";
 import { createLake, forgeVents } from "./surge.js?v=16";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
@@ -22,21 +22,21 @@ import {
 import {
   buildLavaSeaMesh, buildVolcanoEnvironmentMesh,
   buildLavaFallTubeGeo, buildBillboardQuadGeo, bakeShoreHeight,
-} from "./mesh.js?v=16";
+} from "./mesh.js?v=17";
 import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS, SHELF_DEPTH_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=17";
+} from "./shaders.js?v=18";
 import { createVolcanoAudio } from "./audio.js?v=9";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=16";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=17";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=17";
 
-import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=12";
+import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=13";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
-const meshResponse = await fetch(new URL("./forge-mesh.bin?v=10", import.meta.url));
+const meshResponse = await fetch(new URL("./forge-mesh.bin?v=11", import.meta.url));
 if (!meshResponse.ok) throw new Error("Forge geometry: " + meshResponse.status);
 const forgeMeshes = decodeForgeMeshes(await meshResponse.arrayBuffer());
 
@@ -178,13 +178,13 @@ export function createVolcanoEffect(gl, opts = {}) {
     ...forgeUniforms,
   ]);
   const uRock = uLoc(progRock, ["uBasaltColor","uBasaltSurface","uImpactWave","uStoneFilm",
-    "uViewProj", "uIsSmith", "uSmithOrigin", "uJointDQ[0]", "uBurn", "uBillet", "uDetail", "uWork", "uTime",
+    "uViewProj", "uIsSmith", "uSmithOrigin", "uJointDQ[0]", "uBurn", "uBillet", "uDetail", "uWork", "uIronGlow", "uTime",
     "uRes", "uCamPos", "uSplitX", "uLevel", "uWet", "uErupt", "uFlash", "uHeatView",
     "uStageLeft", "uStageRight", "uFall", "uGeyser", "uCym",
     ...forgeUniforms,
   ]);
   const uAnvil = uLoc(progAnvil, [
-    "uViewProj", "uAnvilOrigin", "uImpactAge", "uRes", "uCamPos", "uTime", "uSplitX",
+    "uViewProj", "uAnvilOrigin", "uIronGlow", "uImpactAge", "uRes", "uCamPos", "uTime", "uSplitX",
     "uLevel", "uErupt", "uFlash", "uHeatView", "uStageLeft", "uStageRight", "uCym",
     ...forgeUniforms,
   ]);
@@ -1521,6 +1521,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.uniform1i(uRock.uStoneFilm,3);
       gl.uniformMatrix4fv(uRock.uViewProj, false, viewProj);
       gl.uniform1f(uRock.uTime, simTime);
+      gl.uniform4fv(uRock.uIronGlow,smith.ironGlow);
       gl.uniform2f(uRock.uRes, w, h);
       gl.uniform3fv(uRock.uCamPos, eye);
       gl.uniform1f(uRock.uSplitX, splitX);
@@ -1557,6 +1558,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.bindVertexArray(meshAnvil.vao);
       gl.uniformMatrix4fv(uAnvil.uViewProj, false, viewProj);
       gl.uniform3fv(uAnvil.uAnvilOrigin, ANVIL_POS);
+      gl.uniform4fv(uAnvil.uIronGlow,smith.ironGlow);
       gl.uniform1f(uAnvil.uImpactAge,gust[0]);
       gl.uniform2f(uAnvil.uRes, w, h);
       gl.uniform3fv(uAnvil.uCamPos, eye);
