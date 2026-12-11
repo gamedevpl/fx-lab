@@ -1,5 +1,4 @@
-import { FORGE_LIGHT } from "./forge-light.js";
-import { SURGE_GLSL } from "./surge.js?v=7";
+import { FORGE_LIGHT } from "./forge-light.js?v=8";
 
 // Tileable noise is resident on the GPU. Density and light move through it in world space.
 export function airNoise(size = 32) {
@@ -60,8 +59,7 @@ out vec4 outColor;
 uniform sampler3D uNoise;
 uniform sampler2D uShore,uThermal;
 uniform float uHasThermal;
-${SURGE_GLSL}
-uniform vec4 uWave, uVent;
+uniform vec4 uVent;
 ${FORGE_LIGHT}
 uniform float uTime,uLevel,uCool,uDust;
 ${CAMERA_RAY}
@@ -97,10 +95,9 @@ void main() {
     vec2 radial=p.xz/max(r,.1);
     float blocker=texture(uShore,(p.xz+radial*3.)/136.+.5).r*40.-12.;
     float visibility=mix(.17,1.,smoothstep(-.6,1.8,p.y-1.1-blocker));
-    float angle=atan(p.z,p.x);
-    float crest=uWave.w*crestStrength(angle)*exp(-sq((r-crestRadius(angle,uWave.x))/4.5));
-    if(crest>.008)crest*=sourceVisibility(p,vec3(radial.x*crestRadius(angle,uWave.x),uWave.y+1.5,radial.y*crestRadius(angle,uWave.x)));
-    float bed=(uHasThermal>.5 && h<14.)?texture(uThermal,p.xz/136.+.5).b:0.;
+    vec4 pool=(uHasThermal>.5 && h<14.)?texture(uThermal,p.xz/136.+.5):vec4(0);
+    float crest=pool.a,bed=pool.b;
+    if(crest>.02)crest*=sourceVisibility(p,vec3(p.x,uLevel+pool.r+.15,p.z));
     float light=visibility*exp(-max(h,0.)*.095)*(1.-.78*uCool);
     float inner=column>.04?texture(uNoise,(p-vec3(.3,1.4,.4))*.115-vec3(.006,.036,.009)*uTime).r:0.;
     float selfShade=exp(-column*(1.+inner)*2.1);

@@ -1,3 +1,4 @@
+import {ceilingHeight,outlets} from "./ceiling.js?v=8";
 // Procedural 3D geometry builders for Living Volcano (v5.1, zero external assets).
 // World scale: 1 unit = 1 meter. Cave radius ~64 m, basalt ridge top ~6.2 m, smith ~2.0 m.
 
@@ -271,6 +272,38 @@ export function buildVolcanoEnvironmentMesh() {
     }
   }
 
+  // A continuous overhang joins the far wall. Exclude its underside from
+  // bathymetry so that liquid can still flow beneath both fissures.
+  const ceilingBase=b.getVertCount(), cols=26, rows=15;
+  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+    const x=-55+3*i, edge=-6+2.3*Math.sin(x*.23)+1.4*Math.cos(x*.42);
+    const z=edge+j/rows*(-56-edge);
+    b.addVert(x,ceilingHeight(x,z),z,0,-1,0,x*.12,z*.12,2);
+  }
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const a=ceilingBase+j*(cols+1)+i,c=a+cols+1;
+    b.addTri(a,c,a+1);b.addTri(a+1,c,c+1);
+  }
+  // Jagged lips frame the long fissure. The tips merge into the roof mesh.
+  for(const [x,z] of outlets)for(const sign of [-1,1]){
+    const first=b.getVertCount(), segments=14;
+    for(let i=0;i<=segments;i++){
+      const u=i/segments,dx=(u-.5)*5.4,edge=Math.sin(Math.PI*u);
+      const seam=z-.32*Math.sin(dx*2.2)-.10*Math.sin(dx*5.);
+      const width=edge*(.42+.17*Math.sin(dx*4.+sign));
+      for(let j=0;j<3;j++){
+        const zz=seam+sign*(.09+j*width);
+        let y=ceilingHeight(x+dx,zz)+.12;
+        if(j===1)y-=edge*(.57+.23*Math.cos(dx*3.12+sign));
+        b.addVert(x+dx,y,zz,0,-1,0,u,j*.5,2);
+      }
+    }
+    for(let i=0;i<segments;i++)for(let j=0;j<2;j++){
+      const a=first+i*3+j;
+      if(sign>0){b.addTri(a,a+3,a+1);b.addTri(a+1,a+3,a+4);}
+      else{b.addTri(a,a+1,a+3);b.addTri(a+1,a+4,a+3);}
+    }
+  }
   return b.finish();
 }
 
@@ -319,6 +352,7 @@ export function bakeShoreHeight(mesh, size = 192) {
     const a = indices[i] * 9,
       b = indices[i + 1] * 9,
       c = indices[i + 2] * 9;
+    if(verts[a+8]===2)continue;
     const ax = verts[a],
       az = verts[a + 2],
       bx = verts[b],

@@ -1,3 +1,4 @@
+import {diagnosticCameras,recordMotion} from "./volcano-motion.mjs";
 // Run with Node 22+ and a local Chrome. All recorded frames go into the supplied directory.
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
@@ -11,6 +12,7 @@ const output = process.argv[2];
 if (!output)
   throw new Error("Usage: node tools/volcano-capture.mjs OUTPUT [--loop]");
 const longRun = process.argv.includes("--loop");
+const motion=process.argv.includes("--motion");
 const checksOnly = process.argv.includes("--checks-only");
 const sound = process.argv.includes("--sound");
 const revision = process.env.VOLCANO_REV;
@@ -45,7 +47,7 @@ const server = createServer(async (req, res) => {
           maxBuffer: 12_000_000,
         })
       : await readFile(path);
-    res.end(bytes);
+    res.end(motion && rel==="effects/volcano/index.js"?diagnosticCameras(bytes.toString()):bytes);
   } catch {
     res.writeHead(404).end();
   }
@@ -159,8 +161,8 @@ try {
   await call("Runtime.enable");
   await call("Page.enable");
   await call("Emulation.setDeviceMetricsOverride", {
-    width: 640,
-    height: 360,
+    width: motion?960:640,
+    height: motion?540:360,
     deviceScaleFactor: 1,
     mobile: false,
   });
@@ -195,6 +197,7 @@ try {
       "d.setStep(7); d.setSplit(false); d.setHud(false); window.v=FXLAB.volcano; v.setDirectorCut(false)",
     );
   }
+  if(motion)await recordMotion(output,loadTake,evaluate);
   const shots = [
     ["wide", 0.1, 0.12, 27, 5.3],
     ["crest", -0.75, 0.13, 16, 5.8],
@@ -202,7 +205,7 @@ try {
     ["orbit", 1.08, 0.27, 5.2, 6.8],
   ];
   const stats = {};
-  for (const [name, yaw, pitch, dist, lookY] of checksOnly ? [] : shots) {
+  for (const [name, yaw, pitch, dist, lookY] of checksOnly || motion ? [] : shots) {
     // Older builds retain the simulation clock on reset. Each angle starts with a fresh document.
     await loadTake(name);
     await evaluate(
@@ -383,10 +386,31 @@ try {
         material.struck.displaced === 0 || material.reset.fracture !== 0)
       throw new Error("Crust history: " + JSON.stringify(material));
     stats.material = material;
+    if(!revision){
+      stats.flow=await evaluate(`(async()=>{
+        d.setStep(7);d.resetEffect();
+        for(let i=0;i<120;i++)await d.step(1/60,false);
+        const quiet=readLake();
+        const variants=[];
+        for(const [seed,angle] of [[78217,-.8],[23119,.85]]){
+          d.resetEffect();seedCapture(seed);
+          d.setCamera({yaw:angle,pitch:.25,dist:19,lookY:4});
+          v.hammerBlow(angle<0?.90:1.13);v.addPulse(18,angle*11,.82);resetCounts();
+          for(let i=0;i<152;i++)await d.step(1/60,i===151);
+          variants.push({state:v.getContactStats(),cost:{...counts},lake:readLake()});
+        }
+        return {quiet,variants};
+      })()`);
+      if(stats.flow.quiet.height<=.005 || stats.flow.quiet.flux<=.01 ||
+        stats.flow.variants.some(v=>!v.state.released || !v.state.anvilDeposits ||
+          v.cost.textureBytes || v.cost.readbacks || v.lake.flux<=.02))
+        throw Error("Lake motion regression "+JSON.stringify(stats.flow));
+    }
+
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=7');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=8');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -417,7 +441,7 @@ try {
     console.log("Sound take",JSON.stringify(report));
   }
   if (errors.length) throw new Error(errors.join("\n"));
-  await writeFile(
+  if(!motion)await writeFile(
     join(output, checksOnly ? "runtime-checks.json" : "metrics.json"),
     JSON.stringify(stats, null, 2),
   );
@@ -428,8 +452,8 @@ try {
 function instrument() {
   window.captureTake=new URLSearchParams(location.search).get("capture");
   let seed;
-  window.seedCapture = () => {
-    seed = 443771;
+  window.seedCapture = (value=443771) => {
+    seed = value;
   };
   seedCapture();
   Math.random = () => {
@@ -438,7 +462,7 @@ function instrument() {
   };
   window.resetCounts = () => {
     window.counts = {
-      draws: 0,
+      draws: 0, readbacks:0, uniformBytes:0, passes:{},
       triangles: 0,
       instances: 0,
       bufferBytes: 0,
@@ -456,6 +480,34 @@ function instrument() {
   proto.drawBuffers = function (buffers) {
     if (buffers[1] === this.COLOR_ATTACHMENT1 && drawTarget) crustTargets.add(drawTarget);
     return drawBuffers.call(this, buffers);
+  };
+  window.readLake=()=>{
+    const gl=document.querySelector("#c").getContext("webgl2");
+    const previous=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,lastCrustTarget);
+    try{
+      function peak(attachment){
+        gl.readBuffer(attachment);
+        const type=gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+        const format=gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT);
+        const channels=format===gl.RG?2:4;
+        const values=type===gl.FLOAT?new Float32Array(384*384*channels):new Uint16Array(384*384*channels);
+        if(type!==gl.FLOAT && type!==gl.HALF_FLOAT)throw Error("Lake probe format");
+        gl.readPixels(0,0,384,384,format,type,values);
+        let max=0;
+        for(let i=0;i<values.length;i+=channels){
+          let value=values[i];
+          if(type===gl.HALF_FLOAT){
+            const exp=(value>>10)&31,frac=value&1023;
+            value=exp===31?NaN:exp?(1+frac/1024)*2**(exp-15):frac*2**-24;
+          }
+          if(!Number.isFinite(value))throw Error("Nonfinite lake field");
+          max=Math.max(max,Math.abs(value));
+        }
+        return max;
+      }
+      return {height:peak(gl.COLOR_ATTACHMENT0),flux:peak(gl.COLOR_ATTACHMENT2)};
+    }finally{gl.readBuffer(gl.COLOR_ATTACHMENT0);gl.bindFramebuffer(gl.READ_FRAMEBUFFER,previous);}
   };
   window.readCrust = () => {
     const gl = document.querySelector("#c").getContext("webgl2");
@@ -493,7 +545,23 @@ function instrument() {
   };
   const shaderSource = proto.shaderSource,
     programs = new WeakMap();
+  const stages=new WeakMap(),passes=new WeakMap();
+  let activePass="host";
+  const attach=proto.attachShader,use=proto.useProgram;
+  proto.attachShader=function(program,shader){
+    if(stages.has(shader))passes.set(program,stages.get(shader));
+    return attach.call(this,program,shader);
+  };
+  proto.useProgram=function(program){activePass=passes.get(program)||"host";return use.call(this,program);};
   proto.shaderSource = function (shader, source) {
+    if(this.getShaderParameter(shader,this.SHADER_TYPE)===this.FRAGMENT_SHADER){
+      const features=[["out vec4 outCrust","simulation"],["float elev =","sky"],["in float vWaveH","lake"],
+        ["in float vMat;","basaltAndSmith"],["in float vTopMask;","anvil"],["in float vOpen;","ceiling"],
+        ["in float vKind;","particles"],["uniform sampler2D uPositive,uNegative","particles"],
+        ["uniform int uResolved","composite"],["in float vMetalSkin","contact"],["uDepth, uLayers","layerResolve"],
+        ["uShore,uThermal","gas"]];
+      stages.set(shader,features.find(([text])=>source.includes(text))?.[1]||"host");
+    }
     if (
       source.includes("in float vKind;") &&
       source.includes("out vec4 outColor;")
@@ -603,6 +671,8 @@ function instrument() {
     return { fragments, covered, peak, splashFragments, atmosphereFragments: fragments-splashFragments };
   };
   for (const name of [
+    "readPixels","getBufferSubData","uniform1f","uniform1i","uniform2f","uniform3f","uniform4f",
+    "uniform1fv","uniform2fv","uniform3fv","uniform4fv","uniformMatrix4fv",
     "drawArrays",
     "drawElements",
     "drawElementsInstanced",
@@ -618,8 +688,14 @@ function instrument() {
     const original = proto[name];
     proto[name] = function (...a) {
       if (diagnostic) return original.apply(this, a);
+      if(name==="readPixels" || name==="getBufferSubData")counts.readbacks++;
+      if(name.startsWith("uniform") && a[0]!==null){
+        const arr=name.includes("Matrix")?a[2]:a[1];
+        const size=ArrayBuffer.isView(arr)?(a[3] && !name.includes("Matrix")?a[3]:arr.length):Array.isArray(arr)?arr.length:a.length-1;
+        counts.uniformBytes+=size*4;
+      }
       if (name.startsWith("draw")) {
-        counts.draws++;
+        counts.draws++;counts.passes[activePass]=(counts.passes[activePass]||0)+1;
         const n = name === "drawArrays" ? a[2] : a[1],
           inst = name === "drawElementsInstanced" ? a[4] : 1;
         counts.triangles +=
@@ -715,7 +791,7 @@ async function shadowProbe(){
     gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0);
     makeTex2D(gl,192,192,gl.R8,gl.RED,gl.UNSIGNED_BYTE,gl.LINEAR,bakeShoreHeight(buildVolcanoEnvironmentMesh()));
-    const buf=gl.createBuffer(),smith=createSmith(),data=new Float32Array(120);
+    const buf=gl.createBuffer(),smith=createSmith(),data=new Float32Array(124);
     const block=gl.getUniformBlockIndex(prog,"ForgeLights");
     gl.uniformBlockBinding(prog,block,0);
     gl.bindBufferBase(gl.UNIFORM_BUFFER,0,buf);
@@ -758,7 +834,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=7');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=8');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

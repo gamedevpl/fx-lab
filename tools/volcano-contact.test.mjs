@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildVolcanoEnvironmentMesh,
+  buildVolcanoEnvironmentMesh,bakeShoreHeight,
 } from "../docs/effects/volcano/mesh.js";
 import {
   contactGeometry,
@@ -31,7 +31,7 @@ test("forge surface, inclined rock and the drop beyond the anvil lip are distinc
 test("iron chills a deposited skin while its core is still hot, then both solidify", () => {
   const state = createContactSystem(trace);
   const packedIron = () => {
-    const count = state.pack([0, 0, 0, 0], 0);
+    const count = state.pack(0);
     const deposits = [];
     for (let i = 0; i < count * 16; i += 16) {
       if (state.data[i + 12] === 4) {
@@ -60,7 +60,7 @@ test("pinch-off, landing, runout, secondary fall and solidification survive a re
     const hot = state.getStats();
     for (let j = 0; j < 840; j++) state.step(1 / 60, 0);
     const cold = state.getStats();
-    assert.equal(hot.released, 24);
+    assert.ok(hot.released>=16 && hot.released<=40);
     assert.ok(hot.edgeDrops > 0);
     assert.ok(hot.impacts > hot.released);
     assert.ok(hot.merged > 0);
@@ -70,7 +70,7 @@ test("pinch-off, landing, runout, secondary fall and solidification survive a re
     assert.ok(cold.patches > 0);
     assert.equal(cold.solid, cold.patches);
     assert.equal(cold.flows + cold.drops + cold.tongues, 0);
-    assert.ok(state.pack([14, 0, 0, 0], 0) <= CONTACT_CAPACITY);
+    assert.ok(state.pack(0) <= CONTACT_CAPACITY);
     assert.ok(state.data.every(Number.isFinite));
     return cold;
   }
@@ -84,7 +84,8 @@ test("returning melt crosses the lake surface before submerged rock", () => {
   state.burst(0, 1, true);
   const hits = [];
   for (let i = 0; i < 300; i++) state.step(1 / 60, 0, (...hit) => hits.push(hit));
-  assert.equal(hits.length, 9);
+  assert.equal(hits.length,state.getStats().released);
+  assert.ok(hits.length>=6);
   assert.equal(state.getStats().lakeReturns, hits.length);
   assert.equal(state.getStats().impacts, 0);
   for (const [point, amount, heat, speed] of hits) {
@@ -94,21 +95,42 @@ test("returning melt crosses the lake surface before submerged rock", () => {
   assert.ok(hits.some(([p]) => p[0] > 10 && p[2] > 6));
 });
 
-test("the base of a growing tongue travels with its breaker", () => {
-  const state = createContactSystem(() => null);
-  state.burst(-4, 1);
-  function radiusAfter(ticks) {
-    for (let i = 0; i < ticks; i++) state.step(1 / 60, -4);
-    state.pack([0, 0, 0, 0], -4);
-    assert.ok(state.data[1] > -4.27 && state.data[1] < -1);
-    return Math.hypot(state.data[0], state.data[2]);
+import {createLake} from "../docs/effects/volcano/surge.js";
+import {createCeiling,outlets,ceilingHeight} from "../docs/effects/volcano/ceiling.js";
+
+test("the bank feeds a sheet only after discharge arrives, then the free end falls",()=>{
+  const lake=createLake(bakeShoreHeight(buildVolcanoEnvironmentMesh()));
+  const state=createContactSystem(trace,lake),strikes=[], heights=[];
+  state.burst(-4,1,false,s=>strikes.push(s));
+  for(let i=0;i<8;i++){lake.step(-4,null,1/60);state.step(1/60,-4);}
+  assert.equal(state.pack(-4),0);
+  let broken=0;
+  for(let i=0;i<170;i++){
+    lake.step(-4,strikes.shift(),1/60);state.step(1/60,-4,null,null,()=>broken++);
+    const count=state.pack(-4);
+    for(let n=0;n<count*16;n+=16)if(state.data[n+12]===0){
+      heights.push(state.data[n+9]);break;
+    }
   }
-  const start = radiusAfter(12);
-  assert.ok(Math.abs(radiusAfter(30) - start - 3.2) < 0.12);
+  assert.equal(broken,2);
+  assert.ok(Math.max(...heights)>6 && heights.at(-1)<Math.max(...heights)-.9);
+  assert.ok(state.getStats().anvilDeposits>0);
+});
+
+test("roof parcels accelerate, leave a gap and displace the lake only on arrival",()=>{
+  const roof=createCeiling(),hits=[];
+  for(let i=0;i<260;i++)roof.step(1/60,true,-4,()=>.13,(p,m,h,v)=>hits.push({p,m,v}));
+  assert.ok(hits.length>=1);
+  for(const {p,m,v} of hits){assert.ok(Math.abs(p[1]+3.87)<.0001 && m>0 && v>24);}
+  roof.reset();
+  for(let i=0;i<130;i++)roof.step(1/60,true,-4,()=>0);
+  assert.equal(roof.landings,0);
+  assert.ok(roof.sections.subarray(0,roof.count*4).some((y,i)=>i%4===2 && y<ceilingHeight(...outlets[0])-2));
+  for(let i=0;i<300;i++)roof.step(1/60,false,-4,()=>0);
+  assert.equal(roof.count,0);
 });
 
 import { createSmith, hammerStroke, SMITH_ORIGIN } from "../docs/effects/volcano/smith.js";
-import { surgeHeight } from "../docs/effects/volcano/surge.js";
 
 test("the hammer meets the blank on the Blender face and the left boot stays planted during a heat reflex", () => {
   const smith=createSmith(), sounds=[];
@@ -174,13 +196,13 @@ test("a hot drop reaching a glove during its heat reflex produces one breath", (
   assert.equal(sounds.filter(name=>name==="recoil").length,1);
 });
 
-test("molten drops intersect the displaced analytical breaker", () => {
-  const state=createContactSystem(()=>null);
+test("returning drops collide with the current sampled surface",()=>{
+  const lake={bank:()=>[13,8],incoming:()=>1,sample:(x,z)=>.62+.04*x-.03*z};
+  const state=createContactSystem(()=>null,lake),hits=[];
   state.burst(0,1,true);
-  const wave=[14,0,0,1.3],hits=[];
-  for(let i=0;i<250;i++)state.step(1/60,0,p=>hits.push(p),null,wave);
-  assert.ok(hits.some(p=>Math.abs(p[1])>.03));
-  for(const p of hits)assert.ok(Math.abs(p[1]-surgeHeight(p[0],p[2],0,wave))<.003);
+  for(let i=0;i<280;i++)state.step(1/60,0,p=>hits.push(p));
+  assert.ok(hits.length>0);
+  for(const p of hits)assert.ok(Math.abs(p[1]-lake.sample(p[0],p[2]))<.001);
 });
 
 test("shoulders, sleeves and apron have paired weights while the workpiece stays rigid",()=>{

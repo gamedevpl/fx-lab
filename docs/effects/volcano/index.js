@@ -1,3 +1,5 @@
+import {createCeiling,outlets} from "./ceiling.js?v=8";
+import { createLake } from "./surge.js?v=8";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
 //   0: 1996  two scrolling noise layers + palette lookup
@@ -16,32 +18,26 @@ import {
 import {
   buildLavaSeaMesh, buildVolcanoEnvironmentMesh,
   buildLavaFallTubeGeo, buildBillboardQuadGeo, bakeShoreHeight,
-} from "./mesh.js?v=6";
+} from "./mesh.js?v=8";
 import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=7";
-import { createVolcanoAudio } from "./audio.js?v=7";
+} from "./shaders.js?v=8";
+import { createVolcanoAudio } from "./audio.js?v=8";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=7";
-import { frontRadius, frontGain } from "./surge.js?v=7";
-import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=7";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=8";
+import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=8";
 
-import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=7";
+import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=8";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
 const meshResponse = await fetch(new URL("./forge-mesh.bin?v=7", import.meta.url));
 if (!meshResponse.ok) throw new Error("Forge geometry: " + meshResponse.status);
 const forgeMeshes = decodeForgeMeshes(await meshResponse.arrayBuffer());
 
-const MAX_PULSES = 4, N_FALLS = 7, N_GEYSERS = 10;
+const MAX_PULSES = 4, N_GEYSERS = 10;
 const SIM_N = 384, SIM_DT = 1 / 60, LOW_LEVEL = -4.0;
-const FALLS = [
-  [-21, -14], [-10, -28], [9, -23], [22, -12],
-  [-30, -29], [18, -35], [-3, -41],
-];
-
 const ANVIL_POS = [0.62, 6.20, 0.0];
 
 const ANVIL_FACE = [0.62, 7.14, 0.0];
@@ -102,7 +98,7 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   const uLoc = (p, names) => Object.fromEntries(names.map(n => [n, gl.getUniformLocation(p, n)]));
   const rayUniforms = ["uDepth", "uEye", "uRight", "uUp", "uForward", "uLens"];
-  const forgeUniforms = ["uTerrain", "uWave", "uContact", "uTongue", "uThermal", "uHasThermal"];
+  const forgeUniforms = ["uTerrain", "uForgeLevel", "uContact", "uTongue", "uThermal", "uHasThermal"];
   const layerUniforms = ["uAccumulate", "uMedia", "uOpaqueDepth"];
   const uLayers = uLoc(progLayers, ["uDepth", "uAir", "uLayers", "uSplitX", "uStageLeft", "uStageRight"]);
   const uAir = uLoc(progAir, [
@@ -128,20 +124,20 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uStageRight",
   ]);
 
-  const uSim = uLoc(progSim, ["uPrev", "uLevel", "uTime", "uStrike", "uRing", "uShore", "uPrevCrust", "uMaterialTime"]);
+  const uSim = uLoc(progSim, ["uPrev", "uFlux", "uLevel", "uTime", "uStrike", "uDirected", "uShore", "uPrevCrust", "uMaterialTime"]);
   const uBg = uLoc(progBg, [
     "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uAspect", "uTime",
     "uSplitX", "uErupt", "uCool", "uLevel", "uStageLeft", "uStageRight",
   ]);
   const uLava = uLoc(progLava, [
-    "uCrust", "uMaterialTime",
+    "uCrust", "uSurfaceFlux", "uMaterialTime",
     "uViewProj", "uSim", "uLevel", "uTime", "uSplitX", "uSimOn", "uErupt", "uCool",
     "uStageLeft", "uStageRight", "uPulse", "uRes", "uCamPos", "uHeatView",
     "uFall", "uGeyser", "uCym",
     ...forgeUniforms,
   ]);
   const uRock = uLoc(progRock, [
-    "uViewProj", "uIsSmith", "uSmithOrigin", "uBones[0]", "uBurn", "uDetail", "uTime",
+    "uViewProj", "uIsSmith", "uSmithOrigin", "uJointDQ[0]", "uBurn", "uBillet", "uDetail", "uTime",
     "uRes", "uCamPos", "uSplitX", "uLevel", "uWet", "uErupt", "uFlash", "uHeatView",
     "uStageLeft", "uStageRight", "uFall", "uGeyser", "uCym",
     ...forgeUniforms,
@@ -152,7 +148,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     ...forgeUniforms,
   ]);
   const uFall = uLoc(progFall, [
-    "uViewProj", "uFalls", "uLevel", "uTime",
+    "uViewProj", "uSections", "uShapes", "uLevel", "uTime",
     "uRes", "uCamPos", "uSplitX", "uErupt", "uStageLeft", "uStageRight", "uCym",
   ]);
   const uSplash = uLoc(progSplash, [
@@ -168,7 +164,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uDepth", "uRes", "uNear", "uFar", "uSplitX", "uStageLeft", "uStageRight", "uCym",
   ]);
   const uPost = uLoc(progPost, [
-    ...rayUniforms,...forgeUniforms,"uAir","uLevel","uResolved","uVent","uHaze","uFocusPoint",
+    ...rayUniforms,...forgeUniforms,"uAir","uLevel","uResolved","uVent","uHaze","uFocusPoint","uLeak",
     "uSrc", "uTime", "uSplitX", "uHeatView", "uFlash", "uErupt", "uStageLeft", "uStageRight",
   ]);
 
@@ -214,9 +210,10 @@ export function createVolcanoEffect(gl, opts = {}) {
     { mesh: envGeo, origin: [0, 0, 0] },
     { mesh: anvilGeo, anvil: true, origin: ANVIL_POS },
   ]);
-  const contact = createContactSystem(trace);
   const shoreField=bakeShoreHeight(envGeo);
-  const vAudio=createVolcanoAudio(opts.audio || null,shoreField,FALLS);
+  const lake=createLake(shoreField);
+  const contact=createContactSystem(trace,lake);
+  const vAudio=createVolcanoAudio(opts.audio || null,shoreField,outlets);
   const shoreTex = makeTex2D(
     gl,
     192,
@@ -276,8 +273,6 @@ export function createVolcanoEffect(gl, opts = {}) {
     splashUsed = 0;
     splashUntil = -1;
     contact.reset();
-    waveAge = 99;
-    wave.fill(0);
     tongueLight.fill(0);
   }
 
@@ -408,10 +403,11 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   // ---- 384x384 RGBA16F ping-pong lake wave/heat/crest simulation ----
   const simOk = fmt.isFloat;
-  const simTex = [], crustTex = [], simFbo = [];
+  const simTex = [], crustTex = [], fluxTex = [], simFbo = [];
   let materialTime = 0;
   function clearSim() {
     materialTime = 0;
+    lake.reset();
     if (!simOk) return;
     for (const f of simFbo) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f);
@@ -424,11 +420,13 @@ export function createVolcanoEffect(gl, opts = {}) {
     for (let i = 0; i < 2; i++) {
       simTex[i] = makeTex2D(gl, SIM_N, SIM_N, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR);
       crustTex[i] = makeTex2D(gl, SIM_N, SIM_N, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR);
+      fluxTex[i] = makeTex2D(gl, SIM_N, SIM_N, gl.RG16F, gl.RG, gl.HALF_FLOAT, gl.NEAREST);
       simFbo[i] = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[i]);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, simTex[i], 0);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, crustTex[i], 0);
-      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT2, gl.TEXTURE_2D, fluxTex[i], 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
     }
     clearSim();
   }
@@ -444,7 +442,8 @@ export function createVolcanoEffect(gl, opts = {}) {
   function landInLake(point, amount, heat, speed) {
     const [x, y, z] = point;
     const strength = Math.min(0.7, Math.cbrt(amount) * (0.45 + speed * 0.18));
-    if (simOk) strikes.push([x, z, strength, 0.68, 0]);
+    if(strikes.length<12)strikes.push([x,z,-strength,Math.max(.68,Math.cbrt(amount)*2.6),0]);
+    vAudio.impactPool(point,amount,speed);
     // The rebound and the heat impulse originate at the same intersection.
     for (let i = 0; i < 4; i++) {
       const angle = i * Math.PI / 2 + x + z;
@@ -454,8 +453,10 @@ export function createVolcanoEffect(gl, opts = {}) {
     }
   }
 
-  function stepSim() {
-    const s = strikes.shift();
+  function stepSim(dt=SIM_DT,draw=simOk,clock=simTime) {
+    const s=strikes.shift();
+    lake.step(level,s,dt);
+    if(!draw)return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[1 - simCur]);
     gl.viewport(0, 0, SIM_N, SIM_N);
     gl.useProgram(progSim);
@@ -466,12 +467,13 @@ export function createVolcanoEffect(gl, opts = {}) {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, crustTex[simCur]);
     gl.uniform1i(uSim.uPrevCrust, 2);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D,fluxTex[simCur]); gl.uniform1i(uSim.uFlux,3);
     gl.uniform1i(uSim.uPrev, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,shoreTex);gl.uniform1i(uSim.uShore,1);
     gl.uniform1f(uSim.uLevel, level);
-    gl.uniform1f(uSim.uTime, simTime);
+    gl.uniform1f(uSim.uTime,clock);
     gl.uniform4f(uSim.uStrike, s ? s[0] : 0, s ? s[1] : 0, s ? s[2] : 0, s ? s[3] : 1);
-    gl.uniform1f(uSim.uRing, s ? s[4] : 0);
+    gl.uniform1f(uSim.uDirected, s ? s[4] : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     simCur = 1 - simCur; simSteps++;
   }
@@ -536,35 +538,14 @@ export function createVolcanoEffect(gl, opts = {}) {
     }
   }
 
-  function spawnShockwaveCrown(ringR, power = 1.0) {
-    // Torn magma splash curtains + heavy liquid droplet crown shooting out along the expanding shockwave!
-    const families = Math.max(3, Math.floor(95 * clamp(power, .5, 1.3) / curtainRecords));
-    for (let i = 0; i < families; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const rad = ringR + (Math.random() - 0.3) * 3.8;
-      const outV = 4.2 + Math.random() * 7.8;
-      const upV = (10.5 + Math.random() * 10.5) * (0.8 + 0.3 * power);
-      emitCurtain(
-        Math.cos(a) * rad, level - 0.2, Math.sin(a) * rad,
-        simTime + Math.random() * 0.24,
-        Math.cos(a) * outV, upV, Math.sin(a) * outV,
-        1.05 + Math.random() * 0.9, 1.65 + Math.random() * 1.9,
-        0.92 + Math.random() * 0.35
-      );
-    }
-    const drops = Math.round(280 * clamp(power, 0.5, 1.3));
-    for (let i = 0; i < drops; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const rad = ringR + (Math.random() - 0.3) * 4.5;
-      const outV = 5.0 + Math.random() * 11.0;
-      const upV = (11.5 + Math.random() * 14.5) * (0.8 + 0.35 * power);
-      emitSplash(
-        Math.cos(a) * rad, level - 0.1, Math.sin(a) * rad,
-        simTime + Math.random() * 0.26,
-        Math.cos(a) * outV, upV, Math.sin(a) * outV,
-        1.25 + Math.random() * 1.15, 0.07 + Math.random() * 0.14,
-        1, 0.78 + Math.random() * 0.58
-      );
+  function spawnShoreSpray(bank,dir,power) {
+    for(let i=0;i<14;i++){
+      const lateral=(Math.random()-.5)*3.2;
+      const x=bank[0]-dir[1]*lateral,z=bank[1]+dir[0]*lateral;
+      const speed=(1.1+Math.random()*1.7)*power;
+      emitSplash(x,level+.12,z,simTime+Math.random()*.15,-dir[0]*speed,
+        (2.4+Math.random()*4.1)*power,-dir[1]*speed,.72+Math.random()*.38,
+        .048+.10*Math.random(),1,1.05);
     }
   }
 
@@ -652,9 +633,9 @@ export function createVolcanoEffect(gl, opts = {}) {
   function setLowered(on) { levelTarget = on ? LOW_LEVEL : 0; }
 
   // ---- Lava falls + geysers ----
-  const fallU = new Float32Array(N_FALLS * 4);
-  FALLS.forEach((f, i) => { fallU[i * 4] = f[0]; fallU[i * 4 + 1] = f[1]; });
-  let fallsOn = false, fallsClock = 0, fallStrikeIdx = 0, fallStrikeTimer = 0;
+  const ceiling=createCeiling();
+  const fallU=ceiling.columns;
+  let fallsOn=false;
   const geyserU = new Float32Array(N_GEYSERS * 4);
   let geyserIdx = 0;
   const pendingGeysers = [];
@@ -674,13 +655,9 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   function updateColumns(dt) {
-    fallsClock = fallsOn ? fallsClock + dt : 0;
-    for (let i = 0; i < N_FALLS; i++) {
-      const o = i * 4;
-      const open = fallsOn && fallsClock > i * 0.28;
-      fallU[o + 2] = open ? Math.min(1, fallU[o + 2] + dt / 1.4) : (fallU[o + 3] <= 0.001 ? 0 : fallU[o + 2]);
-      fallU[o + 3] = clamp(fallU[o + 3] + (open ? dt * 3.2 : -dt * 1.4), 0, 1);
-    }
+    ceiling.step(dt,fallsOn,level,lake.sample,(point,amount,heat,speed)=>{
+      landInLake(point,amount,heat,speed);
+    });
     while (pendingGeysers.length && pendingGeysers[0][0] <= simTime) {
       const g = pendingGeysers.shift();
       const o = geyserIdx * 4;
@@ -690,32 +667,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       spawnGeyserBurst(g[1], g[2], g[3], Math.round(180 + 95 * g[3]));
       vAudio.playGeyser(g[3],[g[1],level+1.6,g[2]]);
     }
-    fallStrikeTimer += dt;
-    if (curStage >= 6 && fallStrikeTimer > 0.085) {
-      fallStrikeTimer = 0;
-      for (let k = 0; k < N_FALLS; k++) {
-        fallStrikeIdx = (fallStrikeIdx + 1) % N_FALLS;
-        const o = fallStrikeIdx * 4;
-        if (fallU[o + 2] >= 0.98 && fallU[o + 3] > 0.4) {
-          if (strikes.length < 4) strikes.push([fallU[o], fallU[o + 1], 0.26, 2.0, 0]);
-          // Impact splash plume + droplets bouncing off the lake surface!
-          emitSplash(
-            fallU[o], level - 0.1, fallU[o + 1], simTime,
-            (Math.random() - 0.5) * 1.8, 6.2 + Math.random() * 4.5, (Math.random() - 0.5) * 1.8,
-            0.75 + Math.random() * 0.45, 0.85 + Math.random() * 0.7, 0, 1.05
-          );
-          for (let j = 0; j < 7; j++) {
-            const a = Math.random() * Math.PI * 2;
-            emitSplash(
-              fallU[o] + Math.cos(a) * 0.6, level - 0.05, fallU[o + 1] + Math.sin(a) * 0.6,
-              simTime, Math.cos(a) * (1.8 + Math.random() * 4.0), 6.5 + Math.random() * 7.5, Math.sin(a) * (1.8 + Math.random() * 4.0),
-              0.85 + Math.random() * 0.55, 0.10 + Math.random() * 0.16, 1, 1.05
-            );
-          }
-          break;
-        }
-      }
-    }
+
   }
 
   // ---- The Smith, Forging Timeline, Camera Shake & Director Cuts ----
@@ -727,16 +679,11 @@ export function createVolcanoEffect(gl, opts = {}) {
   let forgeT = 0;
   let directorCutEnabled = true;
 
-  let simSteps = 0,
-    waveAge = 99,
-    waveLevel = 0,
-    wavePower = 0;
-  const wave = new Float32Array(4),
-    tongueLight = new Float32Array(4);
-  const activeFalls = new Float32Array(28),
-    vent = new Float32Array(4);
+  let simSteps=0;
+  const tongueLight=new Float32Array(4);
+  const vent = new Float32Array(4);
   // One uniform-buffer upload feeds all opaque, contact and participating-media draws.
-  const lightData=new Float32Array((6+24)*4);
+  const lightData=new Float32Array((7+24)*4);
   const lightBuffer=gl.createBuffer(), lightBinding=0;
   gl.bindBuffer(gl.UNIFORM_BUFFER,lightBuffer);
   gl.bufferData(gl.UNIFORM_BUFFER,lightData.byteLength,gl.DYNAMIC_DRAW);
@@ -745,10 +692,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     if(block!==gl.INVALID_INDEX)gl.uniformBlockBinding(program,block,lightBinding);
   }
   function forgeSurge(power, giant = false, lakeLevel = level) {
-    waveAge = 0;
-    wavePower = power;
-    waveLevel = lakeLevel;
-    contact.burst(lakeLevel, power, giant);
+    contact.burst(lakeLevel,power,giant,s=>strikes.push(s));
   }
   function bindForgeLight(u) {
     if(u.uTerrain){
@@ -761,7 +705,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     gl.bindTexture(gl.TEXTURE_2D, simOk ? simTex[simCur] : shoreTex);
     gl.uniform1i(u.uThermal, 4);
     gl.uniform1f(u.uHasThermal, simOk && curStage >= 5 ? 1 : 0);
-    gl.uniform4fv(u.uWave, wave);
+    gl.uniform1f(u.uForgeLevel,level);
     gl.uniform4fv(u.uContact, contact.focus);
     gl.uniform4fv(u.uTongue, tongueLight);
   }
@@ -769,7 +713,7 @@ export function createVolcanoEffect(gl, opts = {}) {
   function hammerBlow(power = 1) {
     smith.impact(power);
     const ringR = 14.0 - level * 1.1;
-    strikes.push([0, 0, 1.05 * power, 2.2, ringR]);
+
     cymMode = MODES[blowCount % MODES.length];
     const modeIdx = blowCount;
     blowCount++;
@@ -779,15 +723,12 @@ export function createVolcanoEffect(gl, opts = {}) {
     shake = Math.max(shake, 0.38 * power);
 
     forgeSurge(power);
-    spawnShockwaveCrown(ringR + 1.2, power*.45);
     spawnAnvilSparks(power);
     vAudio.playHammerBlow(power, modeIdx);
 
-    const n = 2, a0 = Math.random() * 6.283;
-    for (let i = 0; i < n; i++) {
-      const a = a0 + (i / n) * 6.283 + (Math.random() - 0.5) * 0.5;
-      const rad = ringR + 3.5 + Math.random() * 9.0;
-      queueGeyser(0.24 + Math.random() * 0.35, Math.sin(a) * rad, Math.cos(a) * rad, power * (0.68 + Math.random() * 0.48));
+    if(modeIdx%3===2){
+      const angle=Math.random()*Math.PI*2, radius=ringR+9;
+      queueGeyser(.85,Math.sin(angle)*radius,Math.cos(angle)*radius,power*.76);
     }
   }
 
@@ -796,7 +737,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     erupt = 1.0;
     shake = 0.95;
     fallsOn = false;
-    for (let k = 0; k < 2; k++) strikes.push([0, 0, 1.75, 3.4, 14.0 - level * 1.1]);
+
     forgeSurge(1.45,true);
     spawnEruptionWall();
     eruptGeysers(N_GEYSERS, 16, 38, 1.3);
@@ -820,7 +761,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     smithClockOffset=-simTime;
     forgeT = 0; blowCount = 0; cym = 0; cool = 0; flash = 0; erupt = 0; shake = 0;
     strikeImpact = 0; swingT = -1;
-    fallsOn = false; setLowered(false);
+    fallsOn = false; ceiling.reset(); setLowered(false);
     pendingGeysers.length = 0;
   }
 
@@ -858,27 +799,29 @@ export function createVolcanoEffect(gl, opts = {}) {
       const k = (t - 6.0) / 8.0;
       return { yaw: 0.06 + k * 0.32, pitch: 0.05, dist: lerp(28.0, 24.5, k), lookY: 6.6, cut: false };
     }
+    if(t>=16.3 && t<21.6){
+      const pan=(t-16.3)/5.3;
+      return {yaw:-.68+.05*pan,pitch:-.015,dist:44,lookY:16.5-2.2*pan,cut:true};
+    }
     if (t < 22.0) {
       const k = (t - 14.0) / 10.0;
       return { yaw: 0.38 + k * 0.44, pitch: lerp(0.08, 0.20, smoothstep(0, 0.35, k)), dist: 33.0, lookY: 5.5, cut: false };
     }
-    if (t < 25.75) {
+    if (t < 24.9) {
       const k = (t - 22.0) / 3.75;
       return { yaw: lerp(.69,.49,k), pitch: .12, dist: lerp(3.35,2.95,k), lookY: 7.23, cut: true };
     }
     if (t < 28.05) {
-      // Blow 1: TIGHT CHLADNI ANVIL CLOSE-UP (angled cleanly from front-right so smith's hammer & golden ash rings frame like a movie!)
-      const k = (t - 25.75) / 2.3;
-      return { yaw: 0.34 - k * 0.18, pitch: 0.68 - k * 0.06, dist: 1.56 - k * 0.10, lookY: 7.14, cut: true };
+      const k=(t-24.9)/3.15;
+      return {yaw:.88-.055*k,pitch:.30,dist:20.8,lookY:3.85,cut:true};
     }
     if (t >= 29.30 && t < 31.03) {
       const recoilShot=smoothstep(29.74,30.56,t);
       return {yaw:.86+(t-29.30)*.10,pitch:.09,dist:lerp(2.07,2.86,recoilShot),lookY:lerp(7.63,7.36,recoilShot),cut:true};
     }
     if (t < 30.45) {
-      // Blow 2: WIDE BACKLIT SILHOUETTE + 3D SHOCKWAVE & BALLISTIC SPLASH CROWN
-      const k = (t - 28.05) / 2.4;
-      return { yaw: 0.14 - k * 0.18, pitch: 0.06, dist: 26.5 + k * 2.5, lookY: 6.5, cut: true };
+      const k=(t-28.05)/1.25;
+      return {yaw:.51-k*.08,pitch:.44,dist:2.55,lookY:7.14,cut:true};
     }
     if (t < 32.85) {
       // Blow 3: LOW GRAZING ANVIL CLOSE-UP (inspired by 00:44 — molten gold beads vs wall of fire!)
@@ -906,8 +849,9 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   let lastCutId = -1;
   function cutIdForTime(t) {
+    if(t>=16.3 && t<21.6)return 10;
     if (t < 22) return 0;
-    if (t < 25.75) return 9;
+    if (t < 24.9) return 9;
     if (t < 28.05) return 1;
     if (t < 29.30) return 2;
     if (t < 31.03) return 8;
@@ -922,9 +866,10 @@ export function createVolcanoEffect(gl, opts = {}) {
     // Smoothly pivot lookAt target toward the Chladni anvil face whenever zooming in close!
     const closeBlend = smoothstep(8.0, 3.8, cam.dist);
     const portrait=smoothstep(7.23,7.63,cam.lookY)*closeBlend;
-    const tx = lerp(0.0, ANVIL_FACE[0], closeBlend)-portrait*.93;
+    const roof=smoothstep(9.5,14.,cam.lookY)*(1-closeBlend);
+    const tx = lerp(-14*roof, ANVIL_FACE[0], closeBlend)-portrait*.93;
     const ty = lerp(cam.lookY, ANVIL_FACE[1], closeBlend)+portrait*.59;
-    const tz = lerp(0.0, ANVIL_FACE[2], closeBlend);
+    const tz = lerp(-12*roof, ANVIL_FACE[2], closeBlend);
 
     const cp = Math.cos(cam.pitch);
     let eyeX = tx + Math.sin(cam.yaw) * cp * cam.dist;
@@ -974,24 +919,29 @@ export function createVolcanoEffect(gl, opts = {}) {
       forgeT = Math.max(0, t);
       const low = t >= 14.5 && t < 44.2, falls = t >= 16.5 && t < 38.2;
       setLowered(low); level = low ? LOW_LEVEL : 0;
-      fallsOn = falls; fallsClock = falls ? 10 : 0;
-      for (let i = 0; i < N_FALLS; i++) { fallU[i * 4 + 2] = falls ? 1 : 0; fallU[i * 4 + 3] = falls ? 1 : 0; }
+      fallsOn=falls;
+      for(let elapsed=0;elapsed<Math.min(t,42)-16.5;elapsed+=1/60)
+        ceiling.step(1/60,elapsed<21.7,level,lake.sample);
       blowCount = BLOWS.filter(b => b <= t).length;
       cymMode = MODES[Math.max(0, blowCount - 1) % MODES.length];
       const lastBlow = BLOWS.filter(b => b <= t).pop();
       if (lastBlow !== undefined && t - lastBlow < 1.8) {
         cym = Math.exp(-(t - lastBlow) * 0.4);
-        const ringR = 14.0 - level * 1.1;
-        strikes.push([0, 0, 1.05, 2.2, ringR]);
-        spawnShockwaveCrown(ringR + 1.2, 1.0);
         spawnAnvilSparks(1.0);
       }
       if (t >= 38.2 && t < 41.2) {
         erupt = Math.exp(-(t - 38.2) * 0.45);
         flash = Math.exp(-(t - 38.2) * 2.5) * 0.35;
-        strikes.push([0, 0, 1.25, 2.5, 14.0 - level * 1.1]);
+
         spawnEruptionWall();
       }
+      // Reconstruct recent GPU motion on a diagnostic seek. Older events need
+      // only their contact and thermal history, keeping expensive draws bounded.
+      gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
+      gl.bindVertexArray(vaoEmpty);
+      const warmFrom=Math.max(0,t-2.2);
+      for(let clock=warmFrom;clock<Math.min(BLOWS[0],t)-1e-6;clock+=SIM_DT)
+        stepSim(SIM_DT,simOk,clock);
       const events = [...BLOWS, 38.2].filter((at) => at <= t);
       for (let i = 0; i < events.length; i++) {
         const at = events[i],
@@ -1002,13 +952,14 @@ export function createVolcanoEffect(gl, opts = {}) {
         // A replayed cold deposit remains present after the next blow.
         for (let age = 0; age < Math.min(elapsed, 14); age += 1 / 60) {
           const dt=Math.min(1/60,elapsed-age);
+          stepSim(dt,simOk && at+age>=warmFrom,at+age);
           contact.step(dt,level);
           const pose=forgeStroke(at+age);
           smith.tick(dt,at+age,pose.lift,0,contact.probeHeat,undefined,pose.work);
         }
-        waveAge = elapsed;
       }
 
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       stroke=forgeStroke(t);
       kneel=smoothstep(14,16,t)*(1-smoothstep(23.5,25,t));
       smithClockOffset=t-simTime;
@@ -1016,7 +967,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       // Force immediate director camera cut on the very next frame!
       lastCutId = -1;
     },
-    getContactStats: contact.getStats,
+    getContactStats: ()=>({...contact.getStats(),ceilingImpacts:ceiling.landings,ceilingSections:ceiling.count}),
     getSmithState: smith.state,
     getAudioState: vAudio.stats,
     setAudioCamera(cam,aspect){
@@ -1048,6 +999,8 @@ export function createVolcanoEffect(gl, opts = {}) {
       curStage = stepIdx;
       lastCutId = -1;
       resetSpray();
+      ceiling.reset();
+      strikes.length=0;
       clearSim();
       if (stepIdx === 6) {
         fallsOn = true; setLowered(true); cool = 0; flash = 0; erupt = 0;
@@ -1060,14 +1013,14 @@ export function createVolcanoEffect(gl, opts = {}) {
     },
     onReset() {
       heatView = false;
-      simTime=0; simAcc=0; simSteps=0; simCur=0; pulseIdx=0; fallStrikeIdx=0; fallStrikeTimer=0; fallsClock=0;
+      simTime=0; simAcc=0; simSteps=0; simCur=0; pulseIdx=0;
       pulses.fill(0);
       strikes.length = 0;
       resetSpray();
       levelTarget = 0; level = 0; wet = 0;
-      for (let i = 0; i < N_FALLS; i++) { fallU[i * 4 + 2] = 0; fallU[i * 4 + 3] = 0; }
       geyserU.fill(0);
       resetForge();
+      if(curStage===6){fallsOn=true;setLowered(true);}
       stroke = restingStroke; kneel = 0;
       lastCutId = -1;
       clearSim();
@@ -1136,14 +1089,14 @@ export function createVolcanoEffect(gl, opts = {}) {
         "2018 · LAVA AS LIGHT SOURCE",
         "2026 · VOLCANIC FOG · SMOKE · BLOOM",
         simOk ? "384² 3D WAVE + CREST SIMULATION" : "SIMULATION NEEDS FLOAT TARGETS",
-        "3D LAVA FALLS + 5,400 BALLISTIC SPLASHES",
+        "CEILING SEEPS + BALLISTIC SPRAY",
       ][stepIdx] || "WEBGL2";
     },
     resize(w, h) {
       allocTargets(w, h);
     },
     update(dt, paused) {
-      vAudio.update(dt,{isPaused:paused,fallState:fallU,level,coolAmt:cool,eruptAmt:erupt,stage:curStage});
+      vAudio.update(dt,{isPaused:paused,fallState:fallU,patchLights:contact.lights,coolAmt:cool,eruptAmt:erupt,stage:curStage});
 
       if (paused) return;
       simTime += dt;
@@ -1178,33 +1131,24 @@ export function createVolcanoEffect(gl, opts = {}) {
       if (level > prev) wet = Math.max(0, wet - (level - prev) * 0.85);
 
       updateColumns(dt);
-      waveAge += dt;
-      wave.set([
-        frontRadius(waveLevel, waveAge),
-        level,
-        0,
-        frontGain(waveAge, wavePower),
-      ]);
       if (curStage >= 5) {
         let remain = dt;
         while (remain > 0.000001) {
           const substep = Math.min(1 / 60, remain);
-          contact.step(substep, level, landInLake, landOnRock, wave);
+          contact.step(substep, level, landInLake, landOnRock, spawnShoreSpray);
           smith.tick(substep,simTime+smithClockOffset-remain+substep,stroke.lift,kneel,contact.probeHeat,vAudio.foley,stroke.work);
           remain -= substep;
         }
       }
 
       if(curStage<5) smith.evaluate(simTime+smithClockOffset,stroke.lift,kneel,stroke.work);
-      if (simOk) {
-        simAcc = Math.min(simAcc + dt, SIM_DT * 3);
-        gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+      simAcc=Math.min(simAcc+dt,SIM_DT*3);
+      if(simOk){
+        gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
         gl.bindVertexArray(vaoEmpty);
-        while (simAcc >= SIM_DT) { stepSim(); simAcc -= SIM_DT; }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      } else {
-        strikes.length = 0;
       }
+      while(simAcc>=SIM_DT){stepSim();simAcc-=SIM_DT;}
+      if(simOk)gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     },
     render(w, h, step, split, cam) {
       allocTargets(w, h);
@@ -1234,7 +1178,7 @@ export function createVolcanoEffect(gl, opts = {}) {
         gl.bindTexture(gl.TEXTURE_2D, texDepthCopy);
         gl.uniform1i(u.uDepth, 1);
       };
-      const countContact = curStage >= 5 ? contact.pack(wave, level) : 0;
+      const countContact = curStage >= 5 ? contact.pack(level) : 0;
       if(countContact)tongueLight.set(contact.tip);
       else tongueLight.fill(0);
       vent.set([-6, level, -12, 0.3]);
@@ -1259,6 +1203,7 @@ export function createVolcanoEffect(gl, opts = {}) {
           lightData[23]*=1.6;
         }
         lightData.set(smith.updateBlockers(),24);
+        lightData.set(ceiling.lamp,120);
         gl.bindBuffer(gl.UNIFORM_BUFFER,lightBuffer);
         gl.bufferSubData(gl.UNIFORM_BUFFER,0,lightData);
         uploadBytes+=lightData.byteLength;
@@ -1324,7 +1269,11 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.bindTexture(gl.TEXTURE_2D, simOk ? simTex[simCur] : null);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, simOk ? crustTex[simCur] : shoreTex);
-      gl.uniform1i(uLava.uCrust, 3);
+      gl.uniform1i(uLava.uCrust,3);
+      if(heatView && simOk){
+        gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,fluxTex[simCur]);
+        gl.uniform1i(uLava.uSurfaceFlux,5);
+      }
       gl.uniform1f(uLava.uMaterialTime, materialTime);
       gl.uniform1i(uLava.uSim, 0);
       gl.uniform1f(uLava.uLevel, level);
@@ -1371,7 +1320,8 @@ export function createVolcanoEffect(gl, opts = {}) {
 
       gl.uniform1f(uRock.uIsSmith, 1.0);
       gl.uniform3fv(uRock.uSmithOrigin, SMITH_ORIGIN);
-      gl.uniformMatrix4fv(uRock["uBones[0]"], false, smith.palette);
+      gl.uniform4fv(uRock["uJointDQ[0]"],smith.joints);
+      gl.uniform2fv(uRock.uBillet,smith.billet);
       gl.uniform1f(uRock.uBurn, smith.burn);
       gl.uniform4fv(uRock.uDetail,smith.detail);
       gl.bindVertexArray(meshSmith.vao);
@@ -1413,13 +1363,10 @@ export function createVolcanoEffect(gl, opts = {}) {
         gl.uniform1i(uFall.uStageLeft, stageLeft);
         gl.uniform1i(uFall.uStageRight, stageRight);
         gl.uniform4f(uFall.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
-        let count=0;
-        for(let i=0;i<N_FALLS;i++){
-          if(fallU[i*4+3]<.02) continue;
-          activeFalls.set(fallU.subarray(i*4,i*4+4),count++*4);
-        }
+        const count=ceiling.count;
         if(count){
-          gl.uniform4fv(uFall.uFalls,activeFalls);
+          gl.uniform4fv(uFall.uSections,ceiling.sections,0,count*4);
+          gl.uniform4fv(uFall.uShapes,ceiling.shapes,0,count*4);
           gl.drawElementsInstanced(gl.TRIANGLES,meshFall.count,meshFall.idxType,0,count);
           drawCalls++;tris+=count*meshFall.count/3;instanceCount+=count;
         }
@@ -1594,6 +1541,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.bindVertexArray(vaoEmpty);
       gl.useProgram(progPost);
       gl.uniform3f(uPost.uFocusPoint,lerp(ANVIL_FACE[0],-.30,portrait),lerp(ANVIL_FACE[1],7.91,portrait),0);
+      gl.uniform4fv(uPost.uLeak,ceiling.lamp);
       gl.uniform4fv(uPost.uVent,vent); gl.uniform1f(uPost.uHaze,heatHaze?1:0);
       gl.uniform1i(uPost.uResolved,accumulate?1:0);
       bindRay(uPost);bindForgeLight(uPost);gl.uniform1f(uPost.uLevel,level);
@@ -1626,8 +1574,9 @@ export function createVolcanoEffect(gl, opts = {}) {
         volumeTargetBytes: airW * airH * (fmt.isFloat ? 8 : 4),
         simulatedTexels: simSteps * SIM_N * SIM_N,
         forgeLightBufferBytes:lightUpload?lightData.byteLength:0,
-        smithPaletteBytes: smith.palette.byteLength,
+        smithPaletteBytes: smith.joints.byteLength,
         crustTargetBytes: simOk ? 2 * SIM_N * SIM_N * 8 : 0,
+        fluxTargetBytes: simOk ? 2 * SIM_N * SIM_N * 4 : 0,
         crustWrittenTexels: simSteps * SIM_N * SIM_N,
       };
       lastDrawCalls = drawCalls + simSteps;

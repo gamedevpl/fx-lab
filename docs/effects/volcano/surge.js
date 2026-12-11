@@ -1,48 +1,154 @@
-// Polar profile shared by the rendered breaker and the CPU release curves.
-export const BREAKERS = [[-0.94, 0.66], [-2.28, 0.49], [0.67, 0.41]];
-
-export function frontRadius(level, age) {
-  return 11.2 - level * 0.68 + age * 6.4;
+// Low-resolution counterpart of the GPU face-flux solver. It supplies heights
+// and incoming discharge for CPU collisions without reading back a render target.
+const N = 96,
+  DOMAIN = 136,
+  DX = DOMAIN / N;
+export function createLake(shore) {
+  const bed = new Float32Array(N * N);
+  const height = bed.slice(),
+    east = bed.slice(),
+    north = bed.slice(),
+    depth = bed.slice();
+  let lastLevel = Infinity,
+    simTime = 0;
+  const vents = [];
+  for (let z = 0; z < N; z++)
+    for (let x = 0; x < N; x++) {
+      const sx = 2 * x,
+        sz = 2 * z,
+        i = z * N + x;
+      bed[i] =
+        ((shore[sz * 192 + sx] +
+          shore[sz * 192 + sx + 1] +
+          shore[(sz + 1) * 192 + sx] +
+          shore[(sz + 1) * 192 + sx + 1]) *
+          10) /
+          255 -
+        12;
+      const worldX = (x + 0.5) * DX - 68,
+        worldZ = (z + 0.5) * DX - 68;
+      const vx = worldX - 14,
+        vz = worldZ - 16,
+        side = vz - 0.32 * vx;
+      const a =
+          0.43 * (vx + 0.42 * vz) ** 2 +
+          2.7 * side * side +
+          0.37 * Math.sin(vx * 1.3) * side,
+        b = (worldX + 20) ** 2 + (worldZ + 11) ** 2;
+      if (a < 210 || b < 220)
+        vents.push([
+          i,
+          Math.exp(-a / 4.5) - 0.2 * Math.exp(-a / 22.5),
+          Math.exp(-b / 6) - 0.25 * Math.exp(-b / 24),
+        ]);
+      if (Math.hypot((x + 0.5) * DX - 68, (z + 0.5) * DX - 68) > 58)
+        bed[i] = 60;
+    }
+  function setLevel(level) {
+    if (level === lastLevel) return;
+    for (let i = 0; i < depth.length; i++)
+      depth[i] = Math.max(0, Math.min(5, level - bed[i]));
+    lastLevel = level;
+  }
+  function index(x, z) {
+    return (
+      Math.max(1, Math.min(N - 2, Math.floor((z + 68) / DX))) * N +
+      Math.max(1, Math.min(N - 2, Math.floor((x + 68) / DX)))
+    );
+  }
+  function impulse(x, z, amount, radius, elongated) {
+    const center = index(x, z),
+      span = Math.ceil((radius * (elongated ? 4.5 : 2.7)) / DX);
+    const r = Math.hypot(x, z) || 1;
+    for (let row = -span; row <= span; row++)
+      for (let col = -span; col <= span; col++) {
+        const i = center + row * N + col;
+        if (!depth[i]) continue;
+        const dx = ((i % N) + 0.5) * DX - 68 - x,
+          dz = (Math.floor(i / N) + 0.5) * DX - 68 - z;
+        const across = (-dx * z + dz * x) / r,
+          along = (dx * x + dz * z) / r;
+        const shape = elongated
+          ? along * along + across * across * 0.32
+          : dx * dx + dz * dz;
+        const load = amount * Math.exp(-shape / (radius * radius));
+        height[i] += load;
+        if (elongated) {
+          east[i] -= (x / r) * load * 2.4;
+          north[i] -= (z / r) * load * 2.4;
+        }
+      }
+  }
+  function step(level, strike, dt) {
+    setLevel(level);
+    simTime += dt;
+    const v1 = 0.38 + 0.24 * Math.sin(simTime * 1.14),
+      v2 = 0.26 + 0.2 * Math.cos(simTime * 0.78);
+    for (const [i, a, b] of vents)
+      if (depth[i] > 0) height[i] += (a * v1 + b * v2) * dt;
+    if (strike) impulse(...strike);
+    const pressure = (12 * dt) / DX,
+      drag = Math.exp(-dt * 0.57);
+    for (let i = N + 1; i < N * (N - 1) - 1; i++) {
+      const d = depth[i];
+      east[i] =
+        d > 0 && depth[i + 1] > 0
+          ? drag * east[i] +
+            pressure * Math.min(d, depth[i + 1]) * (height[i] - height[i + 1])
+          : 0;
+      north[i] =
+        d > 0 && depth[i + N] > 0
+          ? drag * north[i] +
+            pressure * Math.min(d, depth[i + N]) * (height[i] - height[i + N])
+          : 0;
+    }
+    for (let i = N + 1; i < N * (N - 1) - 1; i++)
+      height[i] =
+        depth[i] > 0
+          ? height[i] -
+            (dt / DX) * (east[i] - east[i - 1] + north[i] - north[i - N])
+          : 0;
+  }
+  function sample(x, z) {
+    const gx = (x + 68) / DX - 0.5,
+      gz = (z + 68) / DX - 0.5;
+    const i = index(x - DX * 0.5, z - DX * 0.5),
+      u = gx - Math.floor(gx),
+      v = gz - Math.floor(gz);
+    return (
+      (height[i] * (1 - u) + height[i + 1] * u) * (1 - v) +
+      (height[i + N] * (1 - u) + height[i + N + 1] * u) * v
+    );
+  }
+  function bank(angle, level) {
+    setLevel(level);
+    const x = Math.cos(angle),
+      z = Math.sin(angle);
+    // Walk inward from open water to include the projecting basalt shoulders.
+    let r = 27;
+    while (r > 3 && depth[index(x * r, z * r)] > 0.7) r -= DX * 0.35;
+    r += DX * 1.1;
+    return [x * r, z * r];
+  }
+  function incoming(x, z) {
+    const i = index(x, z),
+      r = Math.hypot(x, z) || 1;
+    return Math.max(
+      0,
+      -((east[i] + east[i - 1]) * x + (north[i] + north[i - N]) * z) / (2 * r),
+    );
+  }
+  return {
+    step,
+    sample,
+    bank,
+    incoming,
+    reset() {
+      height.fill(0);
+      east.fill(0);
+      north.fill(0);
+      lastLevel = Infinity;
+      simTime = 0;
+    },
+  };
 }
-
-export function frontGain(age, power) {
-  return age >= 0 && age <= 6.2 ? power * Math.exp(-age * 0.49) * Math.min(1, age * 9) : 0;
-}
-
-function crestRadius(angle, front) {
-  const bank=angle+.38*Math.sin(2*angle+.6)+.19*Math.sin(5*angle-.7);
-  const reach=2.3*Math.sin(3*bank+.4)+1.2*Math.cos(5*bank-.3)+.58*Math.sin(9*angle+front*.09);
-  const speed=.12*Math.sin(angle+.94)*Math.cos(3*bank);
-  return front+reach+(front-12)*speed;
-}
-function crestStrength(angle) {
-  const bank=angle+.27*Math.sin(3*angle+.8);
-  const lobe=.5+.5*Math.cos(bank*2-.72);
-  const broken=.5+.5*Math.sin(5*bank+.9*Math.cos(3*angle));
-  return .055+.95*lobe**1.8*(.30+.70*broken);
-}
-export function surgeHeight(x,z,level,wave) {
-  if(!wave || !wave[3]) return level;
-  const angle=Math.atan2(z,x), d=Math.hypot(x,z)-crestRadius(angle,wave[0]);
-  return level+wave[3]*(3.25*crestStrength(angle)*Math.exp(-d*d/(d<0?12:3.2))-.62*(.22+.78*crestStrength(angle))*Math.exp(-((d+5)**2)/6.25));
-}
-// At the middle of the breaker sector the top of the rolled section has turn = pi/2.
-export function lipRoot(angle, level, age, power, surfaceLevel) {
-  const front = frontRadius(level, age);
-  const gain = frontGain(age, power) * crestStrength(angle);
-  const radius = crestRadius(angle, front) + 1.10 * gain;
-  const edge = 0.13 * Math.sin(angle * 26 + front * 0.15) + 0.18 * Math.cos(angle * 15 - front * 0.15);
-  return [Math.cos(angle) * radius, surfaceLevel + 5.07 * gain - 0.27 + edge, Math.sin(angle) * radius];
-}
-
-export const SURGE_GLSL = `
-float crestRadius(float a,float front){
-  float bank=a+.38*sin(2.*a+.6)+.19*sin(5.*a-.7);
-  float reach=2.3*sin(3.*bank+.4)+1.2*cos(5.*bank-.3)+.58*sin(9.*a+front*.09);
-  return front+reach+(front-12.)*.12*sin(a+.94)*cos(3.*bank);
-}
-float crestStrength(float a){
-  float bank=a+.27*sin(3.*a+.8), lobe=.5+.5*cos(bank*2.-.72);
-  return .055+.95*pow(max(0.,lobe),1.8)*(.30+.70*(.5+.5*sin(5.*bank+.9*cos(3.*a))));
-}
-`;

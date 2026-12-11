@@ -1,3 +1,4 @@
+import {ceilingHeight} from "./ceiling.js?v=8";
 import {acousticPath,heightAt} from "./acoustics.js";
 import {bubbleSites,ruptured} from "./bubbles.js";
 export function createVolcanoAudio(hostAudio,terrain,falls) {
@@ -5,7 +6,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
   let master = null;
   let rumbleGain = null;
   let sizzleGain = null;
-  const fallGains=[];
+  const fallGains=[], seepGains=[];
   let lakeDetail = null;
   let distantSurge = null;
   let ironRoom = null;
@@ -75,7 +76,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     }
     if(closest){playBubblePop(closest);pops++;}
   }
-  const sampleLevel = {hammer:.82, quench:3.1, recoil:.59, step:1.28, surge:.34};
+  const sampleLevel = {hammer:.95, quench:3.1, recoil:.59, step:1.28, surge:.34};
 
   // Decode each of the five static samples once per unlocked context.
   const buffers=new Map(), voices=new Set(), lastPlayed=new Map();
@@ -257,7 +258,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     subOsc.type = "sine";
     subOsc.frequency.value = 41.0;
     const subG = ctx.createGain();
-    subG.gain.value = .038;
+    subG.gain.value = .026;
     subOsc.connect(subG);
     subG.connect(rumbleGain);
     subOsc.start();
@@ -276,6 +277,13 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     sFlt.connect(sizzleGain);
     sizzleGain.connect(lakeDetail);
     sSrc.start();
+    for(let i=0;i<2;i++){
+      const colour=ctx.createBiquadFilter(),gain=ctx.createGain();
+      colour.type="bandpass";colour.frequency.value=1700+i*510;colour.Q.value=.74;
+      const route=emitter([0,7,0],2.2,lakeDetail);
+      gain.gain.value=0;sSrc.connect(colour);colour.connect(gain);gain.connect(route.filter);
+      seepGains.push({gain,route});
+    }
 
     // 3) Roaring ceiling lava falls cascade bed
     for(const [i,[x,z]] of falls.entries()){
@@ -309,6 +317,31 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     osc.stop(now + 0.16);
   }
 
+  let poolHits=0;
+  function impactPool(point,amount,speed){
+    if(!built || !ctx || ctx.state!=="running" || !canPlay() || amount<.008)return;
+    const now=ctx.currentTime,energy=Math.min(1,Math.cbrt(amount)*speed*.13);
+    const duration=.13+.33*energy;
+    const osc=ctx.createOscillator(),gain=ctx.createGain();
+    osc.frequency.setValueAtTime(131-56*energy,now);
+    osc.frequency.exponentialRampToValueAtTime(37+12*(1-energy),now+duration);
+    gain.gain.setValueAtTime(.0001,now);
+    gain.gain.exponentialRampToValueAtTime(.14*energy+.002,now+.012);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+    const route=emitter(point,8,master,duration+.02,osc);
+    osc.connect(gain);gain.connect(route.filter);
+    // The impact has a short granular skin above its lower cavity resonance.
+    const hiss=ctx.createBufferSource(),colour=ctx.createBiquadFilter(),envelope=ctx.createGain();
+    hiss.buffer=pinkBuf;colour.type="bandpass";colour.Q.value=.75;
+    colour.frequency.setValueAtTime(1950-950*energy,now);
+    colour.frequency.exponentialRampToValueAtTime(430,now+duration*.70);
+    envelope.gain.setValueAtTime(.0001,now);
+    envelope.gain.exponentialRampToValueAtTime(.23*energy+.014,now+.009);
+    envelope.gain.exponentialRampToValueAtTime(.0001,now+duration*.70);
+    hiss.connect(colour);colour.connect(envelope);envelope.connect(route.filter);
+    hiss.start(now,(poolHits*.137)%pinkBuf.duration);hiss.stop(now+duration*.72);
+    osc.start(now);osc.stop(now+duration+.01);poolHits++;
+  }
   function playHammerBlow(power = 1, modeIdx = 0) {
     if (!canPlay()) return;
     if (!ensureBuilt() || ctx.state !== "running") return;
@@ -482,7 +515,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     nSrc.stop(now + 4.2);
   }
 
-  function update(dt, { isPaused, fallState,level, coolAmt, eruptAmt, stage }) {
+  function update(dt, { isPaused, fallState,patchLights, coolAmt, eruptAmt, stage }) {
     paused = !!isPaused;
 
     curCool = coolAmt;
@@ -502,10 +535,15 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     const stageScale = stage >= 3 ? 1.0 : 0.45;
     rumbleGain.gain.setTargetAtTime((0.26 + 0.24 * curErupt) * heatLife * stageScale, now, 0.12);
     sizzleGain.gain.setTargetAtTime((0.065 + 0.08 * curErupt) * heatLife * stageScale, now, 0.12);
+    for(let i=0;i<seepGains.length;i++){
+      const {gain,route}=seepGains[i],o=i*4;
+      if(patchLights[o+3]>.005)for(let k=0;k<3;k++)route.point[k]=patchLights[o+k];
+      gain.gain.setTargetAtTime(stage>=5?.085*patchLights[o+3]**2:0,now,.095);
+    }
     for(let i=0;i<fallGains.length;i++){
       const {gain,route}=fallGains[i];
-      route.point[1]=level+2+(1-fallState[i*4+2])*14;
-      gain.gain.setTargetAtTime(stage>=6?.122*fallState[i*4+3]*heatLife:0,now,.12);
+      route.point[1]=ceilingHeight(route.point[0],route.point[2])-.58;
+      gain.gain.setTargetAtTime(stage>=6?.075*fallState[i*4+3]**2*heatLife:0,now,.12);
     }
     if(now-lastSpatial>=.05 || lastSpatial<0){
       lastSpatial=now;
@@ -527,10 +565,10 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
   }
 
   return {
-    setVisible,setListener,bubbles,
+    setVisible,setListener,bubbles,impactPool,
     foley,
     loaded:()=>{ensureBuilt();return ready;},
-    stats:()=>({loaded:Array.from(buffers.keys()),played:{...played},bubblePops:pops,rockOcclusions:screened,activeEmitters:spatial.size}),
+    stats:()=>({loaded:Array.from(buffers.keys()),played:{...played},poolHits,bubblePops:pops,rockOcclusions:screened,activeEmitters:spatial.size}),
     update,
     playHammerBlow,
     playGeyser,

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Living Volcano: Forge in the Lava Lake — FX Lab | gamedev.pl</title>
-<meta name="description" content="A living volcanic forge inside a 110 m lava cavern in real-time 3D WebGL2, built up in eight layers: 1996 scrolling textures, 2010 flow map, blackbody pahoehoe crust, lava as light source, soft-particle volcanic smoke &amp; bloom, 384² 3D displaced wave simulation, volumetric lava falls with 5,400 ballistic magma splashes, and a five-act forging scene with Chladni anvil close-ups and procedural Web Audio.">
+<meta name="description" content="A living volcanic forge inside a 110 m lava cavern in real-time 3D WebGL2, built up in eight layers: 1996 scrolling textures, 2010 flow map, blackbody pahoehoe crust, lava as light source, soft-particle volcanic smoke &amp; bloom, 384² surface flow, overhanging lava tongues, ceiling seeps and ballistic magma splashes, and a five-act forging scene with Chladni anvil close-ups and procedural Web Audio.">
 <link rel="canonical" href="https://gamedevpl.github.io/fx-lab/volcano/">
 <meta property="og:site_name" content="FX Lab · gamedev.pl">
 <meta property="og:type" content="website">
@@ -20,13 +20,13 @@
 <meta name="twitter:description" content="A living volcanic forge in real-time 3D WebGL2: 8 interactive layers from 1996 UV scroll to 384² 3D lava waves, 5,400 ballistic magma splashes, Chladni anvil close-ups and procedural Web Audio.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-volcano.png">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=103">
-<link rel="modulepreload" href="../src/catalog.js?v=50">
+<link rel="modulepreload" href="../src/app.js?v=104">
+<link rel="modulepreload" href="../src/catalog.js?v=51">
 <link rel="modulepreload" href="../src/icons.js?v=3">
-<link rel="modulepreload" href="../effects/volcano/mesh.js?v=6">
-<link rel="modulepreload" href="../effects/volcano/shaders.js?v=7">
-<link rel="modulepreload" href="../effects/volcano/audio.js?v=7">
-<link rel="modulepreload" href="../effects/volcano/index.js?v=7">
+<link rel="modulepreload" href="../effects/volcano/mesh.js?v=8">
+<link rel="modulepreload" href="../effects/volcano/shaders.js?v=8">
+<link rel="modulepreload" href="../effects/volcano/audio.js?v=8">
+<link rel="modulepreload" href="../effects/volcano/index.js?v=8">
 <link rel="stylesheet" href="../ask/ask.css">
 <link rel="stylesheet" href="../style.css?v=7">
 </head>
@@ -114,7 +114,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=103"></script>
+<script type="module" src="../src/app.js?v=104"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js?v=15").catch(() => {});
