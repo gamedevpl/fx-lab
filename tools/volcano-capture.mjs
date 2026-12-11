@@ -175,7 +175,8 @@ try {
         "/volcano/?director=1&hud=0&mute=1&split=0&step=8&capture=" +
         take,
     });
-    for (let i = 0; i < 120; i++) {
+    const deadline = Date.now() + 60000;
+    for (;;) {
       if (
         await evaluate(
           "window.captureTake==='" +
@@ -184,7 +185,10 @@ try {
         )
       )
         break;
-      await new Promise((r) => setTimeout(r, 100));
+      if (Date.now() >= deadline) {
+        throw new Error("Director unavailable for " + take + ": " + errors.join("\n"));
+      }
+      await new Promise((r) => setTimeout(r, 200));
     }
     await evaluate("window.d=FXLAB.__director; d.waitReady()");
     await evaluate(
@@ -500,8 +504,10 @@ function instrument() {
   let target = null,
     reset = true,
     diagnostic = false;
+  let splashFragments = 0;
   window.resetCoverage = () => {
     reset = true;
+    splashFragments = 0;
   };
   function replay(gl, draw, args) {
     const program = gl.getParameter(gl.CURRENT_PROGRAM);
@@ -511,6 +517,8 @@ function instrument() {
     if (loc === null) return;
     const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
       write = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+    const blend = [gl.BLEND_SRC_RGB,gl.BLEND_DST_RGB,gl.BLEND_SRC_ALPHA,gl.BLEND_DST_ALPHA]
+      .map(parameter=>gl.getParameter(parameter));
     diagnostic = true;
     try {
       if (!target) {
@@ -560,17 +568,13 @@ function instrument() {
       gl.uniform1i(loc, 1);
       draw.apply(gl, args);
       gl.uniform1i(loc, 0);
-      gl.blendFuncSeparate(
-        gl.SRC_ALPHA,
-        gl.ONE_MINUS_SRC_ALPHA,
-        gl.ONE,
-        gl.ONE_MINUS_SRC_ALPHA,
-      );
+      gl.blendFuncSeparate(...blend);
     } finally {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, write);
       diagnostic = false;
     }
+    if (gl.getAttribLocation(program,"aMeta") >= 0) splashFragments = coverage(gl).fragments;
   }
   window.coverage = (gl) => {
     if (!target || reset) return null;
@@ -590,7 +594,7 @@ function instrument() {
       if (n) covered++;
       peak = Math.max(peak, n);
     }
-    return { fragments, covered, peak };
+    return { fragments, covered, peak, splashFragments, atmosphereFragments: fragments-splashFragments };
   };
   for (const name of [
     "drawArrays",
@@ -691,7 +695,8 @@ function finiteTargets() {
 // The actual forge schedules its Web Audio nodes on the same 60 Hz clock as the camera.
 // An offline context advances only during rendering, so supply the simulation scheduling time.
 async function soundTake() {
-  const hz=44100,frames=47*hz, offline=new OfflineAudioContext(1,frames,hz);
+  const hz=44100, frames=47*hz, channels=2, block=channels*2;
+  const offline=new OfflineAudioContext(channels,frames,hz);
   let time=0;
   const clock=new Proxy(offline,{get(target,key){
     if(key==="currentTime")return time;
@@ -713,21 +718,27 @@ async function soundTake() {
   try {
     await api.prepareAudio();
     for(let i=0;i<47*60;i++){time=(i+1)/60;fx.update(1/60,false);}
-    const mixed=await offline.startRendering(), data=mixed.getChannelData(0);
-    const bytes=new Uint8Array(44+frames*2), dv=new DataView(bytes.buffer);
+    const mixed=await offline.startRendering();
+    const left=mixed.getChannelData(0), right=mixed.getChannelData(1);
+    const bytes=new Uint8Array(44+frames*block), dv=new DataView(bytes.buffer);
     for(const [offset,label] of [[0,"RIFF"],[8,"WAVEfmt "],[36,"data"]]){
       for(let i=0;i<label.length;i++)bytes[offset+i]=label.charCodeAt(i);
     }
-    for(const [offset,value] of [[4,bytes.length-8],[16,16],[24,hz],[28,2*hz],[40,frames*2]])dv.setUint32(offset,value,true);
-    for(const [offset,value] of [[20,1],[22,1],[32,2],[34,16]])dv.setUint16(offset,value,true);
-    let peak=0,sum=0;
+    for(const [offset,value] of [[4,bytes.length-8],[16,16],[24,hz],[28,block*hz],[40,frames*block]])dv.setUint32(offset,value,true);
+    for(const [offset,value] of [[20,1],[22,channels],[32,block],[34,16]])dv.setUint16(offset,value,true);
+    let peak=0,sum=0,difference=0;
     for(let i=0;i<frames;i++){
-      const v=data[i];peak=Math.max(peak,Math.abs(v));sum+=v*v;
-      dv.setInt16(44+2*i,Math.round(Math.max(-1,Math.min(1,v))*32767),true);
+      peak=Math.max(peak,Math.abs(left[i]),Math.abs(right[i]));
+      sum+=left[i]**2+right[i]**2;
+      difference+=(left[i]-right[i])**2;
+      dv.setInt16(44+block*i,Math.round(left[i]*32767),true);
+      dv.setInt16(46+block*i,Math.round(right[i]*32767),true);
     }
     if(!Number.isFinite(peak)||peak<.01||peak>=1)throw new Error("Unexpected audio peak "+peak);
+    const stereoDifference=Math.sqrt(difference/frames);
+    if(!(stereoDifference>.0001))throw new Error("Stereo mix collapsed to mono");
     const chunks=[];
     for(let i=0;i<bytes.length;i+=16384)chunks.push(String.fromCharCode(...bytes.subarray(i,i+16384)));
-    return {audio:api.getAudioState(),smith:api.getSmithState(),peak,rms:Math.sqrt(sum/frames),pcm:btoa(chunks.join(""))};
+    return {audio:api.getAudioState(),smith:api.getSmithState(),peak,rms:Math.sqrt(sum/(frames*channels)),stereoDifference,pcm:btoa(chunks.join(""))};
   }finally{fx.setVisible(false);}
 }

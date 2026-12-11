@@ -210,7 +210,7 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   const trace = contactGeometry([
     { mesh: envGeo, origin: [0, 0, 0] },
-    { mesh: anvilGeo, origin: ANVIL_POS },
+    { mesh: anvilGeo, anvil: true, origin: ANVIL_POS },
   ]);
   const contact = createContactSystem(trace);
   const shoreTex = makeTex2D(
@@ -473,35 +473,46 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   // ---- Fluid Ballistic Magma Splash & Droplet Spawners ("mega chlupanie do góry"!) ----
-  function emitSplash(ox, oy, oz, launchT, vx, vy, vz, life, size, kind = 1, heat = 1.0) {
+  function emitSplash(ox, oy, oz, launchT, vx, vy, vz, life, size, kind = 1, heat = 1.0, seed = Math.random()) {
     if(simTime>splashUntil && splashUsed){
       splashUsed=0;splashHead=0;splashChanged=0;
     }
     const o = splashHead * SPLASH_FLOATS;
     splashData[o + 0] = ox; splashData[o + 1] = oy; splashData[o + 2] = oz; splashData[o + 3] = launchT;
     splashData[o + 4] = vx; splashData[o + 5] = vy; splashData[o + 6] = vz; splashData[o + 7] = life;
-    splashData[o + 8] = size; splashData[o + 9] = Math.random(); splashData[o + 10] = kind; splashData[o + 11] = heat;
+    splashData[o + 8] = size; splashData[o + 9] = seed; splashData[o + 10] = kind; splashData[o + 11] = heat;
     splashHead = (splashHead + 1) % MAX_SPLASHES;
     splashChanged=Math.min(MAX_SPLASHES,splashChanged+1);
     splashUsed=Math.min(MAX_SPLASHES,splashUsed+1);
     splashUntil=Math.max(splashUntil,launchT+life);
   }
 
+  // Eight adjacent quads share one sheet trajectory. Two beads leave its torn lip.
+  // The ten records use the same instance format and draw as the distant spray.
+  const curtainRecords = 10;
+  function emitCurtain(x, y, z, start, vx, vy, vz, life, width, heat) {
+    const seed = Math.random();
+    for (let piece = 0; piece < curtainRecords; piece++) {
+      emitSplash(x, y, z, start, vx, vy, vz, life, width, -1-piece, heat, seed);
+    }
+  }
+
   function spawnGeyserBurst(x, z, power = 1.0, count = 240) {
     const p = clamp(power, 0.4, 1.45);
     // Layer A: Torn viscous fluid magma plumes/curtains rising from the fountain column (kind = 0)
-    const sheets = Math.round(count * 0.24);
-    for (let i = 0; i < sheets; i++) {
+    const families = Math.max(1, Math.floor(count * .24 / curtainRecords));
+    const sheets = families * curtainRecords;
+    for (let i = 0; i < families; i++) {
       const a = Math.random() * Math.PI * 2;
       const rad = Math.random() * 2.2;
       const speedH = 0.8 + Math.random() * 3.8;
       const speedY = (14.5 + Math.random() * 12.5) * (0.78 + 0.35 * p);
-      emitSplash(
+      emitCurtain(
         x + Math.cos(a) * rad, level - 0.2, z + Math.sin(a) * rad,
         simTime + Math.random() * 0.42,
         Math.cos(a) * speedH, speedY, Math.sin(a) * speedH,
-        1.15 + Math.random() * 1.15, (1.1 + Math.random() * 1.65) * (0.85 + 0.25 * p),
-        0, 0.95 + Math.random() * 0.35
+        1.15 + Math.random() * 1.15, (1.7 + Math.random() * 1.9) * (0.85 + 0.25 * p),
+        0.95 + Math.random() * 0.35
       );
     }
     // Layer B: Dense shower of heavy liquid magma droplets & dark cooling clots arcing outward (kind = 1)
@@ -523,18 +534,18 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   function spawnShockwaveCrown(ringR, power = 1.0) {
     // Torn magma splash curtains + heavy liquid droplet crown shooting out along the expanding shockwave!
-    const sheets = Math.round(95 * clamp(power, 0.5, 1.3));
-    for (let i = 0; i < sheets; i++) {
+    const families = Math.max(3, Math.floor(95 * clamp(power, .5, 1.3) / curtainRecords));
+    for (let i = 0; i < families; i++) {
       const a = Math.random() * Math.PI * 2;
       const rad = ringR + (Math.random() - 0.3) * 3.8;
       const outV = 4.2 + Math.random() * 7.8;
       const upV = (10.5 + Math.random() * 10.5) * (0.8 + 0.3 * power);
-      emitSplash(
+      emitCurtain(
         Math.cos(a) * rad, level - 0.2, Math.sin(a) * rad,
         simTime + Math.random() * 0.24,
         Math.cos(a) * outV, upV, Math.sin(a) * outV,
-        1.05 + Math.random() * 0.9, 1.05 + Math.random() * 1.45,
-        0, 0.92 + Math.random() * 0.35
+        1.05 + Math.random() * 0.9, 1.65 + Math.random() * 1.9,
+        0.92 + Math.random() * 0.35
       );
     }
     const drops = Math.round(280 * clamp(power, 0.5, 1.3));
@@ -593,18 +604,18 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   function spawnEruptionWall() {
     // Colossal exploding magma wall behind the dark jagged basalt ridge (inspired by 00:00-00:03!)
-    for (let i = 0; i < 260; i++) {
-      const phase=Math.random();
+    for (let i = 0; i < 24; i++) {
+      const phase=(i + Math.random()*.85)/24;
       const a=-2.98+phase*2.85;
       const rad = 17.5+2.7*Math.sin(a*3.)+Math.random()*5.5;
       const outV = 2.0 + Math.random() * 9.0;
       const upV = 16.0 + Math.random() * 20.0;
-      emitSplash(
+      emitCurtain(
         Math.cos(a) * rad, level - 0.3, Math.sin(a) * rad,
         simTime + phase*.65+Math.random()*.14,
         Math.cos(a) * outV, upV, Math.sin(a) * outV,
-        1.55 + Math.random() * 1.55, 1.8 + Math.random() * 2.8,
-        0, 0.88 + Math.random() * 0.48
+        1.55 + Math.random() * 1.55, 2.1 + Math.random() * 3.1,
+        0.88 + Math.random() * 0.48
       );
     }
     for (let i = 0; i < 720; i++) {

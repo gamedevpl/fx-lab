@@ -4,6 +4,12 @@ export function createVolcanoAudio(hostAudio) {
   let rumbleGain = null;
   let sizzleGain = null;
   let fallsGain = null;
+  let lakeDetail = null;
+  let distantSurge = null;
+  let ironRoom = null;
+  let ironTail = null;
+  let duckUntil = 0;
+  let duckDepth = 1;
   let subOsc = null;
   let brownBuf = null;
   let pinkBuf = null;
@@ -14,6 +20,7 @@ export function createVolcanoAudio(hostAudio) {
   let curCool = 0;
   let curErupt = 0;
   let bubbleTimer = 0;
+  const sampleLevel = {hammer:.82, quench:3.1, recoil:.59, step:1.28, surge:.34};
 
   // Decode each of the five static samples once per unlocked context.
   const buffers=new Map(), voices=new Set(), lastPlayed=new Map();
@@ -42,15 +49,40 @@ export function createVolcanoAudio(hostAudio) {
     const source=ctx.createBufferSource(), gain=ctx.createGain();
     source.buffer=buffers.get(name);
     source.playbackRate.value=.965+.035*(played[name]%3);
-    gain.gain.value=({hammer:.65,quench:.32,recoil:.47,step:.36,surge:.50})[name]*Math.max(.15,Math.min(1.3,power));
-    source.connect(gain);gain.connect(master);
-    const voice={end:now+source.buffer.duration/source.playbackRate.value};
+    gain.gain.value=sampleLevel[name]*Math.max(.15,Math.min(1.3,power));
+    source.connect(gain);
+    gain.connect(name === "surge" ? distantSurge : master);
+    if (name === "hammer") gain.connect(ironRoom);
+    if (name === "hammer" || name === "quench" || name === "recoil" || name === "step") {
+      makeSpace(now, name === "hammer" ? .40 : .54, name === "step" ? .29 : .15);
+    }
+    const offset=({quench:.145,step:.105,recoil:.028})[name] || 0;
+    const voice={end:now+(source.buffer.duration-offset)/source.playbackRate.value};
     voices.add(voice);
     source.onended=()=>{voices.delete(voice);source.disconnect();gain.disconnect();};
     lastPlayed.set(name,now);played[name]++;
-    const offset=({quench:.13,step:.105,recoil:.028})[name] || 0;
     source.start(now,offset);
+    if (name === "hammer") {
+      const tail = ctx.createBufferSource();
+      tail.buffer = ironTail;
+      tail.playbackRate.value = source.playbackRate.value;
+      tail.connect(gain);
+      tail.onended = () => tail.disconnect();
+      tail.start(now);
+    }
     return true;
+  }
+
+  // Only the upper lake bed yields. A second contact extends the existing dip,
+  // leaving the rumble, iron decay and the smith's footsteps untouched.
+  function makeSpace(now, depth, hold) {
+    duckDepth = now < duckUntil ? Math.min(duckDepth, depth) : depth;
+    duckUntil = Math.max(duckUntil, now + hold);
+    const level = lakeDetail.gain;
+    level.cancelAndHoldAtTime(now);
+    level.linearRampToValueAtTime(duckDepth, now + .014);
+    level.setValueAtTime(duckDepth, duckUntil);
+    level.exponentialRampToValueAtTime(1, duckUntil + .31);
   }
   function canPlay() {
     if (!visible || paused || document.hidden) return false;
@@ -112,6 +144,43 @@ export function createVolcanoAudio(hostAudio) {
     master.connect(comp);
     comp.connect(ctx.destination);
 
+    // Continue the two measured modes of the recorded anvil beyond its short tail.
+    // A soft attack leaves the dry transient intact. All strikes reuse this buffer.
+    ironTail = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .84), ctx.sampleRate);
+    const tail = ironTail.getChannelData(0);
+    for (let i = 0; i < tail.length; i++) {
+      const t = i / ctx.sampleRate;
+      const attack = 1 - Math.exp(-t / .025);
+      tail[i] = attack * (
+        .064 * Math.sin(2 * Math.PI * 1556 * t) * Math.exp(-t / .16) +
+        .035 * Math.sin(2 * Math.PI * 1314 * t) * Math.exp(-t / .112)
+      ) * Math.min(1, (.84 - t) / .025);
+    }
+
+    lakeDetail = ctx.createGain();
+    lakeDetail.connect(master);
+    distantSurge = ctx.createBiquadFilter();
+    distantSurge.type = "lowpass";
+    distantSurge.frequency.value = 2900;
+    distantSurge.Q.value = .58;
+    distantSurge.connect(lakeDetail);
+
+    // Two short, filtered wall returns keep the dry impact at the strike point.
+    ironRoom = ctx.createBiquadFilter();
+    ironRoom.type = "bandpass";
+    ironRoom.frequency.value = 1350;
+    ironRoom.Q.value = .61;
+    for (const [seconds, level, pan] of [[.043, .14, -.48], [.087, .09, .66]]) {
+      const delay = ctx.createDelay(.1), gain = ctx.createGain(), place = ctx.createStereoPanner();
+      delay.delayTime.value = seconds;
+      gain.gain.value = level;
+      place.pan.value = pan;
+      ironRoom.connect(delay);
+      delay.connect(gain);
+      gain.connect(place);
+      place.connect(master);
+    }
+
     // 1) Deep cavern magma rumble bed (lowpass brown noise + subtle 42 Hz tectonic sub-drone)
     const rSrc = ctx.createBufferSource();
     rSrc.buffer = brownBuf;
@@ -119,7 +188,7 @@ export function createVolcanoAudio(hostAudio) {
     const rFlt = ctx.createBiquadFilter();
     rFlt.type = "lowpass";
     rFlt.frequency.value = 115;
-    rFlt.Q.value = 1.4;
+    rFlt.Q.value = .88;
     rumbleGain = ctx.createGain();
     rumbleGain.gain.value = 0.28;
     rSrc.connect(rFlt);
@@ -131,7 +200,7 @@ export function createVolcanoAudio(hostAudio) {
     subOsc.type = "sine";
     subOsc.frequency.value = 41.0;
     const subG = ctx.createGain();
-    subG.gain.value = 0.09;
+    subG.gain.value = .038;
     subOsc.connect(subG);
     subG.connect(rumbleGain);
     subOsc.start();
@@ -148,7 +217,7 @@ export function createVolcanoAudio(hostAudio) {
     sizzleGain.gain.value = 0.075;
     sSrc.connect(sFlt);
     sFlt.connect(sizzleGain);
-    sizzleGain.connect(master);
+    sizzleGain.connect(lakeDetail);
     sSrc.start();
 
     // 3) Roaring ceiling lava falls cascade bed
@@ -163,7 +232,7 @@ export function createVolcanoAudio(hostAudio) {
     fallsGain.gain.value = 0.0001;
     fSrc.connect(fFlt);
     fFlt.connect(fallsGain);
-    fallsGain.connect(master);
+    fallsGain.connect(lakeDetail);
     fSrc.start();
 
     return true;
@@ -177,9 +246,9 @@ export function createVolcanoAudio(hostAudio) {
     const f0 = 65 + Math.random() * 95;
     osc.type = "sine";
     osc.frequency.setValueAtTime(f0, now);
-    osc.frequency.exponentialRampToValueAtTime(f0 * 2.3, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(f0 * .63, now + 0.064);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.045, now + 0.015);
+    g.gain.linearRampToValueAtTime(0.027, now + 0.009);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     osc.connect(g);
     g.connect(master);
@@ -193,7 +262,11 @@ export function createVolcanoAudio(hostAudio) {
     const now = ctx.currentTime;
     const p = Math.max(0.4, Math.min(1.5, power));
 
-    if(foley("hammer",p)) return;
+    if (buffers.has("hammer")) {
+      foley("hammer", p);
+      return;
+    }
+    makeSpace(now, .40, .15);
 
     // A) Heavy forged iron anvil metallic clang (inharmonic modal partials)
     const baseF = 310 + (modeIdx % 6) * 28;
@@ -267,7 +340,10 @@ export function createVolcanoAudio(hostAudio) {
     const now = ctx.currentTime;
     const p = Math.max(0.3, Math.min(1.4, power));
 
-    if(foley("surge",p*.77)) return;
+    if (buffers.has("surge")) {
+      foley("surge", p * .77);
+      return;
+    }
     // Viscous surging magma fountain roar + heavy splash tail
     const nSrc = ctx.createBufferSource();
     nSrc.buffer = brownBuf;
@@ -284,7 +360,7 @@ export function createVolcanoAudio(hostAudio) {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 1.75);
     nSrc.connect(flt);
     flt.connect(g);
-    g.connect(master);
+    g.connect(lakeDetail);
     nSrc.start(now);
     nSrc.stop(now + 1.85);
   }
@@ -345,7 +421,7 @@ export function createVolcanoAudio(hostAudio) {
     nG.gain.exponentialRampToValueAtTime(0.0001, now + 4.0);
     nSrc.connect(nFlt);
     nFlt.connect(nG);
-    nG.connect(master);
+    nG.connect(lakeDetail);
     nSrc.start(now);
     nSrc.stop(now + 4.2);
   }

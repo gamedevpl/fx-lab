@@ -20,7 +20,7 @@ const down = [0, -1, 0];
 export function contactGeometry(surfaces) {
   const bins = new Map();
   const key = (x, z) => x * 256 + z;
-  for (const { mesh, origin } of surfaces) {
+  for (const { mesh, origin, anvil = false } of surfaces) {
     const { verts, indices } = mesh;
     const point = (i) => [0, 1, 2].map((k) => verts[i * 9 + k] + origin[k]);
     for (let i = 0; i < indices.length; i += 3) {
@@ -35,7 +35,7 @@ export function contactGeometry(surfaces) {
       const e = sub(b, a),
         f = sub(c, a),
         normal = unit(cross(e, f));
-      const tri = { a, e, f, normal };
+      const tri = { a, e, f, normal, iron: anvil && verts[indices[i] * 9 + 8] !== 2 };
       for (let x = x0; x <= x1; x++)
         for (let z = z0; z <= z1; z++) {
           const id = key(x, z);
@@ -73,7 +73,7 @@ export function contactGeometry(surfaces) {
           time = t;
           const n =
             dot(tri.normal, dir) > 0 ? tri.normal.map((a) => -a) : tri.normal;
-          hit = { point: add(from, dir, t), n };
+          hit = { point: add(from, dir, t), n, iron: tri.iron };
         }
       }
     }
@@ -192,13 +192,19 @@ export function createContactSystem(trace) {
       });
     }
   }
-  function deposit(point, normal, amount, heat, heading, runLength = 0) {
+  function deposit(point, normal, amount, heat, heading, iron, runLength = 0) {
     let patch = patches.find(
       (p) =>
-        Math.hypot(...sub(point, p.point)) < 0.064 && dot(normal, p.n) > 0.84,
+        p.iron === iron && Math.hypot(...sub(point, p.point)) < (iron ? .036 : .064) && dot(normal, p.n) > 0.84,
     );
     if (patch) {
-      patch.heat = Math.min(1.35, Math.max(patch.heat, heat) + 0.085);
+      if (iron) {
+        const incoming = amount / (patch.amount + amount);
+        patch.skin = mix(patch.skin, heat, incoming);
+        patch.heat = mix(patch.heat, heat, incoming);
+      } else {
+        patch.heat = Math.min(1.35, Math.max(patch.heat, heat) + 0.085);
+      }
       patch.amount = Math.min(0.18, patch.amount + amount);
       patch.runLength = Math.max(patch.runLength, runLength);
       stats.merged++;
@@ -214,7 +220,7 @@ export function createContactSystem(trace) {
         n: normal.slice(),
         amount,
         heat,
-        runLength,
+        iron, skin: heat, runLength,
         heading: unit(heading),
         seed: serial + point[0] * 2.1,
       };
@@ -285,12 +291,13 @@ export function createContactSystem(trace) {
             stats.impactSpray++;
           }
         }
-        deposit(hit.point, hit.n, d.amount * 0.45, d.heat, velocity);
+        deposit(hit.point, hit.n, d.amount * 0.45, d.heat, velocity, !!hit.iron);
         if (flows.length < 24)
           flows.push({
             p: hit.point,
             n: hit.n,
             vel: velocity,
+            iron: !!hit.iron,
             heat: d.heat,
             amount: d.amount * 0.55,
             dist: 0,
@@ -324,7 +331,7 @@ export function createContactSystem(trace) {
         f.amount < 0.001 ||
         (Math.hypot(...f.vel) < 0.045 && f.heat < 0.92)
       ) {
-        deposit(f.p, f.n, f.amount, f.heat, f.vel);
+        deposit(f.p, f.n, f.amount, f.heat, f.vel, f.iron);
         flows.splice(i, 1);
         continue;
       }
@@ -338,6 +345,7 @@ export function createContactSystem(trace) {
       }
       f.dist += Math.hypot(...sub(probe.point, f.p));
       f.p = probe.point;
+      f.iron = !!probe.iron;
       f.n = probe.n;
       if (f.dist > 0.055) {
         const laid = f.amount * 0.16;
@@ -348,7 +356,7 @@ export function createContactSystem(trace) {
           f.n,
           laid,
           f.heat,
-          segment,
+          segment, f.iron,
           Math.hypot(...segment) * 0.52,
         );
         stats.runoutSegments++;
@@ -357,11 +365,21 @@ export function createContactSystem(trace) {
         f.dist = 0;
       }
     }
-    for (const p of patches)
+    for (const p of patches) {
+      // The iron draws heat from the exposed skin. A thick bead feeds it from the core
+      // for longer than the thin film left by a draining rivulet.
+      if (p.iron) {
+        const depth = Math.sqrt(p.amount);
+        const loss = 1.65 + .13 / Math.max(.025,depth);
+        const target = p.heat * 1.25 / (1.25 + loss);
+        p.skin += (target - p.skin) * (1 - Math.exp(-(1.25 + loss) * dt));
+      }
       p.heat = Math.max(
         0,
         p.heat - dt * (0.09 + 0.023 / Math.sqrt(Math.max(0.003, p.amount))),
       );
+      if (p.iron) p.skin = Math.min(p.skin, p.heat);
+    }
     let source = null;
     for (const p of patches)
       if (
@@ -451,12 +469,12 @@ export function createContactSystem(trace) {
       const halfLength = Math.max(wide * 2.7, p.runLength + 0.012);
       write(
         add(mid, dir, -halfLength),
-        mid,
+        p.iron ? [p.skin, mid[1], mid[2]] : mid,
         add(mid, dir, halfLength),
         wide,
         h,
         p.heat,
-        2,
+        p.iron ? 4 : 2,
         p.seed,
         p.n,
       );
@@ -496,6 +514,7 @@ export function createContactSystem(trace) {
       drops: drops.length,
       flows: flows.length,
       patches: patches.length,
+      anvilDeposits: patches.filter(p => p.iron).length,
       hot: Array.from(focus),
       solid: patches.filter((p) => p.heat < 0.25).length,
     }),

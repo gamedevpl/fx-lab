@@ -887,7 +887,7 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
   float reflected=uImpactAge-length(vec2(p.x,p.y-.73))*.29;
   float echo=reflected>0.?sin(68.*reflected)*exp(-11.*reflected):0.;
   float vib=energy*(.023*primary+.009*echo);
-  float rr = r + vib;
+  float rr = r + vib + .009*(vnoise(p*26.)-.5);
 
   // 3 signature film Chladni patterns in black volcanic ash:
   //   1) Concentric ripple rings (00:06, 00:36)
@@ -902,15 +902,17 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
   pat = mix(pat, spokes * 0.72 + rings * 0.42, smoothstep(0.55, 0.90, sel));
 
   // Fine wind-rippled black volcanic sand texture across the anvil face
-  float sandRipple = sin(p.y * 44.0 + fbm(p * 14.0) * 4.2) * 0.28;
-  float env = exp(-r * r * 4.2);
-  float dune = pat * env + sandRipple * (1.0 - env * 0.55);
+  float sandRipple = sin(p.y * 44.0 + fbm(p * 14.0) * 4.2) * 0.10;
+  float env = exp(-r * r * 17.) * (.36+.64*energy);
+  float dune = pat * env + sandRipple + .11*vnoise(p*67.);
 
   // Molten liquid gold droplets & broken central crescent ring pooled in the Chladni nodes (00:32, 00:40, 00:54)!
   float crescent = smoothstep(-0.25, 0.35, sin(a + m * 1.4));
-  float ringCore = exp(-(r-.056)*(r-.056)*2600.) * crescent;
-  float nodalLine = smoothstep(0.72, 0.97, abs(pat)) * exp(-r * r * 6.5);
-  float beadBreak = smoothstep(0.44, 0.80, vnoise(vec2(a * 14.0 + m * 3.1, rr * 42.0 - energy * 1.2)));
+  float interrupted=vnoise(p*97.+vec2(4.,15.));
+  float ringDist=(r-.056-.0025*sin(a*7.))/.007;
+  float ringCore=exp(-ringDist*ringDist)*crescent*smoothstep(.24,.57,interrupted);
+  float nodalLine = smoothstep(.913,.991,abs(pat)) * exp(-r * r * 6.5);
+  float beadBreak = smoothstep(0.44, 0.80, vnoise(p*102.+vec2(m*3.1,n*1.7)));
   float goldMask = clamp(ringCore * 0.95 + nodalLine * beadBreak * 1.15, 0.0, 1.0);
   goldMask *= 1.0 - smoothstep(0.12, 0.44, r);
 
@@ -948,9 +950,9 @@ void main() {
     vec2 chX = evalChladni(ap + vec2(eps, 0.0), m, n, uCym.x);
     vec2 chZ = evalChladni(ap + vec2(0.0, eps), m, n, uCym.x);
 
-    vec3 ashN = normalize(vec3((ch0.x - chX.x) * 7.2 + (fineGrain - 0.5) * 0.28,
+    vec3 ashN = normalize(vec3((ch0.x - chX.x) * 4.3 + (fineGrain - 0.5) * 0.21,
                                1.0,
-                               (ch0.x - chZ.x) * 7.2 + (pitted - 0.5) * 0.24));
+                               (ch0.x - chZ.x) * 4.3 + (pitted - 0.5) * 0.20));
 
     vec3 Lfire = normalize(vec3(0.22, 0.30, -0.92));
     vec3 Lfire2 = normalize(vec3(-0.75, 0.26, 0.45));
@@ -963,13 +965,13 @@ void main() {
     vec3 ashAlbedo = vec3(0.018, 0.014, 0.013) * (0.72 + 0.55 * fineGrain);
     float firePow = (1.0 + 0.75 * erupt + uFlash * 0.7) * (1.0 - 0.78 * cool);
     vec3 ashLit = ashAlbedo * (vec3(0.03, 0.012, 0.008) + vec3(2.8, 0.72, 0.10) * diff1 * firePow + vec3(0.85, 0.24, 0.04) * diff2 * firePow)
-                + vec3(.49, .163, .045) * ashSpec * (0.25 + 0.35 * fineGrain) * firePow;
+                + vec3(.22, .074, .022) * ashSpec * (0.19 + 0.28 * fineGrain) * firePow;
 
     // A cooled bead reflects the furnace along its curved edge. Heat from a blow
     // briefly opens the bright core; grazing light reveals the cold ash between beads.
     float goldMask = ch0.y * smoothstep(0.08, 0.35, cymVis);
     float pulse = .9 + .10 * sin(uTime * 16. + length(ap) * 42.);
-    float heat = (.021 + .44 * uCym.x + .21 * uFlash) * pulse * (1. - .86 * cool);
+    float heat=(.009+.47*exp(-4.3*uImpactAge)+.10*uFlash)*pulse*(1.-.86*cool);
     vec3 beadN = normalize(ashN + vec3(ch0.y - chX.y, 0., ch0.y - chZ.y) * 1.8);
     float glint = pow(max(dot(reflect(-V, beadN), Lfire), 0.), 12.);
     float rim = pow(1. - max(dot(V,beadN),0.), 3.);
@@ -995,7 +997,7 @@ void main() {
     }
   }
 
-  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.95);
+  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.95)*(abs(vTopMask-1.)<.25?.35:1.);
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, erupt, cool, stage);
   outColor = vec4(col, 1.0);
 }
@@ -1126,6 +1128,26 @@ out float vKind;
 out float vHeat;
 out float vCamFade;
 
+// A sheet has one ballistic centre and a curved cross-section in a world-space frame.
+// Columns stay welded until a tear reaches them. The upper strips then slip and rotate.
+vec3 curtainPoint(vec2 uv, float column, float seconds) {
+  float phase=clamp(seconds/aVelLife.w,0.,1.), seed=aMeta.y;
+  vec2 dir=normalize(aVelLife.xz+vec2(.0001));
+  vec3 radial=vec3(dir.x,0.,dir.y), across=vec3(-dir.y,0.,dir.x);
+  float x=uv.x*2.-1., y=uv.y;
+  float tear=smoothstep(.35+.12*seed,.79,phase)*smoothstep(.26,.85,y);
+  float slip=sin(column*2.37+seed*9.);
+  float spread=smoothstep(0.,.20,phase);
+  float width=aMeta.x*(.20+.80*spread);
+  float crest=sin(uv.x*8.+seed*21.)+.42*cos(uv.x*18.+seed*8.);
+  float tangential=x*(.73+.38*y)+tear*(.18*(column-1.5)+.07*slip);
+  float along=.35*x*x+.48*y*y*sin(phase*4.7+seed*2.)+.20*y*crest+tear*slip*.72;
+  float altitude=(y-.36)*(1.26+.54*spread)+y*y*(.31*crest-.84*phase)+tear*slip*.38;
+  float rootDrag=(1.-smoothstep(.04,.72,y))*(1.-smoothstep(.18,.56,phase));
+  vec3 travel=aVelLife.xyz*seconds+vec3(0.,-9.75*seconds*seconds,0.);
+  return aOrigTime.xyz+travel*(1.-.72*rootDrag)
+       +width*(across*tangential+radial*along+vec3(0.,altitude,0.));
+}
 void main() {
   float age = uTime - aOrigTime.w;
   float life = aVelLife.w;
@@ -1139,8 +1161,34 @@ void main() {
   float grav = (kind > 1.5) ? -14.5 : -19.5;
 
   vec3 pos = aOrigTime.xyz + aVelLife.xyz * age + vec3(0.0, 0.5 * grav * age * age, 0.0);
-  if (kind < 1.5 && pos.y < uLevel - 1.5) {
+  if (kind >= 0. && kind < 1.5 && pos.y < uLevel - 1.5) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+
+  if(kind<-.5){
+    float piece=-1.-kind;
+    vAge01=age01; vSeed=aMeta.y; vHeat=aMeta.w;
+    if(piece<8.){
+      vec2 cell=vec2(mod(piece,4.),floor(piece/4.));
+      vUv=(cell+aQuad.zw)/vec2(4.,2.);
+      vWorldPos=curtainPoint(vUv,cell.x,age);
+      vKind=-1.;
+    }else{
+      float wing=piece-8., lane=1.+wing;
+      vec2 lip=vec2((lane+.44)/4.,.78+.055*sin(aMeta.y*11.+wing));
+      float detach=aVelLife.w*(.41+.10*aMeta.y+.14*wing);
+      float flight=age-detach;
+      if(flight<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+      vec3 at=curtainPoint(lip,lane,detach);
+      vec3 vel=(at-curtainPoint(lip,lane,detach-.008))/.008;
+      vec3 center=at+vel*flight+vec3(0.,-9.75*flight*flight,0.);
+      float radius=aMeta.x*(.033+.032*fract(aMeta.y*5.7+wing*.37));
+      vWorldPos=center+radius*(uCamRight*aQuad.x+uCamUp*aQuad.y*1.35);
+      vKind=1.;vUv=aQuad.zw;vAge01=flight/(aVelLife.w-detach);
+    }
+    vCamFade=smoothstep(7.5,14.5,length(vWorldPos-uCamPos));
+    gl_Position=uViewProj*vec4(vWorldPos,1.);
     return;
   }
 
@@ -1276,21 +1324,58 @@ void shadeParticle() {
 
   // ---- KIND 1: Heavy liquid molten droplet / dark cooling volcanic clot ----
   if (vKind > 0.5) {
+    if(vWorldPos.y<uLevel-.25)discard;
     vec2 q = p;
     q.x *= 1.1 + 0.35 * q.y;
     float wobble = (fbm(vUv * 5.2 + vSeed * 17.0) - 0.5) * 0.38;
     float d = length(q) + wobble;
     if (d > 0.68) discard;
-    float alpha = smoothstep(0.68, 0.36, d) * vCamFade;
+    float alpha = (1.-smoothstep(.36,.68,d)) * vCamFade;
 
     float darkChance = smoothstep(0.32, 0.85, vSeed) * smoothstep(0.14, 0.62, vAge01);
     float edgeDark = smoothstep(0.24, 0.64, d);
     float temp = mix(1.18, 0.14, vAge01 * 0.72 + darkChance * 0.62) * vHeat - edgeDark * 0.36;
     vec3 col = magmaBlackbody(temp);
-    float crustMask = smoothstep(0.36, 0.12, temp);
+    float crustMask = (1.-smoothstep(.12,.36,temp));
     col = mix(col, vec3(0.020, 0.006, 0.003), crustMask * 0.90);
     col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, uErupt, uCym.w, stage);
     outColor = vec4(col, alpha);
+    return;
+  }
+
+  if(vKind<-.5){
+    if(vWorldPos.y<uLevel-.25 || vCamFade<=.005)discard;
+    vec2 uv=vUv, sheetOffset=vec2(vSeed*21.7,vSeed*9.3);
+    vec2 shear=vec2(uv.x+.16*sin(uv.y*6.+vSeed*9.)+.11*uv.y,uv.y);
+    float fold=vnoise(shear*vec2(7.,2.8)+sheetOffset);
+    float grain=vnoise(shear*vec2(21.,11.)+sheetOffset+fold);
+    float thread=vnoise(shear*vec2(46.,15.)+3.*grain);
+    float top=.60+.27*fold+.13*grain+.07*sin(uv.x*12.+vSeed*18.);
+    float bottom=.085+.15*grain+.055*sin(uv.x*9.+vSeed*22.);
+    float halfWidth=.17+.23*sin(uv.y*3.)+.15*(fold-.4);
+    float bound=min(halfWidth-abs(shear.x-.54),min(top-uv.y,uv.y-bottom));
+    float strain=smoothstep(.13,.84,vAge01);
+    float edge=bound+.046*(grain-.5);
+    // Material-locked pinholes expand and coalesce. Liquid collects at their rims.
+    for(int i=0;i<4;i++){
+      vec2 rnd=hash22(vec2(float(i)+.13,vSeed*97.));
+      vec2 centre=vec2(.16+.22*float(i)+.09*(rnd.x-.5),.31+.44*rnd.y);
+      vec2 delta=(shear-centre)*vec2(1.35,.96-.38*strain);
+      float radius=max(0.,strain-.20*rnd.x)*(.12+.16*rnd.y);
+      edge=min(edge,length(delta)-radius+.095*(fold-.5)+.068*(grain-.5));
+    }
+    float aa=max(.002,fwidth(edge));
+    if(edge < -aa)discard;
+    float cover=smoothstep(-aa,aa,edge);
+    float rim=(1.-smoothstep(.002,.021+aa,edge))*(.36+.64*grain);
+    float film=clamp(.08+.68*fold+.35*grain+.17*thread+.27*rim-.38*strain,.03,1.);
+    float temp=(.15+.76*film+.19*rim+.17*thread)*vHeat-.36*strain;
+    vec3 sheet=magmaBlackbody(clamp(temp,.08,1.26));
+    sheet*=.37+.53*film;
+    sheet=mix(vec3(.060,.012,.006),sheet,smoothstep(.16,.66,film+.12*rim));
+    sheet=applyVolcanoFog(sheet,vWorldPos,uCamPos,uLevel,uErupt,uCym.w,stage);
+    float lifetime=smoothstep(0.,.04,vAge01)*(1.-smoothstep(.77,1.,vAge01));
+    outColor=vec4(sheet,cover*(.38+.52*film)*lifetime*vCamFade);
     return;
   }
 
@@ -1363,11 +1448,15 @@ void main() {
 
   if (kind < 0.5) {
     if(gl_InstanceID<21 && uFalls[gl_InstanceID%7].w>.10)wp.xz=uFalls[gl_InstanceID%7].xy+vec2(sin(seed*52.),cos(seed*42.))*.65;
-    if(gl_InstanceID>=21 && gl_InstanceID<30 && uVent.w>.32)wp.xz=uVent.xz;
+    bool atVent=gl_InstanceID>=21 && gl_InstanceID<30 && uVent.w>.32;
+    if(atVent)wp.xz=uVent.xz;
     wp.y = uLevel + 0.8 + t * riseH;
     wp.x += sin(uTime * 0.32 + seed * 19.0 + t * 2.5) * (2.5 + t * 3.0);
     wp.z += cos(uTime * 0.28 + seed * 27.0 + t * 2.1) * (2.5 + t * 3.0);
     float sz = aData0.w * (0.7 + t * 1.1) * (1.0 + 0.22 * uErupt);
+    // The nine vent puffs can pass the camera together. Keep the dense core local;
+    // the half-resolution gas pass already supplies the surrounding haze.
+    if(atVent)sz=min(sz,.19*max(0.,(uViewProj*vec4(wp,1.)).w));
     float rot = seed * 6.283 + uTime * (0.07 + fract(seed * 7.3) * 0.1) * (seed > 0.5 ? 1.0 : -1.0);
     float ca = cos(rot), sa = sin(rot);
     vec2 q = vec2(aQuad.x * ca - aQuad.y * sa, aQuad.x * sa + aQuad.y * ca) * sz;
@@ -1602,10 +1691,12 @@ layout(location=4) in vec4 aMaterial;
 uniform mat4 uViewProj;
 out vec3 vWorld,vNormal,vParam;
 flat out vec3 vMaterial;
+flat out float vMetalSkin;
 ${SURGE_GLSL}
 void main(){
   float t=aRing.x,kind=aMaterial.x;
-  if(kind>2.5){
+  vMetalSkin=kind>3.5?aMid.x:0.;
+  if(kind>2.5 && kind<3.5){
     float angle=aStart.x+(t-.5)*aMid.x*2.;
     vec2 radial=vec2(cos(angle),sin(angle));
     float envelope=pow(max(0.,sin(t*3.141593)),.78);
@@ -1622,7 +1713,9 @@ void main(){
     vParam=vec3(t,aRing.yz);vMaterial=vec3(kind,aMaterial.y,aEnd.w);
     gl_Position=uViewProj*vec4(vWorld,1.);return;
   }
-  vec3 ab=mix(aStart.xyz,aMid.xyz,t),bc=mix(aMid.xyz,aEnd.xyz,t);
+  // An iron deposit has a straight runout axis, so its midpoint is implicit.
+  vec3 midpoint=kind>3.5?(aStart.xyz+aEnd.xyz)*.5:aMid.xyz;
+  vec3 ab=mix(aStart.xyz,midpoint,t),bc=mix(midpoint,aEnd.xyz,t);
   vec3 center=mix(ab,bc,t),axis=normalize(bc-ab+vec3(.000001,0,0));
   vec3 ref=vec3(0,1,0);
   if(kind>1.5) ref=vec3(aMaterial.z,sqrt(max(.0,1.-dot(aMaterial.zw,aMaterial.zw))),aMaterial.w);
@@ -1630,6 +1723,11 @@ void main(){
   vec3 side=normalize(cross(axis,ref)),up=normalize(cross(side,axis));
   float section=sqrt(max(0.,4.*t*(1.-t)));
   float width=aStart.w*section, thick=aMid.w*section;
+  if(kind>3.5){
+    float bead=.64+.29*cos(t*17.+aMaterial.y)+.07*sin(t*31.-aMaterial.y);
+    width*=bead; thick*=.43+.46*bead;
+    center+=side*aStart.w*.16*sin(t*8.+aMaterial.y)*section;
+  }
   if(kind<.5){
     float neck=1.-.72*exp(-(t-.85)*(t-.85)/.003844);
     width*=mix(1.48,.21,t)*neck*(1.+.22*sin(14.*t+aMaterial.y));
@@ -1646,6 +1744,7 @@ export const CONTACT_FS = `#version 300 es
 precision highp float;
 in vec3 vWorld,vNormal,vParam;
 flat in vec3 vMaterial;
+flat in float vMetalSkin;
 uniform vec2 uRes;
 uniform int uStageLeft,uStageRight;
 uniform float uSplitX,uHeatView,uTime;
@@ -1673,7 +1772,24 @@ void main(){
     float core=smoothstep(.28,.92,heat-margins)*(.21+.79*seam);
     col=mix(stone,col,core);
   }
-  if(kind<1.5 || kind>2.5){
+  if(kind>3.5){
+    // Cold iron stays dark between grazing highlights. Only small breaks in the
+    // chilled skin expose the hotter material underneath.
+    vec3 n=faceforward(normalize(vNormal),-v,normalize(vNormal));
+    float lobe=vnoise(vec2(t*27.+vMaterial.y,vParam.y*3.1));
+    float crossLip=abs(vParam.y-.35*sin(t*16.+vMaterial.y));
+    float fissure=(1.-smoothstep(.035,.22,crossLip))*smoothstep(.49,.74,lobe);
+    float exposed=mix(vMetalSkin,heat,fissure);
+    temp=clamp(exposed*(.64+.30*lobe)-.11*abs(vParam.y),0.,1.24);
+    float glow=smoothstep(.43,1.02,temp);
+    vec3 reflection=reflect(-v,n);
+    float streak=dot(reflection,normalize(vec3(-.25,.25,-.94)));
+    float glint=smoothstep(.91,.993,streak)*smoothstep(.41,.78,lobe);
+    float shoulder=smoothstep(.76,.97,streak)*(.19+.55*pores);
+    col=vec3(.018,.012,.010)*(.72+.48*pores)+vec3(.84,.34,.086)*glint+vec3(.067,.021,.005)*shoulder
+        +vec3(.11,.046,.017)*pow(1.-facing,3.)+magmaBlackbody(temp)*glow*.52;
+  }
+  if(kind<1.5 || (kind>2.5 && kind<3.5)){
     float shell=smoothstep(.31,.67,fold+.15*pores);
     float ridges=ridgeFbm(grainUv*2.7+vWorld.xz*.19);
     shell*=.50+.50*smoothstep(.22,.72,ridges);

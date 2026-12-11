@@ -15,15 +15,38 @@ const bytes = await readFile(new URL("../docs/effects/volcano/forge-mesh.bin", i
 const {anvil} = decodeForgeMeshes(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
 const trace = contactGeometry([
   { mesh: buildVolcanoEnvironmentMesh(), origin: [0, 0, 0] },
-  { mesh: anvil, origin: [0.62, 6.2, 0] },
+  { mesh: anvil, anvil: true, origin: [0.62, 6.2, 0] },
 ]);
 
 test("forge surface, inclined rock and the drop beyond the anvil lip are distinct", () => {
   const hit = (x, z) => trace([x, 12, z], [x, -8, z]);
   assert.ok(Math.abs(hit(0.66, 0.12).point[1] - 7.122) < 0.001);
   assert.ok(hit(0.66, 0.12).n[1] > 0.99);
+  assert.equal(hit(0.66, 0.12).iron, true);
+  assert.equal(hit(-4.8, -3.7).iron, false);
   assert.ok(hit(1.12, 0.34).point[1] < 6.3);
   assert.ok(hit(-4.8, -3.7).n[1] < 0.94);
+});
+
+test("iron chills a deposited skin while its core is still hot, then both solidify", () => {
+  const state = createContactSystem(trace);
+  const packedIron = () => {
+    const count = state.pack([0, 0, 0, 0], 0);
+    const deposits = [];
+    for (let i = 0; i < count * 16; i += 16) {
+      if (state.data[i + 12] === 4) {
+        deposits.push({skin: state.data[i + 4], core: state.data[i + 11]});
+      }
+    }
+    return deposits;
+  };
+  state.burst(0, 1);
+  for (let i = 0; i < 145; i++) state.step(1 / 60, 0);
+  assert.ok(packedIron().some(({skin, core}) => core > 0.4 && skin > 0 && skin < core * 0.7));
+  for (let i = 0; i < 720; i++) state.step(1 / 60, 0);
+  const cold = packedIron();
+  assert.ok(cold.length > 0);
+  assert.ok(cold.every(({skin, core}) => skin === 0 && core === 0));
 });
 
 test("pinch-off, landing, runout, secondary fall and solidification survive a reset and replay", () => {

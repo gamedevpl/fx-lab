@@ -23,6 +23,10 @@ The float simulation writes a second 384² RGBA16F attachment in the same draw. 
 
 A tongue grows from the moving lip. Its detached drops inherit the tip velocity. A return to the lake intersects the moving analytic breaker and emits a small rebound and a heat impulse. Fast anvil impacts divide some incoming mass into secondary airborne beads. Segment tests hit the actual rock and anvil triangles. Hot material spreads along the surface, merges with nearby deposits, flows under gravity and may detach again at an edge. A bounded pool stores up to 96 deposits. Once full, it reuses the coldest entry. Cooler, thinner deposits lose their emission while retaining a raised silhouette.
 
+Each distant sheet uses eight adjoining quads from the spray pool. The base lags behind the rising lip. Openings grow at fixed material coordinates, adjacent strips separate, and two beads leave the lip with its local velocity. All ten instances share the existing spray draw and vertex format.
+
+On the iron mesh, each deposit tracks the temperature of its surface and core. Thin runout freezes first. A narrow break in the skin exposes the hotter interior, then the cold bead catches light from the furnace as the camera moves. Fresh drops mix heat locally according to their incoming mass.
+
 The atmosphere integrates 20 samples per half-resolution pixel. Terrain height attenuates incident light, lake heat lights the surrounding gas, and the hottest deposit drives a local flame and refractive plume. Directional smoke atlases are generated once. On HDR targets the renderer accumulates particle colour weighted by optical depth, then resolves the layers against the opaque scene. The RGBA8 path uses direct alpha blending.
 
 ## Smith and anvil
@@ -32,6 +36,8 @@ The Blender source is reproducible with `blender -b -t 1 --factory-startup --pyt
 Two-bone IK positions both hands and both feet. The sole of the hammer meets the table at world height 7.122 m. Springs drive balance, guarding, head recoil and a bracing step. Hot drop segments and deposits drive separate proximity and touch responses. The contacted glove darkens until recovery. The same reaction drives a squint, jaw movement and lag in the apron hem. The table flexes by up to 1.1 mm, with a damped travelling vibration in the ash. Heat refraction uses rising world-space columns above the hottest deposit, tongue and vent, gusts over the lake, and foreground depth rejection in the existing composite pass. Use `setHeatHaze(false)` for a matched-frame comparison.
 
 The five ElevenLabs SFX v3 clips in `sfx/` cover hammer, quench, breath, boot scuff and surge. The bank is 151,096 bytes and decodes once per audio context. The sound engine couples playback to the scene and limits overlapping voices. Web Audio also supplies the continuous cavern bed and fallback synthesis. Sound follows the player’s sound switch and browser audio unlock.
+
+The surge has a filtered distance cue. During nearby impacts, hisses and movements, the midrange ambience briefly recedes while the bass continues. A reusable tail extends the recorded anvil's 1314 and 1556 Hz modes. The stereo hammer feeds two filtered wall reflections at 43 and 87 ms. The offline capture preserves both output channels.
 
 ## Controls
 
