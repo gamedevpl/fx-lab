@@ -1181,7 +1181,7 @@ precision highp int;
 layout(location = 0) in vec4 aTube;
 
 uniform mat4 uViewProj;
-uniform vec4 uSections[16],uShapes[16];
+uniform vec4 uSections[26],uShapes[26];
 uniform float uLevel, uTime;
 flat out float vFallSeed;
 
@@ -1193,6 +1193,20 @@ out float vOpen;
 void main() {
   vec4 segment=uSections[gl_InstanceID], shape=uShapes[gl_InstanceID];
   float a=aTube.x,v=aTube.y;
+  if(shape.y<0.){
+    float age=shape.z,seed=shape.w;
+    float fold=cos(3.*a+v*5.-3.2*age+seed)+.48*sin(5.*a-v*7.+seed);
+    float taper=sqrt(max(0.,1.-v*v));
+    float radius=shape.x*taper*(1.-.40*v+.18*fold);
+    vec2 lean=shape.x*v*v*vec2(sin(seed+age*1.6),cos(seed-.8*age))*.63;
+    float h=v+.09*v*v*taper*fold;
+    vWorldPos=vec3(segment.x+lean.x+aTube.z*radius,
+      mix(segment.z,segment.w,h),segment.y+lean.y+aTube.w*radius*.82);
+    vNorm=normalize(vec3(aTube.z-.21*sin(a*3.+seed),.18+.63*v,aTube.w/.82));
+    vUv=vec2(a/6.2831853,v);vOpen=1.;vFallSeed=seed;
+    gl_Position=uViewProj*vec4(vWorldPos,1.);
+    return;
+  }
   bool attached=shape.y>.5;
   float neck=1.-.84*smoothstep(.5,.98,shape.z)*exp(-((v-.43)*(v-.43)/.0441));
   float body=attached ? (mix(.82,.43,v)+.65*exp(-((v-.78)*(v-.78)/.0324)))*neck*

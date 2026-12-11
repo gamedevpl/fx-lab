@@ -24,7 +24,7 @@ import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=11";
+} from "./shaders.js?v=12";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=10";
@@ -575,14 +575,15 @@ export function createVolcanoEffect(gl, opts = {}) {
     const sheets = families * curtainRecords;
     for (let i = 0; i < families; i++) {
       const a = Math.random() * Math.PI * 2;
-      const rad = Math.random() * 1.15 * p;
-      const speedH = (.55 + Math.random() * 2.25) * p;
-      const speedY = (14.8 + Math.random() * 6.5) * p;
+      const phase=i/Math.max(1,families-1);
+      const rad = Math.random() * .43 * p;
+      const speedH = (.46 + Math.random() * 1.65) * p;
+      const speedY = (12.7 + Math.random()*3.2) * p * (1-.24*phase);
       emitCurtain(
         x + Math.cos(a) * rad, level - 0.2, z + Math.sin(a) * rad,
-        simTime + Math.random() * 0.42,
+        simTime + phase*(.63+.23*p) + Math.random()*.09,
         Math.cos(a) * speedH, speedY, Math.sin(a) * speedH,
-        speedY * (.088 + Math.random() * .018), (1.5 + Math.random() * 1.5) * p,
+        speedY * (.088 + Math.random() * .018), (.51 + Math.random() * .76) * p,
         0.95 + Math.random() * 0.35
       );
     }
@@ -592,10 +593,10 @@ export function createVolcanoEffect(gl, opts = {}) {
       const a = Math.random() * Math.PI * 2;
       const rad = (.18 + Math.random() * 1.25) * p;
       const speedH = (1.2 + Math.random() * 5.3) * p;
-      const speedY = (10.5 + Math.random() * 13.5) * p;
+      const speedY = (8.5 + Math.random() * 10.2) * p;
       emitSplash(
         x + Math.cos(a) * rad, level - 0.1, z + Math.sin(a) * rad,
-        simTime + Math.random() * 0.48,
+        simTime + Math.random() * (.62+.25*p),
         Math.cos(a) * speedH, speedY, Math.sin(a) * speedH,
         speedY * .105 + .12, (.075 + Math.random() * .15) * Math.sqrt(p),
         1, 0.72 + Math.random() * 0.65
@@ -720,6 +721,9 @@ export function createVolcanoEffect(gl, opts = {}) {
   // ---- Lava falls + geysers ----
   const ceiling=createCeiling();
   const fallU=ceiling.columns;
+  // The opaque melt pass also carries a short, fed column at each open vent.
+  const meltSections=new Float32Array(ceiling.sections.length+N_GEYSERS*4);
+  const meltShapes=new Float32Array(meltSections.length);
   let fallsOn=false;
   const geyserU = new Float32Array(N_GEYSERS * 4);
   let geyserIdx = 0;
@@ -1272,15 +1276,24 @@ export function createVolcanoEffect(gl, opts = {}) {
       if(countContact)tongueLight.set(contact.tip);
       else tongueLight.fill(0);
       vent.fill(0); farVent.fill(0);
+      let meltCount=ceiling.count;
+      meltSections.set(ceiling.sections);
+      meltShapes.set(ceiling.shapes);
       for (let i=0;i<N_GEYSERS;i++){
         const o=i*4, age=simTime-geyserU[o+2], power=geyserU[o+3];
         if(!power || age<0 || age>4.5)continue;
         const x=geyserU[o], z=geyserU[o+1];
+        const rise=Math.max(0,age*(13.9*power-9.75*age));
+        if(curStage>=6 && rise>.06){
+          const offset=meltCount++*4;
+          const root=level+lake.sample(x,z)-.35;
+          meltSections.set([x,z,root,root+rise+.12],offset);
+          meltShapes.set([(.54+.67*power)*Math.min(1,rise),-1,age,x*.31+z*.83],offset);
+        }
         const src=x*x+z*z<20*20 ? vent : farVent;
         const intensity=power*power*(1-Math.exp(-age*8))*Math.exp(-age*.99);
         if(intensity<=src[3])continue;
-        const rise=Math.max(0,age*(18.5*power-9.75*age));
-        src.set([x,level+.35+rise,z,intensity]);
+        src.set([x,level+.35+rise*.78,z,intensity]);
       }
       const lightUpload=curStage>=4 && !heatView;
       if(lightUpload){
@@ -1456,10 +1469,10 @@ export function createVolcanoEffect(gl, opts = {}) {
         gl.uniform1i(uFall.uStageLeft, stageLeft);
         gl.uniform1i(uFall.uStageRight, stageRight);
         gl.uniform4f(uFall.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
-        const count=ceiling.count;
+        const count=meltCount;
         if(count){
-          gl.uniform4fv(uFall.uSections,ceiling.sections,0,count*4);
-          gl.uniform4fv(uFall.uShapes,ceiling.shapes,0,count*4);
+          gl.uniform4fv(uFall.uSections,meltSections,0,count*4);
+          gl.uniform4fv(uFall.uShapes,meltShapes,0,count*4);
           gl.drawElementsInstanced(gl.TRIANGLES,meshFall.count,meshFall.idxType,0,count);
           drawCalls++;tris+=count*meshFall.count/3;instanceCount+=count;
         }
