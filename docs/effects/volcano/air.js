@@ -1,5 +1,5 @@
 import { ANVIL_FACE, SOLID_WAVE } from "./impact-wave.js?v=2";
-import { FORGE_LIGHT } from "./forge-light.js?v=11";
+import { FORGE_LIGHT } from "./forge-light.js?v=12";
 
 // Tileable noise is resident on the GPU. Density and light move through it in world space.
 export function airNoise(size = 32) {

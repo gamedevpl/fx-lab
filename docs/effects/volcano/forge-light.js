@@ -24,6 +24,8 @@ float bodyShadow(vec3 p,vec3 d,vec4 a,vec4 b){
   float gap=length(p+alongRay(p,d,center)*d-center);
   return smoothstep(.80,1.05,gap/mix(a.w,b.w,s));
 }
+// World XZ to the iron head's local frame (the timber stays fixed).
+vec2 ironAxes(vec2 xz){return mat2(.771246,-.636537,.636537,.771246)*xz;}
 float sourceVisibility(vec3 p,vec3 source){
   vec3 d=source-p;
   float v=1.;
@@ -37,11 +39,13 @@ float sourceVisibility(vec3 p,vec3 source){
   vec3 center=vec3(.05,7.15,0.);
   if(length(p+d*alongRay(p,d,center)-center)>1.65 || v<.01)return v;
   v=min(v,ellipsoid(p,d,vec3(.62,6.42,0.),vec3(.38,.25,.43)));
-  v=min(v,ellipsoid(p,d,vec3(.62,6.79,0.),vec3(.20,.24,.25)));
-  v=min(v,ellipsoid(p,d,vec3(.62,6.99,-.48),vec3(.19,.084,.48)));
+  vec3 headPos=p,headRay=d;
+  headPos.xz=ironAxes(p.xz-vec2(.62,0.));headRay.xz=ironAxes(d.xz);
+  v=min(v,ellipsoid(headPos,headRay,vec3(0.,6.79,0.),vec3(.20,.24,.25)));
+  v=min(v,ellipsoid(headPos,headRay,vec3(0.,6.99,-.48),vec3(.19,.084,.48)));
   // A slab gives the heel and its flat top a straight shadow edge.
-  vec3 inv=1./(d+mix(vec3(-.00001),vec3(.00001),step(vec3(0),d)));
-  vec3 lo=(vec3(.32,6.96,-.27)-p)*inv, hi=(vec3(.92,7.115,.58)-p)*inv;
+  vec3 inv=1./(headRay+mix(vec3(-.00001),vec3(.00001),step(vec3(0),headRay)));
+  vec3 lo=(vec3(-.30,6.96,-.27)-headPos)*inv, hi=(vec3(.30,7.115,.58)-headPos)*inv;
   vec3 entry=min(lo,hi), leave=max(lo,hi);
   if(max(0.,max(entry.x,max(entry.y,entry.z)))<min(1.,min(leave.x,min(leave.y,leave.z))))return 0.;
   for(int j=0;j<12;j++)v=min(v,bodyShadow(p,d,uBody[j*2],uBody[j*2+1]));

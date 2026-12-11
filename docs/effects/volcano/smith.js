@@ -47,7 +47,7 @@ export function hammerStroke(age,strength=1,kind=0,lead=strokes[kind].lead) {
 export function createSmith() {
   const palette = new Float32Array(keys.length*16);
   const joints=new Float32Array(keys.length*8), billet=new Float32Array(2);
-  let cloth,heatSide=0;
+  let cloth,heatSide=0,poseVersion=0;
   let hammerRotation,tongRotation;
   const detail = new Float32Array(4);
   let body, guard, nod, recoil, burn, refractory, contacts, flinches, holdTime, inspectTime;
@@ -92,6 +92,7 @@ export function createSmith() {
     return wrist;
   }
   function evaluate(time, lift, kneel, work=1, stroke=restingStroke) {
+    poseVersion++;
     const {coil,drive,sweep,gather,hang,finish}=stroke;
     const breath=Math.sin(time*1.9);
     const restWeight=1-work;
@@ -248,6 +249,7 @@ export function createSmith() {
   }
   reset();
   return {palette,joints,billet,detail,updateBlockers,reset,tick,evaluate,impact,
+    get poseVersion(){return poseVersion;},
     get burn(){return burn*burnedSide;},
     state:()=>({billetHeat:Array.from(billet),contacts,flinches,burn,guard:guard.v,step:-body.rear/.19,balance:body.state(),hammer:soleWorld,billet:billetWorld,
       grip:add(origin,hand),supportHand:add(origin,spare),feet:[leftBoot,rightBoot]})};

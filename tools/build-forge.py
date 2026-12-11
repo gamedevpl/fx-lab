@@ -249,22 +249,54 @@ for sign in [-1,1]:
 box("Workpiece",w+Vector((.31,-.04,.061)),(.032,.012,.095),"tongs","billet",.006)
 # Face, waist, tapered horn and heel are a continuous forged section.
 current=anvil
-tube("Charred stump",[(0,.005,0,.39,.45),(0,.08,0,.389,.434),(0,.36,0,.356,.41),(0,.39,0,.34,.40)],30,"","timber",.045)
-for y in (.075,.307):
-    tube("Stump hoop",[(0,y,0,.385-y*.071,.451-y*.09),(0,y+.031,0,.385-y*.071,.451-y*.09)],30,"","iron")
+tube("Charred stump",[(0,-.008,0,.39,.45),(0,.08,0,.389,.434),(0,.36,0,.356,.41),(0,.39,0,.34,.40)],36,"","timber",.029)
+# Open, bevelled iron straps wrap outside the largest ridges of the wood.
+# A capped cylinder would cut through the timber with a flat iron disc.
+for y,rx,rz in ((.075,.410,.457),(.300,.384,.437)):
+    vertices=[]; sides=48
+    for dy,inset in ((0,-.004),(.006,0),(.032,0),(.038,-.004),(.037,-.015),(.001,-.015)):
+        for i in range(sides):
+            a=math.tau*i/sides
+            vertices.append(((rx+inset)*math.cos(a),y+dy,(rz+inset)*math.sin(a)))
+    faces=[(j*sides+i,j*sides+(i+1)%sides,((j+1)%6)*sides+(i+1)%sides,((j+1)%6)*sides+i)
+           for j in range(6) for i in range(sides)]
+    mesh("Hoop with rolled edge",vertices,faces,"","scale")
+    for i in range(7):
+        a=math.tau*i/7+y
+        c=Vector((rx*math.cos(a),y+.019,rz*math.sin(a)))
+        spindle("Hoop rivet",c,c+Vector((.010*math.cos(a),0,.010*math.sin(a))),
+                [(0,.010,.010),(.32,.012,.012),(1,.006,.006)],"","scale",8)
+stump_parts=set(anvil.objects)
 box("Anvil foot",(0,.413,0),(.32,.049,.374),"","iron",.034)
 tube("Forged waist",[(0,.411,0,.335,.366),(0,.467,0,.32,.351),(0,.526,0,.202,.263),(0,.605,0,.151,.209),(0,.702,0,.177,.239),(0,.789,0,.26,.324)],28,"","iron")
 for x in (-.263,.263):
     for z in (-.30,.30):
         rod("Anchor bolt",(x,.45,z),(x,.482,z),.026,"","scale",6)
-stations=[(-.982,.026,.759,.79),(-.84,.086,.713,.825),(-.64,.148,.681,.869),(-.42,.216,.691,.90),(-.30,.287,.714,.922),(-.19,.323,.724,.922),(.26,.32,.718,.922),(.555,.288,.759,.922),(.61,.271,.777,.913)]
+stations=[(-1.07,.009,.776,.795),(-1.005,.028,.756,.806),(-.84,.091,.718,.839),(-.64,.154,.694,.867),(-.42,.217,.685,.890),(-.335,.235,.703,.895),(-.31,.284,.710,.916),(-.30,.287,.714,.922),(-.19,.323,.724,.922),(.26,.32,.718,.922),(.555,.288,.759,.922),(.61,.271,.777,.913)]
 verts=[]
 for z,hw,lo,hi in stations:
     chamfer=min(hw*.18,.018)
+    if z<-.32:
+        # Rounded horn narrows to a slightly raised point beneath the step.
+        center=(lo+hi)*.5
+        for i in range(8):
+            a=math.pi*(.625-i*.25)
+            verts.append((hw*math.cos(a),center+(hi-lo)*.5*math.sin(a),z))
+        continue
     verts.extend([(x,y,z) for x,y in [(-hw+chamfer,hi),(hw-chamfer,hi),(hw,hi-.01),(hw,lo+.018),(hw-chamfer,lo),(-hw+chamfer,lo),(-hw,lo+.018),(-hw,hi-.01)]])
 faces=[(j*8+i,j*8+(i+1)%8,(j+1)*8+(i+1)%8,(j+1)*8+i) for j in range(len(stations)-1) for i in range(8)]
 faces += [tuple(range(8)),tuple(range(len(verts)-8,len(verts)))]
 face=mesh("Polished table and tapered horn",verts,faces,"","iron",False)
+
+# Turn the iron across the stump so the horn reads in the smith's three-quarter shot.
+iron_yaw=-.69
+c,s=math.cos(iron_yaw),math.sin(iron_yaw)
+for part in anvil.objects:
+    if part in stump_parts: continue
+    for v in part.data.vertices:
+        x,y,z=engine(v.co)
+        v.co=blender((c*x+s*z,y,-s*x+c*z))
+    part.data.update()
 
 # Real armature for the editable file. WebGL applies the same rest transforms from the palette.
 arm=bpy.data.armatures.new("Forge skeleton")
@@ -344,7 +376,7 @@ def serialize(collection):
             if collection==smith:
                 mat={"cloth":0,"leather":2,"skin":4,"horn":5,"iron":6,"scale":7,"brass":8,"coal":1,"eye":9,"billet":10,"hair":11,"forearm":12}[material]
             else:
-                mat=1 if obj==face and poly.normal.z>.97 else (2 if material=="timber" else 0)
+                mat=1 if obj==face and poly.normal.z>.97 else (2 if material=="timber" else 3 if material=="scale" else 0)
             for loop in tri.loops:
                 v=m.vertices[m.loops[loop].vertex_index]
                 pos=engine(v.co); normal=engine(m.corner_normals[loop].vector)

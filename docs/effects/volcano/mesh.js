@@ -1,3 +1,4 @@
+import {shelfRelief} from "./shelf-relief.js";
 import {ceilingHeight,outlets} from "./ceiling.js?v=8";
 // Procedural 3D geometry builders for Living Volcano (v5.1, zero external assets).
 // World scale: 1 unit = 1 meter. Cave radius ~64 m, basalt ridge top ~6.2 m, smith ~2.0 m.
@@ -199,7 +200,7 @@ export function buildVolcanoEnvironmentMesh() {
       const chute = Math.exp(-((pz + .44*px - .68)**2)/.68);
       const seam = .48*px + .87*pz + .34*Math.sin(px*1.72);
       const fracture = .28*Math.floor(seam*1.5) - .42*seam;
-      const y = 6.20 + margin*(fracture+.52*crags) - (3.15 + .85*Math.sin(a-.6))*ledge
+      const y = 6.20 + shelfRelief(px,pz) + margin*(fracture+.52*crags) - (3.15 + .85*Math.sin(a-.6))*ledge
         - 9.5 * apron + lip*(crags + .69*bench - 1.05*chute);
       b.addVert(px, y, pz, 0, 1, 0, px * 0.08, pz * 0.08, 0);
     }

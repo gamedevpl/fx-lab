@@ -1,7 +1,7 @@
 import { SOLID_WAVE, WATER_WAVE } from "./impact-wave.js?v=2";
 import { BUBBLE_GLSL } from "./bubbles.js";
-import { FORGE_LIGHT } from "./forge-light.js?v=11";
-import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=15";
+import { FORGE_LIGHT } from "./forge-light.js?v=12";
+import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=16";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -754,6 +754,27 @@ void main() {
 // ---------------------------------------------------------------------------
 // 4) PITCH-DARK JAGGED BASALT RIDGE, CRAGS, CAVE WALLS & HOODED SMITH
 // ---------------------------------------------------------------------------
+// Directional bounce from the hot cavern wall. The two opaque programs
+// share a light-space depth image of the animated forge.
+const SHELF_LIGHT = `
+uniform highp sampler2DShadow uShelfDepth;
+uniform mat4 uShelfFrame;
+vec3 shelfLightDir(){return -normalize(vec3(uShelfFrame[0].z,uShelfFrame[1].z,uShelfFrame[2].z));}
+float shelfVisibility(vec3 p,vec3 geometricNormal){
+  vec3 q=(uShelfFrame*vec4(p+.0035*geometricNormal,1.)).xyz*.5+.5;
+  if(any(lessThan(q,vec3(.012))) || any(greaterThan(q,vec3(.988))))return 1.;
+  q.z-=.00028;
+  vec2 texel=1./vec2(textureSize(uShelfDepth,0));
+  float r=2.1;
+  return .25*(texture(uShelfDepth,q+vec3(texel*vec2(-.86,-.36)*r,0.))+
+              texture(uShelfDepth,q+vec3(texel*vec2(.36,-.86)*r,0.))+
+              texture(uShelfDepth,q+vec3(texel*vec2(.86,.36)*r,0.))+
+              texture(uShelfDepth,q+vec3(texel*vec2(-.36,.86)*r,0.)));
+}
+`;
+export const SHELF_DEPTH_FS = `#version 300 es
+precision highp float;
+void main(){}`;
 export const ROCK_VS = `#version 300 es
 precision highp float;
 precision highp int;
@@ -817,7 +838,8 @@ void main() {
     p=rotateJoint(q,p)+translation+uSmithOrigin;
     n=rotateJoint(q,n);
   }
-  if(uIsSmith<.5 && aMat<.5 && dot(p.xz,p.xz)<25.*25. && (uImpactWave.y>0. || uImpactWave.w>0.)){
+  if(uIsSmith<-.5)p+=uSmithOrigin;
+  if(uIsSmith==0. && aMat<.5 && dot(p.xz,p.xz)<25.*25. && (uImpactWave.y>0. || uImpactWave.w>0.)){
     vec4 clip=uViewProj*vec4(p,1.);
     int stage=clip.x/clip.w*.5+.5<uSplitX ? uStageLeft : uStageRight;
     if(stage>=5){
@@ -862,18 +884,47 @@ ${GLSL_NOISE}
 
 ${SOLID_WAVE}
 ${CREST_LIGHT}
+${SHELF_LIGHT}
 // The same world-space projections on the top and the cliff keep the grain
 // attached to the rock. RG on the surface map stores tangent-space slope.
-void basaltMaterial(vec3 p, inout vec3 n, out vec4 color, out float rough) {
+void basaltMaterial(vec3 p,vec3 viewDir, inout vec3 n, out vec4 color, out float rough) {
   vec3 w=pow(abs(n),vec3(4.));w/=max(.001,w.x+w.y+w.z);
-  p*=.63;
-  vec2 x=vec2(p.z,p.y),y=vec2(p.x,p.z)+.37,z=vec2(p.x,p.y)-.23;
-  color=texture(uBasaltColor,x)*w.x+texture(uBasaltColor,y)*w.y+texture(uBasaltColor,z)*w.z;
+  // The scanned strata cover two metres. Rotate the shelf projection to
+  // follow the cliff and vary its phase gradually over the wider island.
+  vec2 bed=mat2(.91,.415,-.415,.91)*p.xz;
+  vec2 warp=.042*vec2(sin(bed.y*1.35+p.y*.63),sin(bed.x*1.17));
+  vec2 x=vec2(p.z,-p.y)*.50+.21,y=bed*.50+warp,z=vec2(p.x,-p.y)*.50-.23;
   vec4 a=texture(uBasaltSurface,x),b=texture(uBasaltSurface,y),c=texture(uBasaltSurface,z);
+  vec2 dx=dFdx(y),dy=dFdy(y);
+  vec2 materialSlope=mat2(.91,.415,-.415,.91)*viewDir.xz/max(.33,viewDir.y);
+  float nearWeight=w.y*(1.-smoothstep(4.,12.,length(uCamPos-p)));
+  if(nearWeight>.02){
+    // Refine the ray against the height left between coarse mesh vertices.
+    vec2 ray=.016*materialSlope*nearWeight;
+    vec2 trial=y+ray*(b.b-.52);
+    float h=textureGrad(uBasaltSurface,trial,dx,dy).b;
+    y+=ray*(.5*(h+b.b)-.52);
+    b=textureGrad(uBasaltSurface,y,dx,dy);
+  }
+  color=texture(uBasaltColor,x)*w.x+textureGrad(uBasaltColor,y,dx,dy)*w.y+texture(uBasaltColor,z)*w.z;
   rough=dot(vec3(a.a,b.a,c.a),w);
-  vec2 sx=a.rg*2.-1.,sy=b.rg*2.-1.,sz=c.rg*2.-1.;
-  vec3 slope=w.x*vec3(0.,sx.y,sx.x)+w.y*vec3(sy.x,0.,sy.y)+w.z*vec3(sz.x,sz.y,0.);
-  n=normalize(n+2.25*(slope-n*dot(n,slope)));
+  vec2 top=mat2(.91,-.415,.415,.91)*(b.rg*2.-1.);
+  vec2 sx=a.rg*2.-1.,sz=c.rg*2.-1.;
+  vec3 slope=w.x*vec3(0.,-sx.y,sx.x)+w.y*vec3(top.x,0.,top.y)+w.z*vec3(sz.x,-sz.y,0.);
+  n=normalize(n+1.4*(slope-n*dot(n,slope)));
+  float height=dot(vec3(a.b,b.b,c.b),w);
+  color.a*=mix(.68,1.,smoothstep(.20,.75,height));
+}
+float soleOcclusion(vec3 p,vec3 ankle){
+  vec2 q=(p.xz-ankle.xz-vec2(.071,0.))/vec2(.178,.090);
+  float clearance=max(0.,ankle.y-.095-p.y);
+  return (1.-smoothstep(.65,2.50,length(q)))*exp(-clearance*21.);
+}
+float groundAccessibility(vec3 p){
+  if(dot(p.xz,p.xz)>6.25 || abs(p.y-6.2)>.28)return 1.;
+  float stump=1.-smoothstep(.86,1.42,length((p.xz-vec2(.62,0.))/vec2(.39,.45)));
+  float feet=max(soleOcclusion(p,uBody[19].xyz),soleOcclusion(p,uBody[21].xyz));
+  return 1.-.73*max(stump,feet);
 }
 void main() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
@@ -891,7 +942,7 @@ void main() {
 
   vec4 stone=vec4(0.); float rough=.82;
   bool basalt=uIsSmith<.5 && stage>=3 && vMat<1.5;
-  if(basalt)basaltMaterial(vBindPos,N,stone,rough);
+  if(basalt)basaltMaterial(vBindPos,V,N,stone,rough);
   else if (uIsSmith < 0.5) {
     vec3 bump = vec3(d2 - 0.5, (d1 - 0.5) * 0.45, d3 - 0.5) * 0.55;
     N = normalize(N + bump);
@@ -955,36 +1006,28 @@ void main() {
            + specCol;
 
   if(basalt){
-    vec3 rockColor=pow(max(stone.rgb,vec3(.001)),vec3(1.48));
-    float cavities=.17+.83*stone.a;
+    float luma=dot(stone.rgb,vec3(.30,.59,.11));
+    vec3 rockColor=pow(mix(vec3(luma),stone.rgb,.38),vec3(1.47))*vec3(.76,.87,1.01);
+    float cavities=mix(.20,1.,stone.a*stone.a);
     float grit=smoothstep(.35,.76,d2*.72+grain*.28);
-    float ash=pow(max(0.,vNorm.y),1.6)*(.25+.75*grit);
+    float ash=pow(max(0.,vNorm.y),2.6)*smoothstep(.49,.78,grit)*(.12+.46*(1.-stone.a));
     if(stage>=5 && (uImpactWave.y>0. || uImpactWave.w>0.)){
       float at=rockArrival(vBindPos);
       float cleared=max(smoothstep(at,at+.18,uImpactWave.x)*uImpactWave.y*exp(-max(0.,uImpactWave.x-at)*.9),
                         smoothstep(at,at+.18,uImpactWave.z)*uImpactWave.w*exp(-max(0.,uImpactWave.z-at)*.9));
       ash*=1.-.84*clamp(cleared,0.,1.);
     }
-    vec3 bounce=vec3(.30,.21,.17)+vec3(1.45,.64,.27)*(.22+.78*max(0.,dot(N,normalize(vec3(-.72,.42,-.57)))))*lavaPower;
-    // Two sets of cooling joints split the face into crooked wedges; exposed
-    // shoulders catch the lateral firelight and the recessed side stays dark.
-    vec3 p=vBindPos;
-    vec2 bedding=vec2(dot(p,vec3(.74,.16,.60)),dot(p,vec3(-.25,.84,.57)));
-    vec2 plane=bedding*vec2(.73,.59)+vec2(.55*d2+.23*sin(.86*bedding.y),.46*d1+.20*sin(bedding.x));
-    vec2 seam=fract(plane+.5)-.5;
-    float width=max(.012,min(.044,max(fwidth(plane.x),fwidth(plane.y))));
-    vec2 jointMask=1.-smoothstep(vec2(width*.61),vec2(width+.018),abs(seam));
-    jointMask*=smoothstep(vec2(.26),vec2(.65),vec2(d2+.32*grit,d1+.45*d3));
-    float joint=max(jointMask.x,jointMask.y);
-    float ledge=smoothstep(.018,.056,seam.y)*(1.-smoothstep(.056,.116,seam.y));
-    float face=.82+.43*grit+.16*vnoise(floor(plane+.5));
-    float pit=smoothstep(.25,.78,stone.a);
-    vec3 body=mix(rockColor*face,rockColor*.74+vec3(.094,.075,.058),ash*.56);
-    body*=mix(.48,1.15,pit)*(1.-joint*(.59-.27*ash));
-    body+=vec3(.058,.046,.039)*ledge*(.2+.8*pit)*(.35+.65*max(N.y,0.));
-    col=body*cavities*(bounce+underLight*.69+localLight+anvilFlash);
-    float sheen=pow(max(0.,dot(N,H)),mix(46.,9.,rough));
-    col+=rimCol*.095+vec3(.31,.14,.065)*sheen*(1.-rough)*lavaPower;
+    vec3 L=shelfLightDir();
+    float visibility=shelfVisibility(vWorldPos,normalize(vNorm));
+    float ao=stage>=4?groundAccessibility(vWorldPos):1.;
+    float facet=max(dot(N,L),0.);
+    vec3 body=mix(rockColor,vec3(.105,.099,.094),ash);
+    vec3 indirect=vec3(.24,.25,.29)+underLight*.36;
+    vec3 direct=vec3(2.22,1.43,.97)*facet*lavaPower;
+    col=body*cavities*(indirect*ao+(direct*visibility+localLight+anvilFlash)*mix(ao,1.,.32));
+    float sheen=pow(max(dot(N,normalize(L+V)),0.),mix(56.,14.,rough));
+    col+=visibility*ao*vec3(.32,.23,.16)*sheen*(1.-.67*rough)*lavaPower;
+    col+=rimCol*.048*ao;
   }
 
   if(uIsSmith>.5 && stage>=5){
@@ -992,7 +1035,13 @@ void main() {
     float fleck=vnoise(weave), soot=fbm(vBindPos.zy*9.+vBindPos.x*vec2(4.,3.));
     float warm=max(dot(N,normalize(vec3(.24,-.26,-.86))),0.);
     float key=max(dot(N,normalize(vec3(.58,.14,.71))),0.);
-    vec3 fill=vec3(.039,.032,.031)+vec3(.72,.31,.14)*(key*.72+warm*.39);
+    float visible=shelfVisibility(vWorldPos,normalize(vNorm));
+    float wall=max(0.,dot(N,shelfLightDir()));
+    float floorBounce=smoothstep(6.20,6.65,vWorldPos.y);
+    vec3 fill=vec3(.054,.059,.069)*(.48+.52*floorBounce)+vec3(.27,.20,.16)*key+
+      lavaPower*(visible*wall*vec3(1.38,.73,.38)+warm*vec3(.32,.104,.035));
+    rimCol*=.27+.73*visible;
+
     if(vMat>3.5 && vMat<4.5){
       float z=abs(vBindPos.z), y=vBindPos.y;
       vec2 browUV=vec2((y-1.785+z*.10)/.008,(z-.045)/.030);
@@ -1055,7 +1104,7 @@ void main() {
     }
   }
 
-  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.2);
+  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.2)*(basalt?.66:1.);
   if(stage>=4 && uIsSmith<.5 && vMat>.5){
     float soot=smoothstep(.5,18.,vWorldPos.y-uLevel);
     col*=mix(.48,.085,soot);
@@ -1196,6 +1245,7 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
 }
 
 ${CREST_LIGHT}
+${SHELF_LIGHT}
 void main() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
   int stage = sx < uSplitX ? uStageLeft : uStageRight;
@@ -1210,12 +1260,14 @@ void main() {
     return;
   }
 
-  vec2 ap = vec2(vLocalPos.x, vLocalPos.z - 0.02);
+  vec2 ap = ironAxes(vLocalPos.xz)-vec2(0.,.02);
   float footprint = max(fwidth(ap.x), fwidth(ap.y)) * 280.;
   float fineGrain = mix(hash12(floor(ap * 280.0)), .5, smoothstep(.40, 1.35, footprint));
   float pitted = fbm(vLocalPos.xz * 18.0 + vLocalPos.y * 12.0);
 
   vec3 col;
+  float visible=stage>=3?shelfVisibility(vWorldPos,N):1.;
+  vec3 L=shelfLightDir();
   if (abs(vTopMask-1.) < .25) {
     float cymVis = (stage >= 7) ? max(0.45, uCym.x) : 0.20;
     float m = max(1.0, uCym.y);
@@ -1230,7 +1282,7 @@ void main() {
                                1.0,
                                (ch0.x - chZ.x) * 4.3 + (pitted - 0.5) * 0.20));
 
-    vec3 Lfire = normalize(vec3(0.22, 0.30, -0.92));
+    vec3 Lfire = L;
     vec3 Lfire2 = normalize(vec3(-0.75, 0.26, 0.45));
     float diff1 = max(dot(ashN, Lfire), 0.0);
     float diff2 = max(dot(ashN, Lfire2), 0.0);
@@ -1240,8 +1292,8 @@ void main() {
     // Rich charcoal-black volcanic sand catching grazing warm amber firelight on every Chladni ridge!
     vec3 ashAlbedo = vec3(0.018, 0.014, 0.013) * (0.72 + 0.55 * fineGrain);
     float firePow = (1.0 + 0.75 * erupt + uFlash * 0.7) * (1.0 - 0.78 * cool);
-    vec3 ashLit = ashAlbedo * (vec3(0.03, 0.012, 0.008) + vec3(2.8, 0.72, 0.10) * diff1 * firePow + vec3(0.85, 0.24, 0.04) * diff2 * firePow)
-                + vec3(.22, .074, .022) * ashSpec * (0.19 + 0.28 * fineGrain) * firePow;
+    vec3 ashLit = ashAlbedo * (vec3(0.03, 0.012, 0.008) + vec3(2.8, 0.72, 0.10) * diff1 * firePow * visible + vec3(0.85, 0.24, 0.04) * diff2 * firePow)
+                + vec3(.22, .074, .022) * ashSpec * visible * (0.19 + 0.28 * fineGrain) * firePow;
 
     // A cooled bead reflects the furnace along its curved edge. Heat from a blow
     // briefly opens the bright core; grazing light reveals the cold ash between beads.
@@ -1253,22 +1305,43 @@ void main() {
     float rim = pow(1. - max(dot(V,beadN),0.), 3.);
     vec3 bead = vec3(.026,.015,.008) + vec3(.95,.31,.06) * (.63 * glint + .31 * rim)
                 + vec3(2.35,.67,.085) * heat * goldMask;
-    col = mix(ashLit, bead, smoothstep(.25, .83, goldMask));
+    // A rubbed steel lip surrounds the ash on the working table.
+    float halfWidth=mix(.287,.32,smoothstep(-.30,-.19,ap.y))-.032*smoothstep(.26,.555,ap.y);
+    float edgeDist=min(halfWidth-abs(ap.x),.57-ap.y);
+    float polish=(1.-smoothstep(.007,.045,edgeDist))*(.65+.35*pitted);
+    vec3 polished=vec3(.078,.082,.089)+visible*vec3(.36,.24,.14)*(.25+.75*diff1);
+    col=mix(ashLit,polished,polish);
+    col=mix(col,bead,smoothstep(.25,.83,goldMask));
     float localHeat=scatteredForgeLight(vWorldPos+N*.016);
     col*=1.-.24*localHeat;
     col+=vec3(.17,.041,.009)*localHeat*(.25+.75*ashSpec);
   } else {
-    vec3 ironN = normalize(N + vec3(pitted - 0.5, 0.0, fineGrain - 0.5) * 0.20);
-    float ndv = max(dot(ironN, V), 0.0);
-    float rim = pow(1.0 - ndv, 3.4);
-    float firePow = (1.0 + 0.85 * erupt + uFlash * 0.6) * (1.0 - 0.78 * cool);
-    vec3 under = vec3(2.2, 0.48, 0.06) * clamp(-ironN.y * 0.6 + 0.4, 0.0, 1.0) * firePow;
-    vec3 back = vec3(1.9, 0.42, 0.05) * rim * firePow;
-    vec3 ironAlb = vec3(0.022, 0.017, 0.016) * (0.75 + 0.5 * pitted);
-    col = ironAlb * (vec3(0.025, 0.01, 0.008) + under) + back * 0.34;
-    if(vTopMask>1.5){
-      float wood=sin(atan(vLocalPos.x,vLocalPos.z)*52.+3.*pitted+vLocalPos.y*.9);
-      col=vec3(.106,.044,.019)*(.64+.25*wood+.22*pitted)*(.31+under)+back*.06;
+    vec3 ironN=normalize(N+vec3(pitted-.5,0.,fineGrain-.5)*.09);
+    float wall=max(dot(ironN,L),0.);
+    float firePow=(1.+.72*erupt+.48*uFlash)*(1.-.72*cool);
+    vec3 R=reflect(-V,ironN);
+    float fireBand=exp(-pow((R.y+.14)*2.65,2.))*(.36+.64*max(0.,dot(R.xz,normalize(L.xz))));
+    float lip=smoothstep(.83,.924,vLocalPos.y);
+    float pits=smoothstep(.29,.72,pitted);
+    vec3 steel=mix(vec3(.064,.070,.080),vec3(.17,.17,.164),.25*pits+.48*lip);
+    float open=smoothstep(.397,.57,vLocalPos.y)*(.63+.37*smoothstep(-.45,.3,N.y));
+    col=steel*(vec3(.23,.25,.29)*(.36+.64*open)+vec3(1.32,.82,.50)*wall*visible*firePow);
+    col+=vec3(.36,.127,.039)*fireBand*(.25+.75*visible)*(.27+.5*lip)*firePow;
+    col+=vec3(.48,.36,.25)*visible*pow(max(dot(ironN,normalize(L+V)),0.),mix(18.,58.,lip));
+    float furnace=fireBand*(.35+.65*max(0.,-ironN.y))*(1.-.62*smoothstep(.82,.93,vLocalPos.y));
+    col+=vec3(.19,.069,.021)*furnace*firePow;
+    if(vTopMask>2.5){
+      col*=.66;
+      col+=vec3(.27,.148,.072)*fireBand*(.25+.75*pow(1.-max(0.,dot(N,V)),2.));
+    }else if(vTopMask>1.5){
+      float a=atan(vLocalPos.x,vLocalPos.z);
+      vec2 bark=vec2(a*9.5+1.7*pitted,vLocalPos.y*5.2);
+      float fibre=fbm(vec2(a*48.+.65*sin(a*7.+vLocalPos.y*3.),vLocalPos.y*3.4));
+      float cleft=smoothstep(.43,.80,ridgeFbm(bark));
+      float charred=smoothstep(.24,.40,vLocalPos.y)+.4*(1.-smoothstep(.0,.075,vLocalPos.y));
+      vec3 wood=mix(vec3(.148,.079,.040),vec3(.038,.031,.029),clamp(cleft*.77+charred*.49,0.,1.));
+      col=wood*(vec3(.32,.32,.35)+vec3(1.76,.99,.57)*wall*visible*firePow);
+      col*=(.66+.48*fibre)*(.67+.33*smoothstep(.012,.14,vLocalPos.y));
     }
   }
 

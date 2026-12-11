@@ -20,40 +20,40 @@ import {
 import {
   buildLavaSeaMesh, buildVolcanoEnvironmentMesh,
   buildLavaFallTubeGeo, buildBillboardQuadGeo, bakeShoreHeight,
-} from "./mesh.js?v=14";
+} from "./mesh.js?v=15";
 import {
-  SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
+  SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS, SHELF_DEPTH_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=15";
+} from "./shaders.js?v=16";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=15";
-import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=15";
+import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=16";
 
-import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=10";
+import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=11";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
-const meshResponse = await fetch(new URL("./forge-mesh.bin?v=8", import.meta.url));
+const meshResponse = await fetch(new URL("./forge-mesh.bin?v=9", import.meta.url));
 if (!meshResponse.ok) throw new Error("Forge geometry: " + meshResponse.status);
 const forgeMeshes = decodeForgeMeshes(await meshResponse.arrayBuffer());
 
 // Keep packed color, AO and normal channels independent of image alpha.
 async function basaltMap(name, flatPixel) {
-  const url = new URL("../citadel/textures/basalt_rock_" + name + ".webp?v=2", import.meta.url);
+  const url = new URL("./shelf-" + name + ".webp", import.meta.url);
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error("HTTP " + response.status);
     return await createImageBitmap(await response.blob(), {
-      premultiplyAlpha:"none", colorSpaceConversion:"none", resizeWidth:512, resizeHeight:512, resizeQuality:"high"
+      premultiplyAlpha:"none", colorSpaceConversion:"none"
     });
   } catch (error) {
     console.warn("Volcano basalt map unavailable", name, error);
     return {width:1,height:1,pixel:new Uint8Array(flatPixel)};
   }
 }
-const basaltAlbedo = await basaltMap("albedo_ao", [46,51,58,197]);
-const basaltNormal = await basaltMap("normal_rough", [128,128,128,211]);
+const basaltAlbedo = await basaltMap("color-ao", [46,51,58,197]);
+const basaltNormal = await basaltMap("surface", [128,128,128,211]);
 function uploadBasalt(gl, image) {
   if(image.pixel)return makeTex2D(gl,1,1,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,image.pixel,gl.REPEAT);
   const tex=gl.createTexture();
@@ -118,7 +118,7 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   const [
     progSim, progBg, progLava, progRock, progAnvil,
-    progFall, progSplash, progSmoke, progPost, progContact, progAir, progLayers,
+    progFall, progSplash, progSmoke, progPost, progContact, progAir, progLayers, progShelfDepth,
   ] = linkPrograms(gl, [
     [FULL_VS, SIM_FS],
     [FULL_VS, SKY_BG_FS],
@@ -132,6 +132,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     [CONTACT_VS, CONTACT_FS],
     [FULL_VS, AIR_FS],
     [FULL_VS, LAYERS_FS],
+    [ROCK_VS, SHELF_DEPTH_FS],
   ]);
 
   const uLoc = (p, names) => Object.fromEntries(names.map(n => [n, gl.getUniformLocation(p, n)]));
@@ -243,6 +244,53 @@ export function createVolcanoEffect(gl, opts = {}) {
   const meshSmith = makeIndexedVao(smithGeo.verts, smithGeo.indices, [
     [0, 3, 9, 0], [1, 3, 9, 3], [2, 2, 9, 6], [3, 1, 9, 8],
   ], gl.UNSIGNED_SHORT);
+
+  // A fixed light-space volume encloses the bench and the cast silhouettes.
+  // Resolution depends on the physical work area and stays fixed on resize.
+  const shadowSize=512, shadowUnit=8;
+  const shelfView=makeLookAt([-4.92,11.44,-2.76],[0,7,0],[0,1,0]);
+  const shelfFrame=mulMat4(new Float32Array([
+    .25,0,0,0, 0,.25,0,0, 0,0,-1/7,0, 0,0,-1,1
+  ]),shelfView);
+  const shelfDepth=gl.createTexture(), shelfFB=gl.createFramebuffer();
+  gl.bindTexture(gl.TEXTURE_2D,shelfDepth);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT16,shadowSize,shadowSize);
+  for(const param of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,param,gl.CLAMP_TO_EDGE);
+  for(const param of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,param,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,shelfFB);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,shelfDepth,0);
+  gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error("Forge shadow depth target");
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  for(const program of [progRock,progAnvil]){
+    gl.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program,"uShelfDepth"),shadowUnit);
+    gl.uniformMatrix4fv(gl.getUniformLocation(program,"uShelfFrame"),false,shelfFrame);
+  }
+  const uDepth=uLoc(progShelfDepth,["uViewProj","uIsSmith","uSmithOrigin","uJointDQ[0]","uDetail"]);
+  gl.useProgram(progShelfDepth);
+  gl.uniformMatrix4fv(uDepth.uViewProj,false,shelfFrame);
+  let shadowPose=-1;
+  function drawShelfDepth(){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,shelfFB);
+    gl.viewport(0,0,shadowSize,shadowSize);
+    gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);gl.disable(gl.BLEND);
+    gl.depthMask(true);gl.depthFunc(gl.LEQUAL);gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(progShelfDepth);
+    gl.uniform1f(uDepth.uIsSmith,-1);
+    gl.uniform3fv(uDepth.uSmithOrigin,ANVIL_POS);
+    gl.bindVertexArray(meshAnvil.vao);
+    gl.drawElements(gl.TRIANGLES,meshAnvil.count,meshAnvil.idxType,0);
+    gl.uniform1f(uDepth.uIsSmith,1);
+    gl.uniform3fv(uDepth.uSmithOrigin,SMITH_ORIGIN);
+    gl.uniform4fv(uDepth["uJointDQ[0]"],smith.joints);
+    gl.uniform4fv(uDepth.uDetail,smith.detail);
+    gl.bindVertexArray(meshSmith.vao);
+    gl.drawElements(gl.TRIANGLES,meshSmith.count,meshSmith.idxType,0);
+    shadowPose=smith.poseVersion;
+  }
 
   const trace = contactGeometry([
     { mesh: envGeo, origin: [0, 0, 0] },
@@ -1397,6 +1445,14 @@ export function createVolcanoEffect(gl, opts = {}) {
         splashChanged = 0;
       }
 
+      const shadowChanged=curStage>=3 && !heatView && shadowPose!==smith.poseVersion;
+      if(shadowChanged){
+        drawShelfDepth();
+        drawCalls+=2;tris+=(meshSmith.count+meshAnvil.count)/3;
+      }
+      gl.activeTexture(gl.TEXTURE0+shadowUnit);
+      gl.bindTexture(gl.TEXTURE_2D,shelfDepth);
+
       // ---- PASS 1: HDR 3D SCENE INTO fboScene ----
       gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene);
       gl.viewport(0, 0, w, h);
@@ -1762,6 +1818,7 @@ export function createVolcanoEffect(gl, opts = {}) {
         volumePixels: airPixels,
         volumeSteps: airPixels * 20,
         groundDustSamplesPerCoveredRay:groundDust?16:0,
+        shelfShadowBytes:shadowSize*shadowSize*2, shelfShadowDraws:shadowChanged?2:0,
         basaltTextureBaseBytes:4*(basaltAlbedo.width*basaltAlbedo.height+basaltNormal.width*basaltNormal.height),
         gustSamplesPerCoveredRay: gustActive ? 8 : 0,
         gustRefractionSamplesPerCoveredRay: gustActive && heatHaze ? 3 : 0,
