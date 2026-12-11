@@ -130,6 +130,7 @@ export function contactGeometry(surfaces) {
 
 const MAX_PATCHES = 128;
 const MAX_TONGUES = 9;
+export const SHEET_CAPACITY = MAX_TONGUES * 3;
 const MAX_DROPS = 48;
 const MAX_FLOWS = 36;
 export const CONTACT_CAPACITY = MAX_PATCHES + 12 * MAX_TONGUES + MAX_DROPS + MAX_FLOWS;
@@ -226,7 +227,7 @@ export function createContactSystem(trace, lake) {
     patches = [],
     flows = [];
   const data = new Float32Array(CONTACT_CAPACITY * CONTACT_STRIDE);
-  let frameCount = 0,
+  let frameCount = 0, sheetCount = 0,
     serial = 0,
     stats,
     lights = new Float32Array(16);
@@ -300,7 +301,7 @@ export function createContactSystem(trace, lake) {
       runoutSegments: 0,
     };
     serial = 0;
-    frameCount = 0;
+    frameCount = sheetCount = 0;
     lights.fill(0);
     hotSegments.length=0;
     tip.fill(0);
@@ -332,8 +333,11 @@ export function createContactSystem(trace, lake) {
       const target = i===0 ? [x,y,z] : i===1
         ? [root[0]-.9*dir[0],level+2.35*power,root[1]-1.7*dir[1]]
         : [13.5,level+3.2,8.3];
+      // A tongue retains its three solver slots as older contacts drain.
+      let slot=0;
+      while(tongues.some(t=>t.slot===slot))slot++;
       tongues.push({
-        age:0,waiting:!!lake,wait:0,root,dir,enqueue,returnSent:false,fromRock,
+        slot,generation:k%524288,age:0,waiting:!!lake,wait:0,root,dir,enqueue,returnSent:false,fromRock,
         rootDelay:fromRock ? rockArrival(root[0]-ANVIL_FACE[0],level,root[1]) : (i===0?.33:.44),
         target,seed,power,
         width:(1.38+.25*i)*Math.sqrt(power), lobes:null, released:0,
@@ -673,6 +677,28 @@ export function createContactSystem(trace, lake) {
         o,
       );
     }
+    // Put the active sheets first. The GPU extends each with two solved
+    // filaments in the same instanced draw without duplicating this data.
+    for(const t of tongues){
+      if(!t.lobes)continue;
+      for (const [wing,lobe] of t.lobes.entries()) {
+        const age = t.age - lobe.delay;
+        if (age <= 0 || age >= lobe.life) continue;
+        const phase = age / lobe.life;
+        const a = parcel(lobe, age, 0).p, half = parcel(lobe, age, .5).p;
+        const c = parcel(lobe, age, 1).p;
+        // Fit the quadratic through the actual middle parcel, keeping the head
+        // coincident with the simulated drops at release.
+        const b = half.map((n, k) => 2 * n - .5 * (a[k] + c[k]));
+        const width = lobe.width * Math.min(1, age * 10);
+        // Exact 24-bit integer in a float. Five bits index the 27 chains.
+        // Shape seeds can coincide across bursts, so never use them as IDs.
+        const id=t.generation*32+t.slot*3+wing;
+        write(a, b, c, width, width * .31, 1.12, 0, lobe.seed, [phase, 0, id]);
+        if (tip[3] === 0) tip.set([...half, 1 - phase * phase]);
+      }
+    }
+    sheetCount=frameCount;
     for (const t of tongues) {
       if (!t.lobes) continue;
       const foot = clamp(1-t.age/1.82,0,1)*Math.min(1,t.age*7);
@@ -702,19 +728,6 @@ export function createContactSystem(trace, lake) {
           write(a,b,c,widthAt(j/last),widthAt((j+f)/last),1.08-.26*retreat,6,t.seed,
             [j/last,0,(j+f)/last]);
         }
-      }
-      for (const lobe of t.lobes) {
-        const age = t.age - lobe.delay;
-        if (age <= 0 || age >= lobe.life) continue;
-        const phase = age / lobe.life;
-        const a = parcel(lobe, age, 0).p, half = parcel(lobe, age, .5).p;
-        const c = parcel(lobe, age, 1).p;
-        // Fit the quadratic through the actual middle parcel, keeping the head
-        // coincident with the simulated drops at release.
-        const b = half.map((n, k) => 2 * n - .5 * (a[k] + c[k]));
-        const width = lobe.width * Math.min(1, age * 10);
-        write(a, b, c, width, width * .31, 1.12, 0, lobe.seed, [phase, 0, 0]);
-        if (tip[3] === 0) tip.set([...half, 1 - phase * phase]);
       }
     }
     for (const d of drops) {
@@ -807,6 +820,7 @@ export function createContactSystem(trace, lake) {
     burst,
     step,
     pack,
+    get sheetCount(){return sheetCount;},
     probeHeat,
     data,
     lights,

@@ -6,7 +6,7 @@ import {
 import {
   contactGeometry,
   createContactSystem,
-  CONTACT_CAPACITY,
+  CONTACT_CAPACITY,SHEET_CAPACITY,
 } from "../docs/effects/volcano/contact.js";
 
 import { readFile } from "node:fs/promises";
@@ -95,6 +95,7 @@ test("returning melt crosses the lake surface before submerged rock", () => {
   assert.ok(hits.some(([p]) => p[0] > 10 && p[2] > 6));
 });
 
+import {eruptionBranch,fissures} from "../docs/effects/volcano/eruption.js";
 import {createLake,forgeVents} from "../docs/effects/volcano/surge.js";
 import {createCeiling,outlets,ceilingHeight} from "../docs/effects/volcano/ceiling.js";
 
@@ -112,6 +113,47 @@ test("the forge stands on the shelf and all authored vent mouths stay submerged 
       assert.ok(height(x+dx,z+dz)<-4.7);
     }
   }
+});
+
+test("each eruption branch starts over water and the five vents open in sequence",()=>{
+  const lake=createLake(bakeShoreHeight(buildVolcanoEnvironmentMesh()));
+  const branches=Array.from({length:24},(_,i)=>eruptionBranch(i));
+  for(const [i,b] of branches.entries()){
+    const m=fissures[i%fissures.length];
+    assert.deepEqual(b,eruptionBranch(i));
+    assert.ok(lake.isOpenWater(b.x,b.z,-4),"land at branch "+i);
+    assert.ok(Math.hypot(m.x-b.x,m.z-b.z)<=m.radius);
+    assert.ok(b.vertical>0 && b.outward>0 && b.delay>=m.delay && b.delay<m.delay+.5);
+  }
+  assert.equal(fissures.length,5);
+  for(let i=1;i<fissures.length;i++)assert.ok(branches[i].delay>branches[i-1].delay);
+});
+
+test("live sheet edges retain their own solver slots as earlier sheets drain",()=>{
+  const state=createContactSystem(trace),seen=new Map();
+  let shifted=0;
+  for(let i=0;i<210;i++){
+    if(i%24===0)state.burst(-4,1,true);
+    state.step(1/60,-4);
+    const count=state.pack(-4), slots=new Set();
+    assert.ok(state.sheetCount<=SHEET_CAPACITY && state.sheetCount<=count);
+    for(let j=0;j<count;j++){
+      const offset=16*j;
+      assert.equal(state.data[offset+12]===0,j<state.sheetCount);
+      if(j>=state.sheetCount)continue;
+      const id=state.data[offset+15],slot=id&31;
+      const seed=state.data[offset+13],key=[id>>>5,seed].join("/");
+      assert.ok(Number.isInteger(id) && id>=0 && id<2**24);
+      assert.ok(Number.isInteger(slot) && slot>=0 && slot<SHEET_CAPACITY && !slots.has(slot));
+      slots.add(slot);
+      if(seen.has(key)){
+        assert.equal(slot,seen.get(key).slot);
+        if(j!==seen.get(key).j)shifted++;
+      }
+      seen.set(key,{slot,j});
+    }
+  }
+  assert.ok(shifted>0);
 });
 
 test("the hammer pulse crosses the dry shelf before it reaches progressively more distant liquid",async()=>{
@@ -295,6 +337,28 @@ test("the hammer meets the blank on the Blender face and the left boot stays pla
   assert.ok(smith.palette.every(Number.isFinite));
   smith.reset();
   assert.equal(smith.state().burn,0);
+});
+
+test("a blow triggers a squint, glance and exhale in order, and a reset clears them",()=>{
+  const smith=createSmith(), pose=()=>({radiance:0,touch:false});
+  const run=()=>{
+    smith.impact(.94);
+    const samples=[];
+    for(let i=1;i<=100;i++){
+      const t=i/60,s=hammerStroke(t,1,3);
+      smith.tick(1/60,4+t,s.lift,0,pose,undefined,s.work,s);
+      const {glance,release}=smith.state();
+      samples.push([glance,release,smith.detail[0],smith.detail[1]]);
+    }
+    assert.ok(samples[4][2]>.75 && samples[4][0]===0);
+    assert.ok(samples[49][0]>.8 && samples[49][1]<.05);
+    assert.ok(samples[67][0]<.3 && samples[67][1]>.5 && samples[67][3]>.3);
+    assert.deepEqual(samples.at(-1).slice(0,2),[0,0]);
+    return samples;
+  };
+  const initial=run();
+  smith.reset();
+  assert.deepEqual(run(),initial);
 });
 
 test("the smith carries the hammer low, winds up, makes contact, rebounds and settles", () => {

@@ -55,7 +55,19 @@ export function watchGPU(){
   window.inspectGPU=async()=>{
     if(include)throw Error("Diagnostic read during production frame");
     const result={indirect:new Uint32Array(await copy("particle arguments"))[1],secondary:0,
-      rimParcels:0,maxWave:0,clipped:0,hot:0,solid:0,density:0,apron:0,links:0};
+      rimParcels:0,ruptures:0,aloft:0,maxWave:0,clipped:0,hot:0,solid:0,density:0,apron:0,links:0};
+    // Inactive solver slots retain their history until reuse. Only count
+    // tears owned by a sheet drawn in this frame, including its generation.
+    const slots=new Map();
+    const strips=new Float32Array(await copy("contact strips"));
+    for(let i=0;i<v.getPerfStats().activeSheets;i++){
+      const id=strips[i*16+15];
+      if(slots.has(id&31))throw Error("Duplicate active chain "+id);
+      slots.set(id&31,id+1);
+    }
+    const heat=new Uint32Array(await copy("airborne heat"));
+    // Row 8 starts over eight metres above the world origin.
+    for(let i=0;i<heat.length;i++)if(Math.floor(i/32)%24>=8 && heat[i]>0)result.aloft++;
     for(const label of ["secondary spray","XPBD chains"]){
       const bytes=new Float32Array(await copy(label));
       for(let j=0;j<bytes.length;j++){
@@ -68,7 +80,14 @@ export function watchGPU(){
         }
         if(label==="XPBD chains" && j%8===3 && bytes[j]!==0){
           if(j<9*25*8)result.apron=Math.max(result.apron,Math.abs(bytes[j-3]));
-          else result.links++;
+          else {
+            const chain=Math.floor(j/(25*8))-9;
+            const key=slots.get(Math.floor(chain/3));
+            if(key===undefined)continue;
+            if(bytes[j]!==key)throw Error("Wrong sheet generation "+bytes[j]+" vs "+key);
+            result.links++;
+            if(chain%3!==0 && bytes[j+4]>=.49)result.ruptures++;
+          }
         }
       }
     }
@@ -154,7 +173,7 @@ export async function verifyWebGPU({loadTake,evaluate,output,record}){
     }
     if(tick%600===0)console.log("Verified through",tick/60,"s");
   }
-  for(const k of ["secondary","rimParcels","apron","links","hot","solid","density","maxWave"]){
+  for(const k of ["secondary","rimParcels","ruptures","aloft","apron","links","hot","solid","density","maxWave"]){
     if(!samples.some(s=>s.audit[k]>.0001))throw Error("No GPU activity: "+k);
   }
   const last=await evaluate("v.getPerfStats()");

@@ -1,6 +1,7 @@
 import { bubbleSites, ruptured } from "./bubbles.js";
 import { getForgeCameraTarget } from "./cinematography.js?v=1";
 import { ANVIL_FACE, COAST_ANGLES, COAST_LEVELS } from "./impact-wave.js?v=2";
+import { eruptionBranch } from "./eruption.js?v=1";
 import { curtainPoint } from "./curtain.js?v=10";
 import {createCeiling,outlets} from "./ceiling.js?v=10";
 import { createLake, forgeVents } from "./surge.js?v=16";
@@ -30,10 +31,10 @@ import {
 } from "./shaders.js?v=18";
 import { createVolcanoAudio } from "./audio.js?v=9";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=18";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE, SHEET_CAPACITY } from "./contact.js?v=19";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=17";
 
-import { createSmith, hammerStroke, restingStroke, forgeStroke, BLOWS, BLOW_POWER, STROKES, SMITH_ORIGIN } from "./smith.js?v=14";
+import { createSmith, hammerStroke, restingStroke, forgeStroke, BLOWS, BLOW_POWER, STROKES, SMITH_ORIGIN } from "./smith.js?v=15";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
 const meshResponse = await fetch(new URL("./forge-mesh.bin?v=12", import.meta.url));
@@ -207,12 +208,12 @@ export async function createVolcanoEffect(gl, opts = {}) {
   let gpu, fallbackReason;
   if (opts.params?.get("renderer") === "webgpu") {
     try {
-      const { createForgeGPU } = await import("./webgpu.js?v=2");
+      const { createForgeGPU } = await import("./webgpu.js?v=3");
       gpu = await createForgeGPU(opts.canvas, {
         lavaGeo, envGeo, smithGeo, anvilGeo, ribbon, fallGeo, shoreField,
         basaltAlbedo, basaltNormal, coast:lake.coast, maxSpray:MAX_SPLASHES,
         smithOrigin: SMITH_ORIGIN, anvilOrigin: ANVIL_POS, shelfFrame, shadowSize,
-        contactCapacity:contact.data.length / CONTACT_STRIDE,
+        contactCapacity:contact.data.length / CONTACT_STRIDE, sheetCapacity:SHEET_CAPACITY,
       });
     } catch (error) {
       fallbackReason=error.message;
@@ -468,37 +469,29 @@ export async function createVolcanoEffect(gl, opts = {}) {
   }
   function spawnEruptionWall() {
     spines.length=0;
-    // Colossal exploding magma wall behind the dark jagged basalt ridge (inspired by 00:00-00:03!)
-    for (let i = 0; i < 24; i++) {
-      const phase=(i + Math.random()*.85)/24;
-      const a=-2.98+phase*2.85;
-      const rad = 17.5+2.7*Math.sin(a*3.)+Math.random()*5.5;
-      const outV = 2.0 + Math.random() * 9.0;
-      const upV = 16.0 + Math.random() * 20.0;
-      const start=simTime+phase*.65+Math.random()*.14;
-      const x=Math.cos(a)*rad,z=Math.sin(a)*rad;
-      eruptSpine(x,z,a,start,upV*.87,outV*.57,1.02+.52*Math.sin(i*1.72),i*1.92);
-      if(i%3===0)eruptSpine(x,z,a+.78,start+.06,upV*.74,outV*.81,.61,i*1.21);
-      emitCurtain(
-        x,level-.3,z,start,
-        Math.cos(a) * outV, upV, Math.sin(a) * outV,
-        1.41 + Math.random() * 1.14, 1.02 + Math.random() * 1.73,
-        0.88 + Math.random() * 0.48
-      );
+    // A broad low fan precedes the high column and two lateral aftershocks.
+    // Keep the 24 curtains, 32 splitting cores and 720 ballistic parcels
+    // within the existing launch buffer.
+    for(let i=0;i<24;i++){
+      const {x,z,azimuth:a,delay,vertical:vy,outward:v}=eruptionBranch(i);
+      const start=simTime+delay;
+      const radius=.89+.29*Math.sin(i*1.72)+.34*Math.random();
+      eruptSpine(x,z,a,start,vy*.96,v*.79,radius,i*1.92);
+      if(i%3===0)eruptSpine(x,z,a+.72,start+.13,vy*.68,v*1.21,.56,i*1.21);
+      emitCurtain(x,level-.3,z,start,
+        Math.cos(a)*v,vy,Math.sin(a)*v,vy*.102+.11+Math.random()*.23,
+        radius*(2.18+Math.random()*1.14),.97+Math.random()*.29);
     }
-    for (let i = 0; i < 720; i++) {
-      const phase=Math.random();
-      const a=-2.98+phase*2.85;
-      const rad = 17.+3.4*Math.sin(a*3.)+Math.random()*6.8;
-      const outV = 3.5 + Math.random() * 13.5;
-      const upV = 18.0 + Math.random() * 24.0;
-      emitSplash(
-        Math.cos(a) * rad, level - 0.2, Math.sin(a) * rad,
-        simTime + phase*.68+Math.random()*.17,
-        Math.cos(a) * outV, upV, Math.sin(a) * outV,
-        1.75 + Math.random() * 1.85, 0.09 + Math.random() * 0.19,
-        1, 0.65 + phase*.65+Math.random()*.14
-      );
+    for(let i=0;i<720;i++){
+      const {x,z,azimuth,delay,vertical,outward}=eruptionBranch(i%24);
+      const a=azimuth+(Math.random()-.5)*1.74;
+      const r=Math.random()*2.2;
+      const v=outward*(.42+.99*Math.random());
+      const vy=vertical*(.51+.65*Math.random());
+      const size=.048+.21*Math.random()**2;
+      emitSplash(x+Math.cos(a)*r,level-.18,z+Math.sin(a)*r,
+        simTime+delay+.43*Math.random(),Math.cos(a)*v,vy,Math.sin(a)*v,
+        vy*.104+.23,size,1,.76+Math.random()*.51);
     }
   }
 
@@ -1051,7 +1044,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
         stageLeft,stageRight,splitX,countContact,meltCount,lightUpload};
       if(gpu) {
         gpu.render({...frame,simTime,level,cool,erupt,flash,heatView,heatHaze,
-          smith,gust,cymMode,focus:cam.dist,wave:lake.wave,lightData,contacts:contact.data,meltSections,meltShapes,
+          smith,gust,cymMode,sheetCount:countContact ? contact.sheetCount : 0,focus:cam.dist,wave:lake.wave,lightData,contacts:contact.data,meltSections,meltShapes,
           splashHead,splashChanged,splashUsed,splashData});
         splashChanged=0;
       } else renderer.render(frame);

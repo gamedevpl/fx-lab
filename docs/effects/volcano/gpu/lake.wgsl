@@ -177,7 +177,7 @@ fn lake(@builtin(global_invocation_id) id:vec3u){
       heat+=dt*coupling*impulse*1.44;
     }
   }
-  let surge=smoothstep(.03,.92,tick.control.z)*exp(-.041*(radius-17.+spin.x*2.)*(radius-17.+spin.x*2.));
+  let surge=ventField(p+spin*.53,tick.control.z);
   eta=clamp(eta*exp(-.11*dt)+surge*dt*1.72-min(.22,feedback*.19),-2.2,3.8);
   q=select(vec2f(),clamp(q,vec2f(-18.),vec2f(18.)),vec2f(he,hn)>vec2f(0.));
   heat=clamp(heat+min(.3,feedback)+dt*(surge*.39-tick.control.w*.68),0.,1.48);

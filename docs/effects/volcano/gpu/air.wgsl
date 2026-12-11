@@ -47,12 +47,16 @@ struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
     let chimney=f.lamps[6].xyz-p;
     let updraft=exp(-dot(chimney.xz,chimney.xz)*.26)*smoothstep(-2.,1.,-chimney.y)
       *exp(-abs(chimney.y)*.24)*f.lamps[6].w;
-    let extinction=.005+.017*veil+.084*gas.w*(.49+.76*soot)+dust*.54+updraft*soot*.094;
+    let billow=gas.w*smoothstep(.12,.79,soot+.17*eddy);
+    let incandescent=smoothstep(1.13,1.97,gas.z)*smoothstep(3.,11.,height);
+    let plumeLight=smoothstep(.15,.83,gas.z)*billow*shadow;
+    let fire=incandescent*smoothstep(.36,.88,roll+.23*eddy)*billow*(.51+.72*shadow);
+    let extinction=.005+.017*veil+.055*gas.w+.145*billow+fire*.085+dust*.54+updraft*soot*.094;
     let stepAlpha=1.-exp(-extinction*ds*rayLength);
     let sky=vec3f(.011,.006,.009)+veil*vec3f(.156,.032,.006)*(.28+.86*soot);
     let glow=sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.032
-      +vec3f(.303,.084,.013)*gas.z*shadow*(.23+1.23*soot)+vec3f(.25,.154,.092)*dust
-      +vec3f(1.7,.58,.093)*iron+vec3f(.89,.18,.019)*updraft*soot;
+      +vec3f(.29,.084,.015)*gas.z*shadow*(.23+1.23*soot)+vec3f(.68,.178,.026)*plumeLight+vec3f(.25,.154,.092)*dust
+      +vec3f(1.82,.38,.034)*fire+vec3f(1.7,.58,.093)*iron+vec3f(.89,.18,.019)*updraft*soot;
     scatter+=trans*stepAlpha*glow;
     trans*=1.-stepAlpha;
     let aboveIron=p-f.iron.xyz;

@@ -70,14 +70,14 @@ export function createSmith() {
   const workpiece = new Float32Array(4);
   const detail = new Float32Array(4);
   let body, guard, nod, recoil, burn, refractory, contacts, flinches, holdTime, inspectTime;
-  let hammerVX=0, hammerVZ=0;
+  let hammerVX=0, hammerVZ=0, blowPower=0, glance=0, release=0;
   let hand, spare, soleWorld, billetWorld, leftBoot, rightBoot, touchCooldown, burnedSide, feltHeat;
   function renewBillet(){
     workpiece.fill(0);billet.set([.96,.79]);
   }
   function reset() {
     renewBillet();cloth=makeSpring();focusYaw=makeSpring();focusPitch=makeSpring();heatSide=0;
-    body=createSmithBalance(); guard=makeSpring(); nod=makeSpring(); hammerVX=hammerVZ=0;
+    body=createSmithBalance(); guard=makeSpring(); nod=makeSpring(); hammerVX=hammerVZ=blowPower=glance=release=0;
     recoil=burn=refractory=contacts=flinches=holdTime=inspectTime=0;
     touchCooldown=0;burnedSide=0;feltHeat=0; hand=rest.hammer[0]; spare=rest.tongs[0];
     evaluate(0,0,0,0);
@@ -128,9 +128,19 @@ export function createSmith() {
     const inspectAge=2.65-inspectTime;
     const inspect=restWeight*(1-Math.min(1,guard.v))*smoothstep(.72,1.34,inspectAge)*
       (1-smoothstep(1.86,2.65,inspectAge));
+    // The eyes pick up flying scale before the neck turns. A heat recoil
+    // or an incoming backswing takes precedence over the recovery gesture.
+    const free=restWeight*(1-smoothstep(.04,.64,guard.v))*(1-inspect);
+    const side=Math.sin(blowPower*18);
+    const effort=smoothstep(.69,.98,blowPower);
+    glance=free*effort*smoothstep(.36,.76,sinceContact)*(1-smoothstep(.88,1.24,sinceContact));
+    release=free*(.45+.55*strain)*smoothstep(.81,1.1,sinceContact)*(1-smoothstep(1.11,1.59,sinceContact));
     const blinkPhase=(time+.31*Math.sin(time*.67))%4.36;
     const blink=Math.exp(-((blinkPhase-.21)**2)/.0027);
-    detail.set([Math.min(1,blink+recoil*.86+.39*drive),Math.max(0,recoil*.87+(breath+1)*(.064+.12*strain)+.34*drive),
+    const squint=.83*effort*Math.exp(-((sinceContact-.093)**2)/.004)+
+      .66*glance*Math.exp(-((sinceContact-.99)**2)/.0038);
+    detail.set([Math.min(1,blink+recoil*.86+.39*drive+squint),
+      Math.min(1.18,Math.max(0,recoil*.87+(breath+1)*(.064+.12*strain)+.34*drive+.64*release)),
       Math.max(-1,Math.min(1,cloth.v)),breath]);
     const hip=[body.hips.v+.044*drive-.043*coil-.07*kneel+.022*shift*restWeight,
       .865-.118*gather-.03*coil-.104*drive-.25*kneel-.062*guard.v+.006*breath,
@@ -147,20 +157,20 @@ export function createSmith() {
       hip[1]=Math.min(hip[1],ankle[1]-socket[1]+Math.sqrt(Math.max(0,reachLimit*reachLimit-dx*dx-dz*dz)));
     }
     const chestAngle=lerp(-.10-.12*reach,-.28*(1-lift),work)-.14*kneel-.15*drive+.14*coil-.15*gather+
-      body.lean.v+.10*guard.v+.019*breath-.048*strain*restWeight;
+      body.lean.v+.10*guard.v+.019*breath-.048*strain*restWeight+.05*glance-.038*release;
     const chest=qEulerXYZ(-.22*heatSide*guard.v-.17*hang+.12*finish+.05*shift*restWeight,
       -.12*guard.v+.12*lift-.28*coil+.27*drive+body.twist.v,chestAngle);
     const spine=add(hip,qRotVec(pelvis,sub(rest.chest[0],rest.pelvis[0])));
     const upper=p=>add(spine,qRotVec(chest,sub(p,rest.chest[0])));
     const hammerShoulder=upper(rest.rightArm[0]);
     hammerShoulder[0]+=.075*drive-.052*coil;
-    hammerShoulder[1]+=.072*hang-.035*drive+.068*body.scapula.v;
+    hammerShoulder[1]+=.017*glance-.021*release+.072*hang-.035*drive+.068*body.scapula.v;
     hammerShoulder[2]+=.039*body.scapula.v;
     bind("pelvis",hip,pelvis);
     bind("chest",spine,chest);
-    bind("head",upper(rest.head[0]),qEulerXYZ(-.17*heatSide*guard.v+.09*hang-.10*inspect+.05*breath*restWeight,
-      .47*heatSide*guard.v-.14*shift*restWeight-.17*turn+.12*inspect+.10*finish+focusYaw.v,
-      chestAngle*.31-.12-.13*turn-.08*inspect-.17*hang-.12*gather+.30*nod.v+.036*breath*restWeight+focusPitch.v));
+    bind("head",upper(rest.head[0]),qEulerXYZ(-.17*heatSide*guard.v+.09*hang-.10*inspect+.05*breath*restWeight-.081*side*glance,
+      .47*heatSide*guard.v-.14*shift*restWeight-.17*turn+.12*inspect+.10*finish+focusYaw.v+.32*side*glance,
+      chestAngle*.31-.12-.13*turn-.08*inspect-.17*hang-.12*gather+.30*nod.v+.036*breath*restWeight+focusPitch.v+.238*glance-.069*release));
     const contactLock=work*(1-smoothstep(.02,.42,lift));
     const setDown=Math.max(contactLock,stroke.plant*work);
     // Clear the heel of the anvil before lowering the head. Lead the
@@ -306,13 +316,13 @@ export function createSmith() {
     billet[1]=Math.min(1.08,billet[1]+.28*power);
     body.impulse(power,Math.tanh(hammerVX),Math.tanh(hammerVZ));
     nod.vel-=power*.60;
-    holdTime=1.6;
+    holdTime=1.6;blowPower=power;
     inspectTime=power>=1.05?2.65:0;
   }
   reset();
   return {palette,joints,billet,ironGlow,workpiece,renewBillet,detail,updateBlockers,reset,tick,evaluate,impact,
     get poseVersion(){return poseVersion;},
     get burn(){return burn*burnedSide;},
-    state:()=>({workpiece:Array.from(workpiece),billetHeat:Array.from(billet),contacts,flinches,burn,guard:guard.v,step:-body.rear/.19,balance:body.state(),hammer:soleWorld,billet:billetWorld,
+    state:()=>({glance,release,workpiece:Array.from(workpiece),billetHeat:Array.from(billet),contacts,flinches,burn,guard:guard.v,step:-body.rear/.19,balance:body.state(),hammer:soleWorld,billet:billetWorld,
       grip:add(origin,hand),supportHand:add(origin,spare),feet:[leftBoot,rightBoot]})};
 }

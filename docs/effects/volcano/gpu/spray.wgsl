@@ -17,6 +17,7 @@ struct SprayTick { time:vec4f, wave:vec4f, impulse:vec4f, control:vec4f }
 @group(0) @binding(9) var<storage,read> launches:array<Vertex>;
 @group(0) @binding(10) var<uniform> draw:vec4f;
 @group(0) @binding(11) var<storage,read_write> bins:array<atomic<u32>>;
+@group(0) @binding(12) var<storage,read_write> emberHeat:array<atomic<u32>>;
 
 fn index3(c:vec3i)->u32 {
   return u32(c.x+48*(c.z+48*c.y));
@@ -49,8 +50,8 @@ fn scatter(@builtin(global_invocation_id) id:vec3u){
     let water=textureSampleLevel(lake,linear,uv,0.);
     let flux=water.yz;
     let crest=smoothstep(.22,1.3,water.x)*smoothstep(.72,5.,length(flux));
-    let jet=t.control.z*exp(-.073*(length(xz)-17.)*(length(xz)-17.));
-    let load=1.38*crest+.73*jet;
+    let jet=ventField(xz,t.control.z);
+    let load=1.38*crest+1.34*jet;
     if(r>.032*load || water.w<.14){ particles[j]=Parcel();return; }
     let dir=normalize(flux+.4*radial+vec2f(.002));
     let kick=dir*(1.1+2.6*rnd(seed+7)+1.55*crest)+.8*radial;
@@ -123,9 +124,18 @@ fn gather(@builtin(global_invocation_id) id:vec3u){
   }
   particles[id.x]=b;
 }
+// The next transport step advects heat at the moving spray positions.
+fn radiate(p:vec3f,size:f32,heat:f32){
+  let cell=vec3i(floor((p+vec3f(40.,6.,40.))*vec3f(.4,24./44.,.4)));
+  if(all(cell>=vec3i()) && all(cell<vec3i(32,24,32))){
+    let power=min(.91,size)*saturate(heat*.94);
+    atomicAdd(&emberHeat[cell.x+32*(cell.y+24*cell.z)],u32(8192.*power*power));
+  }
+}
 fn emit(p:vec4f,v:vec4f,data:vec4f){
   let index=atomicAdd(&args.count,1u);
   visible[index]=Vertex(p,v,data);
+  if(data.x>=0. && data.x<1.5 && p.w>.026){radiate(p.xyz,p.w,v.w);}
   let cell=vec3i(floor((p.xyz/vec3f(34.,19.,34.)+vec3f(.5,.28,.5))*vec3f(32.,16.,32.)));
   if(data.x>=0. && all(cell>=vec3i()) && all(cell<vec3i(32,16,32))){
     let energy=min(p.w,.31)*clamp(v.w,0.,1.4);
@@ -191,8 +201,13 @@ fn compact(@builtin(global_invocation_id) id:vec3u){
   if(p.y<draw.z+water.x-.1 && v.y<0.){return;}
   var size=s.data.x*tail;
   if(kind<-.5){
+    let piece=i32(-kind-1.);
+    let lane=f32(piece%4);
+    let mid=curtainPoint(s.pos.xyz,s.vel.xyz,s.data.x,s.data.y,lane,
+                         (lane+.5)*.25,.25+.5*f32(piece/4),age,life);
+    radiate(mid,size*.28,heat*tail);
     // Retain launch data so adjacent quads evaluate the same material edge.
-    emit(vec4f(s.pos.xyz,size),vec4f(s.vel.xyz,heat*tail),vec4f(kind,s.data.y,life,age));
+    emit(vec4f(s.pos.xyz,s.data.x),vec4f(s.vel.xyz,heat*tail),vec4f(kind,s.data.y,life,age));
     return;
   }
   emit(vec4f(p,size),vec4f(v,heat*tail),vec4f(kind,s.data.y,life,1.));

@@ -162,9 +162,19 @@ fn model(i:Mesh)->Surface{
       n=normalize(n/vec3f(spread,compression,1.+f.work.y/.098));
     }else if(i.mat==4. || i.mat==11.){
       let jaw=(1.-smoothstep(1.65,1.705,p.y))*smoothstep(.062,.13,p.x);
-      p.y-=.016*jaw*f.detail.y;
-      p.x-=.004*jaw*f.detail.y;
-    }else if(i.mat==9.){p.y=mix(p.y,1.767+(p.y-1.767)*.1,f.detail.x);}
+      let face=smoothstep(.094,.139,p.x);
+      let crease=face*(1.-smoothstep(.012,.036,abs(abs(p.z)-.041)));
+      let arch=smoothstep(1.766,1.784,p.y)*(1.-smoothstep(1.792,1.815,p.y));
+      let cheek=smoothstep(1.70,1.75,p.y)*(1.-smoothstep(1.758,1.772,p.y));
+      let brow=f.detail.x+.25*f.work.z-.47*f.detail.y*(1.+.48*sign(p.z));
+      p.y+=crease*(cheek*.005*f.detail.x-arch*.009*brow)-.022*jaw*f.detail.y;
+      p.x-=.006*jaw*f.detail.y;
+      if(i.mat==11.){
+        let tips=jaw*(1.-smoothstep(1.46,1.635,p.y));
+        p.z+=tips*(.012*f.detail.z+.005*f.detail.w);
+        p.x+=tips*.018*f.work.z*sin(17.*f.gust.x);
+      }
+    }
     else if(i.mat==0.){p+=n*.009*smoothstep(1.,1.24,p.y)*(1.-smoothstep(1.4,1.55,p.y))*f.detail.w;}
     else if(i.mat==2. && i.uv.x==0.){
       let u=saturate((.985-p.y)/.48)*24.;
@@ -233,7 +243,8 @@ fn model(i:Mesh)->Surface{
   let dist2=dot(delta,delta);
   let blast=f.energy.z*exp(-.77*dot(p-vec3f(.62,7.14,0.),p-vec3f(.62,7.14,0.)));
   if(kind<.5){
-    let film=skin(p.xz);
+    let run=vec2f(grain-.5,noise(cliffUV*5.)-.5);
+    let film=skin(p.xz+run*(.07+.24*vertical));
     let grit=grainN.xy*2.-1.;
     let seam=abs(fract(cliffUV.y*2.83+.27*grain+.22*noise(u.xz*1.6))-.5);
     let cleft=(1.-smoothstep(.011,.086,seam))*vertical;
@@ -246,14 +257,18 @@ fn model(i:Mesh)->Surface{
     shine=.019+.094*(1.-grainN.w);
     if(film.w<0. && st>=5. && p.y<8.){
       let thickness=film.x+film.y;
-      let cover=smoothstep(.004,.1,thickness*(.46+grain));
+      let pool=fbm(cliffUV*vec2f(5.,1.4)+.26*run);
+      let wet=smoothstep(.23,.71,pool+.15*grain);
+      let cover=smoothstep(.004,.1,thickness*(.46+grain))*wet;
       base=mix(base,vec3f(.019,.011,.014),cover);
       shine+=cover*.14;
       let melt=min(1.17,film.z/max(.001,film.y))*(.55+.53*grain+.21*dust);
-      glow+=magma(melt)*smoothstep(.003,.15,film.y)*smoothstep(.81,1.,-film.w);
+      glow+=magma(melt)*smoothstep(.003,.15,film.y)*smoothstep(.81,1.,-film.w)*wet*wet;
     }
-    let line=abs(p.y-f.forward.w);
-    glow+=magma(.72+.21*grain)*exp(-line*3.5);
+    let surf=water(p.xz);
+    let runup=clamp(surf.x,-.41,1.3)*smoothstep(3.,11.,length(p.xz));
+    let line=abs(p.y-f.forward.w-runup+.11*(grain-.5));
+    glow+=magma(.59+.34*grain+.12*dust)*exp(-line*(2.9+grain))*smoothstep(.14,.55,grain+.24*dust);
     if(mat>1.5){
       let fissure=min(length(p.xz-vec2f(-21.,-14.)),length(p.xz-vec2f(-10.,-28.)));
       let feed=f.lamps[6];
@@ -325,10 +340,43 @@ fn model(i:Mesh)->Surface{
     if(mat==4. || mat>11.5){
       base=vec3f(.34,.155,.066)*(.46+.51*soot+.12*dust);
       let eyes=vec2f((abs(u.z)-.038)/.031,(u.y-1.771)/.017);
-      base*=1.-.71*exp(-dot(eyes,eyes));
+      let sockets=exp(-dot(eyes,eyes));
+      base*=1.-.71*sockets;
+      let brow=smoothstep(.09,.15,u.x)*smoothstep(1.731,1.773,u.y);
+      let folds=sin(u.y*635.+3.*grain+28.*abs(u.z));
+      let damp=brow*smoothstep(.62,.85,noise(fine*228.))*(.5+.5*f.work.w);
+      base*=1.-.095*brow*(.65+f.detail.x)*folds;
+      shine+=damp*.135;
+      gloss+=damp*38.;
     }
-    if(mat==11.){base=vec3f(.024,.014,.011)*(.41+.99*noise(u.zy*vec2f(183.,23.)));}
-    if(mat==9.){base=vec3f(.034,.026,.018);shine=.4;}
+    if(mat==11.){
+      let strand=noise(vec2f(372.*u.z+74.*u.x+grain*5.,49.*u.y+u.x*34.));
+      base=vec3f(.032,.016,.009)*(.36+1.23*strand);
+      shine=.012+.064*strand*strand;
+      n=normalize(n+vec3f(.31,.1,.36)*(strand-.5));
+    }
+    if(mat==9.){
+      // Evaluate the hot tip in head space. A fast saccade towards the
+      // ejected scale leads the head, then the gaze returns to the iron.
+      let q=f.pose[4];let d=f.pose[5];
+      let offset=f.iron.xyz-f.smith.xyz-2.*(q.w*d.xyz-d.w*q.xyz+cross(q.xyz,d.xyz));
+      let center=vec3f(.1495,1.7684,.0405*sign(u.z));
+      let gaze=normalize(rot(vec4f(-q.xyz,q.w),offset)-center);
+      let glance=smoothstep(.69,.98,f.gust.y)*smoothstep(.36,.5,f.gust.x)*(1.-smoothstep(.77,1.,f.gust.x));
+      let iris=mix(clamp(gaze.zy,vec2f(-.5,-.35),vec2f(.5,.4)),vec2f(-.42*sin(f.gust.y*18.),.19),glance);
+      let eye=(u.zy-center.zy)/.0185;
+      let r=length(eye-iris);
+      let lid=eye.y+.09+.18*eye.x*eye.x+.07*sign(u.z)*eye.x;
+      let open=1.-f.detail.x;
+      let visible=smoothstep(-.36*open-.11,-.36*open,lid)*(1.-smoothstep(.58*open,.58*open+.09,lid));
+      let pupil=smoothstep(.16,.29,r)*(1.-smoothstep(.32,.44,r));
+      let sclera=vec3f(.38,.244,.157)*smoothstep(.44,.55,r);
+      let skinColor=vec3f(.211,.085,.043)*(.19+.74*smoothstep(0.,.22,abs(lid)));
+      base=mix(skinColor,sclera+vec3f(.13,.058,.018)*pupil,visible);
+      let glint=eye-iris-vec2f(.12,-.17);
+      glow+=vec3f(1.37,.59,.19)*exp(-dot(glint,glint)*44.)*visible*f.iron.w;
+      shine=.012+.021*visible;gloss=78.;
+    }
     if(mat>=6. && mat<=8.){base=select(vec3f(.117,.14,.16),vec3f(.30,.138,.032),mat==8.);shine=.23+.17*soot;gloss=39.;}
     if(i.info.z==5. && (mat==6. || mat==7.)){
       let wear=smoothstep(.35,.78,fbm(fine*56.)+.12*dust);
@@ -381,6 +429,7 @@ fn model(i:Mesh)->Surface{
     color+=vec3f(.59,.171,.026)*heat*exp(-63.*dist2)*(.53+.47*dust);
   }
   color+=rim*ao*(vec3f(.42,.114,.019)*fire*(.12+.78*saturate(dot(n,key)))+vec3f(.025,.027,.039));
+  if(kind==2. && mat==9.){color*=.57;}
   let farWall=smoothstep(35.,59.,length(p.xz));
   let rockFog=vec3f(.021,.007,.006)*(.09+1.23*grain);
   if(kind<.5 && mat>1.5){color*=.27;}
@@ -425,7 +474,10 @@ fn model(i:Mesh)->Surface{
   return Surface(project(p),p,normalize(vec3f(ring.z,ny,ring.w)),vec3f(u,ring.zw),vec4f(7.,seed,1.09,phase));
 }
 @vertex fn stripVS(@location(0) ring:vec3f,@builtin(instance_index) j:u32)->Surface{
-  let s=ribbons[j];let kind=s.info.x;let seed=s.info.y;
+  let count=u32(f.smith.w);
+  let fringe=j>=count;
+  let extra=max(j,count)-count;
+  let s=ribbons[select(j,extra/2u,fringe)];let kind=s.info.x;let seed=s.info.y;
   let t=ring.x;let crossSection=sqrt(saturate(4.*t*(1.-t)));
   let deposit=(kind>1.5 && kind<2.5) || kind==4.;
   var b=select(s.b.xyz,(s.a.xyz+s.c.xyz)*.5,deposit);
@@ -441,15 +493,35 @@ fn model(i:Mesh)->Surface{
   var radius=vec2f(s.a.w,s.b.w)*crossSection;
   if(kind==0.){
     let at=u32(round(t*24.));
-    let base=25u*(j+9u);
+    let base=sheetBase(s)+select(0u,25u*(1u+extra%2u),fringe);
     p=links[base+at].now.xyz;
     let chord=links[base+min(24u,at+1u)].now.xyz-links[base+max(1u,at)-1u].now.xyz;
+    if(fringe){
+      let tag=seed+select(-2.7,2.7,extra%2u==1u);
+      let tangent=normalize(chord+.00001);
+      let line=p-links[sheetBase(s)+at].now.xyz;
+      let outward=normalize(cross(tangent,line)+vec3f(.00001));
+      let around=cross(outward,tangent);
+      let normal=normalize(ring.y*around+ring.z*outward);
+      let tear=links[base+at].last.w;
+      let size=edgeWidth(tag,t,s.info.z)*s.a.w*crossSection*(1.-.66*tear);
+      let pt=p+size*normal;
+      return Surface(project(pt),pt,normal,vec3f(ring.xy,tear),vec4f(8.,tag,s.c.w,s.info.z));
+    }
     let edge=rimPoint(s,ring,p,chord);
     p=edge.p;normal=edge.n;radius=vec2f();
   }else if(deposit){
-    let bead=.72+.25*cos(t*17.+seed)+.08*sin(t*31.-seed);
-    radius*=vec2f(bead,.45+.44*bead);
-    p+=side*s.a.w*(.16*sin(t*8.+seed)+.06*sin(t*17.-seed))*crossSection;
+    // A cooled rim sinks back into the substrate. Vary the width along
+    // gravity without putting the same three bulges on every contact.
+    let phase=seed+dot(s.a.xyz,vec3f(2.31,7.19,3.8));
+    let downhill=smoothstep(.04,.44,abs(dir.y))*select(1.,0.,kind==4.);
+    let down=select(t,1.-t,dir.y>0.);
+    let bead=.76+.13*cos(t*11.+phase)+.08*sin(t*19.-phase);
+    let lip=smoothstep(.46,.93,down);
+    let width=bead*mix(1.,.51+.53*lip,downhill);
+    radius*=vec2f(width,.48+.41*bead);
+    p+=side*s.a.w*(.12*sin(t*6.+phase)+.07*sin(t*13.-phase))*crossSection;
+    p-=referenceAxis*s.b.w*.49*(1.-crossSection);
   }else if(kind==3.){
     let inland=-s.b.xy; let span=(2.*t-1.)*s.b.z;
     let edge=.25*sin(2.4*span+seed)+.11*sin(span*5.);
@@ -470,30 +542,47 @@ fn model(i:Mesh)->Surface{
   let uv=i.local.xy;
   let a=i.info.w;
   let film=(k>1.5 && k<2.5) || k==4.;
-  let run=select(select(f.eye.w*1.28,.88*a,k==0.),0.,film);
+  let run=select(select(f.eye.w*1.28,.72*a,k==0. || k==8.),0.,film);
   let seed=i.info.y;
-  let q=vec2f(uv.x*6.-run+seed,uv.y*1.44+i.local.z*.61);
+  // A connected run crosses multiple separate contact primitives. Anchor
+  // its basalt detail to the cliff instead of restarting at every segment.
+  let onRock=(film && k!=4.) || k==6.;
+  let cliff=vec2f(i.p.x+.81*i.p.z,i.p.y+.15*i.p.x-.11*i.p.z);
+  let stream=cliff*vec2f(3.35,1.85)+vec2f(0.,select(0.,run,k==6.));
+  let q=select(vec2f(uv.x*6.-run+seed,uv.y*1.44+i.local.z*.61),stream,onRock);
   let curl=fbm(q+noise(q*.82)*.81);
-  let grit=noise(uv*vec2f(33.,8.)+vec2f(seed,a));
-  let froth=fbm(uv*vec2f(16.,4.2)+vec2f(seed-1.6*a,2.1*curl));
-  let blobs=noise(uv*vec2f(42.,6.)+vec2f(seed-curl,2.*froth));
+  let local=select(uv,stream*.27,onRock);
+  let offset=select(vec2f(seed,a),vec2f(.19,.42),onRock);
+  let grit=noise(local*vec2f(33.,8.)+offset);
+  let froth=fbm(local*vec2f(16.,4.2)+vec2f(offset.x-1.6*offset.y,2.1*curl));
+  let blobs=noise(local*vec2f(42.,6.)+vec2f(offset.x-curl,2.*froth));
   let torn=.31*curl+.38*froth+.08*grit+.23*blobs;
+  if(onRock && torn<.245+.16*smoothstep(.57,1.,abs(uv.y))){discard;}
   if(k==0.){
-    let ribs=abs(sin(uv.y*12.+seed+3.*curl));
-    let holes=smoothstep(.15,.83,a)*(.51+.21*ribs);
-    let border=max(abs(uv.y),smoothstep(.75,1.,uv.x));
-    if(torn<max(holes,smoothstep(.59,1.,border)*.58)){discard;}
+    let strain=smoothstep(.23,.82,a);
+    let edge=smoothstep(.42,.99,abs(uv.y));
+    let stretch=smoothstep(.14,.61,uv.x);
+    let damage=.19+.27*edge+strain*(.36+.14*stretch)+.17*smoothstep(.74,.97,a);
+    if(torn<damage){discard;}
   }
-  if(k==7. && i.p.y<14. && uv.x>.29 && torn<.41*smoothstep(.28,.92,uv.x)){discard;}
+  if(k==8. && torn<.51*i.local.z+.32*smoothstep(.37,.88,a)){discard;}
+  if(k==7. && i.p.y<25. && uv.x>.23){
+    let shear=.33+.24*smoothstep(.26,.97,a)+.085*abs(uv.y);
+    if(torn<shear*smoothstep(.23,.82,uv.x)){discard;}
+  }
   let rind=smoothstep(.39,.73,curl*.65+froth*.35);
   let cool=select(.13,.0,film || k==1.);
   let temp=i.info.z*(.33+.48*curl+.21*grit+.18*froth+.22*rind-cool*(1.-rind));
-  let hot=magma(temp*select(1.,.51+.82*torn,k==0.));
+  let wet=select(1.,.80+.19*curl-.26*smoothstep(.58,.93,a),k==8.);
+  let bank=abs(uv.y+.21*(curl-.5));
+  let rivulet=1.-smoothstep(.09,.69,bank);
+  let embedded=select(1.,.48+.65*rivulet+.14*froth,film && k!=4.);
+  let hot=magma(temp*select(wet,.71+.44*torn,k==0.)*embedded);
   let n=normalize(i.n+vec3f(curl-.5,grit-.5,froth-.5)*.8);let v=normalize(f.eye.xyz-i.p);
   let glint=pow(1.-abs(dot(v,n)),3.);
   let glass=vec3f(.007,.005,.006)+vec3f(.11,.055,.022)*glint+.017*bounceAt(i.p);
   if(f.stages.w>0.){return vec4f(temp,.1,.1,1.);}
-  return vec4f(hot*(1.+glint*.34)+glass,1.);
+  return vec4f(hot*(1.+glint*.34)+glass*select(1.,.35+.44*rivulet,film && k!=4.),1.);
 }
 struct SpriteOut {
   @builtin(position) pos:vec4f,
@@ -511,22 +600,7 @@ fn corner(i:u32)->vec2f{
     let lane=f32(piece%4);
     let u=(lane+.5+.5*uv.x)*.25;
     let y=(f32(piece/4)+.5+.5*uv.y)*.5;
-    let phase=b.data.z;
-    let seed=b.data.y;
-    let dir=normalize(b.vel.xz+.0001);
-    let tear=smoothstep(.35+.12*seed,.79,phase)*smoothstep(.26,.85,y);
-    let slip=sin(lane*2.37+seed*9.);
-    let spread=smoothstep(0.,.20,phase);
-    let width=b.pos.w*(.2+.8*spread);
-    let x=2.*u-1.;
-    let tangent=x*(.73+.38*y)+tear*(.18*(lane-1.5)+.07*slip);
-    let crest=sin(u*8.+seed*21.)+.42*cos(u*18.+seed*8.);
-    let along=.35*x*x+.48*y*y*sin(phase*4.7+seed*2.)+.20*y*crest+tear*slip*.72;
-    let up=(y-.36)*(1.26+.54*spread)+y*y*(.31*crest-.84*phase)+tear*slip*.38-.27*(1.-y)*abs(x);
-    let carry=1.-.72*(1.-smoothstep(.04,.72,y))*(1.-smoothstep(.18,.56,phase));
-    let age=b.data.w;
-    let side=width*(vec2f(-dir.y,dir.x)*tangent+dir*along);
-    let p=b.pos.xyz+carry*age*(b.vel.xyz-vec3f(0.,9.75*age,0.))+vec3f(side.x,width*up,side.y);
+    let p=curtainPoint(b.pos.xyz,b.vel.xyz,b.pos.w,b.data.y,lane,u,y,b.data.w,b.data.z);
     return SpriteOut(project(p),vec2f(u,y),vec4f(b.vel.w,b.data.xyz));
   }
   let vel=vec2f(dot(f.right.xyz,b.vel.xyz),dot(f.up.xyz,b.vel.xyz));
@@ -554,12 +628,20 @@ fn corner(i:u32)->vec2f{
     if(melt+.45*brim<.53 || y>.58+.58*brim+.16*run){discard;}
     let islands=noise(i.uv*vec2f(7.,18.)+run*2.+seed*9.);
     if(melt+.45*islands<.62*fission || y>.72+.42*islands+.13*run){discard;}
-    let heat=i.data.x*(.23+.46*run+.10*y+.35*brim+.22*islands);
-    return vec4f(magma(heat),smoothstep(.21,.41,melt));
+    // The top corners separate first. Rounded edges and a colder skin
+    // keep the cut lines between formerly adjacent tiles out of the sky.
+    let tileUV=fract(i.uv*vec2f(4.,2.))-.5;
+    let radius=length(tileUV*vec2f(.88,1.08));
+    let coverage=1.-smoothstep(.265,.51,radius+.29*(.5-islands)+.16*(.5-brim));
+    let split=smoothstep(.18,.57,i.data.w)*smoothstep(.09,.56,y+.13*(run-.5));
+    let lobe=smoothstep(0.,.11,y-foot)*smoothstep(0.,.135,1.-.29*x*x*x-.13*run-y);
+    let alpha=mix(1.,coverage,split)*lobe*(1.-smoothstep(.64,.95,i.data.w));
+    let heat=i.data.x*(.23+.46*run+.10*y+.35*brim+.22*islands)*(1.-.24*fission);
+    return vec4f(magma(heat),alpha*smoothstep(.21,.41,melt));
   }
   let spark=i.data.y>1.5;
   let grain=noise(i.uv*3.1+i.data.z*53.);
-  let d=dot(i.uv,i.uv)+select(.59,.14,spark)*(.52-grain);
+  let d=dot(i.uv,i.uv)+select(.53,.14,spark)*(.54-grain)+.145*pow(max(abs(i.uv.x),abs(i.uv.y)),6.);
   if(d>1.){discard;}
   if(i.data.y>3.5){
     let scale=i.data.y<4.5;

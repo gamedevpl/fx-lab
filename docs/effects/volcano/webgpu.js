@@ -1,9 +1,10 @@
 // Opt-in native renderer. Only static meshes, textures, authored events and the
 // smith palette cross the API boundary. No WebGL canvas or simulation copies.
+import {ventSource} from "./eruption.js?v=1";
 const N=512, PARCELS=16384, VOLUME=[64,32,64], LIGHT_GRID=[32,16,32];
 const headerBytes=(244+96)*4;
 const source = async name => {
-  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=2",import.meta.url));
+  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=3",import.meta.url));
   if(!response.ok)throw Error(name+" shader HTTP "+response.status);
   return response.text();
 };
@@ -40,9 +41,11 @@ async function build(d,canvas,context,format,assets){
   const B=GPUBufferUsage,T=GPUTextureUsage,q=d.queue;
   const modules={};
   const frame=await source("frame");
+  const curtain=await source("curtain");
   for(const name of ["lake","spray","gas","constraints","world","air"]){
-    const prelude=["constraints","world","air"].includes(name)?frame+"\n":"";
-    const mod=d.createShaderModule({label:name,code:prelude+await source(name)});
+    const prelude=["constraints","world","air"].includes(name)?frame+"\n":ventSource+"\n";
+    const sheet=name==="spray" || name==="world" ? curtain : "";
+    const mod=d.createShaderModule({label:name,code:prelude+sheet+await source(name)});
     const report=await mod.getCompilationInfo();
     const errors=report.messages.filter(m=>m.type==="error");
     if(errors.length)throw Error(name+": "+errors.map(m=>m.lineNum+" "+m.message).join("\n"));
@@ -153,12 +156,13 @@ async function build(d,canvas,context,format,assets){
   const returns=buffer("return impulse",N*N*4);
   const parcels=buffer("secondary spray",PARCELS*32,B.STORAGE|B.COPY_SRC);
   const visible=buffer("live particles",(PARCELS+assets.maxSpray+240)*48);
+  const emberHeat=buffer("airborne heat",32*24*32*4,B.STORAGE|B.COPY_SRC);
   const bins=buffer("emissive bins",LIGHT_GRID.reduce((a,b)=>a*b)*4);
   const launches=buffer("authored particles",assets.maxSpray*48);
   const indirect=buffer("particle arguments",16,B.INDIRECT|B.STORAGE|B.COPY_SRC);
-  const contacts=buffer("contact strips",assets.contactCapacity*64);
+  const contacts=buffer("contact strips",assets.contactCapacity*64,B.STORAGE|B.COPY_SRC);
   const tubes=buffer("jets",64*32);
-  const links=buffer("XPBD chains",(assets.contactCapacity+9)*25*32,B.STORAGE|B.COPY_SRC);
+  const links=buffer("XPBD chains",(3*assets.sheetCapacity+9)*25*32,B.STORAGE|B.COPY_SRC);
   q.writeBuffer(indirect.buffer,0,new Uint32Array([6,0,0,0]));
 
   // The two groups reference opposite sides of the ping-pong state. No
@@ -174,18 +178,18 @@ async function build(d,canvas,context,format,assets){
       lake:group("lake",[tick,water[a].view,skin[a].view,ground,bank,linear,water[i].view,skin[i].view,returns]),
       scatter:group("scatter",fluid),
       gather:group("gather",{...fluid,2:ground,6:returns}),
-      transport:group("transport",[tick,gas[a].view,gas[i].view,water[i].view,ground,linear,skin[i].view]),
+      transport:group("transport",[tick,gas[a].view,gas[i].view,water[i].view,ground,linear,skin[i].view,emberHeat]),
     };
   });
   const scene=[0,1].map(i=>{
     const fluid={0:uniform,1:linear,2:water[i].view};
     const stream={0:uniform,1:linear,5:bounced.view};
     return {
-      compact:group("compact",{1:water[i].view,2:ground,3:linear,4:parcels,7:visible,8:indirect,9:launches,10:controls,11:bins}),
+      compact:group("compact",{1:water[i].view,2:ground,3:linear,4:parcels,7:visible,8:indirect,9:launches,10:controls,11:bins,12:emberHeat}),
       constrain:group("constrain",{...fluid,5:contacts,6:links,9:parcels}),
       bounce:group("bounce",{...fluid,4:ground,7:bounced.view,8:bins}),
       shadow:group("shadow",{0:uniform,11:links}),
-      body:group("body",{...stream,3:skin[i].view,6:shadow.view,7:comparison,8:rockMaps[0],9:rockMaps[1],10:tile,11:links}),
+      body:group("body",{...stream,2:water[i].view,3:skin[i].view,6:shadow.view,7:comparison,8:rockMaps[0],9:rockMaps[1],10:tile,11:links}),
       sea:group("sea",{...fluid,3:skin[i].view,4:ground,5:bounced.view}),
       contacts:group("contacts",{...stream,11:links,12:contacts}),
       jets:group("jets",{...stream,13:tubes}),
@@ -254,7 +258,7 @@ async function build(d,canvas,context,format,assets){
     write(tick,tickData,0,16+4*count);
     index=1-index;
     const g=sim[index],e=d.createCommandEncoder();
-    if(needsReset)for(const b of [links,returns,parcels])e.clearBuffer(b.buffer);
+    if(needsReset)for(const b of [links,returns,parcels,emberHeat])e.clearBuffer(b.buffer);
     e.clearBuffer(grid.buffer);
     const pass=e.beginComputePass();
     dispatch(pass,g,"lake",N/8,N/8);
@@ -308,6 +312,7 @@ async function build(d,canvas,context,format,assets){
     const stage=Math.max(f.stageLeft,f.stageRight);
     e.clearBuffer(indirect.buffer,4,4);
     e.clearBuffer(bins.buffer);
+    e.clearBuffer(emberHeat.buffer);
     const simPass=e.beginComputePass();
     if(elapsed>0 || !stats.drawCalls)dispatch(simPass,g,"constrain",Math.ceil((9+f.countContact)/32));
     if(stage>=5)dispatch(simPass,g,"compact",PARCELS/64);
@@ -336,7 +341,7 @@ async function build(d,canvas,context,format,assets){
     solids(pass,"body");draw(pass,"sea",sea);
     if(stage>=6)draw(pass,"jets",tube,f.meltCount);
     if(stage>=5){
-      draw(pass,"contacts",strip,f.countContact);
+      draw(pass,"contacts",strip,f.countContact+2*f.sheetCount);
       select(pass,"particles");pass.drawIndirect(indirect.buffer,0);
     }
     pass.end();
@@ -350,7 +355,7 @@ async function build(d,canvas,context,format,assets){
     quad("display",post.display,context.getCurrentTexture().createView());
     submit(e);
     stats={...cost,backend:"webgpu",width:f.w,height:f.h,simN:N,maxSplashes:assets.maxSpray,
-      secondaryCapacity:PARCELS,volumeCells:VOLUME.reduce((a,b)=>a*b),volumeSamples:post.half[0]*post.half[1]*20,
+      activeSheets:f.sheetCount,edgeChains:2*f.sheetCount,secondaryCapacity:PARCELS,volumeCells:VOLUME.reduce((a,b)=>a*b),volumeSamples:post.half[0]*post.half[1]*20,
       simulatedTexels:cost.simulationSteps*N*N,persistentBytes,targetBytes,textureInitBytes,textureInitDraws,geometryBytes,
       simulationFieldWriteBytes:cost.simulationSteps*(water[0].bytes+skin[0].bytes+gas[0].bytes),
       errors,deviceLost:lost};

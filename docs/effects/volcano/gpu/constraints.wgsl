@@ -16,13 +16,13 @@ fn constrain(@builtin(global_invocation_id) id:vec3u){
   var s=Contact();
   if(!cloth){s=ribbons[j-9u]; if(s.info.x!=0.){return;}}
   let lane=f32(j)*.25-1.;
-  let idKey=select(23.+s.info.y,1.,cloth);
+  let idKey=select(1.+s.info.w,1.,cloth);
   let dt=clamp(f.metal.w,.001,.05);
   let alpha=select(.00012,.000035,cloth)/(dt*dt);
   var p:array<vec3f,25>;
   var rest:array<vec3f,25>;
   var lambda:array<f32,25>;
-  let first=25u*j;
+  let first=select(sheetBase(s),25u*j,cloth);
   let waterline=water(s.a.xz);
   let lift=clamp(f.forward.w+waterline.x-s.a.y,-.75,.75);
   for(var i=0u;i<25u;i++){
@@ -69,25 +69,86 @@ fn constrain(@builtin(global_invocation_id) id:vec3u){
       p[i]+=w1*delta*axis/len;
     }
   }
+  if(!cloth){
+    // Rim material has its own inertia. A stretched bridge peels away,
+    // a broken bridge cannot reattach until a new lobe takes its slot.
+    for(var side=1u;side<=2u;side++){
+      let row=first+25u*side;
+      let sign=select(-1.,1.,side==2u);
+      let tag=s.info.y+sign*2.7;
+      var rim:array<vec3f,25>;
+      var edge:array<vec3f,25>;
+      var tear:array<f32,25>;
+      var previous:array<vec3f,25>;
+      for(var i=0u;i<25u;i++){
+        let u=f32(i)/24.;
+        let chord=p[min(24u,i+1u)]-p[max(1u,i)-1u];
+        let bound=rimPoint(s,vec3f(u,sign,0.),p[i],chord);
+        let old=links[row+i];
+        let fresh=old.now.w!=idKey || distance(old.now.xyz,bound.p)>3.*s.a.w+1.;
+        let weakness=.5+.3*sin(16.*u+tag)+.2*sin(31.*u-tag*.71);
+        let strain=length(chord)/max(.18,s.a.w);
+        let threshold=.69-.26*weakness-.18*min(1.,strain);
+        let split=smoothstep(threshold,threshold+.24,s.info.z)*smoothstep(.08,.38,u);
+        tear[i]=max(split,select(old.last.w,0.,old.now.w!=idKey));
+        let inertia=(old.now.xyz-old.last.xyz)*exp(-dt*3.1);
+        let fall=vec3f(0.,-13.,0.)+bound.n*(2.+weakness*4.);
+        let follow=(bound.p-old.now.xyz)*mix(245.,18.,tear[i]);
+        let free=old.now.xyz+inertia+dt*dt*(follow+fall*tear[i]);
+        rim[i]=bound.p;
+        edge[i]=select(mix(bound.p,free,tear[i]),bound.p,fresh);
+        previous[i]=select(old.now.xyz,bound.p,fresh);
+      }
+      // Only pull on extended links. Compression is allowed to form folds.
+      for(var iter=0;iter<4;iter++){
+        for(var i=1u;i<25u;i++){
+          let axis=edge[i]-edge[i-1u];
+          let len=max(length(axis),.0001);
+          let limit=max(.055,distance(rim[i],rim[i-1u])*1.15);
+          let delta=axis*max(0.,1.-limit/len)*.46;
+          edge[i-1u]+=delta*tear[i-1u];
+          edge[i]-=delta*tear[i];
+        }
+      }
+      for(var i=0u;i<25u;i++){
+        // Each bridge can shed one large bead at pinch-off. A separate
+        // range per flank prevents competing writers in this dispatch.
+        let old=links[row+i];
+        if(i>3u && i<24u && old.now.w==idKey && old.last.w<.49 && tear[i]>=.49 && f.metal.w<=.05){
+          let slot=sheetSlot(s)*50u+(side-1u)*25u+i;
+          if(spray[slot].pos.w==0.){
+            let h=hash(vec2f(tag,f32(i)));
+            let v=(edge[i]-previous[i])/dt;
+            let vel=v*min(1.,18./max(.01,length(v)))+vec3f(sin(tag+h*7.),.7-h,cos(tag-h*5.))*2.3;
+            let radius=min(.32,s.a.w*(.073+.165*h*h));
+            spray[slot]=Parcel(vec4f(edge[i],radius),vec4f(vel,1.+.21*h));
+          }
+        }
+        links[row+i]=Link(vec4f(edge[i],idKey),vec4f(previous[i],tear[i]));
+      }
+    }
+  }
   for(var i=0u;i<25u;i++){
     let old=links[first+i].now;
     let reset=old.w!=idKey || distance(old.xyz,p[i])>select(1.3,.19,cloth);
     if(!cloth && !reset && f.metal.w>0. && f.metal.w<=.05 && i>4u && i<24u){
       // Each chain owns a disjoint range, also when the CPU compacts the
       // contact list. Never overwrite a live parcel from the FLIP solver.
-      let slots=arrayLength(&spray)/arrayLength(&ribbons);
+      let count=(arrayLength(&links)/25u-9u)/3u;
+      let slots=arrayLength(&spray)/count-50u;
       let offset=u32(floor(f.eye.w*60.))*23u+i;
-      let slot=slots*(j-9u)+offset%slots;
+      let slot=50u*count+slots*sheetSlot(s)+offset%slots;
       let key=vec2f(f32(offset),s.info.y);
       let breakup=smoothstep(.04,.31,s.info.z)*(1.-smoothstep(.75,.99,s.info.z));
       if(spray[slot].pos.w==0. && hash(key)<breakup*dt*7.2){
         let size=hash(key+7.);
         let y=select(-1.,1.,hash(key+4.)>.5);
-        let edge=rimPoint(s,vec3f(f32(i)/24.,y,0.),p[i],p[i+1u]-p[i-1u]);
-        let momentum=(p[i]-old.xyz)/dt;
-        let v=momentum*min(1.,23./max(.01,length(momentum)))+edge.n*(1.9+3.1*size);
+        let edge=links[first+select(25u,50u,y>0.)+i];
+        let momentum=(edge.now.xyz-edge.last.xyz)/dt;
+        let normal=normalize(edge.now.xyz-p[i]+.0001);
+        let v=momentum*min(1.,23./max(.01,length(momentum)))+normal*(1.9+3.1*size);
         let radius=.029+.114*size*size;
-        spray[slot]=Parcel(vec4f(edge.p,radius),vec4f(v,.86+.36*hash(key+9.)));
+        spray[slot]=Parcel(vec4f(edge.now.xyz,radius),vec4f(v,.86+.36*hash(key+9.)));
       }
     }
     links[first+i]=Link(vec4f(p[i],idKey),select(old,vec4f(p[i],idKey),reset));

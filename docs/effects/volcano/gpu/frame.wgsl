@@ -100,6 +100,15 @@ fn ray(uv:vec2f)->vec3f {
   return f.forward.xyz+q.x*f.right.xyz+q.y*f.up.xyz;
 }
 
+// Each sheet owns a centre and two marginal chains. The packed draw
+// index changes as crests subside. The solver address stays stable.
+fn sheetSlot(s:Contact)->u32 {return u32(s.info.w)&31u;}
+fn sheetBase(s:Contact)->u32 {return (9u+3u*sheetSlot(s))*25u;}
+fn edgeWidth(tag:f32,t:f32,age:f32)->f32{
+  let bead=sin(21.*t+tag-3.*age)+.63*sin(38.*t-tag*.49);
+  let fade=1.-smoothstep(.72,1.,age);
+  return (.058+.044*bead+.072*bead*bead)*fade;
+}
 // Geometry shared by the XPBD shedding pass and the surface pass.
 struct Rim { p:vec3f, n:vec3f }
 fn rimPoint(s:Contact,ring:vec3f,center:vec3f,chord:vec3f)->Rim{
@@ -112,7 +121,7 @@ fn rimPoint(s:Contact,ring:vec3f,center:vec3f,chord:vec3f)->Rim{
     let fold=sin(9.*t+seed+ring.y*4.-age*7.);
     let axis=s.c.xz-s.a.xz;
     let across=normalize(vec3f(-axis.y,.0,axis.x)+vec3f(.0001,0.,0.));
-    let twist=.57*fold+.49*ring.y+.72*sin(3.*t+age*4.+seed);
+    let twist=.36*fold+.38*ring.y+.54*sin(3.*t+age*4.+seed);
     let binormal=normalize(cross(across,tangent)+vec3f(.00001));
     let side=across*cos(twist)+binormal*sin(twist);
     let n=normalize(cross(side,tangent)+vec3f(.00001));
@@ -121,11 +130,11 @@ fn rimPoint(s:Contact,ring:vec3f,center:vec3f,chord:vec3f)->Rim{
     let ripple=sin(ring.y*6.8+seed)+.48*cos(ring.y*13.+seed*.8);
     let rim=smoothstep(.35,1.,t)*smoothstep(0.,.26,age);
     let tension=1.-smoothstep(.73,1.,age);
-    let span=s.a.w*(.39+.61*tension);
-    p+=tangent*span*ripple*rim*.69+n*span*(.34*fold+.42*ring.y*ring.y)*crossSection;
+    let span=s.a.w*(.24+.76*tension)*(.68+.32*crossSection);
+    p+=tangent*span*ripple*rim*.44+n*span*(.34*fold+.42*ring.y*ring.y)*crossSection;
     p.y-=span*rim*(.7*ring.y*ring.y+.42*lip);
     p+=side*span*(.26*sin(8.*t+seed)+.17*sin(17.*t+seed*.4))*crossSection;
-    radius.x=span*(1.26+.41*sin(t*9.1+seed)+.36*fold+.42*lip)*neck;
+    radius.x=span*(1.25+.32*sin(t*9.1+seed)+.26*fold+.26*lip)*neck*sqrt(crossSection);
     radius.y=s.b.w*(crossSection*neck+lip*(1.22+.42*fold))*(.5+.5*tension);
     let normal=normalize(ring.y*side*max(radius.y,.001)+ring.z*n*max(radius.x,.001)+tangent*.01);
     return Rim(p+ring.y*side*radius.x+ring.z*n*radius.y,normal);
