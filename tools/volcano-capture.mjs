@@ -13,6 +13,8 @@ if (!output)
   throw new Error("Usage: node tools/volcano-capture.mjs OUTPUT [--loop]");
 const longRun = process.argv.includes("--loop");
 const motion=process.argv.includes("--motion");
+const webgpu=process.argv.includes("--webgpu");
+if(webgpu && motion)throw Error("Use --webgpu --loop for the native WebGPU take");
 const checksOnly = process.argv.includes("--checks-only");
 const sound = process.argv.includes("--sound");
 const revision = process.env.VOLCANO_REV;
@@ -161,20 +163,24 @@ try {
   await call("Runtime.enable");
   await call("Page.enable");
   await call("Emulation.setDeviceMetricsOverride", {
-    width: motion?960:640,
-    height: motion?540:360,
+    width: webgpu && longRun ? 1280 : motion?960:640,
+    height: webgpu && longRun ? 720 : motion?540:360,
     deviceScaleFactor: 1,
     mobile: false,
   });
   await call("Page.addScriptToEvaluateOnNewDocument", {
     source: "(" + instrument.toString() + ")()",
   });
+  if(webgpu){
+    const {watchGPU}=await import("./volcano-webgpu.mjs");
+    await call("Page.addScriptToEvaluateOnNewDocument",{source:"("+watchGPU.toString()+")()"});
+  }
   async function loadTake(take) {
     await call("Page.navigate", {
       url:
         "http://127.0.0.1:" +
         server.address().port +
-        "/volcano/?director=1&hud=0&mute=1&split=0&step=8&capture=" +
+        "/volcano/?director=1&hud=0&mute=1&split=0&step=8&" + (webgpu?"renderer=webgpu&":"")+"capture=" +
         take,
     });
     const deadline = Date.now() + 60000;
@@ -205,7 +211,11 @@ try {
     ["orbit", 1.08, 0.27, 5.2, 6.8],
   ];
   const stats = {};
-  for (const [name, yaw, pitch, dist, lookY] of checksOnly || motion ? [] : shots) {
+  if(webgpu){
+    const {verifyWebGPU}=await import("./volcano-webgpu.mjs");
+    stats.webgpu=await verifyWebGPU({loadTake,evaluate,output,record:longRun});
+  }
+  for (const [name, yaw, pitch, dist, lookY] of webgpu || checksOnly || motion ? [] : shots) {
     // Older builds retain the simulation clock on reset. Each angle starts with a fresh document.
     await loadTake(name);
     await evaluate(
@@ -244,7 +254,7 @@ try {
     stats[name] = frames;
     console.log("Recorded " + name);
   }
-  if (longRun) {
+  if (longRun && !webgpu) {
     await evaluate(
       "d.resetEffect(); seedCapture(); v.setDirectorCut(false); d.setCamera({yaw:.1,pitch:.16,dist:27,lookY:5.7})",
     );
@@ -284,7 +294,7 @@ try {
     }
     stats.loop = loop;
   }
-  if (longRun || checksOnly) {
+  if (!webgpu && (longRun || checksOnly)) {
     if (checksOnly) await loadTake("actions");
     for (let i = 0; i < 8; i++) {
       const e = await evaluate(
@@ -443,11 +453,11 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=19');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=20');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
-        fx=createVolcanoEffect(gl);
+        fx=await createVolcanoEffect(gl);
       }finally{delete gl.getExtension;}
       fx.setVisible(true);fx.enterStep(7);window.FXLAB.volcano.hammerBlow(1);
       fx.update(1/60,false);fx.render(gl.drawingBufferWidth,gl.drawingBufferHeight,
@@ -475,7 +485,7 @@ try {
   }
   if (errors.length) throw new Error(errors.join("\n"));
   if(!motion)await writeFile(
-    join(output, checksOnly ? "runtime-checks.json" : "metrics.json"),
+    join(output, webgpu ? (longRun?"webgpu-loop.json":"webgpu-checks.json") : checksOnly ? "runtime-checks.json" : "metrics.json"),
     JSON.stringify(stats, null, 2),
   );
 } finally {
@@ -1024,11 +1034,11 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=19');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=20');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);
-    fx=createVolcanoEffect(gl,{audio});
+    fx=await createVolcanoEffect(gl,{audio});
   }finally{delete gl.getExtension;}
   fx.setVisible(true);fx.enterStep(7);fx.onReset();
   const api=window.FXLAB.volcano;

@@ -8,21 +8,26 @@ import { createAudioEngine } from "./audio.js?v=13";
 import { initSiteMenu } from "./site-menu.js";
 
 const canvas = document.getElementById("c");
-const gl = canvas.getContext("webgl2", {
-  antialias: false,
-  alpha: false,
-  depth: true,
-  preserveDrawingBuffer: true,
-});
+// A direct WebGPU volcano visit needs no WebGL drawing buffer. Acquire the
+// shared context only when a legacy effect or the fallback actually uses it.
+let gl;
+function getWebGL(){
+  gl ??= canvas.getContext("webgl2", {
+    antialias: false,
+    alpha: false,
+    depth: true,
+    preserveDrawingBuffer: true,
+  });
+  if (!gl) {
+    $("nogl").hidden = false;
+    $("noglTitle").textContent = UI.en.noglTitle;
+    $("noglBody").textContent = UI.en.noglBody;
+    throw new Error("WebGL2 unavailable");
+  }
+  return gl;
+}
 
 const $ = id => document.getElementById(id);
-
-if (!gl) {
-  $("nogl").hidden = false;
-  $("noglTitle").textContent = UI.en.noglTitle;
-  $("noglBody").textContent = UI.en.noglBody;
-  throw new Error("WebGL2 unavailable");
-}
 
 // Dynamic loaders: each effect lives in its own self-contained docs/effects/<id>/ folder.
 const LOADERS = {
@@ -65,7 +70,7 @@ const LOADERS = {
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   citadel: () => import("../effects/citadel/index.js?v=40").then(m => m.createCitadelEffect),
-  volcano: () => import("../effects/volcano/index.js?v=19").then(m => m.createVolcanoEffect),
+  volcano: () => import("../effects/volcano/index.js?v=20").then(m => m.createVolcanoEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
   music: () => import("../effects/music/index.js?v=29").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),
@@ -94,7 +99,8 @@ async function loadEngine(id) {
     // Double rAF guarantees the browser paints & composites the pixel loader before synchronous GLSL/WGSL compile.
     await nextFrame();
     await nextFrame();
-    engines.set(id, await factory(gl, { canvas, params, audio }));
+    const nativeVolcano = id === "volcano" && params.get("renderer") === "webgpu";
+    engines.set(id, await factory(nativeVolcano ? null : getWebGL(), { canvas, params, audio, getWebGL }));
   }
   return engines.get(id);
 }
@@ -1036,7 +1042,7 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
       activeEngine.setVisible(true);
     }
     canvas.style.opacity = activeEngine.usesExternalCanvas ? "0" : "";
-    canvas.style.pointerEvents = activeEngine.usesExternalCanvas ? "none" : "";
+    canvas.style.pointerEvents = activeEngine.usesExternalCanvas && !activeEngine.keepCanvasInput ? "none" : "";
     resetCamera();
     activeEngine.enterStep(currentStepIdx);
     if (pendingInitUrlParams) {
@@ -1447,6 +1453,11 @@ if (directorMode) {
       if (!cam) return null;
       for (const k of ["yaw", "pitch", "dist", "lookY", "fovDeg"]) {
         if (typeof patch[k] === "number") cam[k] = patch[k];
+      }
+      if (currentEffect.id === "volcano") {
+        if (Array.isArray(patch.pivot) && patch.pivot.length === 3 && patch.pivot.every(Number.isFinite))
+          cam.pivot = patch.pivot.slice();
+        else delete cam.pivot;
       }
       userInteracted = true;
       return { ...cam };

@@ -1,0 +1,116 @@
+@group(0) @binding(5) var radiance:texture_3d<f32>;
+@group(0) @binding(6) var smoke:texture_3d<f32>;
+@group(0) @binding(7) var depth:texture_depth_2d;
+@group(0) @binding(8) var scene:texture_2d<f32>;
+@group(0) @binding(9) var fog:texture_2d<f32>;
+@group(0) @binding(10) var bloom:texture_2d<f32>;
+@group(0) @binding(11) var shimmer:texture_2d<f32>;
+struct Quad { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
+@vertex fn full(@builtin(vertex_index) j:u32)->Quad{
+  let uv=vec2f(f32((j<<1u)&2u),f32(j&2u));
+  return Quad(vec4f(uv*vec2f(2.,-2.)+vec2f(-1.,1.),0.,1.),uv);
+}
+fn viewZ(uv:vec2f)->f32{
+  let z=textureLoad(depth,clamp(vec2i(uv*f.screen.xy),vec2i(),vec2i(f.screen.xy)-1),0);
+  return min(108.,f.screen.z*f.screen.w/(f.screen.w-z*(f.screen.w-f.screen.z)));
+}
+struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
+@fragment fn integrate(i:Quad)->Media{
+  let uv=i.uv; let r=ray(uv);let z=viewZ(uv);
+  let rayLength=length(r);
+  let ds=min(z,65.)/20.;
+  let jitter=.35+.26*hash(i.pos.xy);
+  var scatter=vec3f();var trans=1.;var wind=vec2f();
+  let time=f.eye.w;
+  for(var k=0;k<20;k++){
+    let p=f.eye.xyz+r*ds*(f32(k)+jitter);
+    let at=(p+vec3f(40.,6.,40.))/vec3f(80.,44.,80.);
+    let gas=textureSampleLevel(smoke,linear,at,0.)*select(0.,1.,all(at>=vec3f()) && all(at<=vec3f(1.)));
+    let height=max(0.,p.y-f.forward.w);
+    let local=textureSampleLevel(radiance,linear,bounceUV(p),0.).rgb;
+    let dustFront=front(p);
+    var dust=0.;
+    if(dustFront>0. && length(p.xz)<14.){
+      let above=p.y-rock(p.xz);
+      let billow=noise(p.xz*1.52-vec2f(time*1.8,p.y*1.7));
+      dust=dustFront*exp(-abs(above-.13-.38*billow)*4.7)*(.48+billow*2.);
+    }
+    let veil=exp(-height*.095);
+    let eddy=sin(.73*p.x+.83*p.z+.7*p.y-time*1.55);
+    let towardFire=textureSampleLevel(smoke,linear,at-vec3f(.009,.058,.018),0.);
+    let shadow=exp(-1.6*towardFire.w);
+    let lamp=f.iron.xyz-p;
+    let iron=f.iron.w/(1.+8.*dot(lamp,lamp));
+    let extinction=.006+.015*veil+.068*gas.w*(.76+.24*eddy)+dust*.45;
+    let stepAlpha=1.-exp(-extinction*ds*rayLength);
+    let sky=vec3f(.014,.007,.012)+veil*vec3f(.26,.049,.008);
+    let glow=sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.052
+      +vec3f(.35,.113,.029)*gas.z*shadow+vec3f(.27,.18,.114)*dust
+      +vec3f(1.7,.58,.093)*iron;
+    scatter+=trans*stepAlpha*glow;
+    trans*=1.-stepAlpha;
+    let aboveIron=p-f.iron.xyz;
+    let plume=exp(-34.*dot(aboveIron.xz,aboveIron.xz)-abs(aboveIron.y)*2.)*step(0.,aboveIron.y);
+    wind+=vec2f(sin(p.y*16.-time*8.),cos(p.x*11.+time*5.))*plume*f.iron.w*ds*8.;
+    wind+=(gas.xy+.41*vec2f(eddy,cos(p.y*2.+time*3.)))*(.69*gas.z+.08*veil+.5*dust)*ds;
+  }
+  return Media(vec4f(scatter,trans),vec4f(wind,z,1.));
+}
+// Generate packed stone mip levels once, with the AO and roughness channels
+// treated as independent data (no premultiplication).
+@fragment fn reduce(i:Quad)->@location(0) vec4f{
+  return textureSampleLevel(scene,linear,i.uv,0.);
+}
+@fragment fn downsample(i:Quad)->@location(0) vec4f{
+  let step=2./f.screen.xy;
+  var sum=vec3f();
+  for(var j=0;j<9;j++){
+    let at=vec2f(f32(j%3-1),f32(j/3-1));
+    let color=textureSampleLevel(scene,linear,i.uv+step*at,0.).rgb;
+    sum+=min(vec3f(8.),max(color-.72,vec3f()));
+  }
+  return vec4f(sum/9.,1.);
+}
+fn aces(x:vec3f)->vec3f{return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14));}
+@fragment fn composite(i:Quad)->@location(0) vec4f{
+  let uv=i.uv; let z=viewZ(uv);
+  let heat=textureSampleLevel(shimmer,linear,uv,0.);
+  let st=stage(i.pos.x);
+  let world=f.eye.xyz+ray(uv)*z;
+  let warp=vec2f(noise(world.xz*2.7+world.y-f.eye.w*3.),noise(world.zy*1.85+f.eye.w*2.4))-.5;
+  let distanceToSource=length(world-f.iron.xyz);
+  let iron=exp(-distanceToSource*4.)*max(0.,f.iron.w);
+  let delta=clamp(heat.xy*.00049+warp*(length(heat.xy)*.002+iron*.009),vec2f(-.009),vec2f(.009));
+  let test=uv+delta*f.energy.w;
+  let offset=select(uv,test,st>=4. && f.stages.w<.5 && abs(viewZ(test)-z)<.12*z+.025);
+  var c=textureSampleLevel(scene,linear,offset,0.).rgb;
+  if(f.stages.w>.5){return vec4f(saturate(c),1.);}
+  if(st>=4.){
+    var haze=textureSampleLevel(fog,linear,uv,0.);
+    if(abs(z-heat.z)>.08*z){
+      // Choose the closest depth tap at silhouettes instead of cutting a
+      // dark rim from the rock where the half-size volume sees the sky.
+      let dims=vec2i(textureDimensions(fog));
+      let at=vec2i(floor(uv*vec2f(dims)-.5));
+      var best=1e6;
+      for(var j=0;j<4;j++){
+        let cell=clamp(at+vec2i(j%2,j/2),vec2i(0),dims-1);
+        let diff=abs(textureLoad(shimmer,cell,0).z-z);
+        if(diff<best){best=diff;haze=textureLoad(fog,cell,0);}
+      }
+    }
+    c=c*haze.w+haze.rgb;
+    var glow=vec3f();
+    for(var k=0;k<13;k++){
+      let a=f32(k)*2.399963;
+      let d=vec2f(cos(a),sin(a))*pow(f32(k)*.0833,1.6)*39./f.screen.xy;
+      glow+=textureSampleLevel(bloom,linear,uv+d,0.).rgb;
+    }
+    c+=glow*.013;
+    c+=vec3f(.054,.017,.005)*f.energy.z;
+  }
+  let vignette=1.-.44*dot(uv-.5,uv-.5);
+  let graded=aces(max(vec3f(),c)*vignette*(.94-.24*f.energy.x));
+  let grain=(hash(i.pos.xy+floor(f.eye.w*24.))-.5)*.009;
+  return vec4f(pow(graded,vec3f(.46))+grain,1.);
+}

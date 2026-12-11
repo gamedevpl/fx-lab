@@ -19,7 +19,36 @@ One world unit represents one metre. The cavern radius is about 64 m and the anv
 
 The director samples an absolute camera track in `cinematography.js`. It follows a pendant from the ceiling to the lake, cuts to the glove before the heat reflex and cranes away from the last blow through the eruption in a single shot.
 
-## Material and atmosphere
+## WebGPU variant
+
+Serve `docs/` over localhost or HTTPS. Open `/volcano/?renderer=webgpu&step=8` or use the renderer button in the control card. Switching reloads the scene. The default route and `?renderer=webgl2` select the original renderer. If adapter acquisition or initialization fails, inspect `FXLAB.volcano.getRendererInfo().fallbackReason`. The stage divider still compares adjacent lessons within the selected renderer.
+
+The WebGPU route creates its own canvas and renders native mesh, shadow, HDR, volumetric, bloom and composite passes. It shares the forge asset, animation, contact records, event clock and Web Audio with WebGL2. A direct visit does not allocate a WebGL context. The two paths have different shader implementations.
+
+| Stage | State and work |
+| --- | --- |
+| Lake | Two pairs of 512 × 512 RGBA16F fields hold surface displacement, face discharges, heat, advected crust, fracture and compression. On exposed stone, the crust channels hold solidified mass, mobile film and thermal energy. The update uses a fixed 1/60 s step and a symplectic face flux update. |
+| Secondary splashes | Up to 16,384 parcels exchange momentum with a local 48 × 32 × 48 grid. The gather blends PIC velocities with FLIP increments from a density penalty. Returning parcels deposit energy or displace the surface on the next step. This is a reduced model without an incompressible pressure projection. |
+| Forge and tongues | XPBD distance constraints operate on nine apron strips and active sheets, each with 25 nodes. Stretched sheets sample the surface near the root. The CPU still uses the 96 × 96 proxy for primary launch timing, the ordered contact queue, sound and heat reflexes. GPU secondary splashes do not send individual events to the CPU. |
+| Air and light | A 64 × 32 × 64 volume transports horizontal wind, buoyancy and density. A 32 × 16 × 32 light grid gathers occluded sources and binned particle emission. Twenty depth-limited samples per half-resolution ray feed fog and heat distortion. Both gas and indirect lighting use approximations. |
+| Drawing | A compute pass compacts surviving parcels, authored trajectories and embers into one indirect draw. The depth map, mesh passes, contact geometry and all postprocessing stay on the GPU. |
+
+`FXLAB.volcano.getPerfStats()` reports per-render draw calls, dispatches by name, submissions, CPU buffer writes and resource sizes. `trianglesExcludingIndirect` omits two triangles per live indirect instance. `simulationFieldWriteBytes` counts output texels of the lake, crust and gas fields only. Allocation and field-write estimates exclude driver overhead. They do not measure total GPU bandwidth. One simulation tick and one forge render use seven dispatches. A 30-frame-per-second capture uses two ticks per frame and eleven dispatches.
+
+### Reproducing the checks
+
+Use a fresh output directory for each recorded take. The CLI launches a single headless Chrome and removes its profile on exit.
+
+```sh
+node --test tools/volcano-contact.test.mjs
+node tools/volcano-capture.mjs "$OUTPUT" --checks-only
+node tools/volcano-capture.mjs "$OUTPUT" --webgpu --checks-only
+node tools/volcano-capture.mjs "$OUTPUT" --webgpu --loop --sound
+```
+
+The WebGPU checks verify all stages, split, resize, a manual pulse and reset, then follow all 2,820 ticks of the 47-second sequence. The harness independently counts API calls and checks for unwanted WebGL draws, uploads or readbacks. It reads state **after** selected frames to inspect numerical stability, hot and solid deposits, spray, cloth displacement and smoke. The loop option writes 1,410 JPEGs at 1280 × 720, a separate metrics report and, with `--sound`, a stereo WAV from the shared offline Web Audio replay.
+
+## WebGL2 material and atmosphere
 
 One GPU pass writes height and heat (RGBA16F), material displacement, fracture and compression (RGBA16F), and east/north discharge (RG16F). Two sets of 384² attachments occupy 5,898,240 bytes. Local vents exchange material with their surroundings. Face pressure and drag depend on both adjacent temperatures. Two superposed circulation fields shear the crust, and remelting relaxes the accumulated deformation. A surface dome, collapse and secondary spray use the same rupture clock as the sound. Impulses travel at a depth-dependent speed and solid faces block flux. The shader advects individual crust features and lifts compressed edges. A 96² CPU approximation of the same basin supplies incoming discharge and collision heights for the contact system. The browser uploads sparse events and bounded geometry records. It performs no runtime field readback.
 
