@@ -24,7 +24,7 @@ materials = {}
 for key, rgb in dict(cloth=(.10,.075,.05), leather=(.22,.085,.037), skin=(.46,.236,.13),
                      scale=(.15,.135,.11), iron=(.21,.22,.21), horn=(.10,.07,.04),
                      brass=(.42,.25,.075), coal=(.028,.018,.012), ash=(.08,.063,.05),
-                     timber=(.19,.10,.043), eye=(.56,.49,.39), billet=(.33,.115,.045), hair=(.075,.050,.035)).items():
+                     timber=(.19,.10,.043), eye=(.56,.49,.39), billet=(.33,.115,.045), hair=(.075,.050,.035), forearm=(.36,.18,.091)).items():
     mat = bpy.data.materials.new(key)
     mat.diffuse_color = (*rgb,1)
     materials[key] = mat
@@ -96,8 +96,8 @@ def box(name,center,half,bone,material,bevel):
     mod.segments=3
     return obj
 
-tube("Linen shirt",[(0,.91,0,.19,.235),(-.012,1.06,0,.18,.22),(.015,1.27,0,.18,.245),(.04,1.45,0,.183,.296),(.055,1.53,0,.15,.25),(.065,1.58,0,.106,.12)],32,"chest","cloth",.044)
-tube("Split skirt of coat",[(0,.62,0,.23,.266),(0,.75,0,.227,.28),(0,.91,0,.19,.25),(0,1.03,0,.17,.22)],32,"pelvis","cloth",.08)
+tube("Linen shirt",[(0,.91,0,.19,.235),(-.012,1.06,0,.18,.22),(.015,1.27,0,.18,.245),(.04,1.45,0,.209,.296),(.055,1.53,0,.15,.25),(.065,1.58,0,.106,.12)],32,"chest","cloth",.044)
+tube("Split skirt of coat",[(0,.73,0,.188,.236),(0,.80,0,.214,.253),(0,.91,0,.19,.25),(0,1.03,0,.17,.22)],32,"pelvis","cloth",.07,[.91,.73,.60,.49])
 tube("Hide belt",[(.012,.937,0,.204,.259),(.012,.948,0,.212,.263),(.012,1.016,0,.20,.247)],32,"pelvis","leather")
 box("Hammered belt clasp",(.218,.973,0),(.016,.036,.048),"pelvis","brass",.009)
 # A separate front panel, hanging from shoulder straps, with a folded lower hem.
@@ -106,7 +106,7 @@ def apron_panel(name, joint, rows):
     for y,width,x in rows:
         for i in range(13):
             t=i/6-1
-            verts.append((x-.064*t*t+.005*math.cos(3*math.pi*t+y*5),y+.012*math.cos(t*4)*(1.45-y),t*width))
+            verts.append((x-.064*t*t+.005*math.cos(3*math.pi*t+y*5),y+.012*math.cos(t*4)*(1.45-y)+max(0,.82-y)*(.53*t+.40*t*t),t*width))
     panel=mesh(name,verts,[(i,i+1,i+14,i+13) for j in range(len(rows)-1) for i in range(j*13,j*13+12)],joint,"leather")
     edge=panel.modifiers.new("Cut hide edge","SOLIDIFY")
     edge.thickness=.006
@@ -123,9 +123,15 @@ for side in ("left","right"):
         if which=="Arm":
             profile=[(-.09,.73,.75),(.10,1.12,1.06),(.31,1.12,1.04),(.55,.99,.94),
                      (.64,.83,.80),(.71,1.04,.98),(.77,.94,.88),(.85,1.01,.92),(.89,.81,.76),(1.03,.62,.62)]
-        spindle(key,a,b,[(t,rad*r,rad*h) for t,r,h in profile],key,mat)
+        if side=="right" and which=="Forearm":
+            # A rolled working sleeve leaves the hammer arm free. Asymmetric
+            # flexor and extensor volumes taper separately toward the wrist.
+            spindle(key,a,b,[(-.13,.061,.067),(.10,.076,.084),(.28,.089,.073),
+                    (.49,.077,.064),(.72,.058,.048),(1.05,.044,.042)],key,"forearm",18)
+        else:
+            spindle(key,a,b,[(t,rad*r,rad*h) for t,r,h in profile],key,mat)
         if which in ("Forearm","Shin"):
-            for t in (.16,.64):
+            for t in ((.82,) if side=="right" and which=="Forearm" else (.16,.64)):
                 aa=a.lerp(b,t)
                 rr=rad*(1.09-.29*t)
                 rod("Leather wrap",aa,aa+(b-a)*.084,rr,key,"leather")
@@ -134,6 +140,20 @@ for side in ("left","right"):
     box("Welted boot sole",(x+.071,.029,z),(.165,.029,.084),foot,"coal",.023)
     spindle("Boot upper",(x-.07,.095,z),(x+.215,.078,z),[(0,.043,.058),(.20,.091,.087),(.55,.081,.082),(.9,.048,.077),(1,.032,.05)],foot,"leather")
 
+# Diagonal sling and a punch wallet give the silhouette a visible working side.
+def strap(name, path, width, bone):
+    verts=[]
+    for x,y,z in path:
+        verts.extend([(x,y-width*.32,z-width*.50),(x,y+width*.32,z+width*.50)])
+    mesh(name,verts,[(i,i+1,i+3,i+2) for i in range(0,len(verts)-2,2)],bone,"leather")
+strap("Heat guard sling",[(.071,1.547,-.205),(.199,1.457,-.135),(.255,1.38,-.070),
+                          (.258,1.285,.015),(.254,1.21,.084),(.228,1.10,.164),(.170,1.01,.22)],.055,"chest")
+box("Sling buckle",(.263,1.306,-.004),(.012,.019,.032),"chest","brass",.005)
+box("Punch wallet",(-.018,.90,.259),(.088,.103,.057),"pelvis","leather",.018)
+for i in range(3):
+    x=-.077+i*.046
+    rod("Drift punch",(x,.90,.27),(x-.013,1.055+.029*math.cos(2*i),.277),.014,"pelvis","scale",8)
+tube("Neck",[(.061,1.46,0,.088,.087),(.064,1.54,0,.089,.082),(.068,1.61,0,.084,.085),(.077,1.658,0,.075,.078)],24,"head","skin")
 # Realistic head from the Blender Studio CC0 Human Base Meshes supplied by this repository.
 with bpy.data.libraries.load(str(ROOT/"tools/cc0-human-parts.blend")) as (source,dest):
     dest.objects=[n for n in source.objects if n.startswith("GEO-head_animation_realistic")]
@@ -178,8 +198,33 @@ for row in range(5):
         beard.append((x,y,z))
 mesh("Short forge beard",beard,[(i,i+1,i+columns+1,i+columns) for row in range(4)
      for i in range(row*columns,row*columns+columns-1)],"head","hair")
-tube("Open wool cowl",[(.025,1.48,0,.193,.226),(.015,1.56,0,.20,.19),(.018,1.68,0,.184,.174),(.014,1.81,0,.178,.169),(.005,1.91,0,.155,.15),(-.012,1.965,0,.062,.07),(-.012,1.978,0,.01,.018)],36,"head","cloth",.05,[.45,.75,1.12,1.21,.92,.35,.01])
-tube("Folded shoulder mantle",[(.03,1.35,0,.204,.315),(.04,1.42,0,.231,.326),(.055,1.52,0,.187,.273),(.058,1.57,0,.132,.16)],32,"chest","cloth",.077,[.62,.65,.38,.30])
+# Forge tender: tied-back hair, lifted smoked eye shield and a heat guard
+# over the tong shoulder. Keep the hammer shoulder free and the face exposed.
+tube("Swept hair",[(.012,1.76,0,.112,.118),(.021,1.82,0,.140,.136),(.019,1.889,0,.123,.119),(.006,1.934,0,.077,.080),(-.012,1.949,0,.016,.024)],28,"head","hair",.065,[1.78,1.16,.60,.21,.01])
+spindle("Bound braid",(-.078,1.84,0),(-.201,1.646,-.057),
+        [(0,.05,.058),(.30,.055,.057),(.55,.039,.037),(.8,.031,.033),(1,.013,.018)],"head","hair")
+rod("Braid ferrule",(-.166,1.708,-.037),(-.177,1.688,-.043),.038,"head","brass")
+tube("Goggle strap",[(.024,1.81,0,.140,.136),(.024,1.832,0,.142,.136)],24,"head","leather")
+for side in [-1,1]:
+    inner=(.163,1.823,.009*side); outer=(.126,1.836,.094*side)
+    spindle("Lifted smoke lens",inner,outer,[(0,.018,.021),(.23,.028,.034),(.7,.027,.035),(1,.015,.022)],"head","coal",12)
+    rod("Copper lens lip",(.158,1.851,.011*side),(.129,1.860,.093*side),.006,"head","brass",8)
+tube("Turned collar",[(.029,1.487,0,.159,.178),(.049,1.542,0,.133,.141),(.052,1.594,0,.109,.111)],24,"chest","leather",.034,[.58,.72,.95])
+# Overlapping hammered leaves wrap around one shoulder rather than the neck.
+for row in range(3):
+    verts=[]
+    for j in range(3):
+        v=j/2
+        for i in range(11):
+            a=-1.24+2.60*i/10
+            reach=.180+.034*row+.035*v
+            verts.append((.044+reach*math.sin(a),
+                          1.565-.054*row-.061*v-.075*(math.sin(a)**2),
+                          -.191-(.104+.035*row+.045*v)*math.cos(a)))
+    mesh("Heat guard leaf",verts,[(j*11+i,j*11+i+1,j*11+i+12,j*11+i+11) for j in range(2) for i in range(10)],"chest","scale")
+for a in (-.81,.16,.91):
+    x=.044+.20*math.sin(a); z=-.178-.12*math.cos(a)
+    rod("Heat guard attachment",(x,1.406-.06*math.sin(a)**2,z),(x,1.415-.06*math.sin(a)**2,z-.009),.010,"chest","brass",8)
 for bone in ("hammer","tongs"):
     w=Vector(rest[bone][0])
     spindle("Glove palm",w-Vector((.056,0,0)),w+Vector((.075,0,0)),[(0,.044,.043),(.32,.058,.063),(.72,.055,.06),(1,.04,.038)],bone,"leather")
@@ -191,7 +236,10 @@ for bone in ("hammer","tongs"):
             [(0,.019,.021),(.39,.020,.023),(1,.013,.014)],bone,"leather",10)
 w=Vector(rest["hammer"][0])
 rod("Ashwood handle",w-Vector((.13,0,0)),w+Vector((.566,0,0)),.025,"hammer","horn")
-box("Forged cross peen",w+Vector((.53,.022,0)),(.079,.097,.068),"hammer","iron",.019)
+spindle("Offset forge hammer",w+Vector((.53,-.075,0)),w+Vector((.455,.181,0)),
+        [(0,.091,.077),(.15,.089,.078),(.39,.073,.064),(.66,.061,.061),(1,.021,.073)],"hammer","iron",8)
+rod("Haft binding",w+Vector((.32,0,0)),w+Vector((.43,0,0)),.033,"hammer","leather")
+box("Hammer wedge",w+Vector((.488,.087,0)),(.009,.007,.063),"hammer","brass",.002)
 box("Polished striking face",w+Vector((.53,-.075,0)),(.073,.010,.065),"hammer","scale",.007)
 w=Vector(rest["tongs"][0])
 for sign in [-1,1]:
@@ -254,7 +302,7 @@ def secondary_weight(obj,point):
         return side+"Arm",.65*ramp(.125,.30,abs(z))*ramp(1.23,1.43,y)
     if obj.name.startswith(("Hanging apron","Split skirt")):
         return side+"Thigh",.45*(1-ramp(.50,.94,y))*ramp(.01,.17,abs(z))
-    if obj.name=="Open wool cowl":
+    if obj.name=="Neck":
         return "chest",1-ramp(1.49,1.66,y)
     return primary,0.
 
@@ -294,7 +342,7 @@ def serialize(collection):
         for tri in m.loop_triangles:
             poly=m.polygons[tri.polygon_index]
             if collection==smith:
-                mat={"cloth":0,"leather":2,"skin":4,"horn":5,"iron":6,"scale":7,"brass":8,"coal":1,"eye":9,"billet":10,"hair":11}[material]
+                mat={"cloth":0,"leather":2,"skin":4,"horn":5,"iron":6,"scale":7,"brass":8,"coal":1,"eye":9,"billet":10,"hair":11,"forearm":12}[material]
             else:
                 mat=1 if obj==face and poly.normal.z>.97 else (2 if material=="timber" else 0)
             for loop in tri.loops:

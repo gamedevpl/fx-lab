@@ -1,7 +1,7 @@
-import { ANVIL_FACE, COAST_ANGLES, COAST_LEVELS } from "./impact-wave.js?v=1";
+import { ANVIL_FACE, COAST_ANGLES, COAST_LEVELS } from "./impact-wave.js?v=2";
 import { curtainPoint } from "./curtain.js?v=10";
 import {createCeiling,outlets} from "./ceiling.js?v=8";
-import { createLake, forgeVents } from "./surge.js?v=14";
+import { createLake, forgeVents } from "./surge.js?v=15";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
 //   0: 1996  two scrolling noise layers + palette lookup
@@ -25,18 +25,44 @@ import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=14";
+} from "./shaders.js?v=15";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=14";
-import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=14";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=15";
+import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=15";
 
-import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=8";
+import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=9";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
-const meshResponse = await fetch(new URL("./forge-mesh.bin?v=7", import.meta.url));
+const meshResponse = await fetch(new URL("./forge-mesh.bin?v=8", import.meta.url));
 if (!meshResponse.ok) throw new Error("Forge geometry: " + meshResponse.status);
 const forgeMeshes = decodeForgeMeshes(await meshResponse.arrayBuffer());
+
+// Keep packed color, AO and normal channels independent of image alpha.
+async function basaltMap(name, flatPixel) {
+  const url = new URL("../citadel/textures/basalt_rock_" + name + ".webp?v=2", import.meta.url);
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return await createImageBitmap(await response.blob(), {
+      premultiplyAlpha:"none", colorSpaceConversion:"none", resizeWidth:512, resizeHeight:512, resizeQuality:"high"
+    });
+  } catch (error) {
+    console.warn("Volcano basalt map unavailable", name, error);
+    return {width:1,height:1,pixel:new Uint8Array(flatPixel)};
+  }
+}
+const basaltAlbedo = await basaltMap("albedo_ao", [46,51,58,197]);
+const basaltNormal = await basaltMap("normal_rough", [128,128,128,211]);
+function uploadBasalt(gl, image) {
+  if(image.pixel)return makeTex2D(gl,1,1,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,gl.LINEAR,image.pixel,gl.REPEAT);
+  const tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  return tex;
+}
 
 const MAX_PULSES = 4, N_GEYSERS = 10;
 const SIM_N = 384, SIM_DT = 1 / 60, LOW_LEVEL = -4.0;
@@ -69,7 +95,9 @@ const ACTS = [
   [24, "ACT IV · THE FORGING"],
   [38, "ACT V · THE ERUPTION"],
 ];
-const BLOWS = [26.0, 28.4, 30.8, 33.2, 35.6, 37.4];
+const BLOWS = [26.0, 28.96, 30.85, 33.38, 35.67, 37.58];
+const STROKES = [0,1,2,0,1,2];
+const BLOW_POWER = [1,.73,1.08,.94,.78,1.12];
 const MODES = [[1, 2], [2, 4], [3, 5], [1, 6], [2, 3], [4, 6]];
 
 function mulMat4(a, b) {
@@ -111,7 +139,7 @@ export function createVolcanoEffect(gl, opts = {}) {
   const forgeUniforms = ["uTerrain", "uForgeLevel", "uContact", "uTongue", "uThermal", "uHasThermal"];
   const layerUniforms = ["uAccumulate", "uMedia", "uOpaqueDepth"];
   const uLayers = uLoc(progLayers, ["uDepth", "uAir", "uLayers", "uSplitX", "uStageLeft", "uStageRight"]);
-  const uAir = uLoc(progAir, [
+  const uAir = uLoc(progAir, ["uImpactWave",
     ...rayUniforms,
     ...forgeUniforms,
     "uNoise",
@@ -146,7 +174,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uFall", "uGeyser", "uCym",
     ...forgeUniforms,
   ]);
-  const uRock = uLoc(progRock, ["uImpactWave","uStoneFilm",
+  const uRock = uLoc(progRock, ["uBasaltColor","uBasaltSurface","uImpactWave","uStoneFilm",
     "uViewProj", "uIsSmith", "uSmithOrigin", "uJointDQ[0]", "uBurn", "uBillet", "uDetail", "uTime",
     "uRes", "uCamPos", "uSplitX", "uLevel", "uWet", "uErupt", "uFlash", "uHeatView",
     "uStageLeft", "uStageRight", "uFall", "uGeyser", "uCym",
@@ -236,6 +264,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     gl.LINEAR,
     shoreField,
   );
+  const basaltColor=uploadBasalt(gl,basaltAlbedo), basaltSurface=uploadBasalt(gl,basaltNormal);
   const noiseTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_3D, noiseTex);
   const noise = airNoise();
@@ -778,7 +807,12 @@ export function createVolcanoEffect(gl, opts = {}) {
   let impactTime=-Infinity;
   let stroke = restingStroke, kneel = 0, cym = 0, cool = 0, flash = 0, erupt = 0, shake = 0;
   let cymMode = MODES[0], blowCount = 0;
-  let swingT = -1;
+  let swingT = -1, manualKind=0;
+  function windUp(){
+    if(swingT>=0)return;
+    manualKind=STROKES[blowCount%STROKES.length];
+    swingT=0;
+  }
   const manualContactAt=.46;
   let smithClockOffset=0;
   let forgeT = 0;
@@ -849,7 +883,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     ...VENT_BEATS.map(([time, site, power]) => [time, () => queueGeyser(0,...forgeVents[site],power)]),
     [14.5, () => setLowered(true)],
     [16.5, () => { fallsOn = true; }],
-    ...BLOWS.map(t => [t, () => hammerBlow(1.0)]),
+    ...BLOWS.map((t,i) => [t, () => hammerBlow(BLOW_POWER[i])]),
     [38.2, eruption],
     [44.2, () => setLowered(false)],
   ];
@@ -867,7 +901,8 @@ export function createVolcanoEffect(gl, opts = {}) {
   function forgeStroke(t) {
     for (let i=0; i<BLOWS.length; i++) {
       const age=t-BLOWS[i];
-      if (age>=-.92 && age<=.83) return hammerStroke(age,.88+.10*Math.cos(i*1.7));
+      const pose=hammerStroke(age,.94+.06*Math.cos(i*1.7),STROKES[i]);
+      if(pose!==restingStroke)return pose;
     }
     return restingStroke;
   }
@@ -910,14 +945,14 @@ export function createVolcanoEffect(gl, opts = {}) {
       const k = (t - 22.0) / 3.75;
       return { yaw: lerp(.69,.49,k), pitch: .12, dist: lerp(3.35,2.95,k), lookY: 7.23, cut: true };
     }
-    if (t < 29.30) {
+    if (t < 28.68) {
       // Hold both the contact point and the descending bank through the first blow.
       const k=smoothstep(25.65,28.35,t);
       return {yaw:.93-.08*k,pitch:.52+.13*k,dist:21.5+6*k,lookY:7.6-1.0*k,cut:true};
     }
-    if (t >= 29.30 && t < 31.03) {
+    if (t >= 28.68 && t < 31.03) {
       const recoilShot=smoothstep(29.74,30.56,t);
-      return {yaw:.86+(t-29.30)*.10,pitch:.09,dist:lerp(2.07,2.86,recoilShot),lookY:lerp(7.63,7.36,recoilShot),cut:true};
+      return {yaw:.57+(t-28.68)*.08,pitch:.13,dist:lerp(3.55,2.75,recoilShot),lookY:lerp(7.24,7.47,recoilShot),cut:true};
     }
     if (t < 32.85) {
       // Blow 3: LOW GRAZING ANVIL CLOSE-UP (inspired by 00:44 — molten gold beads vs wall of fire!)
@@ -948,7 +983,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     if(t>=16.3 && t<21.6)return 10;
     if (t < 22) return 0;
     if (t < 24.6) return 9;
-    if (t < 29.30) return 1;
+    if (t < 28.68) return 1;
     if (t < 31.03) return 8;
     if (t < 32.85) return 3;
     if (t < 35.25) return 4;
@@ -1000,10 +1035,11 @@ export function createVolcanoEffect(gl, opts = {}) {
   const api = {
     addPulse, setLowered, eruptGeysers,
     hammerBlow(power=1) {
+      manualKind=STROKES[blowCount%STROKES.length];
       hammerBlow(power);
       swingT=manualContactAt;
       stroke=hammerStroke(0);
-      smith.evaluate(simTime+smithClockOffset,stroke.lift,kneel,stroke.work);
+      smith.evaluate(simTime+smithClockOffset,stroke.lift,kneel,stroke.work,stroke);
     },
     setFalls: (on) => { fallsOn = !!on; },
     setHeatHaze: (on) => { heatHaze=!!on; },
@@ -1026,8 +1062,8 @@ export function createVolcanoEffect(gl, opts = {}) {
       if (lastBlow !== undefined && t - lastBlow < 1.8) {
         cym = Math.exp(-(t - lastBlow) * 0.4);
         impactTime=simTime-(t-lastBlow);
-        gust[1]=1; gust[2]=blowCount*2.39996;
-        spawnAnvilSparks(1,impactTime);
+        gust[1]=BLOW_POWER[blowCount-1]; gust[2]=blowCount*2.39996;
+        spawnAnvilSparks(BLOW_POWER[blowCount-1],impactTime);
       }
       if (t >= 38.2 && t < 41.2) {
         erupt = Math.exp(-(t - 38.2) * 0.45);
@@ -1046,8 +1082,9 @@ export function createVolcanoEffect(gl, opts = {}) {
       for (let i = 0; i < events.length; i++) {
         const at = events[i],
           giant = at === 38.2;
-        if (!giant) smith.impact(1);
-        forgeSurge(giant ? 1.45 : 1, giant, LOW_LEVEL);
+        const power=giant?1.45:BLOW_POWER[i];
+        if (!giant) smith.impact(power);
+        forgeSurge(power, giant, LOW_LEVEL);
         const elapsed = (events[i + 1] ?? t) - at;
         // A replayed cold deposit remains present after the next blow.
         for (let age = 0; age < Math.min(elapsed, 14); age += 1 / 60) {
@@ -1059,7 +1096,7 @@ export function createVolcanoEffect(gl, opts = {}) {
           contact.step(dt,level,null,null,spawnShoreSpray,spawnRimDrops);
           simTime=displayClock;
           const pose=forgeStroke(at+age);
-          smith.tick(dt,at+age,pose.lift,0,contact.probeHeat,undefined,pose.work);
+          smith.tick(dt,at+age,pose.lift,0,contact.probeHeat,undefined,pose.work,pose);
         }
       }
 
@@ -1075,7 +1112,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       stroke=forgeStroke(t);
       kneel=smoothstep(14,16,t)*(1-smoothstep(23.5,25,t));
       smithClockOffset=t-simTime;
-      smith.evaluate(t,stroke.lift,kneel,stroke.work);
+      smith.evaluate(t,stroke.lift,kneel,stroke.work,stroke);
       // Force immediate director camera cut on the very next frame!
       lastCutId = -1;
     },
@@ -1141,7 +1178,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       if (actionId === "heat") heatView = !heatView;
       else if (actionId === "level") setLowered(levelTarget === 0);
       else if (actionId === "geyser") eruptGeysers(5, 16, 33, 1.0);
-      else if (actionId === "blow" && swingT < 0) swingT = 0;
+      else if (actionId === "blow") windUp();
     },
     isActionActive(actionId) {
       if (actionId === "heat") return heatView;
@@ -1155,7 +1192,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       if (k === "l") { setLowered(levelTarget === 0); return true; }
       if (k === "f") { fallsOn = !fallsOn; return true; }
       if (k === "g") { eruptGeysers(5, 16, 33, 1.0); return true; }
-      if (k === "h") { if (swingT < 0) swingT = 0; return true; }
+      if (k === "h") { windUp(); return true; }
       return false;
     },
     onCanvasClick(ndcX, ndcY, w, h, step, cam) {
@@ -1223,10 +1260,10 @@ export function createVolcanoEffect(gl, opts = {}) {
       if (swingT >= 0) {
         const before = swingT;
         swingT += dt;
-        if (before < manualContactAt && swingT >= manualContactAt) hammerBlow(1.0);
+        if (before < manualContactAt && swingT >= manualContactAt) hammerBlow(BLOW_POWER[blowCount%BLOW_POWER.length]);
         const age=swingT-manualContactAt;
-        stroke=hammerStroke(age<0 ? 2*age : age);
-        if (age>=.83) swingT = -1;
+        stroke=hammerStroke(age,1,manualKind,manualContactAt);
+        if (age>0 && stroke===restingStroke) swingT = -1;
       }
 
       cym *= Math.exp(-dt * 0.28);
@@ -1248,12 +1285,12 @@ export function createVolcanoEffect(gl, opts = {}) {
           const substep = Math.min(1 / 60, remain);
           contact.arrive(simTime-remain+substep,level,landOnRock);
           contact.step(substep, level, landInLake, landOnRock, spawnShoreSpray, spawnRimDrops);
-          smith.tick(substep,simTime+smithClockOffset-remain+substep,stroke.lift,kneel,contact.probeHeat,vAudio.foley,stroke.work);
+          smith.tick(substep,simTime+smithClockOffset-remain+substep,stroke.lift,kneel,contact.probeHeat,vAudio.foley,stroke.work,stroke);
           remain -= substep;
         }
       }
 
-      if(curStage<5) smith.evaluate(simTime+smithClockOffset,stroke.lift,kneel,stroke.work);
+      if(curStage<5) smith.evaluate(simTime+smithClockOffset,stroke.lift,kneel,stroke.work,stroke);
       simAcc=Math.min(simAcc+dt,SIM_DT*3);
       if(simOk){
         gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
@@ -1421,6 +1458,8 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.useProgram(progRock);
       gl.uniform4fv(uRock.uImpactWave,lake.wave);
       bindForgeLight(uRock);
+      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,basaltColor);gl.uniform1i(uRock.uBasaltColor,1);
+      gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,basaltSurface);gl.uniform1i(uRock.uBasaltSurface,2);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D,simOk?crustTex[simCur]:shoreTex);
       gl.uniform1i(uRock.uStoneFilm,3);
@@ -1555,6 +1594,7 @@ export function createVolcanoEffect(gl, opts = {}) {
         gl.uniform1f(uAir.uLevel, level);
         gl.uniform1f(uAir.uCool, curStage >= 7 ? cool : 0);
         gl.uniform3fv(uAir.uGust,gust);
+        gl.uniform4fv(uAir.uImpactWave,lake.wave);
         gl.uniform4fv(uAir.uVent, vent);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         drawCalls++;
@@ -1701,6 +1741,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       drawCalls++;
 
       const gustActive=airPixels>0 && gust[1]>0 && gust[0]<1.30;
+      const groundDust=airPixels>0 && ((lake.wave[1] && lake.wave[0]<2.5) || (lake.wave[3] && lake.wave[2]<2.5));
       lastWork = {
         sceneDraws: drawCalls,
         simulationDraws: simSteps,
@@ -1711,6 +1752,8 @@ export function createVolcanoEffect(gl, opts = {}) {
         mipChains: 1,
         volumePixels: airPixels,
         volumeSteps: airPixels * 20,
+        groundDustSamplesPerCoveredRay:groundDust?16:0,
+        basaltTextureBaseBytes:4*(basaltAlbedo.width*basaltAlbedo.height+basaltNormal.width*basaltNormal.height),
         gustSamplesPerCoveredRay: gustActive ? 8 : 0,
         gustRefractionSamplesPerCoveredRay: gustActive && heatHaze ? 3 : 0,
         transparencyTargetBytes: fmt.isFloat ? w * h * 8 : 0,

@@ -1,4 +1,4 @@
-import { ANVIL_FACE } from "./impact-wave.js?v=1";
+import { ANVIL_FACE, SOLID_WAVE } from "./impact-wave.js?v=2";
 import { FORGE_LIGHT } from "./forge-light.js?v=11";
 
 // Tileable noise is resident on the GPU. Density and light move through it in world space.
@@ -105,6 +105,34 @@ ${FORGE_LIGHT}
 uniform float uTime,uLevel,uCool;
 ${CAMERA_RAY}
 ${IMPACT_AIR}
+${SOLID_WAVE}
+// Backtrace the airborne ash to the shelf that supplied it. On a descending
+// ledge a wisp carries over the lip before it settles onto the next face.
+float groundDust(vec3 p,float height){
+  vec2 radial=p.xz-waveOrigin.xz;
+  float r=length(radial);
+  if(r<.48 || r>17. || p.y>9.6 || p.y<max(uLevel,height)-.07)return 0.;
+  float at=rockArrival(vec3(p.x,height,p.z));
+  float age=uImpactWave.x-at, strength=uImpactWave.y;
+  if(age<0. || strength<=0.){age=uImpactWave.z-at;strength=uImpactWave.w;}
+  if(age<=0. || age>1.36 || strength<=0.)return 0.;
+  vec2 dir=radial/r, crosswind=vec2(-dir.y,dir.x);
+  float shear=texture(uNoise,vec3(p.xz*.084,.31)).r;
+  vec2 source=p.xz-(dir+crosswind*(shear-.44))*(1.-exp(-3.3*age))*(1.55+1.6*shear);
+  float launch=texture(uShore,source/136.+.5).r*40.-12.;
+  float upstream=texture(uShore,(source-.58*dir)/136.+.5).r*40.-12.;
+  float loose=1.-.73*smoothstep(.22,1.05,abs(upstream-launch));
+  if(launch<uLevel+.13)return 0.;
+  float spread=.14+.46*age;
+  float floorY=max(height,launch-2.65*age*age);
+  float layer=(p.y-floorY-.09-age*(.14+.27*shear))/spread;
+  vec3 uv=vec3(dot(source,dir)*.35,p.y*.73,dot(source,vec2(.57,.82))*.50);
+  float roll=texture(uNoise,uv+vec3(-.28*age,.29*age,.04)).r;
+  float grit=texture(uNoise,p*.46+vec3(.16,-.37,.11)*age).r;
+  float cover=loose*smoothstep(.34,.67,.65*roll+.35*grit);
+  return strength*exp(-1.6*layer*layer)*cover*smoothstep(0.,.11,age)*
+    (1.-smoothstep(.36,1.36,age))*(1.-smoothstep(8.,16.,r));
+}
 float sq(float v){return v*v;}
 float plume(vec3 p,vec4 vent,float size){
   vec3 d=p-vent.xyz;
@@ -147,6 +175,29 @@ void main() {
     incoming+=vec3(.97,.24,.046)*scatteredForgeLight(p);
     float absorb=1.-exp(-density*ds);
     scatter+=T*absorb*incoming; T*=1.-absorb;
+  }
+  bool sweeping=(uImpactWave.y>0. && uImpactWave.x<2.5) || (uImpactWave.w>0. && uImpactWave.z<2.5);
+  if(sweeping){
+    vec3 inv=1./(sign(ray+vec3(.0000001))*max(abs(ray),vec3(.00001)));
+    vec3 a=(vec3(-16.,uLevel-.1,-15.)-uEye)*inv,b=(vec3(17.,9.5,15.)-uEye)*inv;
+    vec3 lo=min(a,b),hi=max(a,b);
+    float start=max(0.,max(lo.x,max(lo.y,lo.z))),end=min(limit,min(hi.x,min(hi.y,hi.z)));
+    if(end>start){
+      float tau=0.;
+      for(int j=0;j<16;j++){
+        // Concentrate samples near the opaque surface while retaining rays
+        // that skim the crest against open air.
+        float u=float(j)/16.,v=float(j+1)/16.;
+        float ds=(end-start)*(v*v-u*u);
+        vec3 p=uEye+ray*(end-(end-start)*.5*(u*u+v*v));
+        float bed=texture(uShore,p.xz/136.+.5).r*40.-12.;
+        tau+=ds*groundDust(p,bed);
+      }
+      float opacity=1.-exp(-.90*tau);
+      float side=pow(max(0.,dot(ray,normalize(vec3(-.58,.22,-.78)))),2.);
+      scatter=mix(scatter,vec3(.194,.126,.086)*(.77+.64*side),opacity);
+      T*=1.-opacity;
+    }
   }
   vec2 interval;float reach;
   if(gustInterval(ray,limit,interval,reach)){

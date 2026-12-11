@@ -1,7 +1,7 @@
-import { SOLID_WAVE, WATER_WAVE } from "./impact-wave.js?v=1";
+import { SOLID_WAVE, WATER_WAVE } from "./impact-wave.js?v=2";
 import { BUBBLE_GLSL } from "./bubbles.js";
 import { FORGE_LIGHT } from "./forge-light.js?v=11";
-import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=14";
+import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=15";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -178,7 +178,7 @@ layout(location=2) out vec2 outFlux;
 uniform sampler2D uFlux;
 float depthAt(vec2 uv) {
   vec2 p=(uv-.5)*LAKE_DOMAIN;
-  return dot(p,p)>58.*58. ? 0. : clamp(uLevel+12.-40.*texture(uShore,uv).r,0.,5.);
+  return dot(p,p)>58.*58. ? 0. : clamp(uLevel+12.-40.*texture(uShore,uv).r,0.,10.);
 }
 // Dry texels of the existing crust attachment retain frozen glass, liquid
 // thickness and negative enthalpy. Wet texels retain their raft coordinates.
@@ -281,14 +281,13 @@ void main() {
   // Its signed displacement sums to zero over a strike. Beyond that apron
   // the existing face flux solver transports the disturbance on its own.
   if(dot(w,w)<27.*27. && ((uImpactWave.y>0. && uImpactWave.x<2.) || (uImpactWave.w>0. && uImpactWave.z<2.))){
-    float offshore,coupling;
-    float arrival=sourceToWater(w,uLevel,offshore,coupling);
+    float offshore,coupling;vec2 bankNormal;
+    float arrival=sourceToWater(w,uLevel,offshore,coupling,bankNormal);
     if(offshore>=0. && offshore<3.3){
       float gain=coupling*pow(1.-offshore/3.3,.8);
-      float head=frontAt(arrival);
-      impulse+=2.7*gain*(head-frontAt(arrival+dt));
-      vec2 dir=normalize(w-waveOrigin.xz);
-      outFlux+=dir*(dt*34.*gain*head)*step(.001,depths.xy);
+      float head=waterFront(arrival);
+      impulse+=1.18*gain*min(1.,depth/.88)*(head-waterFront(arrival+dt));
+      outFlux+=bankNormal*(dt*42.*gain*head)*min(vec2(1.),depths.xy);
     }
   }
   float surface=c.r+change+ventRate*dt+impulse;
@@ -309,9 +308,12 @@ void main() {
   vec2 residual=memory.rg+plateFrame(oldWorld,uMaterialTime-dt)-plateFrame(w,uMaterialTime);
   float heat=texture(uPrev,back).b*exp(-dt*.48)+dt*max(0.,ventRate)*2.+abs(impulse)*.55;
   float strain=clamp(abs(change)*4.+length(flux.xy-flux.zw)*.16+abs(impulse)*.65,0.,1.);
-  float fracture=max(memory.b*exp(-dt*.82),smoothstep(.028,.48,strain));
+  float fracture=max(memory.b*exp(-dt*.82),smoothstep(.037,.48,strain));
   float compression=mix(memory.a,clamp(change*13.+.20*max(0.,-dot(drift,bedGrad)),0.,1.),.13);
-  float crest=max(c.a*exp(-dt*2.8),smoothstep(.08,.75,surface)*smoothstep(.10,.9,length(drift))+.35*fracture);
+  // Compression exposes melt on the lifting face. Crust closes over the
+  // back of the swell while the remaining discharge continues offshore.
+  float rise=smoothstep(-.006,.025,change+impulse);
+  float crest=max(c.a*exp(-dt*3.4),smoothstep(.10,.82,surface)*smoothstep(.12,1.1,length(drift))*(.19+.81*rise)+.22*fracture);
   outCrust=vec4(clamp(residual,vec2(-12.),vec2(12.)),fracture,compression);
   outColor=vec4(clamp(surface,-4.,4.),change,clamp(heat,0.,1.4),clamp(crest,0.,1.3));
 }
@@ -436,28 +438,28 @@ void main() {
       if(load>0.){
         float fold=vnoise(plate*.86+.43*raft.y);
         float tooth=smoothstep(.38,.72,fold+.24*(1.-body));
-        h+=load*(.75*tooth-.30*body);
+        h+=load*(.24*tooth-.12*body);
       }
     }
   }
 
   float fallbackCrest=0.;
   if(vStage>=5 && uSimOn<.5 && (uImpactWave.y>0. || uImpactWave.w>0.)){
-    float offshore,coupling;
-    float arrival=sourceToWater(xz,uLevel,offshore,coupling);
+    float offshore,coupling;vec2 bankNormal;
+    float arrival=sourceToWater(xz,uLevel,offshore,coupling,bankNormal);
     if(offshore>=0.){
-      float decay=1.85*coupling*exp(-offshore*.065);
-      fallbackCrest=frontAt(arrival)*decay;
-      h+=fallbackCrest-.32*frontAt(arrival+.27)*decay;
-      vec2 outward=normalize(xz-waveOrigin.xz);
-      float slope=(frontAt(arrival+.025)-frontAt(arrival-.025))*decay/.37;
+      float decay=1.44*coupling*exp(-offshore*.065);
+      fallbackCrest=waterFront(arrival)*decay;
+      h+=fallbackCrest-.32*waterFront(arrival+.39)*decay;
+      vec2 outward=normalize(mix(bankNormal,normalize(xz-waveOrigin.xz),smoothstep(0.,8.,offshore)));
+      float slope=(waterFront(arrival+.025)-waterFront(arrival-.025))*decay/.37;
       wn=normalize(wn-vec3(outward.x,0.,outward.y)*slope);
     }
   }
   vec3 wp = vec3(xz.x, uLevel + h, xz.y);
   vWorldPos = wp;
   vWaveN = wn;
-  vWaveH = h;
+  vWaveH = vStage>=5 && uSimOn>.5 ? simVal.r : h;
   vWaveCrest = uSimOn<.5 ? fallbackCrest : (vStage >= 5 ? simVal.a : 0.);
   vSimHeat = (vStage >= 5) ? simVal.b : 0.0;
   gl_Position = uViewProj * vec4(wp, 1.0);
@@ -822,7 +824,7 @@ void main() {
       float at=rockArrival(p);
       float compression=frontAt(at)-.42*frontAt(at+.12);
       float loose=smoothstep(.55,1.8,length(p.xz-waveOrigin.xz));
-      p+=n*(.055*compression*loose);
+      p+=n*(.008*compression*loose);
     }
   }
   vWorldPos = p;
@@ -847,7 +849,7 @@ uniform vec2 uBillet;
 
 out vec4 outColor;
 
-uniform sampler2D uStoneFilm;
+uniform sampler2D uStoneFilm,uBasaltColor,uBasaltSurface;
 uniform vec2 uRes;
 uniform vec3 uCamPos;
 uniform float uTime, uSplitX, uLevel, uWet, uErupt, uFlash, uIsSmith, uHeatView;
@@ -860,6 +862,19 @@ ${GLSL_NOISE}
 
 ${SOLID_WAVE}
 ${CREST_LIGHT}
+// The same world-space projections on the top and the cliff keep the grain
+// attached to the rock. RG on the surface map stores tangent-space slope.
+void basaltMaterial(vec3 p, inout vec3 n, out vec4 color, out float rough) {
+  vec3 w=pow(abs(n),vec3(4.));w/=max(.001,w.x+w.y+w.z);
+  p*=.63;
+  vec2 x=vec2(p.z,p.y),y=vec2(p.x,p.z)+.37,z=vec2(p.x,p.y)-.23;
+  color=texture(uBasaltColor,x)*w.x+texture(uBasaltColor,y)*w.y+texture(uBasaltColor,z)*w.z;
+  vec4 a=texture(uBasaltSurface,x),b=texture(uBasaltSurface,y),c=texture(uBasaltSurface,z);
+  rough=dot(vec3(a.a,b.a,c.a),w);
+  vec2 sx=a.rg*2.-1.,sy=b.rg*2.-1.,sz=c.rg*2.-1.;
+  vec3 slope=w.x*vec3(0.,sx.y,sx.x)+w.y*vec3(sy.x,0.,sy.y)+w.z*vec3(sz.x,sz.y,0.);
+  n=normalize(n+2.25*(slope-n*dot(n,slope)));
+}
 void main() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
   int stage = sx < uSplitX ? uStageLeft : uStageRight;
@@ -874,7 +889,10 @@ void main() {
   float d3 = fbm(vWorldPos.zy * 2.1);
   float grain = d1 * 0.52 + d2 * 0.33 + d3 * 0.15;
 
-  if (uIsSmith < 0.5) {
+  vec4 stone=vec4(0.); float rough=.82;
+  bool basalt=uIsSmith<.5 && stage>=3 && vMat<1.5;
+  if(basalt)basaltMaterial(vBindPos,N,stone,rough);
+  else if (uIsSmith < 0.5) {
     vec3 bump = vec3(d2 - 0.5, (d1 - 0.5) * 0.45, d3 - 0.5) * 0.55;
     N = normalize(N + bump);
   }
@@ -936,9 +954,37 @@ void main() {
            + rimCol * (uIsSmith > 0.5 ? 0.48 : 0.26)
            + specCol;
 
-  if(stage>=5 && uIsSmith<.5) {
-    float seam=ridgeFbm(vWorldPos.xz*.78+vWorldPos.y*vec2(.60,.34));
-    col*=.70+.42*smoothstep(.18,.72,seam);
+  if(basalt){
+    vec3 rockColor=pow(max(stone.rgb,vec3(.001)),vec3(1.48));
+    float cavities=.17+.83*stone.a;
+    float grit=smoothstep(.35,.76,d2*.72+grain*.28);
+    float ash=pow(max(0.,vNorm.y),1.6)*(.25+.75*grit);
+    if(stage>=5 && (uImpactWave.y>0. || uImpactWave.w>0.)){
+      float at=rockArrival(vBindPos);
+      float cleared=max(smoothstep(at,at+.18,uImpactWave.x)*uImpactWave.y*exp(-max(0.,uImpactWave.x-at)*.9),
+                        smoothstep(at,at+.18,uImpactWave.z)*uImpactWave.w*exp(-max(0.,uImpactWave.z-at)*.9));
+      ash*=1.-.84*clamp(cleared,0.,1.);
+    }
+    vec3 bounce=vec3(.30,.21,.17)+vec3(1.45,.64,.27)*(.22+.78*max(0.,dot(N,normalize(vec3(-.72,.42,-.57)))))*lavaPower;
+    // Two sets of cooling joints split the face into crooked wedges; exposed
+    // shoulders catch the lateral firelight and the recessed side stays dark.
+    vec3 p=vBindPos;
+    vec2 bedding=vec2(dot(p,vec3(.74,.16,.60)),dot(p,vec3(-.25,.84,.57)));
+    vec2 plane=bedding*vec2(.73,.59)+vec2(.55*d2+.23*sin(.86*bedding.y),.46*d1+.20*sin(bedding.x));
+    vec2 seam=fract(plane+.5)-.5;
+    float width=max(.012,min(.044,max(fwidth(plane.x),fwidth(plane.y))));
+    vec2 jointMask=1.-smoothstep(vec2(width*.61),vec2(width+.018),abs(seam));
+    jointMask*=smoothstep(vec2(.26),vec2(.65),vec2(d2+.32*grit,d1+.45*d3));
+    float joint=max(jointMask.x,jointMask.y);
+    float ledge=smoothstep(.018,.056,seam.y)*(1.-smoothstep(.056,.116,seam.y));
+    float face=.82+.43*grit+.16*vnoise(floor(plane+.5));
+    float pit=smoothstep(.25,.78,stone.a);
+    vec3 body=mix(rockColor*face,rockColor*.74+vec3(.094,.075,.058),ash*.56);
+    body*=mix(.48,1.15,pit)*(1.-joint*(.59-.27*ash));
+    body+=vec3(.058,.046,.039)*ledge*(.2+.8*pit)*(.35+.65*max(N.y,0.));
+    col=body*cavities*(bounce+underLight*.69+localLight+anvilFlash);
+    float sheen=pow(max(0.,dot(N,H)),mix(46.,9.,rough));
+    col+=rimCol*.095+vec3(.31,.14,.065)*sheen*(1.-rough)*lavaPower;
   }
 
   if(uIsSmith>.5 && stage>=5){
@@ -959,9 +1005,13 @@ void main() {
       vec3 skin=mix(vec3(.37,.193,.112),vec3(.082,.045,.032),clamp(grime+brow*.82+socket*.32+stubble*.75,0.,.92));
       float hoodShade=1.-.52*smoothstep(1.776,1.884,y);
       col=skin*fill*hoodShade+.06*col+vec3(.064,.029,.015)*pow(max(dot(N,H),0.),19.);
+    }else if(vMat>11.5){
+      float tendons=smoothstep(.33,.86,soot+.12*sin(vBindPos.z*85.+vBindPos.y*21.));
+      vec3 skin=mix(vec3(.39,.198,.107),vec3(.135,.076,.051),.72*soot+.12*fleck);
+      col=skin*(fill+vec3(.059,.035,.021))*(.77+.30*tendons)+rimCol*.048;
     }else if(vMat>10.5){
       float strand=vnoise(vec2(vBindPos.z*188.+vBindPos.y*16.,vBindPos.y*42.));
-      col=vec3(.078,.050,.034)*fill*(.56+.56*strand)+rimCol*.033;
+      col=mix(vec3(.045,.037,.033),vec3(.21,.158,.108),strand*soot)*fill+rimCol*.062;
     }else if(vMat>9.5){
       float hotEnd=smoothstep(-.19,-.038,vBindPos.z);
       float oxide=smoothstep(.33,.75,soot*.6+fleck*.4);
@@ -976,13 +1026,18 @@ void main() {
       vec3 eye=mix(vec3(.48,.40,.30),vec3(.11,.062,.025),iris);
       col=mix(eye,vec3(.010),pupil)*fill+.16*pow(max(dot(N,normalize(V+vec3(.7,.19,.59))),0.),44.);
     }else if(vMat>5.5){
-      col+=mix(vec3(.48,.22,.07),vec3(.8,.45,.13),step(7.5,vMat))*pow(max(dot(N,H),0.),18.)+.012*key;
+      vec3 metal=vMat>7.5?vec3(.33,.17,.052):vec3(.115,.131,.143);
+      float worn=smoothstep(.48,.74,soot+.17*fleck);
+      col=metal*(.38+.48*worn)*fill+(.35+.42*worn)*rimCol*.14+
+          mix(vec3(.61,.43,.27),vec3(.94,.49,.14),step(7.5,vMat))*pow(max(dot(N,H),0.),mix(14.,42.,worn));
     }else{
       float leather=1.-step(.4,abs(vMat-2.));
-      vec3 alb=mix(vec3(.067,.064,.057),vec3(.146,.065,.028),leather);
+      vec3 alb=mix(vec3(.093,.131,.147),vec3(.186,.079,.031),leather);
       float pores=(.58+.52*soot)*(.80+.23*fleck);
       vec3 sheen=vec3(.21,.10,.045)*pow(max(dot(N,normalize(V+vec3(.65,.22,.69))),0.),14.);
-      col=alb*fill*pores+rimCol*.048+sheen*leather*(.35+.55*fleck);
+      float scuff=smoothstep(.55,.79,soot+.20*fleck);
+      col=alb*(.38+.96*pores)*fill+rimCol*.043+sheen*leather*.28*(.29+.55*fleck);
+      col+=leather*scuff*vec3(.037,.022,.012);
     }
     if(vMat==2.) col*=1.-.56*max(0.,vGlove*uBurn);
   }
@@ -1038,14 +1093,6 @@ void main() {
       vec3 film=glass+magmaBlackbody(skin)*smoothstep(.22,.80,skin)*(.42+.40*seam);
       col=mix(col,film,edge);
     }
-  }
-  if(stage>=5 && uIsSmith<.5 && vMat<.5 && dot(vBindPos.xz,vBindPos.xz)<25.*25. && (uImpactWave.y>0. || uImpactWave.w>0.)){
-    float at=rockArrival(vBindPos);
-    float compression=frontAt(at),release=frontAt(at+.12);
-    float chips=smoothstep(.28,.70,d1*.53+d2*.30+d3*.17);
-    float facets=.32+.68*abs(dot(N,normalize(vec3(vBindPos.x-.62,1.,vBindPos.z))));
-    col*=1.-.40*clamp(release-compression,0.,1.);
-    col+=vec3(.39,.166,.064)*compression*(.12+.88*chips)*facets;
   }
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, erupt, cool, stage);
   outColor = vec4(col, 1.0);

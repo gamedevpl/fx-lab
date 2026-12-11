@@ -320,6 +320,10 @@ try {
       if(windup.pixels || end.pixels || early.pixels<40 || wake.pixels<40 || seek.pixels<40 ||
          optics.pixels<8 || dust.pixels<40 || Math.abs(seek.age-.31)>.002 || early.age>=wake.age)
         throw Error("Hammer gust timing: "+JSON.stringify(stats.gust));
+      if(actions.heat.basaltTextureBaseBytes!==2*512*512*4)throw Error("Basalt maps missing at startup");
+      stats.ash=await evaluate("("+measureGroundDust.toString()+")()");
+      if(stats.ash.before || stats.ash.end || stats.ash.shoulder<100 || stats.ash.wake<40)
+        throw Error("Basalt dust interval: "+JSON.stringify(stats.ash));
       stats.visibility=await evaluate("("+shadowProbe.toString()+")()");
       const v=stats.visibility;
       if(v.rock>3 || v.table>3 || v.armDown>3 || v.clear<245 || v.armRaised<245)
@@ -436,7 +440,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=14');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=15');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -500,9 +504,11 @@ function instrument() {
   };
   resetCounts();
   const proto = WebGL2RenderingContext.prototype;
+  const groundDustUniforms=new WeakSet();
   const gustUniforms=new WeakMap(), lookup=proto.getUniformLocation;
   proto.getUniformLocation=function(program,name){
     const loc=lookup.call(this,program,name);
+    if(name==="uImpactWave" && loc && lookup.call(this,program,"uNoise"))groundDustUniforms.add(loc);
     if(name==="uGust" && loc){
       const layer=lookup.call(this,program,"uSrc") ? "optics" : (lookup.call(this,program,"uNoise") ? "dust" : "embers");
       gustUniforms.set(loc,layer);
@@ -749,6 +755,7 @@ function instrument() {
   ]) {
     const original = proto[name];
     proto[name] = function (...a) {
+      if(name==="uniform4fv" && window.hideGroundDust && groundDustUniforms.has(a[0]))a[1]=[0,0,0,0];
       if(name==="uniform3fv" && window.inspectGust && gustUniforms.has(a[0])){
         window.observedGustAge=a[1][0];
         if(window.gustLayer && window.gustLayer!==gustUniforms.get(a[0]))a[1]=[8,0,0];
@@ -775,6 +782,7 @@ function instrument() {
         // The forge creates textures from typed arrays. A null source only allocates storage.
         const data = a.find(ArrayBuffer.isView);
         if (data) counts.textureBytes += data.byteLength;
+        else if(name==="texImage2D" && a[5] instanceof ImageBitmap)counts.textureBytes+=4*a[5].width*a[5].height;
       }
       if (name === "blitFramebuffer")
         counts.blitPixels += Math.abs((a[2] - a[0]) * (a[3] - a[1]));
@@ -844,12 +852,17 @@ function finiteTargets() {
 // Sample the actual GPU height attachment along one section. Subtract the
 // unstruck take so that convection does not count as arrival of the front.
 async function measureShoreTransmission(){
-  const {coastRadius,bakeImpactCoast,rockArrival,ANVIL_FACE}=await import("/effects/volcano/impact-wave.js?v=1");
+  const {coastRadius,bakeImpactCoast,rockArrival,ANVIL_FACE}=await import("/effects/volcano/impact-wave.js?v=2");
   const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=14");
   const coast=bakeImpactCoast(bakeShoreHeight(buildVolcanoEnvironmentMesh()));
   const angle=.70,dx=Math.cos(angle),dz=Math.sin(angle),level=-4;
   const edge=coastRadius(coast,angle,level),distances=[1,4,9];
   const points=distances.map(s=>[ANVIL_FACE[0]+dx*(edge+s),dz*(edge+s)]);
+  const angles=[-2.28,-.85,.70,2.1],offshore=4;
+  for(const a of angles){
+    const radius=coastRadius(coast,a,level)+offshore;
+    points.push([ANVIL_FACE[0]+radius*Math.cos(a),radius*Math.sin(a)]);
+  }
   async function take(hit){
     d.setStep(5);d.resetEffect();seedCapture();v.setDirectorCut(false);
     v.setForgeTime(17);if(hit)v.hammerBlow(1);
@@ -865,7 +878,8 @@ async function measureShoreTransmission(){
     const at=hit.findIndex((r,i)=>r[j]-base[i][j]>.12);
     return at<0?null:(at+1)/20;
   });
-  return {level,angle,edge,distances,solidAtBank:rockArrival(dx*edge,level,dz*edge),arrivals};
+  const peakHeight=angles.map((_,k)=>Math.max(...hit.map((row,i)=>row[distances.length+k]-base[i][distances.length+k])));
+  return {level,angle,edge,distances,atFourMetres:{angles,peakHeight},solidAtBank:rockArrival(dx*edge,level,dz*edge),arrivals};
 }
 
 // Two renders of the same state isolate optical air, dust and entrained embers
@@ -896,6 +910,25 @@ async function measureImpactGust(){
     v.setForgeTime(26.31);const seek=await sample();
     return {windup,early,optics,dust,wake,end,seek};
   }finally{window.inspectGust=false;window.gustLayer=null;}
+}
+
+async function measureGroundDust(){
+  d.resetEffect();d.setStep(7);seedCapture();v.setDirectorCut(false);
+  d.setCamera({yaw:.70,pitch:.42,dist:10,lookY:4.85});
+  const gl=document.querySelector("#c").getContext("webgl2"),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+  const pixels=()=>{const out=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,out);return out;};
+  async function compare(steps){
+    for(let i=0;i<steps;i++)await d.step(1/60,false);
+    await d.step(0);const withAsh=pixels();
+    window.hideGroundDust=true;await d.step(0);const withoutAsh=pixels();window.hideGroundDust=false;
+    let changed=0;
+    for(let i=0;i<withAsh.length;i+=4)if(Math.abs(withAsh[i]-withoutAsh[i])>=4)changed++;
+    return changed;
+  }
+  try{
+    const before=await compare(1);v.hammerBlow(1);
+    return {before,shoulder:await compare(29),wake:await compare(25),end:await compare(110)};
+  }finally{window.hideGroundDust=false;}
 }
 
 async function shadowProbe(){
@@ -957,7 +990,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=14');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=15');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

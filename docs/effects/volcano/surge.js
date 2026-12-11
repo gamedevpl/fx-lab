@@ -1,4 +1,4 @@
-import { ANVIL_FACE, bakeImpactCoast, updateBankTransfer, pulse } from "./impact-wave.js?v=1";
+import { ANVIL_FACE, bakeImpactCoast, updateBankTransfer, waterDuration, pulse } from "./impact-wave.js?v=2";
 // Low-resolution counterpart of the GPU face-flux solver. It supplies heights
 // and incoming discharge for CPU collisions without reading back a render target.
 const N = 96,
@@ -35,7 +35,7 @@ export function createLake(shore) {
         worldZ = (z + 0.5) * DX - 68;
       const dx=worldX-ANVIL_FACE[0], r=Math.hypot(dx,worldZ);
       if(r>1 && r<27 && bed[i]<.5)
-        shoreCells.push({i,r,dx:dx/r,dz:worldZ/r,angle:Math.atan2(worldZ,dx),gain:0,arrival:0});
+        shoreCells.push({i,r,dx:dx/r,dz:worldZ/r,angle:Math.atan2(worldZ,dx),gain:0,arrival:0,nx:0,nz:0});
       const vx = worldX - 14,
         vz = worldZ - 16,
         side = vz - 0.32 * vx;
@@ -59,7 +59,7 @@ export function createLake(shore) {
   function setLevel(level) {
     if (level === lastLevel) return;
     for (let i = 0; i < depth.length; i++)
-      depth[i] = Math.max(0, Math.min(5, level - bed[i]));
+      depth[i] = Math.max(0, Math.min(10, level - bed[i]));
     lastLevel = level;
   }
   function index(x, z) {
@@ -101,18 +101,18 @@ export function createLake(shore) {
       }
       pickupLevel=level;
     }
-    for(const {i,arrival,gain,dx,dz} of pickups){
+    for(const {i,arrival,gain,nx,nz} of pickups){
       let load=0,force=0;
       for(let j=0;j<4;j+=2){
         const age=wave[j]-arrival,power=wave[j+1];
-        if(!power || age<0 || age>.32+dt)continue;
-        const now=pulse(age)*power;
-        load+=now-pulse(age-dt)*power;
+        if(!power || age<0 || age>waterDuration+dt)continue;
+        const now=pulse(age,waterDuration)*power;
+        load+=now-pulse(age-dt,waterDuration)*power;
         force+=now;
       }
-      height[i]+=2.7*load*gain;
-      if(depth[i+1])east[i]+=dt*34*force*gain*dx;
-      if(depth[i+N])north[i]+=dt*34*force*gain*dz;
+      height[i]+=1.18*load*gain*Math.min(1,depth[i]/.88);
+      east[i]+=dt*42*force*gain*nx*Math.min(1,depth[i],depth[i+1]);
+      north[i]+=dt*42*force*gain*nz*Math.min(1,depth[i],depth[i+N]);
     }
   }
   function step(level, strike, dt) {

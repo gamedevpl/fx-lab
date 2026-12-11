@@ -318,6 +318,25 @@ test("the smith carries the hammer low, winds up, makes contact, rebounds and se
   assert.ok(Math.max(...positions)-Math.min(...positions)>.08);
 });
 
+test("the three swings take distinct paths and hit the held blank with planted feet",()=>{
+  const backswing=[];
+  for(const kind of [0,1,2]){
+    const smith=createSmith();
+    function pose(age){
+      const p=hammerStroke(age,1,kind);
+      smith.evaluate(26+age,p.lift,0,p.work,p);
+      return smith.state();
+    }
+    const cocked=pose(-.30),contact=pose(0);
+    backswing.push(cocked.hammer);
+    assert.ok(Math.hypot(...contact.hammer.map((x,i)=>x-contact.billet[i]))<.004);
+    assert.ok(Math.abs(contact.hammer[1]-7.146)<.001);
+    for(let i=0;i<2;i++)assert.ok(Math.hypot(...contact.feet[i].map((x,j)=>x-cocked.feet[i][j]))<.004);
+  }
+  assert.ok(backswing[0][1]>backswing[1][1]+.3 && backswing[0][2]>backswing[1][2]+.20);
+  assert.ok(Math.hypot(...backswing[0].map((x,i)=>x-backswing[2][i]))>.07);
+});
+
 test("a hot drop reaching a glove during its heat reflex produces one breath", () => {
   const smith=createSmith(), sounds=[];
   function tick(touch) {

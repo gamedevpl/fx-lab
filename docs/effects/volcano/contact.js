@@ -1,4 +1,4 @@
-import { ANVIL_FACE, rockArrival } from "./impact-wave.js?v=1";
+import { ANVIL_FACE, rockArrival } from "./impact-wave.js?v=2";
 const banks=[-.94,.67,-2.28];
 
 // The contact geometry uses the same triangles that are rendered. A small XZ index
@@ -311,8 +311,8 @@ export function createContactSystem(trace, lake) {
     const fromRock=!eruption && !!lake?.strikeRock;
     if(fromRock)lake.strikeRock(power);
     const sites = [
+      [0.366, -0.078],
       [0.66, 0.12],
-      [0.346, -0.07],
       [3.5, -2.5],
       [-3.4, -3.15],
     ];
@@ -746,14 +746,14 @@ export function createContactSystem(trace, lake) {
     return frameCount;
   }
   // Check a glove against the swept paths from this fixed step and the hot deposited skin.
-  function probeHeat(point) {
+  function probeHeat(point,probeRadius=.065) {
     let radiance=0,touch=false;
     function source(x,y,z,heat,radius) {
       if(heat<.28)return;
       const dx=x-point[0],dy=y-point[1],dz=z-point[2];
       const d2=dx*dx+dy*dy+dz*dz;
       radiance=Math.max(radiance,heat/(1.+8.*d2));
-      if(heat>.66 && d2<(radius+.065)**2)touch=true;
+      if(heat>.66 && d2<(radius+probeRadius)**2)touch=true;
     }
     for(const s of hotSegments){
       const vx=s.b[0]-s.a[0],vy=s.b[1]-s.a[1],vz=s.b[2]-s.a[2];
