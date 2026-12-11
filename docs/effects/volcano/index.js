@@ -22,7 +22,7 @@ import {
 import {
   buildLavaSeaMesh, buildVolcanoEnvironmentMesh,
   buildLavaFallTubeGeo, buildBillboardQuadGeo, bakeShoreHeight,
-} from "./mesh.js?v=17";
+} from "./mesh.js?v=18";
 import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS, SHELF_DEPTH_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
@@ -30,13 +30,13 @@ import {
 } from "./shaders.js?v=18";
 import { createVolcanoAudio } from "./audio.js?v=9";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=17";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=18";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=17";
 
-import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=13";
+import { createSmith, hammerStroke, restingStroke, forgeStroke, BLOWS, BLOW_POWER, STROKES, SMITH_ORIGIN } from "./smith.js?v=14";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
-const meshResponse = await fetch(new URL("./forge-mesh.bin?v=11", import.meta.url));
+const meshResponse = await fetch(new URL("./forge-mesh.bin?v=12", import.meta.url));
 if (!meshResponse.ok) throw new Error("Forge geometry: " + meshResponse.status);
 const forgeMeshes = decodeForgeMeshes(await meshResponse.arrayBuffer());
 
@@ -97,9 +97,6 @@ const ACTS = [
   [24, "ACT IV · THE FORGING"],
   [38, "ACT V · THE ERUPTION"],
 ];
-const BLOWS = [26.0, 28.96, 30.85, 33.38, 35.67, 37.58];
-const STROKES = [0,1,2,3,4,5];
-const BLOW_POWER = [1,.73,1.08,.94,.78,1.12];
 const MODES = [[1, 2], [2, 4], [3, 5], [1, 6], [2, 3], [4, 6]];
 
 function mulMat4(a, b) {
@@ -210,7 +207,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
   let gpu, fallbackReason;
   if (opts.params?.get("renderer") === "webgpu") {
     try {
-      const { createForgeGPU } = await import("./webgpu.js?v=1");
+      const { createForgeGPU } = await import("./webgpu.js?v=2");
       gpu = await createForgeGPU(opts.canvas, {
         lavaGeo, envGeo, smithGeo, anvilGeo, ribbon, fallGeo, shoreField,
         basaltAlbedo, basaltNormal, coast:lake.coast, maxSpray:MAX_SPLASHES,
@@ -647,15 +644,6 @@ export async function createVolcanoEffect(gl, opts = {}) {
     pendingGeysers.length = 0; geyserU.fill(0); geyserIdx=0;
   }
 
-  function forgeStroke(t,previous=t) {
-    for (let i=0; i<BLOWS.length; i++) {
-      const age=previous<BLOWS[i] && t>=BLOWS[i]?0:t-BLOWS[i];
-      const pose=hammerStroke(age,.94+.06*Math.cos(i*1.7),STROKES[i]);
-      if(pose!==restingStroke)return pose;
-    }
-    return restingStroke;
-  }
-
   function updateForge(dt) {
     const prev = forgeT;
     forgeT += dt;
@@ -1063,7 +1051,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
         stageLeft,stageRight,splitX,countContact,meltCount,lightUpload};
       if(gpu) {
         gpu.render({...frame,simTime,level,cool,erupt,flash,heatView,heatHaze,
-          smith,gust,wave:lake.wave,lightData,contacts:contact.data,meltSections,meltShapes,
+          smith,gust,cymMode,focus:cam.dist,wave:lake.wave,lightData,contacts:contact.data,meltSections,meltShapes,
           splashHead,splashChanged,splashUsed,splashData});
         splashChanged=0;
       } else renderer.render(frame);

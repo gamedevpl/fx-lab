@@ -26,13 +26,14 @@ fn transport(@builtin(global_invocation_id) id:vec3u){
   let radius=length(p.xz);
   let film=textureSampleLevel(crust,linear,p.xz/136.+.5,0.);
   let evaporate=select(0.,min(.84,film.z*3.),film.w<-.5);
-  let source=(saturate(pool.w-.4)+evaporate)*exp(-.57*max(0.,h));
+  let breaker=smoothstep(.22,1.,pool.x)*smoothstep(1.,6.,length(pool.yz));
+  let source=(saturate(pool.w-.46)+evaporate+.81*breaker)*exp(-.57*max(0.,h));
   let eruption=exp(-.065*(radius-17.)*(radius-17.))*tick[3].z*exp(-abs(h)*.09);
   let front=abs(tick[1].x-length(p-vec3f(.62,7.14,0.))/28.-.13);
   let gust=tick[1].y*exp(-32.*front*front-abs(h)*.95);
   let drift=mix(gas.xy,wind*(1.+gas.z)+pool.yz*source*.18,dt*1.25)
             +dt*gust*13.*normalize(p.xz+vec2f(.01));
   let heat=min(2.,gas.z*exp(-dt*.46)+dt*(source*3.4+eruption*2.7));
-  let density=min(1.,gas.w*exp(-dt*.39)+dt*(source*.36+1.05*gust+.85*eruption));
+  let density=min(1.,gas.w*exp(-dt*.39)+dt*(source*(.43+.28*breaker)+1.45*gust+1.12*eruption));
   textureStore(field,vec3i(id),vec4f(drift,heat,density));
 }

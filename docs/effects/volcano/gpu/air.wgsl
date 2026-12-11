@@ -41,12 +41,18 @@ struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
     let shadow=exp(-1.6*towardFire.w);
     let lamp=f.iron.xyz-p;
     let iron=f.iron.w/(1.+8.*dot(lamp,lamp));
-    let extinction=.006+.015*veil+.068*gas.w*(.76+.24*eddy)+dust*.45;
+    let strata=noise(p.xz*.19+p.y*.23-vec2f(.11,.046)*time);
+    let roll=noise(p.xz*.56-p.y*.29+.27*gas.xy+strata*2.);
+    let soot=smoothstep(.22,.79,.64*strata+.36*roll);
+    let chimney=f.lamps[6].xyz-p;
+    let updraft=exp(-dot(chimney.xz,chimney.xz)*.26)*smoothstep(-2.,1.,-chimney.y)
+      *exp(-abs(chimney.y)*.24)*f.lamps[6].w;
+    let extinction=.005+.017*veil+.084*gas.w*(.49+.76*soot)+dust*.54+updraft*soot*.094;
     let stepAlpha=1.-exp(-extinction*ds*rayLength);
-    let sky=vec3f(.014,.007,.012)+veil*vec3f(.26,.049,.008);
-    let glow=sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.052
-      +vec3f(.35,.113,.029)*gas.z*shadow+vec3f(.27,.18,.114)*dust
-      +vec3f(1.7,.58,.093)*iron;
+    let sky=vec3f(.011,.006,.009)+veil*vec3f(.156,.032,.006)*(.28+.86*soot);
+    let glow=sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.032
+      +vec3f(.303,.084,.013)*gas.z*shadow*(.23+1.23*soot)+vec3f(.25,.154,.092)*dust
+      +vec3f(1.7,.58,.093)*iron+vec3f(.89,.18,.019)*updraft*soot;
     scatter+=trans*stepAlpha*glow;
     trans*=1.-stepAlpha;
     let aboveIron=p-f.iron.xyz;
@@ -86,6 +92,24 @@ fn aces(x:vec3f)->vec3f{return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14));}
   var c=textureSampleLevel(scene,linear,offset,0.).rgb;
   if(f.stages.w>.5){return vec4f(saturate(c),1.);}
   if(st>=4.){
+    // Circle of confusion in screen space, using the orbit pivot as the
+    // focal plane. Reject foreground taps to keep silhouettes in focus.
+    let focus=max(.32,f.anvil.w);
+    let coc=min(1.,abs(z-focus)/max(.4,z)*1.3)*(1.-smoothstep(3.,12.,focus));
+    if(coc>.073){
+      var sum=c;
+      var weight=1.;
+      let radius=coc*(f.screen.y*.0075);
+      for(var j=1;j<=12;j++){
+        let angle=f32(j)*2.399963;
+        let tap=offset+radius*sqrt(f32(j)/12.)*vec2f(cos(angle),sin(angle))/f.screen.xy;
+        let tz=viewZ(tap);
+        let w=smoothstep(-.21,-.05,(tz-z)/z)*smoothstep(.0,.13,abs(tz-focus)/tz);
+        sum+=textureSampleLevel(scene,linear,tap,0.).rgb*w;
+        weight+=w;
+      }
+      c=sum/weight;
+    }
     var haze=textureSampleLevel(fog,linear,uv,0.);
     if(abs(z-heat.z)>.08*z){
       // Choose the closest depth tap at silhouettes instead of cutting a
@@ -106,11 +130,11 @@ fn aces(x:vec3f)->vec3f{return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14));}
       let d=vec2f(cos(a),sin(a))*pow(f32(k)*.0833,1.6)*39./f.screen.xy;
       glow+=textureSampleLevel(bloom,linear,uv+d,0.).rgb;
     }
-    c+=glow*.013;
+    c+=glow*vec3f(.021,.017,.011)*(.48+.52*haze.w);
     c+=vec3f(.054,.017,.005)*f.energy.z;
   }
-  let vignette=1.-.44*dot(uv-.5,uv-.5);
-  let graded=aces(max(vec3f(),c)*vignette*(.94-.24*f.energy.x));
+  let vignette=1.-.84*dot(uv-.5,uv-.5);
+  let graded=aces(max(vec3f(),c)*vignette*(.82-.29*f.energy.x));
   let grain=(hash(i.pos.xy+floor(f.eye.w*24.))-.5)*.009;
   return vec4f(pow(graded,vec3f(.46))+grain,1.);
 }

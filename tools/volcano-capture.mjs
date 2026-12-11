@@ -453,7 +453,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=20');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=21');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -1034,7 +1034,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=20');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=21');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

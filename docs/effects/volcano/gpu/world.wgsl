@@ -52,7 +52,9 @@ fn height(p:vec2f)->f32{
   let m=skin(p);
   let t=f.eye.w;
   let swell=.085*sin(.78*p.x+sin(.52*p.y+t*.6)+t)+.056*cos(.73*p.y-t*.77);
-  return a.x+swell+min(.42,max(0.,m.w)*.34)+cap(p);
+  let fold=sin(dot(p,vec2f(1.63,.88))+2.1*swell-.87*t);
+  let steep=max(0.,m.w)+smoothstep(.31,1.14,a.x)*max(0.,m.z);
+  return a.x+swell+min(.81,steep*(.40+.21*fold))+cap(p);
 }
 @vertex fn seaVS(@location(0) v:vec4f)->Surface {
   var q=v.xy;
@@ -65,7 +67,8 @@ fn height(p:vec2f)->f32{
     let dx=height(q+vec2f(.17,0))-height(q-vec2f(.17,0));
     let dz=height(q+vec2f(0,.17))-height(q-vec2f(0,.17));
     n=normalize(vec3f(-dx,.34,-dz));
-    q+=.21*saturate(m.w)*a.yz/(.9+length(a.yz));
+    let carry=saturate(max(0.,m.w)+smoothstep(.24,1.25,a.x)*max(0.,m.z));
+    q+=.56*carry*a.yz/(.9+length(a.yz));
   } else if(s>=3.) {y=.09*sin(q.x+f.eye.w)*cos(.6*q.y+f.eye.w);}
   let p=vec3f(q.x,f.forward.w+y,q.y);
   return Surface(project(p),p,n,vec3f(v.xy,y),a);
@@ -90,28 +93,36 @@ fn basaltCells(p:vec2f)->vec3f{
   let land=rock(q);
   let heat=select(.68,flow.w,st>=5.);
   let adv=select(vec2f(.19,-.13)*t,shell.xy,st>=5.);
+  // Advect plates and shear bands together. Hot channels remelt the edges
+  // of older plates. Noise at the scale of the whole basin breaks up tiling.
   let base=q+adv;
-  let warp=vec2f(fbm(.34*base+.07*t),fbm(.45*base.yx-.08*t));
-  let curl=base+(warp-.5)*2.12;
-  let strand=fbm(curl*vec2f(.73,1.26)+.24*warp);
-  let grit=noise(q*13.+warp*1.8+adv*.28);
-  let chips=fbm((q+.28*adv)*3.1+strand*2.);
-  let cells=basaltCells((q+.47*adv)*.57+warp*.88+chips*.12);
-  let edge=1.-smoothstep(.014,.081,cells.x);
-  let stress=select(0.,saturate(shell.z*.75+shell.w*.34),st>=5.);
-  let churn=clamp(heat-.53,-.25,.78)+.41*stress;
-  let crustMask=smoothstep(.39,.56,strand*.48+.32*chips+.19*cells.y+.076*grit-.12*churn-.17*edge);
+  let warp=vec2f(fbm(.33*base+.061*t),fbm(.45*base.yx-.066*t))-.5;
+  let curl=base+warp*2.6;
+  let vent=fbm(curl*.152+vec2f(.029,-.021)*t);
+  let strand=fbm(curl*vec2f(.73,1.33)+.45*warp);
+  let grit=noise(curl*13.+warp*2.8);
+  let chips=fbm(curl*3.1+strand*2.);
+  let cells=basaltCells(.56*base+warp*1.52+chips*.22);
+  let edge=1.-smoothstep(.007,.077,cells.x);
+  let stress=select(0.,saturate(shell.z*.91+shell.w*.42),st>=5.);
   let banks=1.-smoothstep(0.,1.4,abs(land-f.forward.w));
-  let veins=edge*(.24+.76*smoothstep(.29,.68,chips));
-  var temp=.58+.24*churn+.33*veins+.64*(.48-strand)+.074*grit+.18*banks;
+  let overturn=smoothstep(.15,1.37,i.local.z)*(.23+.77*stress);
+  let churn=clamp(heat-.63,-.31,.68)+.34*stress+.54*overturn;
+  let split=(.25+.75*smoothstep(.33,.7,chips+.32*stress))*edge;
+  let ridge=abs(strand+.12*chips-.57);
+  let seam=1.-smoothstep(.003,.051,ridge);
+  let cracks=split*(.15+.85*smoothstep(.29,.64,vent))+.38*seam;
+  let score=.44*strand+.28*chips+.20*cells.y+.08*grit+.78*(vent-.5)-.27*churn;
+  let scab=smoothstep(.385,.55,score-.17*cracks-.095*banks);
+  var temp=.60+.33*churn+.34*cracks+.51*(.5-strand)+.64*(.5-vent)+.12*(grit-.5)+.19*banks;
   temp*=1.-.73*f.energy.y;
   let molten=magma(temp);
-  let n=normalize(i.n+vec3f(warp.x-.5,.0,warp.y-.5)*.81+vec3f(grit-.5,0.,chips-.5)*.16);
+  let n=normalize(i.n+vec3f(warp.x,.0,warp.y)*1.12+vec3f(grit-.5,0.,chips-.5)*.49);
   let v=normalize(f.eye.xyz-i.p);
   let fresnel=pow(1.-saturate(dot(n,v)),4.);
-  let scab=vec3f(.018,.012,.014)*(.27+grit+chips)+molten*(.016+.11*veins);
-  var color=mix(molten,scab,crustMask)+fresnel*vec3f(.31,.085,.023)+bounceAt(i.p)*.019;
-  color+=magma(.94)*smoothstep(.19,1.56,i.local.z)*(.19+.57*stress)*(1.-.79*crustMask);
+  let shellLight=vec3f(.009,.007,.009)*(.15+grit+chips)+molten*(.008+.035*cracks);
+  var color=mix(molten,shellLight,scab)+fresnel*vec3f(.20,.052,.009)*(.21+chips)+bounceAt(i.p)*.012;
+  color+=magma(1.05)*overturn*(.13+.84*chips)*(1.-.86*scab);
   color*=1.+f.energy.x*.2;
   if(st<2.){
     let u=q+.51*t;
@@ -130,6 +141,12 @@ struct Mesh {
   @location(3) mat:f32, @builtin(instance_index) kind:u32
 }
 fn rot(q:vec4f,v:vec3f)->vec3f{return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
+fn soleShadow(p:vec3f,j:u32,bind:vec3f)->f32{
+  let q=f.pose[j];let d=f.pose[j+1];
+  let at=rot(q,bind)+2.*(q.w*d.xyz-d.w*q.xyz+cross(q.xyz,d.xyz))+f.smith.xyz;
+  let gap=rot(vec4f(-q.xyz,q.w),p-at)/vec3f(.226,.14,.132);
+  return 1.-.94*exp(-dot(gap,gap));
+}
 fn model(i:Mesh)->Surface{
   var p=i.p;var n=i.n;
   if(i.kind==1u){
@@ -191,9 +208,21 @@ fn model(i:Mesh)->Surface{
   let fine=vec2f(u.x+u.y*.57,u.z+u.y*1.41);
   let grain=fbm(fine*12.7);
   let dust=noise(fine*156.);
-  let stoneUV=(u.xz+u.y*vec2f(.43,.62))*.5+.011*view.xz/max(.33,abs(view.y));
-  let stone=textureSample(albedo,tile,stoneUV);
-  let grainN=textureSample(detail,tile,stoneUV);
+  let stoneUV=u.xz*.54;
+  let cliffUV=vec2f(u.x+u.z*.81,u.y+.15*u.x-.11*u.z)*vec2f(.53,.79);
+  let vertical=1.-smoothstep(.19,.81,abs(n.y));
+  let stone=mix(textureSample(albedo,tile,stoneUV),textureSample(albedo,tile,cliffUV),vertical);
+  let grainN=mix(textureSample(detail,tile,stoneUV),textureSample(detail,tile,cliffUV),vertical);
+  // Back wall is beyond the lake. Avoid projecting the centimetre-scale
+  // ledge relief onto an almost edge-on surface high above the smoke.
+  if(kind<.5 && mat==1.){
+    let axis=atan2(p.x,p.z);
+    let folds=fbm(vec2f(axis*19.,p.y*.113)+.51*noise(p.xz*.87));
+    let seams=smoothstep(.29,.76,folds);
+    let flank=vec3f(.036,.012,.007)*(.14+.96*folds)*seams;
+    let reflected=vec3f(.215,.054,.007)*exp(-abs(p.y-f.forward.w)*.47)*(.43+seams);
+    return vec4f(select(flank+reflected,vec3f(.04,.06,.12),f.stages.w>.5),1.);
+  }
   var base=vec3f(.035,.032,.037);
   var shine=.07;
   var glow=vec3f();
@@ -206,62 +235,112 @@ fn model(i:Mesh)->Surface{
   if(kind<.5){
     let film=skin(p.xz);
     let grit=grainN.xy*2.-1.;
-    n=normalize(n+vec3f(-grit.x,0.,-grit.y)*.68);
+    let seam=abs(fract(cliffUV.y*2.83+.27*grain+.22*noise(u.xz*1.6))-.5);
+    let cleft=(1.-smoothstep(.011,.086,seam))*vertical;
+    let bump=mix(vec3f(grit.x,0.,grit.y),vec3f(grit.x,grit.y+.39*cleft,.81*grit.x),vertical);
+    n=normalize(n-(bump-dot(n,bump)*n)*.89);
     let ash=pow(max(0.,n.y),3.)*smoothstep(.45,.82,grain)*(1.-.87*front(p));
     base=mix(pow(stone.rgb,vec3f(1.49))*vec3f(.69,.78,.96),vec3f(.17,.14,.12),ash*.38);
-    base*=.67+.55*grain;
-    ao=.19+.81*stone.a*stone.a;
+    base*=(.29+.59*grain)*(.41+.59*smoothstep(.04,.8,stone.a));
+    ao=(.12+.88*stone.a*stone.a)*(1.-.76*cleft);
     shine=.019+.094*(1.-grainN.w);
     if(film.w<0. && st>=5. && p.y<8.){
       let thickness=film.x+film.y;
       let cover=smoothstep(.004,.1,thickness*(.46+grain));
       base=mix(base,vec3f(.019,.011,.014),cover);
       shine+=cover*.14;
-      glow+=magma(min(1.18,film.z/max(.001,film.y)))*smoothstep(.003,.09,film.y)*smoothstep(.87,1.,-film.w);
+      let melt=min(1.17,film.z/max(.001,film.y))*(.55+.53*grain+.21*dust);
+      glow+=magma(melt)*smoothstep(.003,.15,film.y)*smoothstep(.81,1.,-film.w);
     }
     let line=abs(p.y-f.forward.w);
     glow+=magma(.72+.21*grain)*exp(-line*3.5);
     if(mat>1.5){
       let fissure=min(length(p.xz-vec2f(-21.,-14.)),length(p.xz-vec2f(-10.,-28.)));
-      glow+=vec3f(1.,.165,.019)*exp(-1.22*fissure)*(.14+grain*grain)*f.lamps[6].w;
+      let feed=f.lamps[6];
+      let hot=abs(p.y-feed.y);
+      let undercut=saturate(-n.y*.48+.52)*exp(-.51*hot);
+      glow+=vec3f(.83,.19,.021)*exp(-.58*fissure)*(.12+1.81*grain*grain)*(.18+feed.w*undercut);
     }
-    ao*=.52+.48*smoothstep(.26,.64,length(p.xz-f.anvil.xz));
+    if(distance(p,vec3f(.0,6.2,.0))<1.8){
+      ao*=.12+.88*smoothstep(.33,.69,length(p.xz-f.anvil.xz));
+      ao*=soleShadow(p,22u,vec3f(.021,.012,.235))*soleShadow(p,28u,vec3f(.151,.012,-.24));
+    }
   }else if(kind<1.5){
-    let rim=pow(1.-saturate(dot(n,view)),3.);
-    base=vec3f(.104,.111,.131)*(.37+.72*grain+.27*dust);
-    gloss=36.; shine=.46;
-    if(u.y<.30){
-      let stave=fract(atan2(u.x,u.z)*5.73);
-      base=vec3f(.133,.048,.019)*(.62+.52*grain)*(.46+.54*smoothstep(0.,.16,stave));shine=.048;
+    // The stump, bands and forged faces have independent roughness.
+    let pits=fbm(fine*65.+3.1*grain);
+    let dent=vec2f(pits,grain)-.5;
+    let edge=pow(1.-saturate(dot(n,view)),3.);
+    let wear=smoothstep(.43,.69,grain*.62+.38*pits);
+    base=vec3f(.042,.046,.054)*(.29+.76*pits+.37*wear);
+    shine=.065+.16*wear;
+    gloss=23.+31.*wear;
+    n=normalize(n+vec3f(dent.x,.45-dust,dent.y)*.17);
+    if(mat==2.){
+      let stave=fract(atan2(u.x,u.z)*3.8197+.047*grain);
+      let fiber=noise(vec2f(atan2(u.x,u.z)*91.,u.y*14.));
+      base=vec3f(.084,.036,.018)*(.24+.62*fiber+.42*grain)*(.48+.52*smoothstep(0.,.11,stave));
+      shine=.022;
+    }else if(mat==1. && u.y>.916){
+      // A radial impulse and its reflection at the heel disturb the oxide.
+      // Accumulate grains near the nodes as the motion decays. The strike
+      // point is in the stationary table's frame, not attached to the tongs.
+      let t=f.gust.x;
+      let m=floor(f.gust.w*.1);
+      let lobes=f.gust.w-10.*m;
+      let r=length(u.xz);
+      let a=atan2(u.x,u.z+.00001);
+      let lag=max(0.,t-.29*r);
+      let echo=max(0.,t-.29*length(u.xz-vec2f(-.37,.45)));
+      let hit=f.gust.y*exp(-.75*t);
+      let vibration=hit*(.015*sin(79.*lag)*exp(-9.*lag)+.006*sin(68.*echo)*exp(-12.*echo));
+      let skid=hit*(1.-exp(-15.*lag))*(.019+.013*grain);
+      let local=u.xz*(1.-skid/max(.025,r));
+      let grit=noise(local*271.);
+      let rr=length(local)+vibration+.009*(noise(local*45.)-.5);
+      let radial=cos(rr*(40.+6.*m)+.68*cos(lobes*a)*smoothstep(.055,.122,r));
+      let spokes=sin(a*lobes+sin(rr*17.)*.45);
+      let node=abs(radial*.76+.24*spokes);
+      let scale=smoothstep(.55,.96,node)*(.48+.52*grit);
+      let grainPile=scale*exp(-r*r*13.)*smoothstep(.0,.08,lag)*sqrt(hit);
+      let broken=smoothstep(.33,.65,noise(local*64.+3.)+.09*grit);
+      let sliver=(rr-.062-.002*sin(6.*a))/.005;
+      let bead=exp(-sliver*sliver)*smoothstep(-.76,.12,sin(a+f.gust.z)+.49*grit);
+      let vein=pow(node,9.)*broken*(.4+.6*grit)*exp(-r*r*11.);
+      let fineLine=pow(noise(u.xz*vec2f(46.,470.)+grain*3.),4.);
+      base=vec3f(.036,.039,.043)*(.29+.41*grain+.39*grit+.29*fineLine);
+      base*=1.-.85*saturate(grainPile);
+      shine=.019+.098*wear+.16*fineLine;
+      n=normalize(n+vec3f(grit-.5,0.,pits-.5)*(.21+.49*grainPile));
+      glow+=vec3f(2.4,.74,.071)*(bead+.68*vein)*hit*(.53+.47*broken);
+    }else{
+      glow+=vec3f(.071,.032,.011)*edge*wear;
     }
-    let t=f.gust.x;
-    let r=length(u.xz);
-    let a=atan2(u.x,u.z);
-    let ring=cos(r*55.+sin(6.*a+f.gust.z)+.49*grain);
-    let modes=cos(r*29.+.5*cos(6.*a+f.gust.z))*cos(a*5.);
-    let vib=exp(-max(0.,t-.29*r)*7.)*sin(76.*(t-.29*r));
-    let nodal=1.-smoothstep(.0,.21,abs(mix(ring,modes,.58)+.19*vib));
-    let ash=smoothstep(.42,.81,dust*.61+.38*grain+.18*ring)*smoothstep(.88,.92,u.y);
-    let response=f.gust.y*exp(-t*1.8);
-    glow+=vec3f(.44,.16,.026)*response*ash*nodal;
-    let scratches=pow(noise(u.xz*vec2f(57.,530.)+grain*5.),4.);
-    base*=.61+.56*grain+.22*scratches;
-    shine*=.41+.38*grain+.64*scratches;
-    n=normalize(n+.044*vec3f(grain-.5,0.,dust-.5));
-    base*=1.-ash*.6;
-    glow+=vec3f(.48,.12,.021)*ash*exp(-4.*t)+vec3f(.13,.04,.019)*rim;
   }else{
-    base=vec3f(.044,.094,.145);
-    if(mat==2. || mat==3. || mat==5.){base=vec3f(.185,.061,.023);shine=.11;}
+    base=vec3f(.037,.045,.052);
+    shine=.024;
+    let soot=smoothstep(.21,.64,grain*.63+dust*.37);
+    let seam=sin(u.y*143.+11.*grain)*.5+.5;
+    n=normalize(n+vec3f(grain-.5,seam-.5,dust-.5)*.11);
+    if(mat==2. || mat==3. || mat==5.){base=vec3f(.096,.037,.018)*(.51+.54*soot);shine=.038+.044*soot;}
     if(mat==4. || mat>11.5){
-      base=vec3f(.39,.19,.102)*(.62+.47*grain);
+      base=vec3f(.34,.155,.066)*(.46+.51*soot+.12*dust);
       let eyes=vec2f((abs(u.z)-.038)/.031,(u.y-1.771)/.017);
       base*=1.-.71*exp(-dot(eyes,eyes));
     }
-    if(mat==11.){base=vec3f(.044,.023,.013)*(.64+.82*noise(u.zy*vec2f(183.,23.)));}
+    if(mat==11.){base=vec3f(.024,.014,.011)*(.41+.99*noise(u.zy*vec2f(183.,23.)));}
     if(mat==9.){base=vec3f(.034,.026,.018);shine=.4;}
-    if(mat>=6. && mat<=8.){base=select(vec3f(.117,.14,.16),vec3f(.41,.216,.054),mat==8.);shine=.44;gloss=42.;}
-    if(mat==1. && u.y>1.8){base=vec3f(.021,.016,.026);shine=.74;gloss=48.;}
+    if(mat>=6. && mat<=8.){base=select(vec3f(.117,.14,.16),vec3f(.30,.138,.032),mat==8.);shine=.23+.17*soot;gloss=39.;}
+    if(i.info.z==5. && (mat==6. || mat==7.)){
+      let wear=smoothstep(.35,.78,fbm(fine*56.)+.12*dust);
+      let polish=select(.16+.51*wear,.56+.42*wear,mat==7.);
+      let dings=vec3f(noise(fine*81.),dust,wear)-.5;
+      n=normalize(n+dings*.23*(1.-.71*polish));
+      base=vec3f(.061,.059,.063)*(.53+.81*wear);
+      gloss=23.+59.*polish;
+      shine=.113+.39*polish;
+      glow+=vec3f(.97,.21,.019)*f.work.z*exp(-abs(u.y-1.159)*52.)*wear;
+    }
+    if(mat==1. && u.y>1.8){base=vec3f(.021,.016,.026);shine=.37;gloss=52.;}
     if(mat==10.){
       let end=smoothstep(-.193,-.082,u.z);
       let billet=mix(f.metal.y,f.metal.x,end*.74);
@@ -273,14 +352,14 @@ fn model(i:Mesh)->Surface{
   }
   if(f.stages.w>0.){return vec4f(vec3f(.04,.06,.12)+glow,1.);}
   if(st<3.){return vec4f(base*(.17+.29*saturate(n.y)),1.);}
-  let key=normalize(vec3f(-.65,.78,-.42));
+  let key=-normalize(vec3f(f.shadow[0].z,f.shadow[1].z,f.shadow[2].z));
   let lit=visibility(p,n);
   let rim=pow(1.-saturate(dot(n,view)),3.6);
   let flicker=1.+.04*sin(8.*f.eye.w)+.03*cos(14.*f.eye.w);
   let fire=(1.+1.43*f.energy.x)*(1.-.8*f.energy.y)*flicker;
   let pool=fire*vec3f(1.62,.386,.092)*(.17+.85*saturate(-n.y))/(1.+.124*max(0.,p.y-f.forward.w));
-  let fill=vec3f(.235,.233,.31)*(.54+.46*n.y)+bounceAt(p)*.49;
-  let direct=lit*vec3f(1.38,.83,.49)*saturate(dot(n,key));
+  let fill=vec3f(.127,.151,.21)*(.49+.51*n.y)+bounceAt(p)*.31;
+  let direct=lit*vec3f(1.68,.99,.54)*saturate(dot(n,key));
   let reflection=reflect(-view,n);
   let glint=lit*vec3f(1.,.73,.54)*pow(saturate(dot(key,reflection)),gloss);
   let horizon=vec3f(1.21,.38,.085)*pow(saturate(-reflection.y+.1),3.)*fire;
@@ -291,10 +370,19 @@ fn model(i:Mesh)->Surface{
   }
   let highlight=pow(saturate(dot(iron,reflection)),gloss*.43);
   var color=base*ao*(pool+fill+direct+hot*(.37+saturate(dot(n,iron)))+vec3f(2.4,.74,.19)*blast);
-  color+=shine*(glint+horizon+2.2*hot*highlight);
-  color+=rim*(vec3f(.33,.087,.014)*fire*(.12+.78*saturate(dot(n,key)))+vec3f(.025,.027,.039));
+  color+=shine*ao*(glint+horizon+1.83*hot*highlight);
+  if(kind==2.){
+    let edge=pow(1.-saturate(dot(n,view)),2.);
+    let sky=saturate(dot(n,normalize(vec3f(.65,.47,-.61))));
+    color+=edge*sky*vec3f(.118,.067,.039)*(.52+.48*grain);
+  }
+  if(kind==1. && mat==1.){
+    color*=1.-.76*exp(-dist2*114.);
+    color+=vec3f(.59,.171,.026)*heat*exp(-63.*dist2)*(.53+.47*dust);
+  }
+  color+=rim*ao*(vec3f(.42,.114,.019)*fire*(.12+.78*saturate(dot(n,key)))+vec3f(.025,.027,.039));
   let farWall=smoothstep(35.,59.,length(p.xz));
-  let rockFog=vec3f(.050,.012,.008)*(.24+.87*fbm(p.xy*.14+p.z*.17));
+  let rockFog=vec3f(.021,.007,.006)*(.09+1.23*grain);
   if(kind<.5 && mat>1.5){color*=.27;}
   return vec4f(mix(color,rockFog,farWall)+glow,1.);
 }
@@ -306,20 +394,34 @@ fn model(i:Mesh)->Surface{
   var r=size*(1.+.139*turn);var lean=vec2f();var ny=0.;
   if(tube.shape.y<0.){
     let tilt=max(0.,-tube.shape.y-2.);
-    let neck=1.-.91*smoothstep(.57,1.1,phase)*exp(-pow(abs(u-.77)*8.,2.));
-    r*=sqrt(max(0.,1.-u*u))*(1.-.41*u)*neck;
-    lean=vec2f(cos(seed),sin(seed))*tilt*u+u*u*size*vec2f(sin(seed+phase),cos(seed-.8*phase))*.66;
-    ny=u*.61;
+    let jet=vec2f(cos(seed),sin(seed));
+    let side=vec2f(-jet.y,jet.x);
+    let wave=sin(seed*4.13+7.*u-3.1*phase);
+    let neck=1.-.81*smoothstep(.33,1.08,phase)*exp(-pow(abs(u-.69-.061*wave)*8.,2.));
+    let curl=smoothstep(.52,.98,u);
+    // Bring the splitting end back to the authored ballistic release
+    // point. Leave the lower column free to buckle under the falling cap.
+    let attached=1.-smoothstep(.69,1.,phase)*smoothstep(.58,1.,u);
+    r*=sqrt(max(0.,1.-u*u))*(1.12-.49*u+.31*wave+curl*.52)*neck;
+    lean=jet*tilt*u+size*attached*(jet*(u*u*(.88+1.35*curl)+.32*sin(7.*u)*u)
+         +side*u*(wave*.66+sin(11.*u+seed)*.24));
+    ny=u*.61+.18*turn;
   }else if(tube.shape.y>.5){
     let neck=1.-.973*smoothstep(.46,.997,phase)*exp(-pow(abs(u-.38-.094*phase)*4.85,2.));
     let bulb=sqrt(saturate(1.-pow(abs(u-.79)/.21,2.)));
-    r*=mix(.78*(1.-smoothstep(.0,.42,u))+.36*(1.-smoothstep(.69,.94,u)),bulb,.98*smoothstep(.58,.8,u))*neck;
-    lean=vec2f(.19,-.11)*size*u*u;ny=.79-u;
+    let root=(1.-smoothstep(.0,.36,u))*(1.+.21*turn);
+    let tether=.193*(1.-smoothstep(.63,.89,u));
+    r*=(root+tether+bulb*(.77+.16*phase))*neck;
+    lean=vec2f(.14,-.095)*size*u*u;ny=.79-u;
   }else{
-    r*=sqrt(saturate(1.-pow(abs(2.*u-1.),2.)))*(.33+.89*smoothstep(.04,.65,u));ny=1.-2.*u;
+    let wobble=.14*sin(phase*6.+seed+u*7.)+.071*cos(a*3.+phase*4.);
+    r*=sqrt(saturate(1.-pow(abs(2.*u-1.),2.)))*(.45+.72*smoothstep(.04,.65,u)+wobble);
+    lean=size*vec2f(.16*cos(u*5.+seed+phase*3.),.14*sin(phase*3.-u*4.));
+    ny=1.-2.*u;
   }
   let xz=tube.span.xy+lean+r*ring.zw*vec2f(1.,.88);
-  let p=vec3f(xz.x,mix(tube.span.z,tube.span.w,u),xz.y);
+  let edge=select(0.,size*u*(1.-u)*turn*.78,tube.shape.y<0.);
+  let p=vec3f(xz.x,mix(tube.span.z,tube.span.w,u)+edge,xz.y);
   return Surface(project(p),p,normalize(vec3f(ring.z,ny,ring.w)),vec3f(u,ring.zw),vec4f(7.,seed,1.09,phase));
 }
 @vertex fn stripVS(@location(0) ring:vec3f,@builtin(instance_index) j:u32)->Surface{
@@ -338,24 +440,12 @@ fn model(i:Mesh)->Surface{
   var normal=normalize(ring.y*side+ring.z*n);
   var radius=vec2f(s.a.w,s.b.w)*crossSection;
   if(kind==0.){
-    p=links[25u*(j+9u)+u32(round(t*24.))].now.xyz;
-    let fold=sin(9.*t+seed+ring.y*4.+s.info.z*6.);
-    // Use a continuous bearing through the apex. A projected velocity can
-    // reverse in one tick, turning a broad folded sheet into a needle.
-    let axis=s.c.xz-s.a.xz;
-    let across=normalize(vec3f(-axis.y,.0,axis.x)+vec3f(.0001,0.,0.));
-    let twist=.53*fold+.32*ring.y;
-    side=across*cos(twist)+normalize(cross(across,dir)+vec3f(.00001))*sin(twist);
-    n=normalize(cross(side,dir)+vec3f(.00001));
-    let tip=exp(-pow(abs(t-.87)*9.,2.));
-    let neck=1.-.69*exp(-pow(abs(t-.67)*8.,2.))*smoothstep(.15,.55,s.info.z);
-    let ripple=sin(ring.y*6.8+seed)+.48*cos(ring.y*13.+seed*.8);
-    let rim=smoothstep(.35,1.,t)*smoothstep(0.,.26,s.info.z);
-    p+=dir*s.a.w*ripple*rim+n*s.a.w*(.22*fold+.21*ring.y*ring.y)*crossSection;
-    p+=side*s.a.w*(.17*sin(8.*t+seed)+.09*sin(17.*t+seed*.4))*crossSection;
-    radius.x=s.a.w*(1.09+.36*sin(t*4.4+seed)+.21*fold)*neck*(1.-.36*rim);
-    radius.y=s.b.w*(crossSection*neck+tip*(.65+.32*fold));
-    normal=normalize(ring.y*side*max(radius.y,.001)+ring.z*n*max(radius.x,.001)+dir*.01);
+    let at=u32(round(t*24.));
+    let base=25u*(j+9u);
+    p=links[base+at].now.xyz;
+    let chord=links[base+min(24u,at+1u)].now.xyz-links[base+max(1u,at)-1u].now.xyz;
+    let edge=rimPoint(s,ring,p,chord);
+    p=edge.p;normal=edge.n;radius=vec2f();
   }else if(deposit){
     let bead=.72+.25*cos(t*17.+seed)+.08*sin(t*31.-seed);
     radius*=vec2f(bead,.45+.44*bead);
@@ -379,17 +469,29 @@ fn model(i:Mesh)->Surface{
   if(st<5. || (st<6. && k==7.)){discard;}
   let uv=i.local.xy;
   let a=i.info.w;
-  let run=select(f.eye.w*1.6,0.,k>1.5 && k<4.5);
-  let q=vec2f(uv.x*6.-run+i.info.y,uv.y*1.44+i.local.z*.61);
+  let film=(k>1.5 && k<2.5) || k==4.;
+  let run=select(select(f.eye.w*1.28,.88*a,k==0.),0.,film);
+  let seed=i.info.y;
+  let q=vec2f(uv.x*6.-run+seed,uv.y*1.44+i.local.z*.61);
   let curl=fbm(q+noise(q*.82)*.81);
-  let grit=noise(uv*vec2f(31.,8.)+vec2f(i.info.y,a));
-  if(k==0. && abs(uv.y)<.94 && curl+.19*grit+.18*abs(sin(uv.y*16.+i.info.y))<.68*smoothstep(.26,.86,a)){discard;}
-  let rind=smoothstep(.48,.69,curl*.83+grit*.17);
-  let temp=i.info.z*(.45+.53*curl+.13*grit+.24*rind);
-  let hot=magma(temp);
-  let n=normalize(i.n);let v=normalize(f.eye.xyz-i.p);
+  let grit=noise(uv*vec2f(33.,8.)+vec2f(seed,a));
+  let froth=fbm(uv*vec2f(16.,4.2)+vec2f(seed-1.6*a,2.1*curl));
+  let blobs=noise(uv*vec2f(42.,6.)+vec2f(seed-curl,2.*froth));
+  let torn=.31*curl+.38*froth+.08*grit+.23*blobs;
+  if(k==0.){
+    let ribs=abs(sin(uv.y*12.+seed+3.*curl));
+    let holes=smoothstep(.15,.83,a)*(.51+.21*ribs);
+    let border=max(abs(uv.y),smoothstep(.75,1.,uv.x));
+    if(torn<max(holes,smoothstep(.59,1.,border)*.58)){discard;}
+  }
+  if(k==7. && i.p.y<14. && uv.x>.29 && torn<.41*smoothstep(.28,.92,uv.x)){discard;}
+  let rind=smoothstep(.39,.73,curl*.65+froth*.35);
+  let cool=select(.13,.0,film || k==1.);
+  let temp=i.info.z*(.33+.48*curl+.21*grit+.18*froth+.22*rind-cool*(1.-rind));
+  let hot=magma(temp*select(1.,.51+.82*torn,k==0.));
+  let n=normalize(i.n+vec3f(curl-.5,grit-.5,froth-.5)*.8);let v=normalize(f.eye.xyz-i.p);
   let glint=pow(1.-abs(dot(v,n)),3.);
-  let glass=vec3f(.032,.023,.023)+vec3f(.16,.091,.058)*glint+.066*bounceAt(i.p);
+  let glass=vec3f(.007,.005,.006)+vec3f(.11,.055,.022)*glint+.017*bounceAt(i.p);
   if(f.stages.w>0.){return vec4f(temp,.1,.1,1.);}
   return vec4f(hot*(1.+glint*.34)+glass,1.);
 }
@@ -430,8 +532,9 @@ fn corner(i:u32)->vec2f{
   let vel=vec2f(dot(f.right.xyz,b.vel.xyz),dot(f.up.xyz,b.vel.xyz));
   let axis=normalize(vel+vec2f(.001));
   let spark=b.data.x>1.5;
-  let stretch=select(1.+min(1.9,length(vel)*.105),2.6+length(vel)*.32,spark);
-  let d=(uv.x*vec2f(-axis.y,axis.x)+uv.y*axis*stretch)*b.pos.w;
+  let stretch=select(select(1.+min(1.9,length(vel)*.105),2.15+length(vel)*.27,spark),1.31,b.data.x>3.5);
+  let scale=select(1.,select(.69,.39,b.data.x>2.5),spark && b.data.x<3.5);
+  let d=(uv.x*vec2f(-axis.y,axis.x)+uv.y*axis*stretch)*b.pos.w*scale;
   let p=b.pos.xyz+f.up.xyz*d.y+f.right.xyz*d.x;
   return SpriteOut(project(p),uv,vec4f(b.vel.w,b.data.xyz));
 }
@@ -445,16 +548,27 @@ fn corner(i:u32)->vec2f{
     let ligament=(1.-smoothstep(.72,.99,thread))*.28;
     let melt=run+ligament-.81*fission*y;
     let x=2.*abs(i.uv.x-.5);
-    let foot=(.13+.39*x*x)*(.55+.55*run)*smoothstep(.31,.77,i.data.w);
+    let foot=(.085+.43*x*x)*(.31+1.12*run)*smoothstep(.25,.68,i.data.w);
     if(melt<.16 || y<foot || y>1.-.29*x*x*x-.13*run || x>.71+.36*run){discard;}
-    let heat=i.data.x*(.52+.58*run+.12*y);
-    return vec4f(magma(heat),smoothstep(.15,.26,melt));
+    let brim=fbm(i.uv*vec2f(15.,7.)+seed*3.+run*3.);
+    if(melt+.45*brim<.53 || y>.58+.58*brim+.16*run){discard;}
+    let islands=noise(i.uv*vec2f(7.,18.)+run*2.+seed*9.);
+    if(melt+.45*islands<.62*fission || y>.72+.42*islands+.13*run){discard;}
+    let heat=i.data.x*(.23+.46*run+.10*y+.35*brim+.22*islands);
+    return vec4f(magma(heat),smoothstep(.21,.41,melt));
   }
-  let d=dot(i.uv,i.uv);
-  if(d>1.){discard;}
   let spark=i.data.y>1.5;
   let grain=noise(i.uv*3.1+i.data.z*53.);
-  let temp=clamp(i.data.x,.0,1.43)*(.74+.31*grain+.21*(1.-d));
-  let radiance=select(magma(temp)+vec3f(.032,.014,.009),vec3f(6.,2.3,.28)*temp,spark);
+  let d=dot(i.uv,i.uv)+select(.59,.14,spark)*(.52-grain);
+  if(d>1.){discard;}
+  if(i.data.y>3.5){
+    let scale=i.data.y<4.5;
+    let clink=pow(saturate(1.-i.data.w),2.)*smoothstep(.59,.91,i.data.z)*f.gust.y;
+    let c=select(vec3f(.29,.16,.082),vec3f(.011,.006,.003)+vec3f(2.4,.74,.12)*clink,scale);
+    return vec4f(c,(1.-smoothstep(.13,1.,d))*select(.29,.92,scale));
+  }
+  let temp=clamp(i.data.x,.0,1.43)*(.57+.41*grain+.27*(1.-d));
+  let oxide=select(1.,.31+.46*grain,i.data.y==3.);
+  let radiance=select(magma(temp)+vec3f(.032,.014,.009),vec3f(6.6,1.73,.14)*temp*oxide,spark);
   return vec4f(radiance,1.-smoothstep(.48,1.,d));
 }

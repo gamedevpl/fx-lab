@@ -3,7 +3,7 @@
 const N=512, PARCELS=16384, VOLUME=[64,32,64], LIGHT_GRID=[32,16,32];
 const headerBytes=(244+96)*4;
 const source = async name => {
-  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=1",import.meta.url));
+  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=2",import.meta.url));
   if(!response.ok)throw Error(name+" shader HTTP "+response.status);
   return response.text();
 };
@@ -181,8 +181,8 @@ async function build(d,canvas,context,format,assets){
     const fluid={0:uniform,1:linear,2:water[i].view};
     const stream={0:uniform,1:linear,5:bounced.view};
     return {
-      compact:group("compact",{1:water[i].view,3:linear,4:parcels,7:visible,8:indirect,9:launches,10:controls,11:bins}),
-      constrain:group("constrain",{...fluid,5:contacts,6:links}),
+      compact:group("compact",{1:water[i].view,2:ground,3:linear,4:parcels,7:visible,8:indirect,9:launches,10:controls,11:bins}),
+      constrain:group("constrain",{...fluid,5:contacts,6:links,9:parcels}),
       bounce:group("bounce",{...fluid,4:ground,7:bounced.view,8:bins}),
       shadow:group("shadow",{0:uniform,11:links}),
       body:group("body",{...stream,3:skin[i].view,6:shadow.view,7:comparison,8:rockMaps[0],9:rockMaps[1],10:tile,11:links}),
@@ -274,8 +274,9 @@ async function build(d,canvas,context,format,assets){
     a.set([...f.eye,f.simTime,...f.camRight,f.tanHalfFov*f.aspect,...f.camUp,f.tanHalfFov,...f.camFwd,f.level],32);
     a.set([f.w,f.h,f.near,f.far,f.stageLeft,f.stageRight,f.splitX,+f.heatView,
       f.erupt,f.cool,f.flash,+f.heatHaze],48);
-    a.set(f.gust,60);a.set(f.wave,64);a.set(s.ironGlow,68);a.set(s.workpiece,72);a.set(s.detail,76);
-    a.set([...s.billet,s.burn,elapsed,...assets.smithOrigin,f.countContact,...assets.anvilOrigin,0],80);
+    a.set(f.gust,60);a[63]=10*f.cymMode[0]+f.cymMode[1];
+    a.set(f.wave,64);a.set(s.ironGlow,68);a.set(s.workpiece,72);a.set(s.detail,76);
+    a.set([...s.billet,s.burn,elapsed,...assets.smithOrigin,f.countContact,...assets.anvilOrigin,f.focus],80);
     a.set(s.joints,92);
     a.fill(0,212);
     if(f.lightUpload){a.set(f.lightData.subarray(0,24),212);a.set(f.lightData.subarray(120),236);a.set(f.lightData.subarray(24,120),244);}
@@ -292,7 +293,7 @@ async function build(d,canvas,context,format,assets){
       write(launches,f.splashData,start*12,count*12,start*48);
       write(launches,f.splashData,0,(f.splashChanged-count)*12);
     }
-    drawData.set([f.simTime,f.splashUsed,f.level,0]);
+    drawData.set([f.simTime,f.splashUsed,f.level,f.gust[0]]);
     write(controls,drawData);
   }
   const depthStencilAttachment=t=>({view:t.view,depthLoadOp:"clear",depthClearValue:1,depthStoreOp:"store"});

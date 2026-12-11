@@ -151,26 +151,30 @@ fn lake(@builtin(global_invocation_id) id:vec3u){
     q-=2.4*tick.control.x*axis*impulse;
     heat+=abs(impulse)*.33;
   }
-  if(radius<26. && (tick.wave.y+tick.wave.w)>0.){
+  // Finite packet travelling from the measured waterline. Only its rising
+  // flank pushes water out. The following drawdown leaves a broken wake.
+  if(radius<38. && (tick.wave.y+tick.wave.w)>0.){
     let rel=p-vec2f(.62,0.);
     let angle=fract(atan2(rel.y,rel.x)/6.2831853+.5/128.);
     let st=vec2f(angle,(.5-4.*level)/17.);
     let bank=textureSampleLevel(coast,linear,st,0).xy;
     let off=length(rel)-24.*bank.x;
-    if(off>=0. && off<3.3){
+    if(off>=0. && off<16.){
       let dir=normalize(rel);
       let da=vec2f(1./128.,0.);
       let slope=(textureSampleLevel(coast,linear,fract(st+da),0).x-textureSampleLevel(coast,linear,fract(st-da),0).x)*10.19/max(.1,bank.x);
       let normal=normalize(dir+slope*vec2f(dir.y,-dir.x));
       let a=dir*bank.x*24.;
-      let arrival=length(vec3f(a.x+.1*a.y,.81*(level-7.14),.95*a.y))/28.+off/7.9;
+      let arrival=length(vec3f(a.x+.1*a.y,.81*(level-7.14),.95*a.y))/28.+off/(7.65+.37*spin.x+.24*sin(19.*angle));
       let impulse=pulse(tick.wave.x-arrival)*tick.wave.y+pulse(tick.wave.z-arrival)*tick.wave.w;
       let gain=(.46+.98*bank.y)*(.40+.82*pow(abs(dot(normal,vec2f(.8,.6))),2.));
-      let coupling=gain*pow(1.-off/3.3,.8)*min(1.,h/.88);
+      let coupling=gain*exp(-off*.19)*min(1.,h/.88);
       let before=pulse(tick.wave.x-arrival-dt)*tick.wave.y+pulse(tick.wave.z-arrival-dt)*tick.wave.w;
-      eta+=1.18*coupling*(impulse-before);
-      q+=normal*impulse*coupling*dt*42.;
-      heat+=dt*impulse*.53;
+      let wake=pulse(tick.wave.x-arrival-.38)*tick.wave.y+pulse(tick.wave.z-arrival-.38)*tick.wave.w;
+      let shoreDrive=1.-smoothstep(.0,3.8,off);
+      eta+=coupling*((.39+shoreDrive*1.04)*(impulse-before)-dt*.46*wake);
+      q+=normal*coupling*dt*((17.+28.*shoreDrive)*impulse-12.*wake);
+      heat+=dt*coupling*impulse*1.44;
     }
   }
   let surge=smoothstep(.03,.92,tick.control.z)*exp(-.041*(radius-17.+spin.x*2.)*(radius-17.+spin.x*2.));

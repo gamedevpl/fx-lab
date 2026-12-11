@@ -326,6 +326,29 @@ export function buildVolcanoEnvironmentMesh() {
       else{b.addTri(a,a+1,a+3);b.addTri(a+1,a+4,a+3);}
     }
   }
+  // Columnar basalt has fractured along the roof seam. Use the same
+  // underside as the pendant simulation, leaving the outlet itself open.
+  for(const [x,z] of outlets)for(let i=0;i<56;i++){
+    const dx=12*hash2(i,53)-6;
+    const dz=(i%2?1:-1)*(.88+2.3*hash2(i,51))-.38*Math.sin(dx*2.2);
+    const cx=x+dx,cz=z+dz;
+    const len=.21+hash2(i,52)**2*(.64+.41*Math.abs(dx));
+    const radius=.26+.76*hash2(i,54);
+    const first=b.getVertCount();
+    for(let j=0;j<4;j++)for(let k=0;k<6;k++){
+      const a=k*Math.PI/3+.25*Math.sin(i);
+      const r=radius*[1,.83,.49,.11][j]*(.79+.41*hash2(i,k));
+      const xx=cx+Math.cos(a)*r+.07*j;
+      const zz=cz+Math.sin(a)*r*.81;
+      const y=ceilingHeight(xx,zz)+.38-len*[0,.4,.87,1.][j]-.21*hash2(i,j*6+k);
+      b.addVert(xx,y,zz,0,-1,0,xx,zz,2);
+    }
+    for(let j=0;j<3;j++)for(let k=0;k<6;k++){
+      const a=first+j*6+k,c=first+j*6+(k+1)%6;
+      b.addTri(a,c,a+6);b.addTri(c,c+6,a+6);
+    }
+    for(let k=1;k<5;k++)b.addTri(first+18,first+18+k,first+19+k);
+  }
   return {...b.finish(),shelfIndices};
 }
 

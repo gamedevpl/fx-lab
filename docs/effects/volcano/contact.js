@@ -568,8 +568,11 @@ export function createContactSystem(trace, lake) {
         continue;
       }
       const tangent = add(down, f.n, -dot(down, f.n));
+      // Small beads lose momentum against the cold face faster than a
+      // deep rivulet, which can still reach and spill over the lip.
+      const drag=(f.heat > .72 ? 1.1 : 4.7)+(f.iron ? 5.2/(1+f.amount*2400) : 0);
       f.vel = add(
-        f.vel.map((v) => v * Math.exp(-dt * (f.heat > 0.72 ? 1.1 : 4.7))),
+        f.vel.map((v) => v * Math.exp(-dt * drag)),
         tangent,
         dt * 4.3,
       );
@@ -755,7 +758,7 @@ export function createContactSystem(trace, lake) {
       const wide=Math.sqrt(p.amount)*(p.iron?.39:.55+.36*spread)+.009;
       const h=wide*(p.iron?.23:.09+.19*(1-spread));
       const mid = add(p.point, p.n, h * 0.28);
-      let halfLength = Math.max(wide * (p.iron?2.7:1.22), p.runLength + 0.012);
+      let halfLength = Math.max(wide * (p.iron?1.13:1.22), p.runLength + 0.012);
       // A bead stuck to the upright side of the iron can trail below
       // the rim but its upstream end cannot grow into open air.
       if(p.iron && Math.abs(dir[1])>.15 && p.point[1]<7.122){

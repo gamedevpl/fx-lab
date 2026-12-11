@@ -141,6 +141,55 @@ for sign in (-1,1):
         rod("Apron stud",(.24,1.41-.05*j,.105*sign),(.273,1.41-.05*j,.105*sign),
             .008,"chest","brass",9)
 
+# Cross sections through the elbow share one centreline, one transported
+# frame and one weight per ring. Separate capped arm tubes intersected on
+# the inside of a deep flexion. Split the material only at the cuff seam.
+elbow_weights={}
+def working_arm(a,b,c,upper,rad):
+    n=26
+    ab=(b-a).normalized()
+    bc=(c-b).normalized()
+    side=ab.cross(Vector((0,0,1))).normalized()
+    turn=ab.rotation_difference(bc)
+    verts=[]
+    weights=[]
+    def ring(pos,axis,rx,rz,weight,phase,fold):
+        lateral=turn.copy()
+        lateral.angle*=weight
+        x=lateral @ side
+        z=axis.cross(x).normalized()
+        for i in range(n):
+            angle=math.tau*i/n
+            pleat=.054*math.sin(5*angle-7*phase)+.033*math.cos(9*angle+3*phase)
+            pivot=pos+axis*(.008*fold*math.sin(2*angle+phase*3))
+            verts.append(pivot+(x*(rx*math.cos(angle))+z*(rz*math.sin(angle)))*(1+fold*pleat))
+        weights.append(weight)
+    for t,r,h in upper:
+        if t>=.68: break
+        ring(a.lerp(b,t),ab,rad*r,rad*h,0,t,1)
+    for t,r,h,w in [(.69,.111,.111,.025),(.73,.097,.097,.07),(.81,.106,.102,.18),
+                    (.89,.099,.098,.31),(.97,.092,.098,.44),(1,.091,.092,.5),
+                    (1.07,.094,.094,.64),(1.095,.101,.098,.71),(1.14,.097,.096,.81),
+                    (1.158,.085,.084,.87),(1.18,.089,.092,.93),(1.21,.087,.089,.985),
+                    (1.23,.078,.078,1)]:
+        center=a.lerp(b,t) if t<=1 else b.lerp(c,t-1)
+        rot=turn.copy()
+        rot.angle*=w
+        ring(center,rot @ ab,r,h,w,t,.74)
+    seam=len(weights)-1
+    for t,r,h in [(.27,.078,.076),(.35,.082,.075),(.47,.077,.068),
+                  (.60,.070,.062),(.74,.058,.051),(.87,.051,.047),(1.04,.042,.042)]:
+        ring(b.lerp(c,t),bc,r,h,1,t,.17)
+    for start,end,bone,mat in [(0,seam,"rightArm","cloth"),(seam,len(weights)-1,"rightForearm","forearm")]:
+        faces=[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i)
+               for j in range(end-start) for i in range(n)]
+        obj=mesh("Working arm "+mat,verts[start*n:(end+1)*n],faces,bone,mat)
+        for j in range(start,end+1):
+            if (j<=seam and j>=7) or j==seam+1:
+                for i in range(n):
+                    pair=("rightForearm",weights[j]) if start==0 else ("rightArm",1-weights[j])
+                    elbow_weights[(obj.name,(j-start)*n+i)]=pair
+
 def sleeve(key,a,b,profile,rad):
     axis=(b-a).normalized()
     side=axis.cross(Vector((0,0,1))).normalized()
@@ -170,15 +219,13 @@ for side in ("left","right"):
                      (.49,.94,.97),(.52,1.11,1.09),(.56,1.04,.98),(.6,.91,.94),
                      (.64,.83,.80),(.71,1.04,.98),(.77,.94,.88),(.85,1.01,.92),(.89,.81,.76),(1.03,.62,.62)]
         if which=="Arm":
-            sleeve(key,a,b,profile,rad)
-        elif side=="right" and which=="Forearm":
-            # A rolled working sleeve leaves the hammer arm free. Asymmetric
-            # flexor and extensor volumes taper separately toward the wrist.
-            spindle(key,a,b,[(-.13,.061,.067),(.10,.076,.084),(.23,.095,.086),(.34,.094,.079),
-                    (.49,.082,.071),(.69,.067,.057),(.83,.054,.049),(1.05,.044,.042)],key,"forearm",18)
-        else:
+            if side=="right":
+                working_arm(a,b,Vector(rest["rightForearm"][1]),profile,rad)
+            else:
+                sleeve(key,a,b,profile,rad)
+        elif key!="rightForearm":
             spindle(key,a,b,[(t,rad*r,rad*h) for t,r,h in profile],key,mat)
-        if which=="Arm":
+        if key=="leftArm":
             for t,rr in ((.63,1.01),(.77,1.03),(.87,.98)):
                 spindle("Gathered cuff",a.lerp(b,t),a.lerp(b,t+.056),
                         [(0,.90*rad*rr,.88*rad*rr),(.48,rad*rr,rad*rr),(1,.95*rad*rr,.91*rad*rr)],
@@ -262,9 +309,9 @@ mesh("Short forge beard",beard,[(i,i+1,i+columns+1,i+columns) for row in range(4
 for i in range(-7,8):
     z=.011*i
     y=1.64+.052*abs(i/7)**1.6
-    end_y=1.505+.106*abs(i/7)**1.53+.009*math.cos(4*i)
-    spindle("Forked beard",(face_x(y,z),y,z),(.189-.064*abs(i/7)**1.8,end_y,z*.68),
-            [(0,.012,.014),(.25,.023,.017),(.67,.018,.012),(1,.003,.003)],"head","hair",8)
+    end_y=1.451+.142*abs(i/7)**1.53+.013*math.cos(4*i)
+    spindle("Forked beard",(face_x(y,z),y,z),(.223-.073*abs(i/7)**1.8,end_y,z*.75),
+            [(0,.012,.014),(.25,.031,.021),(.67,.026,.014),(1,.003,.003)],"head","hair",8)
 for side in (-1,1):
     spindle("Moustache",(face_x(1.69,0),1.69,0),(face_x(1.65,.052*side)+.013,1.65,.052*side),
             [(0,.009,.009),(.47,.012,.016),(1,.006,.008)],"head","hair",10)
@@ -274,7 +321,46 @@ for side in (-1,1):
                 [(0,.012,.012),(.38,.022,.021),(.73,.019,.016),(1,.005,.006)],"head","hair",9)
 # Forge tender: tied-back hair, lifted smoked eye shield and a heat guard
 # over the tong shoulder. Keep the hammer shoulder free and the face exposed.
-tube("Swept hair",[(.012,1.76,0,.112,.118),(.021,1.82,0,.140,.136),(.019,1.889,0,.123,.119),(.006,1.934,0,.077,.080),(-.012,1.949,0,.016,.024)],28,"head","hair",.065,[1.78,1.16,.60,.21,.01])
+# Closed hairline with the front swept back from the lenses. Each lock
+# follows a curved spine. The ridge follows the skull into the tied tail.
+tube("Crown",[(.012,1.832,0,.139,.124),(.009,1.864,0,.152,.135),
+     (-.003,1.91,-.007,.145,.131),(-.029,1.945,-.012,.107,.099),
+     (-.046,1.966,-.008,.052,.054),(-.062,1.97,0,.009,.015)],32,"head","hair",.037)
+def sweep(name, points, radii, joint, material, sides=8):
+    verts=[]
+    path=[Vector(v) for v in points]
+    lateral=Vector((0,0,1))
+    for j,(p,rad) in enumerate(zip(path,radii)):
+        tangent=(path[min(j+1,len(path)-1)]-path[max(0,j-1)]).normalized()
+        normal=tangent.cross(lateral).normalized()
+        lateral=normal.cross(tangent)
+        for i in range(sides):
+            a=math.tau*i/sides
+            verts.append(p+rad*(normal*math.cos(a)+lateral*(.84*math.sin(a))))
+    faces=[(j*sides+i,j*sides+(i+1)%sides,(j+1)*sides+(i+1)%sides,(j+1)*sides+i)
+           for j in range(len(path)-1) for i in range(sides)]
+    faces.extend([tuple(reversed(range(sides))),tuple(range(len(verts)-sides,len(verts)))])
+    mesh(name,verts,faces,joint,material)
+for i in range(-6,7):
+    u=i/6
+    top=.011*math.cos(i*2.7)-.082*u*u
+    sweep("Brushed lock",[(.152-.077*u*u,1.845,u*.109),
+          (.158-.085*u*u,1.884+top*.24,u*.122),
+          (.117-.079*u*u,1.941+top*.71,u*.137-.011),
+          (.016-.053*u*u,1.983+top,u*.129-.019),
+          (-.075,1.967+top*.88,u*.103-.024),(-.145,1.903+top*.52,u*.044-.029)],
+          [.011,.024,.029,.026,.023,.005],"head","hair")
+for i in range(7):
+    a=math.tau*i/7
+    sweep("Tied loop",[(-.119,1.89,-.027),(-.17,1.965+.03*math.sin(a),-.029+.038*math.cos(a)),
+           (-.229,1.941+.038*math.sin(a),-.033+.045*math.cos(a)),
+           (-.211,1.879+.028*math.sin(a),-.02+.03*math.cos(a)),(-.154,1.875,-.023)],
+          [.017,.032,.031,.023,.009],"head","hair")
+rod("Oxidized clasp",(-.124,1.896,-.025),(-.148,1.914,-.025),.058,"head","brass",12)
+for side in [-1,1]:
+    sweep("Loose temple lock",[(.076,1.907,.109*side),(.067,1.848,.136*side),
+          (.076,1.747,.128*side),(.104,1.706,.104*side),(.083,1.662,.105*side)],
+          [.026,.023,.013,.012,.002],"head","hair")
 spindle("Bound braid",(-.078,1.84,0),(-.201,1.646,-.057),
         [(0,.05,.058),(.30,.055,.057),(.55,.039,.037),(.8,.031,.033),(1,.013,.018)],"head","hair")
 rod("Braid ferrule",(-.166,1.708,-.037),(-.177,1.688,-.043),.038,"head","brass")
@@ -293,6 +379,20 @@ for side in [-1,1]:
     rod("Hinge pin",(.119,1.819,.10*side),(.132,1.847,.101*side),.006,"head","brass",7)
 rod("Lens bridge",(.174,1.83,-.016),(.174,1.83,.016),.005,"head","brass",8)
 tube("Turned collar",[(.029,1.487,0,.159,.178),(.049,1.542,0,.133,.141),(.052,1.594,0,.109,.111)],24,"chest","leather",.034,[.58,.72,.95])
+# Layered, bias-cut heat cowl with an asymmetric, turned edge.
+for row in range(3):
+    verts=[]
+    sides=36
+    for j in range(5):
+        h=j/4
+        for i in range(sides):
+            a=math.tau*i/sides
+            tuck=.012*math.sin(5*a+2*row+2*h)+.007*math.cos(13*a-h)
+            r=.165+.041*row-.049*h+tuck
+            y=1.573-.039*row+.058*h-.066*max(0,math.cos(a))**2+.023*math.sin(a-.41*row)+.007*math.cos(4*a+row)
+            verts.append((.045+r*math.cos(a),y,1.14*r*math.sin(a)))
+    mesh("Folded cowl",verts,[(j*sides+i,j*sides+(i+1)%sides,(j+1)*sides+(i+1)%sides,(j+1)*sides+i)
+         for j in range(4) for i in range(sides)],"chest","cloth")
 # Overlapping hammered leaves wrap around one shoulder rather than the neck.
 for row in range(3):
     verts=[]
@@ -330,7 +430,11 @@ for bone in ("hammer","tongs"):
 w=Vector(rest["hammer"][0])
 rod("Ashwood handle",w-Vector((.13,0,0)),w+Vector((.566,0,0)),.025,"hammer","horn")
 spindle("Offset forge hammer",w+Vector((.53,-.075,0)),w+Vector((.455,.181,0)),
-        [(0,.091,.077),(.15,.089,.078),(.39,.073,.064),(.66,.061,.061),(1,.021,.073)],"hammer","iron",8)
+        [(0,.082,.071),(.035,.091,.078),(.17,.089,.078),(.197,.084,.072),(.23,.076,.069),
+         (.39,.072,.062),(.66,.061,.061),(.83,.048,.065),(.976,.024,.073),(1,.019,.069)],"hammer","iron",10)
+for t,r in ((.181,.090),(.682,.062)):
+    spindle("Steel collar",w+Vector((.53,-.075,0)),w+Vector((.455,.181,0)),
+            [(t-.02,r*.99,r*.87),(t,r*1.03,r*.92),(t+.02,r*.98,r*.87)],"hammer","scale",10)
 rod("Haft binding",w+Vector((.32,0,0)),w+Vector((.43,0,0)),.033,"hammer","leather")
 box("Hammer wedge",w+Vector((.488,.087,0)),(.009,.007,.063),"hammer","brass",.002)
 box("Polished striking face",w+Vector((.53,-.075,0)),(.073,.010,.065),"hammer","scale",.007)
@@ -383,7 +487,7 @@ for j in range(1,18):
 stations.sort()
 verts=[]
 for z,hw,lo,hi in stations:
-    chamfer=min(hw*.18,.018)
+    chamfer=min(hw*.18,.022+.006*math.cos(38*z))
     if z<-.32:
         # Rounded horn narrows to a slightly raised point beneath the step.
         center=(lo+hi)*.5
@@ -391,7 +495,7 @@ for z,hw,lo,hi in stations:
             a=math.pi*(.625-i*.25)
             verts.append((hw*math.cos(a),center+(hi-lo)*.5*math.sin(a),z))
         continue
-    verts.extend([(x,y,z) for x,y in [(-hw+chamfer,hi),(hw-chamfer,hi),(hw,hi-.01),(hw,lo+.018),(hw-chamfer,lo),(-hw+chamfer,lo),(-hw,lo+.018),(-hw,hi-.01)]])
+    verts.extend([(x,y,z) for x,y in [(-hw+chamfer,hi),(hw-chamfer,hi),(hw,hi-.026+.004*math.sin(37*z)),(hw-.009,lo+.029),(hw-chamfer,lo),(-hw+chamfer,lo),(-hw+.009,lo+.029),(-hw,hi-.025+.003*math.cos(39*z))]])
 faces=[(j*8+i,j*8+(i+1)%8,(j+1)*8+(i+1)%8,(j+1)*8+i) for j in range(len(stations)-1) for i in range(8)]
 faces += [tuple(range(8)),tuple(range(len(verts)-8,len(verts)))]
 face=mesh("Polished table and tapered horn",verts,faces,"","iron",False)
@@ -452,7 +556,7 @@ for obj in smith.objects:
     primary=obj["joint"]
     groups={primary:obj.vertex_groups.new(name=primary)}
     for vertex in obj.data.vertices:
-        other,weight=secondary_weight(obj,engine(vertex.co))
+        other,weight=elbow_weights.get((obj.name,vertex.index),secondary_weight(obj,engine(vertex.co)))
         groups[primary].add([vertex.index],1-weight,"REPLACE")
         if weight>0:
             if other not in groups: groups[other]=obj.vertex_groups.new(name=other)

@@ -264,7 +264,7 @@ test("roof parcels accelerate, leave a gap and displace the lake only on arrival
   assert.equal(roof.count,0);
 });
 
-import { createSmith, hammerStroke, SMITH_ORIGIN } from "../docs/effects/volcano/smith.js";
+import { createSmith, hammerStroke, forgeStroke, BLOWS, BLOW_POWER, SMITH_ORIGIN } from "../docs/effects/volcano/smith.js";
 
 test("the hammer meets the blank on the Blender face and the left boot stays planted during a heat reflex", () => {
   const smith=createSmith(), sounds=[];
@@ -316,6 +316,30 @@ test("the smith carries the hammer low, winds up, makes contact, rebounds and se
     assert.ok(pose.hammer[1]<7 && pose.grip[1]<7.4);
   }
   assert.ok(Math.max(...positions)-Math.min(...positions)>.08);
+});
+
+test("all six strikes land on the billet and the hammer clears the iron on the return", () => {
+  const smith=createSmith(), cold=()=>({radiance:0,touch:false});
+  const table=contactGeometry([{mesh:anvil,anvil:true,origin:[.62,6.2,0]}]);
+  let blows=0;
+  for(let i=24*60;i<=40*60;i++){
+    const t=i/60,prev=(i-1)/60,stroke=forgeStroke(t,prev);
+    const strike=prev<BLOWS[blows] && BLOWS[blows]<=t;
+    if(strike)smith.impact(BLOW_POWER[blows++]);
+    smith.tick(1/60,t,stroke.lift,0,cold,undefined,stroke.work,stroke);
+    const {hammer,billet}=smith.state();
+    if(strike)assert.ok(Math.hypot(...hammer.map((v,k)=>v-billet[k]))<.004);
+    // Transform the centre and the four corners of the striking face by
+    // the same rotation as the model, including roll on the backswing.
+    const m=smith.palette, b=16*5;
+    for(const [x,z] of [[0,0],[.073,.065],[.073,-.065],[-.073,.065],[-.073,-.065]]){
+      const [px,py,pz]=hammer.map((v,k)=>v+x*m[b+k]+z*m[b+8+k]);
+      if(py>7.123 || Math.abs(px-.62)>1.1 || Math.abs(pz)>1.1)continue;
+      const hit=table([px,8,pz],[px,py+.001,pz]);
+      assert.ok(!hit,`hammer below anvil surface at ${t}s by ${hit?.point[1]-py}m`);
+    }
+  }
+  assert.equal(blows,6);
 });
 
 test("the three swings take distinct paths and hit the held blank with planted feet",()=>{
@@ -395,6 +419,20 @@ test("returning drops collide with the current sampled surface",()=>{
   for(let i=0;i<280;i++)state.step(1/60,0,p=>hits.push(p));
   assert.ok(hits.length>0);
   for(const p of hits)assert.ok(Math.abs(p[1]-lake.sample(p[0],p[2]))<.001);
+});
+
+test("the rolled hammer sleeve shares its entire elbow seam with the forearm",()=>{
+  const v=smithMesh.verts, seam=new Map();
+  for(let i=0;i<v.length;i+=9){
+    const material=v[i+8];
+    if(material!==0 && material!==12)continue;
+    const pos=v.slice(i,i+3).join();
+    if(!seam.has(pos))seam.set(pos,new Map());
+    seam.get(pos).set(material,[v[i+6],v[i+7]]);
+  }
+  const shared=[...seam.values()].filter(s=>s.size===2);
+  assert.equal(shared.length,26);
+  for(const s of shared)assert.deepEqual(s.get(0),s.get(12));
 });
 
 test("shoulders, sleeves and apron have paired weights while the workpiece stays rigid",()=>{

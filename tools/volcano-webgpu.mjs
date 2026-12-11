@@ -55,12 +55,17 @@ export function watchGPU(){
   window.inspectGPU=async()=>{
     if(include)throw Error("Diagnostic read during production frame");
     const result={indirect:new Uint32Array(await copy("particle arguments"))[1],secondary:0,
-      maxWave:0,clipped:0,hot:0,solid:0,density:0,apron:0,links:0};
+      rimParcels:0,maxWave:0,clipped:0,hot:0,solid:0,density:0,apron:0,links:0};
     for(const label of ["secondary spray","XPBD chains"]){
       const bytes=new Float32Array(await copy(label));
       for(let j=0;j<bytes.length;j++){
         if(!Number.isFinite(bytes[j]))throw Error("Nonfinite "+label+" at "+j);
-        if(label==="secondary spray" && j%8===3 && bytes[j]>0)result.secondary++;
+        if(label==="secondary spray" && j%8===3 && bytes[j]>0){
+          result.secondary++;
+          // The scatter pass emits at most 78 mm. Larger parcels can
+          // only enter the simulation at a solved XPBD sheet edge.
+          if(bytes[j]>.079)result.rimParcels++;
+        }
         if(label==="XPBD chains" && j%8===3 && bytes[j]!==0){
           if(j<9*25*8)result.apron=Math.max(result.apron,Math.abs(bytes[j-3]));
           else result.links++;
@@ -149,7 +154,7 @@ export async function verifyWebGPU({loadTake,evaluate,output,record}){
     }
     if(tick%600===0)console.log("Verified through",tick/60,"s");
   }
-  for(const k of ["secondary","apron","links","hot","solid","density","maxWave"]){
+  for(const k of ["secondary","rimParcels","apron","links","hot","solid","density","maxWave"]){
     if(!samples.some(s=>s.audit[k]>.0001))throw Error("No GPU activity: "+k);
   }
   const last=await evaluate("v.getPerfStats()");

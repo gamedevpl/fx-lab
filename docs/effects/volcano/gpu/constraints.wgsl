@@ -3,6 +3,9 @@
 @group(0) @binding(8) var<storage,read> luminous:array<u32>;
 @group(0) @binding(7) var radiance:texture_storage_3d<rgba16float,write>;
 
+struct Parcel { pos:vec4f, vel:vec4f }
+@group(0) @binding(9) var<storage,read_write> spray:array<Parcel>;
+
 // Integrate strips in local coordinates. Each invocation owns a chain. The
 // XPBD multipliers are accumulated over the iterations of one fixed step.
 @compute @workgroup_size(32)
@@ -35,7 +38,19 @@ fn constrain(@builtin(global_invocation_id) id:vec3u){
       force.z=drive*.33;
     }else{
       rest[i]=mix(mix(s.a.xyz,s.b.xyz,u),mix(s.b.xyz,s.c.xyz,u),u);
-      rest[i].y+=lift*(1.-u)*(1.-u)*(1.-s.info.z);
+      // Later parcels lose speed to the feeding pool. Roll the faster lip
+      // over them, with no displacement of the contact or release nodes.
+      let phase=s.info.z;
+      let across=s.c.xz-s.a.xz;
+      let bearing=across/max(.01,length(across));
+      let tangent=vec2f(-bearing.y,bearing.x);
+      let envelope=4.*u*(1.-u)*smoothstep(.0,.17,phase);
+      let span=min(1.52*s.a.w,distance(s.c.xyz,s.a.xyz)*.15)*envelope;
+      let bend=sin(u*5.2+phase*2.7+.35*sin(s.info.y));
+      let ripple=sin(u*8.6+s.info.y-phase*5.);
+      let delta=span*(bearing*(.84*bend-.32)+.55*tangent*ripple);
+      rest[i]+=vec3f(delta.x,span*(u-.3)*1.3,delta.y);
+      rest[i].y+=lift*(1.-u)*(1.-u)*(1.-phase);
       force+=vec3f(waterline.y,0.,waterline.z)*.65;
     }
     let fresh=state.now.w!=idKey || distance(rest[i],last)>select(1.3,.19,cloth);
@@ -57,6 +72,24 @@ fn constrain(@builtin(global_invocation_id) id:vec3u){
   for(var i=0u;i<25u;i++){
     let old=links[first+i].now;
     let reset=old.w!=idKey || distance(old.xyz,p[i])>select(1.3,.19,cloth);
+    if(!cloth && !reset && f.metal.w>0. && f.metal.w<=.05 && i>4u && i<24u){
+      // Each chain owns a disjoint range, also when the CPU compacts the
+      // contact list. Never overwrite a live parcel from the FLIP solver.
+      let slots=arrayLength(&spray)/arrayLength(&ribbons);
+      let offset=u32(floor(f.eye.w*60.))*23u+i;
+      let slot=slots*(j-9u)+offset%slots;
+      let key=vec2f(f32(offset),s.info.y);
+      let breakup=smoothstep(.04,.31,s.info.z)*(1.-smoothstep(.75,.99,s.info.z));
+      if(spray[slot].pos.w==0. && hash(key)<breakup*dt*7.2){
+        let size=hash(key+7.);
+        let y=select(-1.,1.,hash(key+4.)>.5);
+        let edge=rimPoint(s,vec3f(f32(i)/24.,y,0.),p[i],p[i+1u]-p[i-1u]);
+        let momentum=(p[i]-old.xyz)/dt;
+        let v=momentum*min(1.,23./max(.01,length(momentum)))+edge.n*(1.9+3.1*size);
+        let radius=.029+.114*size*size;
+        spray[slot]=Parcel(vec4f(edge.p,radius),vec4f(v,.86+.36*hash(key+9.)));
+      }
+    }
     links[first+i]=Link(vec4f(p[i],idKey),select(old,vec4f(p[i],idKey),reset));
   }
 }

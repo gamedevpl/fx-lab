@@ -50,11 +50,11 @@ fn scatter(@builtin(global_invocation_id) id:vec3u){
     let flux=water.yz;
     let crest=smoothstep(.22,1.3,water.x)*smoothstep(.72,5.,length(flux));
     let jet=t.control.z*exp(-.073*(length(xz)-17.)*(length(xz)-17.));
-    let load=crest+.87*jet;
+    let load=1.38*crest+.73*jet;
     if(r>.032*load || water.w<.14){ particles[j]=Parcel();return; }
     let dir=normalize(flux+.4*radial+vec2f(.002));
-    let kick=dir*(1.1+2.6*rnd(seed+7))+.8*radial;
-    let vy=1.6+(4.5+14.*jet)*rnd(seed+5)+4.*crest;
+    let kick=dir*(1.1+2.6*rnd(seed+7)+1.55*crest)+.8*radial;
+    let vy=1.25+(3.8+14.*jet+3.1*crest)*rnd(seed+5)+1.42*crest;
     b.pos=vec4f(xz.x,t.time.z+water.x+.07,xz.y,.013+.065*pow(rnd(seed+9),2.));
     b.vel=vec4f(kick.x,vy,kick.y,.64+.48*water.w);
     particles[j]=b;
@@ -138,6 +138,29 @@ fn compact(@builtin(global_invocation_id) id:vec3u){
   if(j<arrayLength(&particles)){
     let b=particles[j];
     if(b.pos.w>0.){emit(b.pos,b.vel,vec4f(1.,rnd(j),0.,0.));}
+    else if(j<1536u && draw.w<1.46){
+      // Reuse dormant parcel slots, so the indirect list can never overflow.
+      // Keep stable seeds throughout a hit. Iron scale skips twice before
+      // settling, loose ash travels with the outgoing pressure pulse.
+      let seed=rnd(j+17011u);
+      let a=rnd(j+330u)*6.2831853;
+      let dir=vec2f(cos(a),sin(a));
+      let ash=j>=608u;
+      let start=select(.025+seed*.17,.49+seed*3.1,ash);
+      let age=draw.w-start*select(.29,.036,ash)-rnd(j+17u)*.087;
+      let life=select(.54,.91,ash)*(.52+.48*rnd(j+41u));
+      if(age>0. && age<life){
+        let skid=1.-exp(-5.*age);
+        let xz=dir*(start+skid*select(.068,1.12,ash)*seed);
+        let stone=textureSampleLevel(ground,linear,xz/136.+.5+vec2f(.62/136.,0.),0.).x*40.-12.;
+        let phase=age/life;
+        let y=select(7.125+.052*abs(sin(phase*6.2831853))*(1.-phase),
+                     stone+.026+.31*skid*(1.-phase)*(.42+seed),ash);
+        let size=select(.0014,.021,ash)*(.6+seed)*(1.-phase*phase);
+        emit(vec4f(.62+xz.x,y,xz.y,size),vec4f(dir.x,.5,dir.y,0.),
+             vec4f(select(4.,5.,ash),seed,phase,0.));
+      }
+    }
   }
   if(j<240u){
     let seed=rnd(j*19u+21u);

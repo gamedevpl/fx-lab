@@ -47,6 +47,19 @@ export function hammerStroke(age,strength=1,kind=0,lead=strokes[kind].lead) {
   return {work,lift:lift*strength*shape.height,coil,drive,sweep,gather,hang,finish,plant};
 }
 
+export const BLOWS = [26.0, 28.96, 30.85, 33.38, 35.67, 37.58];
+export const STROKES = [0,1,2,3,4,5];
+export const BLOW_POWER = [1,.73,1.08,.94,.78,1.12];
+
+export function forgeStroke(t,previous=t) {
+  for (let i=0; i<BLOWS.length; i++) {
+    const age=previous<BLOWS[i] && t>=BLOWS[i]?0:t-BLOWS[i];
+    const pose=hammerStroke(age,.94+.06*Math.cos(i*1.7),STROKES[i]);
+    if(pose!==restingStroke)return pose;
+  }
+  return restingStroke;
+}
+
 export function createSmith() {
   const palette = new Float32Array(keys.length*16);
   const joints=new Float32Array(keys.length*8), billet=new Float32Array(2);
@@ -150,13 +163,19 @@ export function createSmith() {
       chestAngle*.31-.12-.13*turn-.08*inspect-.17*hang-.12*gather+.30*nod.v+.036*breath*restWeight+focusPitch.v));
     const contactLock=work*(1-smoothstep(.02,.42,lift));
     const setDown=Math.max(contactLock,stroke.plant*work);
-    const theta=lerp(-.96+.12*shift,lift*1.93,work)+.15*guard.v*(1-contactLock);
-    const tool=qEulerXYZ(.37*sweep,-.49*sweep,theta+.38*hang-.14*finish);
+    // Clear the heel of the anvil before lowering the head. Lead the
+    // backswing with wrist extension and let the elbow follow on the return.
+    const clear=smoothstep(.035,.46,work);
+    const carry=1-smoothstep(.36,.97,work);
+    const arc=4*work*restWeight;
+    const theta=lerp(-.96+.12*shift,lift*1.93,clear)+.15*guard.v*(1-contactLock);
+    const tool=qEulerXYZ(.37*sweep-.09*carry,-.49*sweep-1.02*carry,
+      theta+.38*hang+.12*finish+.23*arc);
     const target=[strikeLocal[0],strikeLocal[1]-.024*workpiece[0],0];
     const down=sub(target,sole);
     const wristTarget=[lerp(.18+.05*reach,down[0]-.48*lift-.24*hang,work)-.15*guard.v*(1-contactLock),
-      lerp(1.02+.025*breath,down[1]+.89*lift-.09*gather+.095*finish,work)-.14*kneel*(1-contactLock)+.08*guard.v*(1-contactLock),
-      lerp(.31+.055*shift,.16*lift+.25*sweep+.13*finish,work)+.085*Math.max(0,heatSide)*guard.v*(1-contactLock)];
+      lerp(1.02+.025*breath,down[1]+.89*lift-.09*gather+.132*finish,work)+.09*arc-.14*kneel*(1-contactLock)+.08*guard.v*(1-contactLock),
+      lerp(.31+.055*shift,.16*lift+.25*sweep+.13*finish,work)+.11*arc+.085*Math.max(0,heatSide)*guard.v*(1-contactLock)];
     function protract(root,goal,max,lock){
       const offset=sub(goal,root);
       const distance=length(offset);

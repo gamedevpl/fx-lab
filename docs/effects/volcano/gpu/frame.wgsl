@@ -8,14 +8,14 @@ struct Frame {
   screen:vec4f, // size, near, far
   stages:vec4f, // left, right, split, heat view
   energy:vec4f, // eruption, cold, flash, haze
-  gust:vec4f,
+  gust:vec4f, // age, strength, phase, 10 * radial mode + angular mode
   wave:vec4f,
   iron:vec4f,
   work:vec4f,
   detail:vec4f,
   metal:vec4f, // billet, glove heat, dt
   smith:vec4f,
-  anvil:vec4f,
+  anvil:vec4f, // xyz = origin, w = camera focus distance
   pose:array<vec4f,30>,
   lamps:array<vec4f,8>,
   blockers:array<vec4f,24>,
@@ -98,4 +98,35 @@ fn blocked(p:vec3f,s:vec3f)->f32{
 fn ray(uv:vec2f)->vec3f {
   let q=(uv*2.-1.)*vec2f(f.right.w,-f.up.w);
   return f.forward.xyz+q.x*f.right.xyz+q.y*f.up.xyz;
+}
+
+// Geometry shared by the XPBD shedding pass and the surface pass.
+struct Rim { p:vec3f, n:vec3f }
+fn rimPoint(s:Contact,ring:vec3f,center:vec3f,chord:vec3f)->Rim{
+    let t=ring.x;let seed=s.info.y;
+    let crossSection=sqrt(saturate(4.*t*(1.-t)));
+    let dir=normalize(mix(s.b.xyz-s.a.xyz,s.c.xyz-s.b.xyz,t)+vec3f(.0001));
+    var radius=vec2f();var p=center;
+    let tangent=normalize(chord+.0001*dir);
+    let age=s.info.z;
+    let fold=sin(9.*t+seed+ring.y*4.-age*7.);
+    let axis=s.c.xz-s.a.xz;
+    let across=normalize(vec3f(-axis.y,.0,axis.x)+vec3f(.0001,0.,0.));
+    let twist=.57*fold+.49*ring.y+.72*sin(3.*t+age*4.+seed);
+    let binormal=normalize(cross(across,tangent)+vec3f(.00001));
+    let side=across*cos(twist)+binormal*sin(twist);
+    let n=normalize(cross(side,tangent)+vec3f(.00001));
+    let lip=exp(-pow(abs(t-.913)*11.,2.));
+    let neck=1.-.61*exp(-pow(abs(t-.62-.07*fold)*7.,2.))*smoothstep(.15,.55,age);
+    let ripple=sin(ring.y*6.8+seed)+.48*cos(ring.y*13.+seed*.8);
+    let rim=smoothstep(.35,1.,t)*smoothstep(0.,.26,age);
+    let tension=1.-smoothstep(.73,1.,age);
+    let span=s.a.w*(.39+.61*tension);
+    p+=tangent*span*ripple*rim*.69+n*span*(.34*fold+.42*ring.y*ring.y)*crossSection;
+    p.y-=span*rim*(.7*ring.y*ring.y+.42*lip);
+    p+=side*span*(.26*sin(8.*t+seed)+.17*sin(17.*t+seed*.4))*crossSection;
+    radius.x=span*(1.26+.41*sin(t*9.1+seed)+.36*fold+.42*lip)*neck;
+    radius.y=s.b.w*(crossSection*neck+lip*(1.22+.42*fold))*(.5+.5*tension);
+    let normal=normalize(ring.y*side*max(radius.y,.001)+ring.z*n*max(radius.x,.001)+tangent*.01);
+    return Rim(p+ring.y*side*radius.x+ring.z*n*radius.y,normal);
 }
