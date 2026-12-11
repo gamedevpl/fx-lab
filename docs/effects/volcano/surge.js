@@ -3,6 +3,8 @@
 const N = 96,
   DOMAIN = 136,
   DX = DOMAIN / N;
+// Mouths in the basin, including four vents around the shelf.
+export const forgeVents = [[-4,-10], [12,9], [4,-13], [-16,6], [-26,-19], [17,-31], [-29,8]];
 export function createLake(shore) {
   const bed = new Float32Array(N * N);
   const height = bed.slice(),
@@ -35,11 +37,14 @@ export function createLake(shore) {
           2.7 * side * side +
           0.37 * Math.sin(vx * 1.3) * side,
         b = (worldX + 20) ** 2 + (worldZ + 11) ** 2;
-      if (a < 210 || b < 220)
+      const rx=worldX+6, bend=worldZ+15-.32*rx-1.6*Math.sin(.21*rx);
+      const rift=.066*rx*rx+1.65*bend*bend;
+      if (a < 210 || b < 220 || rift < 125)
         vents.push([
           i,
           Math.exp(-a / 4.5) - 0.2 * Math.exp(-a / 22.5),
           Math.exp(-b / 6) - 0.25 * Math.exp(-b / 24),
+          Math.exp(-rift/2.5)-.20*Math.exp(-rift/12.5),
         ]);
       if (Math.hypot((x + 0.5) * DX - 68, (z + 0.5) * DX - 68) > 58)
         bed[i] = 60;
@@ -86,8 +91,9 @@ export function createLake(shore) {
     simTime += dt;
     const v1 = 0.38 + 0.24 * Math.sin(simTime * 1.14),
       v2 = 0.26 + 0.2 * Math.cos(simTime * 0.78);
-    for (const [i, a, b] of vents)
-      if (depth[i] > 0) height[i] += (a * v1 + b * v2) * dt;
+    const supply=.84+.26*Math.sin(.68*simTime)+.18*Math.cos(.39*simTime+.7);
+    for (const [i, a, b, rift] of vents)
+      if (depth[i] > 0) height[i] += (a * v1 + b * v2 + rift*supply) * dt;
     if (strike) impulse(...strike);
     const pressure = (12 * dt) / DX,
       drag = Math.exp(-dt * 0.57);
@@ -145,6 +151,7 @@ export function createLake(shore) {
     sample,
     bank,
     incoming,
+    isOpenWater: (x,z,level) => bed[index(x,z)] < level-.7,
     reset() {
       height.fill(0);
       east.fill(0);

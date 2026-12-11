@@ -2,7 +2,7 @@
 // The heightfield is already resident for the lake. Near the forge, joint
 // endpoints come from the current IK pose and the table uses its model dimensions.
 export const FORGE_LIGHT = `
-layout(std140) uniform ForgeLights { vec4 uPatches[4],hotTongue,hotVent,uBody[24],hotLeak; };
+layout(std140) uniform ForgeLights { vec4 uPatches[4],hotTongue,hotVent,uBody[24],hotLeak,farVent; };
 uniform sampler2D uTerrain;
 float alongRay(vec3 p,vec3 d,vec3 c){
   return clamp(dot(c-p,d)/max(dot(d,d),.000001),0.,1.);
@@ -48,6 +48,7 @@ float sourceVisibility(vec3 p,vec3 source){
   return v;
 }
 vec4 forgeSource(int i){
+  if(i==7)return farVent;
   if(i==6)return hotLeak;
   if(i==5)return hotVent;
   vec4 s=i==4?hotTongue:uPatches[min(i,3)];
@@ -62,7 +63,7 @@ float irradiance(int i,vec3 p,vec4 src){
 }
 float scatteredForgeLight(vec3 p){
   float light=0.;
-  for(int i=0;i<7;i++)light+=irradiance(i,p,forgeSource(i));
+  for(int i=0;i<8;i++)light+=irradiance(i,p,forgeSource(i));
   return light;
 }
 `;

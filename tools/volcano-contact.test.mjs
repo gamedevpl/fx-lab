@@ -95,8 +95,24 @@ test("returning melt crosses the lake surface before submerged rock", () => {
   assert.ok(hits.some(([p]) => p[0] > 10 && p[2] > 6));
 });
 
-import {createLake} from "../docs/effects/volcano/surge.js";
+import {createLake,forgeVents} from "../docs/effects/volcano/surge.js";
 import {createCeiling,outlets,ceilingHeight} from "../docs/effects/volcano/ceiling.js";
+
+test("the forge stands on the shelf and all authored vent mouths stay submerged at low water",()=>{
+  const mesh=buildVolcanoEnvironmentMesh(), shore=bakeShoreHeight(mesh);
+  const ground=contactGeometry([{mesh,origin:[0,0,0]}]);
+  const lake=createLake(shore);
+  const height=(x,z)=>ground([x,12,z],[x,-12,z])?.point[1] ?? -12;
+  for(const [x,z] of [[-.34,-.24],[-.47,.235],[.62,0]])
+    assert.ok(Math.abs(height(x,z)-6.2)<.01);
+  assert.ok(height(2.5,1.8)<4 && height(.9,3.8)<3);
+  for(const [x,z] of forgeVents){
+    for(const [dx,dz] of [[0,0],[.8,0],[-.8,0],[0,.8],[0,-.8]]){
+      assert.ok(lake.isOpenWater(x+dx,z+dz,-4));
+      assert.ok(height(x+dx,z+dz)<-4.7);
+    }
+  }
+});
 
 test("the bank feeds a sheet only after discharge arrives, then the free end falls",()=>{
   const lake=createLake(bakeShoreHeight(buildVolcanoEnvironmentMesh()));

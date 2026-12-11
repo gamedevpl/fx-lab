@@ -1,4 +1,4 @@
-import { FORGE_LIGHT } from "./forge-light.js?v=8";
+import { FORGE_LIGHT } from "./forge-light.js?v=11";
 
 // Tileable noise is resident on the GPU. Density and light move through it in world space.
 export function airNoise(size = 32) {
@@ -86,12 +86,13 @@ void main() {
     float n=texture(uNoise,p*.043+vec3(uTime*.006,-uTime*.024,0)).r;
     float detail=texture(uNoise,p*.115-vec3(.006,.036,.009)*uTime).r;
     float sheet=exp(-abs(h-1.6-n*2.7)*.30)*smoothstep(5.,15.,r);
-    float column=plume(p,uVent,2.4);
+    float column=plume(p,vec4(uVent.x,uLevel,uVent.z,uVent.w),1.6)
+      +plume(p,vec4(farVent.x,uLevel,farVent.z,farVent.w/6.5),2.8);
     float local=0.;
     for(int j=0;j<4;j++)local+=plume(p,uPatches[j],.165)*exp(-max(0.,p.y-uPatches[j].y)*1.9);
     float dust=plume(p,vec4(.62,7.13,0.,uDust),.38)*exp(-max(p.y-7.13,0.)*4.);
     float curl=smoothstep(.22,.73,.68*n+.32*detail);
-    float density=air*(.002+sheet*.080*curl+column*.28*curl+local*.55*curl+dust*.62*detail);
+    float density=air*(.002+sheet*.052*curl+column*.28*curl+local*.55*curl+dust*.62*detail);
     vec2 radial=p.xz/max(r,.1);
     float blocker=texture(uShore,(p.xz+radial*3.)/136.+.5).r*40.-12.;
     float visibility=mix(.17,1.,smoothstep(-.6,1.8,p.y-1.1-blocker));

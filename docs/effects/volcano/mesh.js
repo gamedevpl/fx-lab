@@ -42,10 +42,9 @@ function ridgeNoise2(x, y, oct = 4) {
 
 // Shared asymmetric volcanic ridge footprint (matches shaders.js ridgeRadiusAtAngle)
 export function ridgeRadiusAtAngle(ang) {
-  return 11.4
-    + 2.8 * Math.cos(ang * 2.0 - 0.35)
-    + 1.5 * Math.sin(ang * 3.0 + 0.85)
-    + 0.85 * Math.cos(ang * 5.0 - 1.2);
+  const axial = Math.cos(ang + .22);
+  return (6.4 + 1.65 * axial + .57 * Math.sin(3 * ang + .6))
+    / Math.sqrt(1 - .68 * axial * axial) + .36 * Math.cos(5 * ang - .8);
 }
 
 function computeSmoothNormals(verts, indices, stride) {
@@ -185,27 +184,23 @@ export function buildVolcanoEnvironmentMesh() {
       const pz = Math.sin(a) * rad;
 
       const rn = rad / edgeR;
-      let y;
-      if (rn < 0.28) {
-        // Forging platform crest at y = 6.20 m (clean flat volcanic ledge around smith & anvil)
-        const pNoise = (fbm2(px * 0.6 + 2.3, pz * 0.6 - 1.4, 3) - 0.5) * 0.14;
-        const flatMask = Math.min(1, Math.max(0, (rn - 0.15) / 0.13));
-        y = 6.20 - flatMask * 0.18 + pNoise * flatMask;
-      } else {
-        // Steep craggy volcanic basalt cliff with fractured rock terraces & jagged silhouette teeth!
-        const sT = (rn - 0.28) / 1.17;
-        // Elongated rocky ridge spine running roughly east-west (X axis), steeper drop-off into the magma lake behind (-Z)!
-        const spineBoost = Math.pow(Math.abs(Math.cos(a)), 2.2) * (1.0 - sT) * 1.45;
-        const cliff = 6.02 - 13.2 * Math.pow(sT, 1.08) + spineBoost;
-
-        // Sharp stepped basalt columns / fractured strata + dramatic jagged rock teeth along silhouette
-        const stepH = Math.floor(cliff * 0.85) / 0.85;
-        const terraced = cliff * 0.72 + stepH * 0.28;
-        const crag1 = (ridgeNoise2(px * 0.26 + 4.1, pz * 0.26 - 2.7, 4) - 0.42) * 2.85;
-        const crag2 = (ridgeNoise2(px * 0.72 - 1.9, pz * 0.72 + 5.3, 3) - 0.48) * 1.05;
-        const fadeOut = Math.min(1, Math.max(0, (rn - 0.26) / 0.18));
-        y = terraced + (crag1 + crag2) * fadeOut;
-      }
+      // An oblique cap rock projects from the ridge. Its narrow nose carries
+      // the forge; a broken step below it catches melt before the shore.
+      const crest = .245 - .092*Math.cos(a+.28) + .026*Math.cos(4*a-.7)
+        + .021*Math.sin(7*a+.3);
+      const margin = Math.max(0, Math.min(1, (rad-1.10)/1.28));
+      const slope = Math.max(0, (rn - crest) / (1.45 - crest));
+      const lip = Math.min(1, slope / (.18+.055*Math.sin(3*a+.4)));
+      const ledge = lip * lip * (3 - 2 * lip);
+      const apron = Math.max(0, (slope - .28) / .72);
+      const crags = (ridgeNoise2(px*.34+4.1,pz*.34-2.7,4)-.46)*1.8
+        + (ridgeNoise2(px*.78-1.9,pz*.78+5.3,3)-.46)*.51;
+      const bench = Math.max(0, 1 - Math.abs(slope - .39) / .19);
+      const chute = Math.exp(-((pz + .44*px - .68)**2)/.68);
+      const seam = .48*px + .87*pz + .34*Math.sin(px*1.72);
+      const fracture = .28*Math.floor(seam*1.5) - .42*seam;
+      const y = 6.20 + margin*(fracture+.52*crags) - (3.15 + .85*Math.sin(a-.6))*ledge
+        - 9.5 * apron + lip*(crags + .69*bench - 1.05*chute);
       b.addVert(px, y, pz, 0, 1, 0, px * 0.08, pz * 0.08, 0);
     }
   }
@@ -224,12 +219,12 @@ export function buildVolcanoEnvironmentMesh() {
   // ---- B) Asymmetric fractured basalt shoulder outcrops flanking the ridge (low & jagged, never blocking the smith!) ----
   const outcrops = [
     // [cx, cy, cz, rx, ry, rz, yaw, seed]
-    [-7.8, -1.2,  1.2, 4.2, 6.2, 2.8,  0.35, 1.3],
-    [ 8.4, -1.5,  0.8, 4.5, 5.8, 3.0, -0.42, 2.7],
-    [-6.2, -1.8, -5.8, 3.4, 5.2, 2.4,  0.90, 4.1],
-    [ 6.8, -2.0, -6.2, 3.6, 4.9, 2.6, -0.80, 5.5],
-    [-10.4, -3.0, 3.6, 3.2, 4.6, 2.4,  0.15, 6.9],
-    [ 10.8, -3.2, 4.0, 3.5, 4.4, 2.5, -0.25, 8.2],
+    [-3.9, 1.8,  1.3, 3.8, 3.5, 1.6,  0.35, 1.3],
+    [ 5.2,  .6, -1.1, 3.1, 2.8, 1.8, -0.42, 2.7],
+    [-2.2,  .3, -3.7, 3.4, 3.0, 1.4,  0.90, 4.1],
+    [  .6,  .3,  3.3, 3.4, 2.9, 1.2, -0.80, 5.5],
+    [-10.4, -4.1, 3.6, 3.2, 3.4, 2.4,  0.15, 6.9],
+    [ 10.8, -4.1, 4.0, 3.5, 2.8, 2.5, -0.25, 8.2],
   ];
   for (const o of outcrops) {
     b.addBasaltOutcrop(o[0], o[1], o[2], o[3], o[4], o[5], o[6], o[7], 0);
@@ -237,13 +232,13 @@ export function buildVolcanoEnvironmentMesh() {
 
   // ---- C) Low jagged volcanic reefs / broken obsidian ledges scattered sparsely in the distant lake ----
   const reefs = [
-    [-29, -5.2, -16, 6.5, 8.2, 3.2,  0.55, 11.4],
-    [ 31, -5.2, -18, 7.2, 8.8, 3.5, -0.60, 14.2],
-    [-36, -5.2,  12, 6.0, 7.0, 3.0,  1.15, 17.8],
-    [ 37, -5.2,  15, 6.4, 7.4, 3.4, -1.05, 20.6],
-    [-19, -5.2, -39, 8.5, 11.2, 4.0,  0.22, 23.9],
-    [ 22, -5.2, -41, 9.0, 11.8, 4.2, -0.30, 27.1],
-    [  0, -5.2, -47, 10.5, 13.0, 4.6, 0.08, 31.5],
+    [-29, -5.2, -16, 6.5, 4.7, 3.2,  0.55, 11.4],
+    [ 31, -5.2, -18, 7.2, 4.2, 3.5, -0.60, 14.2],
+    [-36, -5.2,  12, 6.0, 4.1, 3.0,  1.15, 17.8],
+    [ 37, -5.2,  15, 6.4, 3.7, 3.4, -1.05, 20.6],
+    [-19, -5.2, -39, 8.5, 5.3, 4.0,  0.22, 23.9],
+    [ 22, -5.2, -41, 9.0, 6.1, 4.2, -0.30, 27.1],
+    [  0, -5.2, -47, 10.5, 5.5, 4.6, 0.08, 31.5],
   ];
   for (const r of reefs) {
     b.addBasaltOutcrop(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], 0);

@@ -423,7 +423,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=10');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=11');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -795,7 +795,7 @@ function finiteTargets() {
 async function shadowProbe(){
   const {FORGE_LIGHT}=await import("/effects/volcano/forge-light.js");
   const {FULL_VS,linkProgram,makeTex2D}=await import("/src/gl-utils.js");
-  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=6");
+  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=11");
   const {createSmith}=await import("/effects/volcano/smith.js?v=7");
   const gl=new OffscreenCanvas(1,1).getContext("webgl2");
   try{
@@ -808,7 +808,7 @@ async function shadowProbe(){
     gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0);
     makeTex2D(gl,192,192,gl.R8,gl.RED,gl.UNSIGNED_BYTE,gl.LINEAR,bakeShoreHeight(buildVolcanoEnvironmentMesh()));
-    const buf=gl.createBuffer(),smith=createSmith(),data=new Float32Array(124);
+    const buf=gl.createBuffer(),smith=createSmith(),data=new Float32Array(gl.getActiveUniformBlockParameter(prog,gl.getUniformBlockIndex(prog,"ForgeLights"),gl.UNIFORM_BLOCK_DATA_SIZE)/4);
     const block=gl.getUniformBlockIndex(prog,"ForgeLights");
     gl.uniformBlockBinding(prog,block,0);
     gl.bindBufferBase(gl.UNIFORM_BUFFER,0,buf);
@@ -851,7 +851,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=10');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=11');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

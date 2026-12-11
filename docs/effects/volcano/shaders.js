@@ -1,6 +1,6 @@
 import { BUBBLE_GLSL } from "./bubbles.js";
-import { FORGE_LIGHT } from "./forge-light.js?v=8";
-import { CAMERA_RAY } from "./air.js?v=8";
+import { FORGE_LIGHT } from "./forge-light.js?v=11";
+import { CAMERA_RAY } from "./air.js?v=11";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -63,10 +63,8 @@ vec3 magmaBlackbody(float t) {
 }
 // Matches mesh.js ridgeRadiusAtAngle exactly
 float ridgeRadiusAtAngle(float ang) {
-  return 11.4
-    + 2.8 * cos(ang * 2.0 - 0.35)
-    + 1.5 * sin(ang * 3.0 + 0.85)
-    + 0.85 * cos(ang * 5.0 - 1.2);
+  float axial=cos(ang+.22);
+  return (6.4+1.65*axial+.57*sin(3.*ang+.6))/sqrt(1.-.68*axial*axial)+.36*cos(5.*ang-.8);
 }
 const float LAKE_DOMAIN = 136.0;
 vec2 worldToSimUv(vec2 xz) {
@@ -113,7 +111,7 @@ uniform float uForgeLevel;
 ${FORGE_LIGHT}
 vec3 forgeLight(vec3 p,vec3 n,vec3 eye,float metal){
   vec3 c=vec3(0);
-  for(int i=0;i<7;i++){
+  for(int i=0;i<8;i++){
     vec4 src=forgeSource(i);
     float flux=irradiance(i,p+n*.018,src);
     if(flux<=0.)continue;
@@ -259,6 +257,13 @@ void main() {
   float ventRate=(.38+.24*sin(uTime*1.14))*(exp(-rr/4.5)-.20*exp(-rr/22.5));
   vec2 other=w-vec2(-20.,-11.);
   ventRate+=(.26+.20*cos(uTime*.78))*(exp(-dot(other,other)/6.)-.25*exp(-dot(other,other)/24.));
+  // A submerged oblique fissure feeds a ribbon of convection behind the
+  // shelf. Its broader return flow balances the displaced volume.
+  vec2 rift=w-vec2(-6.,-15.);
+  float bend=rift.y-.32*rift.x-1.6*sin(.21*rift.x);
+  float rift2=.066*rift.x*rift.x+1.65*bend*bend;
+  float supply=.84+.26*sin(.68*uTime)+.18*cos(.39*uTime+.7);
+  ventRate+=supply*(exp(-rift2/2.5)-.20*exp(-rift2/12.5));
   vec2 delta=w-uStrike.xy;
   vec2 radial=uStrike.xy/max(1.,length(uStrike.xy));
   float along=dot(delta,radial),across=dot(delta,vec2(-radial.y,radial.x));
@@ -275,6 +280,7 @@ void main() {
   // Sub-grid convection shears the rafts near the upwelling and curls behind it.
   vec2 current=vec2(-w.y,w.x)*(.018/(1.+length(w)*.035))+
      (.48*vent+.37*vec2(-vent.y,vent.x))*exp(-rr/38.)*(.72+.28*sin(.77*uTime));
+  current+=supply*exp(-rift2/12.5)*vec2(.65-.17*bend,.36*bend);
   vec2 bedGrad=vec2(depths.x-depths.z,depths.y-depths.w);
   vec2 alongBank=vec2(-bedGrad.y,bedGrad.x);
   float shear=clamp(dot(drift,bedGrad),-2.,2.);
@@ -678,6 +684,16 @@ void main() {
     coal*=.63+.59*crustDetail;
     col=mix(col,coal,.47*smoothstep(.03,.16,raft.x)*(1.-crestOpen*.65));
     col=mix(col,magmaBlackbody(.48+.42*min(1.,vSimHeat)+.25*brittle),fresh);
+    // Exposed melt runs between large rafting fields. The broken front
+    // advects with the crust; fresh hot liquid widens the gaps after a surge.
+    vec2 axis=vec2(plate.x+.38*plate.y,plate.y-.38*plate.x);
+    float fold=vnoise(axis*vec2(.074,.21)+vec2(.56*fineCrack,-.64*ropy));
+    float seam=abs(fold-.51+.11*(ropy-.5));
+    float corridor=1.-smoothstep(.028,.115,seam);
+    float holes=smoothstep(.35,.68,brittle+.20*vSimHeat+.13*history.b);
+    float broken=.18+.54*smoothstep(.35,.68,crustDetail)+.28*(1.-smoothstep(.015,.16,raft.x));
+    float melt=corridor*holes*broken*(1.-.86*cool);
+    col=mix(col,magmaBlackbody(.68+.38*ropy+.33*min(1.,vSimHeat)),melt*.72);
     vec3 faceted=normalize(cross(dFdx(vWorldPos),dFdy(vWorldPos)));
     N=normalize(N+.52*faceted*sign(faceted.y));
   }
@@ -1599,13 +1615,12 @@ void main() {
 
   if (kind < 0.5) {
     if(gl_InstanceID<6 && uFalls[gl_InstanceID%2].z>.10)wp.xz=uFalls[gl_InstanceID%2].xy+vec2(sin(seed*52.),cos(seed*42.))*.65;
-    bool atVent=gl_InstanceID>=21 && gl_InstanceID<30 && uVent.w>.32;
-    if(atVent)wp.xz=uVent.xz;
+    bool atVent=gl_InstanceID>=21 && gl_InstanceID<35;
     wp.y = uLevel + 0.8 + t * riseH;
     wp.x += sin(uTime * 0.32 + seed * 19.0 + t * 2.5) * (2.5 + t * 3.0);
     wp.z += cos(uTime * 0.28 + seed * 27.0 + t * 2.1) * (2.5 + t * 3.0);
     float sz = aData0.w * (0.7 + t * 1.1) * (1.0 + 0.22 * uErupt);
-    // The nine vent puffs can pass the camera together. Keep the dense core local;
+    // Keep puffs local to their own vent as successive plumes ignite;
     // the half-resolution gas pass already supplies the surrounding haze.
     if(atVent)sz=min(sz,.19*max(0.,(uViewProj*vec4(wp,1.)).w));
     float rot = seed * 6.283 + uTime * (0.07 + fract(seed * 7.3) * 0.1) * (seed > 0.5 ? 1.0 : -1.0);
@@ -1699,7 +1714,7 @@ void shadeParticle() {
   vec3 back=mix(texture(uNegative,uv0).rgb,texture(uNegative,uv1).rgb,fract(frame));
   float nearHeat=0.;
   vec3 incident=normalize(vec3(-vCenter.x*.14,-max(.15,vHeight),-vCenter.z*.14))*.24;
-  for(int i=0;i<7;i++){
+  for(int i=0;i<8;i++){
     vec4 source=forgeSource(i);
     float flux=irradiance(i,vCenter,source);
     nearHeat+=flux;

@@ -1,6 +1,6 @@
 import { curtainPoint } from "./curtain.js?v=10";
 import {createCeiling,outlets} from "./ceiling.js?v=8";
-import { createLake } from "./surge.js?v=10";
+import { createLake, forgeVents } from "./surge.js?v=11";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
 //   0: 1996  two scrolling noise layers + palette lookup
@@ -19,16 +19,16 @@ import {
 import {
   buildLavaSeaMesh, buildVolcanoEnvironmentMesh,
   buildLavaFallTubeGeo, buildBillboardQuadGeo, bakeShoreHeight,
-} from "./mesh.js?v=8";
+} from "./mesh.js?v=11";
 import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=10";
+} from "./shaders.js?v=11";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=10";
-import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=8";
+import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=11";
 
 import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=8";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
@@ -39,6 +39,15 @@ const forgeMeshes = decodeForgeMeshes(await meshResponse.arrayBuffer());
 
 const MAX_PULSES = 4, N_GEYSERS = 10;
 const SIM_N = 384, SIM_DT = 1 / 60, LOW_LEVEL = -4.0;
+// Recurring mouths between reefs. Coordinates are in the lake XZ plane;
+// each pressure pulse feeds the surface, ballistics, local light and sound.
+const VENT_BEATS = [
+  [6.8,0,.62], [7.6,2,.48], [8.2,4,1.14], [9.4,1,.65], [10.1,0,.52],
+  [11.4,5,1.28], [12.4,3,.75], [13.1,2,.47], [17.6,0,.58], [20.1,3,.54],
+  [22.7,1,.57], [24.7,2,.56], [25.22,4,1.29], [25.87,0,.83], [27.12,1,.55],
+  [28.85,3,.61], [31.3,2,.64], [32.86,5,1.18], [33.7,0,.66], [35.9,1,.56],
+  [37.22,2,.76],
+];
 const ANVIL_POS = [0.62, 6.20, 0.0];
 
 const ANVIL_FACE = [0.62, 7.14, 0.0];
@@ -307,9 +316,10 @@ export function createVolcanoEffect(gl, opts = {}) {
     for (let i = 0; i < N_SMOKE; i++) {
       const a = rnd() * Math.PI * 2;
       const rad = 14.0 + Math.pow(rnd(), 0.72) * 40.0;
-      atmosData[p++] = Math.cos(a) * rad;
+      const mouth=i>=21 && i<35 ? forgeVents[(i-21)%forgeVents.length] : null;
+      atmosData[p++] = mouth ? mouth[0]+Math.cos(a)*1.3 : Math.cos(a)*rad;
       atmosData[p++] = 0;
-      atmosData[p++] = Math.sin(a) * rad;
+      atmosData[p++] = mouth ? mouth[1]+Math.sin(a)*1.3 : Math.sin(a)*rad;
       atmosData[p++] = 5.5 + rnd() * 9.0;
       atmosData[p++] = rnd();
       atmosData[p++] = 0.032 + rnd() * 0.042;
@@ -559,20 +569,20 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   function spawnGeyserBurst(x, z, power = 1.0, count = 240) {
-    const p = clamp(power, 0.4, 1.45);
+    const p = clamp(power, 0.35, 1.65);
     // Layer A: Torn viscous fluid magma plumes/curtains rising from the fountain column (kind = 0)
     const families = Math.max(1, Math.floor(count * .24 / curtainRecords));
     const sheets = families * curtainRecords;
     for (let i = 0; i < families; i++) {
       const a = Math.random() * Math.PI * 2;
-      const rad = Math.random() * 2.2;
-      const speedH = 0.8 + Math.random() * 3.8;
-      const speedY = (14.5 + Math.random() * 12.5) * (0.78 + 0.35 * p);
+      const rad = Math.random() * 1.15 * p;
+      const speedH = (.55 + Math.random() * 2.25) * p;
+      const speedY = (14.8 + Math.random() * 6.5) * p;
       emitCurtain(
         x + Math.cos(a) * rad, level - 0.2, z + Math.sin(a) * rad,
         simTime + Math.random() * 0.42,
         Math.cos(a) * speedH, speedY, Math.sin(a) * speedH,
-        1.15 + Math.random() * 1.15, (1.7 + Math.random() * 1.9) * (0.85 + 0.25 * p),
+        speedY * (.088 + Math.random() * .018), (1.5 + Math.random() * 1.5) * p,
         0.95 + Math.random() * 0.35
       );
     }
@@ -580,14 +590,14 @@ export function createVolcanoEffect(gl, opts = {}) {
     const drops = count - sheets;
     for (let i = 0; i < drops; i++) {
       const a = Math.random() * Math.PI * 2;
-      const rad = 0.3 + Math.random() * 2.8;
-      const speedH = 2.4 + Math.random() * 9.5;
-      const speedY = (12.5 + Math.random() * 16.5) * (0.78 + 0.38 * p);
+      const rad = (.18 + Math.random() * 1.25) * p;
+      const speedH = (1.2 + Math.random() * 5.3) * p;
+      const speedY = (10.5 + Math.random() * 13.5) * p;
       emitSplash(
         x + Math.cos(a) * rad, level - 0.1, z + Math.sin(a) * rad,
         simTime + Math.random() * 0.48,
         Math.cos(a) * speedH, speedY, Math.sin(a) * speedH,
-        1.35 + Math.random() * 1.45, 0.075 + Math.random() * 0.15,
+        speedY * .105 + .12, (.075 + Math.random() * .15) * Math.sqrt(p),
         1, 0.72 + Math.random() * 0.65
       );
     }
@@ -729,20 +739,23 @@ export function createVolcanoEffect(gl, opts = {}) {
     }
   }
 
+  function ventBurst(x,z,power) {
+    geyserU.set([x,z,simTime,power],geyserIdx*4);
+    geyserIdx=(geyserIdx+1)%N_GEYSERS;
+    spawnGeyserBurst(x,z,power,Math.round(44+106*power*power));
+  }
+
   function updateColumns(dt) {
     ceiling.step(dt,fallsOn,level,lake.sample,(point,amount,heat,speed)=>{
       landInLake(point,amount,heat,speed);
     });
     while (pendingGeysers.length && pendingGeysers[0][0] <= simTime) {
-      const g = pendingGeysers.shift();
-      const o = geyserIdx * 4;
-      geyserU[o] = g[1]; geyserU[o + 1] = g[2]; geyserU[o + 2] = simTime; geyserU[o + 3] = g[3];
-      geyserIdx = (geyserIdx + 1) % N_GEYSERS;
-      if (strikes.length < 12) strikes.push([g[1], g[2], 0.95 + 0.55 * g[3], 3.0, 0]);
-      spawnGeyserBurst(g[1], g[2], g[3], Math.round(180 + 95 * g[3]));
-      vAudio.playGeyser(g[3],[g[1],level+1.6,g[2]]);
+      const [,x,z,power] = pendingGeysers.shift();
+      if(!lake.isOpenWater(x,z,level))continue;
+      ventBurst(x,z,power);
+      if (strikes.length < 12) strikes.push([x,z,1.28*power,1.25+1.35*power,0]);
+      vAudio.playGeyser(power,[x,level+1.6,z]);
     }
-
   }
 
   // ---- The Smith, Forging Timeline, Camera Shake & Director Cuts ----
@@ -756,9 +769,9 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   let simSteps=0;
   const tongueLight=new Float32Array(4);
-  const vent = new Float32Array(4);
+  const vent = new Float32Array(4), farVent = new Float32Array(4);
   // One uniform-buffer upload feeds all opaque, contact and participating-media draws.
-  const lightData=new Float32Array((7+24)*4);
+  const lightData=new Float32Array((8+24)*4);
   const lightBuffer=gl.createBuffer(), lightBinding=0;
   gl.bindBuffer(gl.UNIFORM_BUFFER,lightBuffer);
   gl.bufferData(gl.UNIFORM_BUFFER,lightData.byteLength,gl.DYNAMIC_DRAW);
@@ -787,7 +800,6 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   function hammerBlow(power = 1) {
     smith.impact(power);
-    const ringR = 14.0 - level * 1.1;
 
     cymMode = MODES[blowCount % MODES.length];
     const modeIdx = blowCount;
@@ -800,11 +812,6 @@ export function createVolcanoEffect(gl, opts = {}) {
     forgeSurge(power);
     spawnAnvilSparks(power);
     vAudio.playHammerBlow(power, modeIdx);
-
-    if(modeIdx%3===2){
-      const angle=Math.random()*Math.PI*2, radius=ringR+9;
-      queueGeyser(.85,Math.sin(angle)*radius,Math.cos(angle)*radius,power*.76);
-    }
   }
 
   function eruption() {
@@ -820,9 +827,7 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   const FORGE_EVENTS = [
-    [7.0,  () => eruptGeysers(4, 16, 30, 0.88)],
-    [9.3,  () => eruptGeysers(5, 16, 34, 1.02)],
-    [11.6, () => eruptGeysers(6, 15, 36, 1.15)],
+    ...VENT_BEATS.map(([time, site, power]) => [time, () => queueGeyser(0,...forgeVents[site],power)]),
     [14.5, () => setLowered(true)],
     [16.5, () => { fallsOn = true; }],
     ...BLOWS.map(t => [t, () => hammerBlow(1.0)]),
@@ -837,7 +842,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     forgeT = 0; blowCount = 0; cym = 0; cool = 0; flash = 0; erupt = 0; shake = 0;
     strikeImpact = 0; swingT = -1;
     fallsOn = false; ceiling.reset(); setLowered(false);
-    pendingGeysers.length = 0;
+    pendingGeysers.length = 0; geyserU.fill(0); geyserIdx=0;
   }
 
   function forgeStroke(t) {
@@ -882,21 +887,17 @@ export function createVolcanoEffect(gl, opts = {}) {
       const k = (t - 14.0) / 10.0;
       return { yaw: 0.38 + k * 0.44, pitch: lerp(0.08, 0.20, smoothstep(0, 0.35, k)), dist: 33.0, lookY: 5.5, cut: false };
     }
-    if (t < 24.9) {
+    if (t < 24.6) {
       const k = (t - 22.0) / 3.75;
       return { yaw: lerp(.69,.49,k), pitch: .12, dist: lerp(3.35,2.95,k), lookY: 7.23, cut: true };
     }
-    if (t < 28.05) {
-      const k=(t-24.9)/3.15;
-      return {yaw:1.88+.055*k,pitch:.13,dist:26.8,lookY:2.4,cut:true};
+    if (t < 29.30) {
+      const k=(t-24.6)/4.7;
+      return {yaw:.60-.045*k,pitch:.225+.012*k,dist:11.85+.45*k,lookY:7.45,cut:true};
     }
     if (t >= 29.30 && t < 31.03) {
       const recoilShot=smoothstep(29.74,30.56,t);
       return {yaw:.86+(t-29.30)*.10,pitch:.09,dist:lerp(2.07,2.86,recoilShot),lookY:lerp(7.63,7.36,recoilShot),cut:true};
-    }
-    if (t < 30.45) {
-      const k=(t-28.05)/1.25;
-      return {yaw:.51-k*.08,pitch:.44,dist:2.55,lookY:7.14,cut:true};
     }
     if (t < 32.85) {
       // Blow 3: LOW GRAZING ANVIL CLOSE-UP (inspired by 00:44 — molten gold beads vs wall of fire!)
@@ -926,9 +927,8 @@ export function createVolcanoEffect(gl, opts = {}) {
   function cutIdForTime(t) {
     if(t>=16.3 && t<21.6)return 10;
     if (t < 22) return 0;
-    if (t < 24.9) return 9;
-    if (t < 28.05) return 1;
-    if (t < 29.30) return 2;
+    if (t < 24.6) return 9;
+    if (t < 29.30) return 1;
     if (t < 31.03) return 8;
     if (t < 32.85) return 3;
     if (t < 35.25) return 4;
@@ -942,9 +942,12 @@ export function createVolcanoEffect(gl, opts = {}) {
     const closeBlend = smoothstep(8.0, 3.8, cam.dist);
     const portrait=smoothstep(7.23,7.63,cam.lookY)*closeBlend;
     const roof=smoothstep(9.5,14.,cam.lookY)*(1-closeBlend);
-    const tx = lerp(-14*roof, ANVIL_FACE[0], closeBlend)-portrait*.93;
+    // At working distance, keep the smith left of centre and the wet bank
+    // inside the orbit. A world-space pivot stays put when the player drags.
+    const shelf=(1-closeBlend)*(1-smoothstep(12,21,cam.dist));
+    const tx = lerp(-14*roof, ANVIL_FACE[0], closeBlend)-portrait*.93+1.55*shelf;
     const ty = lerp(cam.lookY, ANVIL_FACE[1], closeBlend)+portrait*.59;
-    const tz = lerp(-12*roof, ANVIL_FACE[2], closeBlend);
+    const tz = lerp(-12*roof, ANVIL_FACE[2], closeBlend)-.88*shelf;
 
     const cp = Math.cos(cam.pitch);
     let eyeX = tx + Math.sin(cam.yaw) * cp * cam.dist;
@@ -988,7 +991,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     setDirectorCut: (on) => { directorCutEnabled = !!on; },
     setForgeTime: (t) => {
       resetForge();
-      strikes.length=0; geyserU.fill(0);
+      strikes.length=0;
       resetSpray();
       clearSim();
       forgeT = Math.max(0, t);
@@ -1038,6 +1041,14 @@ export function createVolcanoEffect(gl, opts = {}) {
         }
       }
 
+      for(const [at,site,power] of VENT_BEATS){
+        const age=t-at;
+        if(age<0 || age>4.5)continue;
+        const [x,z]=forgeVents[site], clock=simTime;
+        simTime=clock-age;
+        if(lake.isOpenWater(x,z,level))ventBurst(x,z,power);
+        simTime=clock;
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       stroke=forgeStroke(t);
       kneel=smoothstep(14,16,t)*(1-smoothstep(23.5,25,t));
@@ -1097,7 +1108,6 @@ export function createVolcanoEffect(gl, opts = {}) {
       strikes.length = 0;
       resetSpray();
       levelTarget = 0; level = 0; wet = 0;
-      geyserU.fill(0);
       resetForge();
       if(curStage===6){fallsOn=true;setLowered(true);}
       stroke = restingStroke; kneel = 0;
@@ -1261,26 +1271,26 @@ export function createVolcanoEffect(gl, opts = {}) {
       const countContact = curStage >= 5 ? contact.pack(level) : 0;
       if(countContact)tongueLight.set(contact.tip);
       else tongueLight.fill(0);
-      vent.set([-6, level, -12, 0.3]);
-      let strongest = 0;
-      for (let i = 0; i < N_GEYSERS; i++) {
-        const o = i * 4,
-          age = simTime - geyserU[o + 2],
-          power = geyserU[o + 3] * Math.exp(-age * 0.52);
-        if (power > strongest && age >= 0 && age < 7) {
-          strongest = power;
-          vent.set([geyserU[o], level, geyserU[o + 1], power]);
-        }
+      vent.fill(0); farVent.fill(0);
+      for (let i=0;i<N_GEYSERS;i++){
+        const o=i*4, age=simTime-geyserU[o+2], power=geyserU[o+3];
+        if(!power || age<0 || age>4.5)continue;
+        const x=geyserU[o], z=geyserU[o+1];
+        const src=x*x+z*z<20*20 ? vent : farVent;
+        const intensity=power*power*(1-Math.exp(-age*8))*Math.exp(-age*.99);
+        if(intensity<=src[3])continue;
+        const rise=Math.max(0,age*(18.5*power-9.75*age));
+        src.set([x,level+.35+rise,z,intensity]);
       }
       const lightUpload=curStage>=4 && !heatView;
       if(lightUpload){
         lightData.fill(0,0,24);
         if(curStage>=5)lightData.set(contact.lights);
         lightData.set(tongueLight,16);
-        if(curStage>=6 && strongest>0){
-          lightData.set(vent,20);
-          lightData[21]+=1.8+3.1*strongest;
-          lightData[23]*=1.6;
+        lightData.fill(0,124);
+        if(curStage>=6){
+          lightData.set(vent,20); lightData[23]*=6.5;
+          lightData.set(farVent,124); lightData[127]*=6.5;
         }
         lightData.set(smith.updateBlockers(),24);
         lightData.set(ceiling.lamp,120);
@@ -1637,7 +1647,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       gl.useProgram(progPost);
       gl.uniform3f(uPost.uFocusPoint,lerp(ANVIL_FACE[0],-.30,portrait),lerp(ANVIL_FACE[1],7.91,portrait),0);
       gl.uniform4fv(uPost.uLeak,ceiling.lamp);
-      gl.uniform4fv(uPost.uVent,vent); gl.uniform1f(uPost.uHaze,heatHaze?1:0);
+      gl.uniform4fv(uPost.uVent,vent[3]>=farVent[3]?vent:farVent); gl.uniform1f(uPost.uHaze,heatHaze?1:0);
       gl.uniform1i(uPost.uResolved,accumulate?1:0);
       bindRay(uPost);bindForgeLight(uPost);gl.uniform1f(uPost.uLevel,level);
       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,texAir);gl.uniform1i(uPost.uAir,2);
