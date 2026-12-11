@@ -1,5 +1,6 @@
+import { curtainPoint } from "./curtain.js?v=10";
 import {createCeiling,outlets} from "./ceiling.js?v=8";
-import { createLake } from "./surge.js?v=8";
+import { createLake } from "./surge.js?v=10";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
 //   0: 1996  two scrolling noise layers + palette lookup
@@ -23,10 +24,10 @@ import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=9";
+} from "./shaders.js?v=10";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=9";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=10";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=8";
 
 import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=8";
@@ -124,7 +125,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uStageRight",
   ]);
 
-  const uSim = uLoc(progSim, ["uPrev", "uFlux", "uLevel", "uTime", "uStrike", "uDirected", "uShore", "uPrevCrust", "uMaterialTime"]);
+  const uSim = uLoc(progSim, ["uStamps[0]","uStampBounds","uStampCount","uPrev", "uFlux", "uLevel", "uTime", "uStrike", "uDirected", "uShore", "uPrevCrust", "uMaterialTime"]);
   const uBg = uLoc(progBg, [
     "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uAspect", "uTime",
     "uSplitX", "uErupt", "uCool", "uLevel", "uStageLeft", "uStageRight",
@@ -136,7 +137,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uFall", "uGeyser", "uCym",
     ...forgeUniforms,
   ]);
-  const uRock = uLoc(progRock, [
+  const uRock = uLoc(progRock, ["uStoneFilm",
     "uViewProj", "uIsSmith", "uSmithOrigin", "uJointDQ[0]", "uBurn", "uBillet", "uDetail", "uTime",
     "uRes", "uCamPos", "uSplitX", "uLevel", "uWet", "uErupt", "uFlash", "uHeatView",
     "uStageLeft", "uStageRight", "uFall", "uGeyser", "uCym",
@@ -263,6 +264,9 @@ export function createVolcanoEffect(gl, opts = {}) {
   // ---- GPU-instanced velocity-aligned fluid ballistic splashes & droplets VAO ----
   const quadGeo = buildBillboardQuadGeo();
   const splashData = new Float32Array(MAX_SPLASHES * SPLASH_FLOATS);
+  const blockSize=32;
+  const splashBlockEnd=new Float64Array(Math.ceil(MAX_SPLASHES/blockSize)).fill(-Infinity);
+  let splashBase=0;
   let splashHead = 0;
   let splashChanged = 0,
     splashUsed = 0,
@@ -272,6 +276,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     splashChanged = 0;
     splashUsed = 0;
     splashUntil = -1;
+    splashBlockEnd.fill(-Infinity);
     contact.reset();
     tongueLight.fill(0);
   }
@@ -453,10 +458,14 @@ export function createVolcanoEffect(gl, opts = {}) {
     }
   }
 
+  const coatStamps=new Float32Array(12*4);
   function stepSim(dt=SIM_DT,draw=simOk,clock=simTime) {
     const s=strikes.shift();
     lake.step(level,s,dt);
-    if(!draw)return;
+    if(!draw){
+      if(!simOk)contact.takeStamps(coatStamps);
+      return;
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[1 - simCur]);
     gl.viewport(0, 0, SIM_N, SIM_N);
     gl.useProgram(progSim);
@@ -474,23 +483,46 @@ export function createVolcanoEffect(gl, opts = {}) {
     gl.uniform1f(uSim.uTime,clock);
     gl.uniform4f(uSim.uStrike, s ? s[0] : 0, s ? s[1] : 0, s ? s[2] : 0, s ? s[3] : 1);
     gl.uniform1f(uSim.uDirected, s ? s[4] : 0);
+    const count=contact.takeStamps(coatStamps);
+    gl.uniform1i(uSim.uStampCount,count);
+    if(count){
+      let x0=68,z0=68,x1=-68,z1=-68;
+      for(let j=0;j<count*4;j+=4){
+        const x=coatStamps[j],z=coatStamps[j+1],r=coatStamps[j+2]*2;
+        x0=Math.min(x0,x-r);x1=Math.max(x1,x+r);
+        z0=Math.min(z0,z-r);z1=Math.max(z1,z+r);
+      }
+      gl.uniform4f(uSim.uStampBounds,x0,z0,x1,z1);
+      gl.uniform4fv(uSim["uStamps[0]"],coatStamps,0,count*4);
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     simCur = 1 - simCur; simSteps++;
   }
 
   // ---- Fluid Ballistic Magma Splash & Droplet Spawners ("mega chlupanie do góry"!) ----
-  function emitSplash(ox, oy, oz, launchT, vx, vy, vz, life, size, kind = 1, heat = 1.0, seed = Math.random()) {
+  function emitSplash(ox, oy, oz, launchT, vx, vy, vz, life, size, kind = 1, heat = 1.0, seed = Math.random(), tileHit=null) {
     if(simTime>splashUntil && splashUsed){
       splashUsed=0;splashHead=0;splashChanged=0;
     }
+    // Keep the 48-byte instance. A negative heat packs a cutoff in 1/1024 s
+    // and fractional emissivity; the original lifetime still times sheet tears.
+    let cutoff=0;
+    if(tileHit)cutoff=contact.book(splashHead,tileHit,launchT,size*.22,heat);
+    else if(kind>=0 && kind<1.5) {
+      cutoff=contact.schedule(splashHead,[ox,oy,oz],[vx,vy,vz],kind>.5 && kind<.9?12:19.5,
+        level,launchT,kind===0?size*.33:size*.84,heat);
+    }else contact.cancel(splashHead);
+    const packedHeat=cutoff ? -(1+Math.ceil(cutoff*1024)+heat*.25) : heat;
     const o = splashHead * SPLASH_FLOATS;
     splashData[o + 0] = ox; splashData[o + 1] = oy; splashData[o + 2] = oz; splashData[o + 3] = launchT;
     splashData[o + 4] = vx; splashData[o + 5] = vy; splashData[o + 6] = vz; splashData[o + 7] = life;
-    splashData[o + 8] = size; splashData[o + 9] = seed; splashData[o + 10] = kind; splashData[o + 11] = heat;
+    splashData[o + 8] = size; splashData[o + 9] = seed; splashData[o + 10] = kind; splashData[o + 11] = packedHeat;
+    const block=Math.floor(splashHead/blockSize);
+    splashBlockEnd[block]=Math.max(splashBlockEnd[block],launchT+(cutoff||life));
     splashHead = (splashHead + 1) % MAX_SPLASHES;
     splashChanged=Math.min(MAX_SPLASHES,splashChanged+1);
     splashUsed=Math.min(MAX_SPLASHES,splashUsed+1);
-    splashUntil=Math.max(splashUntil,launchT+life);
+    splashUntil=Math.max(splashUntil,launchT+(cutoff||life));
   }
 
   // Eight adjacent quads share one sheet trajectory. Two beads leave its torn lip.
@@ -498,8 +530,31 @@ export function createVolcanoEffect(gl, opts = {}) {
   const curtainRecords = 10;
   function emitCurtain(x, y, z, start, vx, vy, vz, life, width, heat) {
     const seed = Math.random();
-    for (let piece = 0; piece < curtainRecords; piece++) {
-      emitSplash(x, y, z, start, vx, vy, vz, life, width, -1-piece, heat, seed);
+    const origin=[x,y,z],vel=[vx,vy,vz];
+    for(let piece=0;piece<8;piece++){
+      const lane=piece%4,u=(lane+.5)/4,h=(Math.floor(piece/4)+.5)/2;
+      let prev=curtainPoint(origin,vel,life,width,seed,u,h,lane,0),impact=null;
+      for(let j=1;j<=16;j++){
+        const t=life*j/16,now=curtainPoint(origin,vel,life,width,seed,u,h,lane,t);
+        const hit=trace(prev,now);
+        if(hit && hit.point[1]>level-.035){
+          const d=Math.hypot(...now.map((v,k)=>v-prev[k]));
+          const f=Math.hypot(...hit.point.map((v,k)=>v-prev[k]))/Math.max(.00001,d);
+          impact={...hit,time:life*(j-1+f)/16,velocity:now.map((v,k)=>(v-prev[k])*16/life)};
+          break;
+        }
+        prev=now;
+      }
+      emitSplash(x,y,z,start,vx,vy,vz,life,width,-1-piece,heat,seed,impact);
+    }
+    for(let wing=0;wing<2;wing++){
+      const lane=1+wing,u=(lane+.44)/4,h=.78+.055*Math.sin(seed*11+wing);
+      const t=life*(.41+.10*seed+.14*wing);
+      const at=curtainPoint(origin,vel,life,width,seed,u,h,lane,t);
+      const earlier=curtainPoint(origin,vel,life,width,seed,u,h,lane,t-.008);
+      const v=at.map((a,k)=>(a-earlier[k])/.008);
+      const r=width*(.033+.032*((seed*5.7+wing*.37)%1));
+      emitSplash(...at,start+t,...v,life-t,r,1,heat,seed);
     }
   }
 
@@ -539,14 +594,16 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   function spawnShoreSpray(bank,dir,power) {
+    let seed=(Math.round((bank[0]+70)*9371+(bank[1]+70)*1231)>>>0);
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
     for(let i=0;i<48;i++){
-      const lateral=(Math.random()-.5)*3.9;
+      const lateral=(random()-.5)*3.9;
       const x=bank[0]-dir[1]*lateral,z=bank[1]+dir[0]*lateral;
-      const speed=(.8+Math.random()*2.2)*power, pinch=Math.random();
+      const speed=(.8+random()*2.2)*power, pinch=random();
       const grit=i%5!==0;
       emitSplash(x,level+.12,z,simTime+.23*pinch,-dir[0]*speed+.7*lateral,
         (3.+pinch*6.5)*power,-dir[1]*speed-.54*lateral,.70+.50*pinch,
-        grit ? .04+.07*pinch : .20+.20*pinch, grit ? .8 : .58, .86+.29*pinch);
+        grit ? .04+.07*pinch : .20+.20*pinch, grit ? .8 : .58, .86+.29*pinch,random());
     }
   }
 
@@ -971,7 +1028,11 @@ export function createVolcanoEffect(gl, opts = {}) {
         for (let age = 0; age < Math.min(elapsed, 14); age += 1 / 60) {
           const dt=Math.min(1/60,elapsed-age);
           stepSim(dt,simOk && at+age>=warmFrom,at+age);
-          contact.step(dt,level);
+          const displayClock=simTime;
+          simTime=displayClock+(at+age+dt-t);
+          contact.arrive(simTime,level);
+          contact.step(dt,level,null,null,spawnShoreSpray,spawnRimDrops);
+          simTime=displayClock;
           const pose=forgeStroke(at+age);
           smith.tick(dt,at+age,pose.lift,0,contact.probeHeat,undefined,pose.work);
         }
@@ -1153,6 +1214,7 @@ export function createVolcanoEffect(gl, opts = {}) {
         let remain = dt;
         while (remain > 0.000001) {
           const substep = Math.min(1 / 60, remain);
+          contact.arrive(simTime-remain+substep,level,landOnRock);
           contact.step(substep, level, landInLake, landOnRock, spawnShoreSpray, spawnRimDrops);
           smith.tick(substep,simTime+smithClockOffset-remain+substep,stroke.lift,kneel,contact.probeHeat,vAudio.foley,stroke.work);
           remain -= substep;
@@ -1315,6 +1377,9 @@ export function createVolcanoEffect(gl, opts = {}) {
       // 1C) Jagged Black Basalt Ridge, Reefs, Cavern Walls + Articulated Hooded Smith
       gl.useProgram(progRock);
       bindForgeLight(uRock);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D,simOk?crustTex[simCur]:shoreTex);
+      gl.uniform1i(uRock.uStoneFilm,3);
       gl.uniformMatrix4fv(uRock.uViewProj, false, viewProj);
       gl.uniform1f(uRock.uTime, simTime);
       gl.uniform2f(uRock.uRes, w, h);
@@ -1487,10 +1552,22 @@ export function createVolcanoEffect(gl, opts = {}) {
         gl.uniform1i(uSplash.uStageLeft, stageLeft);
         gl.uniform1i(uSplash.uStageRight, stageRight);
         gl.uniform4f(uSplash.uCym, cym, cymMode[0], cymMode[1], curStage >= 7 ? cool : 0);
-        gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, splashUsed);
+        // Old slots stay on the GPU. Skip expired leading and trailing blocks
+        // by rebasing the instance attributes, without moving or reuploading data.
+        let first=0,last=Math.ceil(splashUsed/blockSize)-1;
+        while(first<=last && splashBlockEnd[first]<simTime)first++;
+        while(last>=first && splashBlockEnd[last]<simTime)last--;
+        const base=first*blockSize;
+        const submitted=Math.max(0,Math.min(splashUsed,(last+1)*blockSize)-base);
+        if(submitted && splashBase!==base){
+          gl.bindBuffer(gl.ARRAY_BUFFER,vboSplashInst);
+          for(let k=0;k<3;k++)gl.vertexAttribPointer(k+1,4,gl.FLOAT,false,48,base*48+k*16);
+          splashBase=base;
+        }
+        if(submitted)gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0,submitted);
         gl.depthMask(true);
         gl.disable(gl.BLEND);
-        drawCalls++; tris += 2 * splashUsed;instanceCount+=splashUsed;
+        if(submitted)drawCalls++; tris+=2*submitted;instanceCount+=submitted;
       }
 
       // 1G) Soft-Particle Volcanic Smoke Plumes & Drifting Embers

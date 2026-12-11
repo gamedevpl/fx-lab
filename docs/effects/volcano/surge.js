@@ -68,14 +68,16 @@ export function createLake(shore) {
           dz = (Math.floor(i / N) + 0.5) * DX - 68 - z;
         const across = (-dx * z + dz * x) / r,
           along = (dx * x + dz * z) / r;
+        const skew=along+.32*across+.038*across*across;
         const shape = elongated
-          ? along * along + across * across * 0.32
+          ? skew*skew + across*across*.32
           : dx * dx + dz * dz;
         const load = amount * Math.exp(-shape / (radius * radius));
-        height[i] += load;
+        const trough=elongated ? .37*amount*Math.exp(-((skew-Math.sign(elongated)*radius*1.75)**2+.38*across*across)/(radius*radius)) : 0;
+        height[i] += load-trough;
         if (elongated) {
-          east[i] -= (x / r) * load * 2.4;
-          north[i] -= (z / r) * load * 2.4;
+          east[i] -= elongated * (x / r) * load * 2.4;
+          north[i] -= elongated * (z / r) * load * 2.4;
         }
       }
   }

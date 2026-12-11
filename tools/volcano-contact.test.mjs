@@ -164,6 +164,54 @@ test("melt hangs from a supported edge before its neck releases",()=>{
   assert.ok(sawBulb && largestExtension>.02 && state.getStats().edgeDrops>0);
 });
 
+test("a rendered ballistic clot hands off at the exact distant rock triangle, then sticks and freezes",()=>{
+  // Sloped 4 m slab beyond the original 18 m forge collision index.
+  const verts=new Float32Array(4*9);
+  for(const [i,p] of [[0,[28,3,0]],[1,[32,1,0]],[2,[28,3,4]],[3,[32,1,4]]])verts.set(p,i*9);
+  const trace=contactGeometry([{mesh:{verts,indices:[0,2,1,1,2,3]},origin:[0,0,0]}]);
+  const p=[28,6,2],v=[2,2,0];
+  const hit=trace.flight(p,v,12,-4);
+  assert.ok(hit && Math.abs(6+2*hit.time-6*hit.time**2-hit.point[1])<1e-8);
+  assert.ok(Math.abs(hit.point[1]-(3-.5*(hit.point[0]-28)))<1e-8);
+  const state=createContactSystem(trace),stamps=new Float32Array(48);
+  const time=state.schedule(7,p,v,12,-4,1,.29,1.14);
+  state.arrive(1+time-.00001,-4);
+  assert.equal(state.getStats().patches,0);
+  state.arrive(1+time,-4);
+  assert.equal(state.getStats().fragmentLandings,1);
+  assert.equal(state.getStats().flows,1);
+  assert.ok(state.takeStamps(stamps)>0 && Math.abs(stamps[0]-hit.point[0])<1e-5);
+  for(let n=0;n<6;n++)state.step(1/60,-4);
+  assert.equal(state.getStats().runoutSegments,0);
+  for(let n=0;n<120;n++)state.step(1/60,-4);
+  assert.ok(state.getStats().runoutSegments>0);
+  for(let n=0;n<720;n++)state.step(1/60,-4);
+  assert.equal(state.getStats().flows,0);
+  assert.ok(state.getStats().solid>0);
+  assert.ok(state.pack(-4)>0);
+  state.reset();assert.equal(state.getStats().patches,0);
+  state.schedule(1,p,v,12,-4,0,.2,1);
+  state.cancel(1);state.arrive(5,-4);
+  assert.equal(state.getStats().fragmentLandings,0);
+});
+
+test("wet bank grows a rock-supported overhang and drives outward return discharge",()=>{
+  const lake=createLake(bakeShoreHeight(buildVolcanoEnvironmentMesh())), queue=[],sent=[];
+  const state=createContactSystem(trace,lake);
+  state.burst(-4,1,false,s=>{queue.push(s);sent.push(s);});
+  let previous=0,advances=0,retreats=0;
+  for(let i=0;i<220;i++){
+    lake.step(-4,queue.shift(),1/60);state.step(1/60,-4);
+    const count=state.pack(-4);let length=0;
+    for(let o=0;o<count*16;o+=16)if(state.data[o+12]===6)length+=state.data[o+15]-state.data[o+14];
+    if(length>previous+.0001)advances++;
+    if(length<previous-.0001)retreats++;
+    previous=length;
+  }
+  assert.ok(advances>5 && retreats>5);
+  assert.ok(sent.some(s=>s[4]===-1) && state.getStats().shelfLandings>=1);
+});
+
 test("roof parcels accelerate, leave a gap and displace the lake only on arrival",()=>{
   const roof=createCeiling(),hits=[];
   for(let i=0;i<260;i++)roof.step(1/60,true,-4,()=>.13,(p,m,h,v)=>hits.push({p,m,v}));

@@ -401,6 +401,19 @@ try {
         }
         return {quiet,variants};
       })()`);
+      stats.basalt=await evaluate(`(async()=>{
+        d.resetEffect();d.setStep(5);d.setSplit(false);seedCapture();
+        v.hammerBlow(1);
+        for(let i=0;i<185;i++)await d.step(1/60,i===184);
+        const fresh={film:readCrust(),contact:v.getContactStats()};
+        for(let i=0;i<660;i++)await d.step(1/60,i===659);
+        const cold={film:readCrust(),contact:v.getContactStats()};
+        return {fresh,cold};
+      })()`);
+      const {fresh,cold}=stats.basalt;
+      if(fresh.contact.fragmentLandings<1 || !(fresh.film.hotFilm>1) ||
+         !(cold.film.solidFilm>fresh.film.solidFilm && cold.film.hotFilm<fresh.film.hotFilm*.28) ||
+         cold.contact.solid<1)throw Error("Rock adhesion and freezing: "+JSON.stringify(stats.basalt));
       if(stats.flow.quiet.height<=.005 || stats.flow.quiet.flux<=.01 ||
         stats.flow.variants.some(v=>!v.state.released || !v.state.anvilDeposits ||
           v.cost.textureBytes || v.cost.readbacks || v.lake.flux<=.02))
@@ -410,7 +423,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=9');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=10');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -528,16 +541,20 @@ function instrument() {
         if (exp === 31) return NaN;
         return (v & 32768 ? -1 : 1) * (exp ? (1 + mantissa / 1024) * 2 ** (exp - 15) : mantissa * 2 ** -24);
       }
-      let fracture = 0, fractured = 0, displaced = 0;
+      let fracture=0,fractured=0,displaced=0,solidFilm=0,hotFilm=0;
       for (let i = 0; i < pixels.length; i += 4) {
         const f = value(pixels[i + 2]);
         const off = Math.hypot(value(pixels[i]), value(pixels[i + 1]));
         if (!Number.isFinite(f + off + value(pixels[i + 3]))) throw new Error("Nonfinite crust");
+        if(value(pixels[i+3])<-.5){
+          solidFilm+=value(pixels[i]);hotFilm-=f;
+          continue;
+        }
         fracture = Math.max(fracture, f);
         if (f > .01) fractured++;
         if (off > .01) displaced++;
       }
-      return {fracture, fractured, displaced};
+      return {fracture, fractured, displaced, solidFilm, hotFilm};
     } finally {
       gl.readBuffer(gl.COLOR_ATTACHMENT0);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
@@ -834,7 +851,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=9');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=10');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);
