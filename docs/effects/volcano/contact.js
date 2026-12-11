@@ -84,7 +84,8 @@ export function contactGeometry(surfaces) {
 const MAX_PATCHES = 96;
 const MAX_TONGUES = 9;
 const MAX_DROPS = 32;
-export const CONTACT_CAPACITY = MAX_PATCHES + 2 * MAX_TONGUES + MAX_DROPS;
+const MAX_FLOWS = 24;
+export const CONTACT_CAPACITY = MAX_PATCHES + 4 * MAX_TONGUES + MAX_DROPS + MAX_FLOWS;
 export const CONTACT_STRIDE = 16;
 
 // A closed swept sheet for the lip, reused as a stretched drop and flattened rivulet.
@@ -112,20 +113,43 @@ export function ribbonGeometry() {
   };
 }
 
-function tongueShape(t, age, surfaceLevel) {
-  const reach=clamp(age/t.travel,0,1);
-  const x=t.root[0], z=t.root[1];
-  const a=[x,surfaceLevel+t.lift,z];
-  // The head stalls at the shelf while the still-fed underside overtakes it.
-  // Once supply is spent both head and unsupported belly fall under gravity.
-  const forward=1-(1-reach)**2.5;
-  const fall=Math.max(0,age-t.travel);
-  const c=[mix(x,t.target[0],forward),mix(a[1],t.target[1],1-(1-reach)**2)
-    +1.10*Math.sin(reach*Math.PI)-.5*GRAVITY*fall*fall,mix(z,t.target[2],forward)];
-  const sag=Math.max(0,age-t.travel*.62);
-  const b=[mix(x,c[0],.55)+.35*Math.sin(t.seed)*reach,
-    mix(a[1],c[1],.63)+t.arch*reach-5.8*sag*sag,mix(z,c[2],.55)];
-  return {a,b,c};
+// A short pulse leaves the bank. Parcels emitted late have less momentum, so
+// the foot collapses while the first material is still crossing the shelf.
+function launchSheets(t, surface) {
+  const y = surface + .12;
+  const height = t.target[1] - y;
+  const flight = .47 + Math.sqrt(2 * Math.max(1.6, height) / GRAVITY);
+  const vx = (t.target[0] - t.root[0]) / flight;
+  const vz = (t.target[2] - t.root[1]) / flight;
+  const vy = height / flight + .5 * GRAVITY * flight;
+  const tangent = [-t.dir[1], t.dir[0]];
+  return [0, -1, 1].map((wing, i) => {
+    const seed = t.seed + i * 2.71, side = wing * t.width;
+    const spread = wing * (1.8 + .95 * Math.sin(seed));
+    const delay = wing ? .10 + .09 * Math.sin(seed) : 0;
+    return {
+      origin: [t.root[0] + tangent[0] * side, y, t.root[1] + tangent[1] * side],
+      v: [wing ? vx * .22 + tangent[0] * spread + t.dir[0] * 1.6 : vx,
+          wing ? vy * (.66 + .11 * Math.sin(seed)) : vy,
+          wing ? vz * .22 + tangent[1] * spread + t.dir[1] * 1.6 : vz],
+      delay, seed,
+      width: t.width * (wing ? .68 : 1.08),
+      feed: .38 + .09 * Math.cos(seed),
+      life: wing ? 1.36 + .20 * Math.sin(seed) : Math.min(1.74, flight * .94),
+      shed: 0,
+    };
+  });
+}
+
+// u labels successive parcels from the tail (0) to the leading rim (1).
+function parcel(lobe, age, u) {
+  const f = Math.max(0, age - lobe.feed * (1 - u));
+  const strength = .48 + .52 * u;
+  const velocity = lobe.v.map(n => n * strength);
+  const p = add(lobe.origin, velocity, f);
+  p[1] -= .5 * GRAVITY * f * f;
+  velocity[1] -= GRAVITY * f;
+  return { p, velocity };
 }
 
 export function createContactSystem(trace, lake) {
@@ -169,11 +193,7 @@ export function createContactSystem(trace, lake) {
     ];
     const [x, z] = sites[k % sites.length];
     const y = Math.max(level, trace([x, 12, z], [x, -8, z])?.point[1] ?? 6.2);
-    const targets = [
-      [x, y + 0.73, z],
-      [5.4,6.6,3.8],
-      [13.5, level + 3.2, 8.3],
-    ];
+
     const count = eruption ? 3 : 2;
     for (let i = 0; i < count; i++) {
       if (tongues.length >= MAX_TONGUES) tongues.shift();
@@ -184,11 +204,14 @@ export function createContactSystem(trace, lake) {
       const inlet=2.2+i*.55;
       enqueue?.([root[0]+dir[0]*inlet,root[1]+dir[1]*inlet,
         power*(2.45-.30*i),2.35+.32*i,1]);
+      const target = i===0 ? [x,y,z] : i===1
+        ? [root[0]-.9*dir[0],level+2.35*power,root[1]-1.7*dir[1]]
+        : [13.5,level+3.2,8.3];
       tongues.push({
-        age:0,waiting:!!lake,wait:0,root,dir,target:targets[i],seed,power,
-        arch:(3.3+i*.55)*power, width:(1.65+.45*i)*Math.sqrt(power),
-        travel:.80+.07*Math.sin(seed),lift:0,load:0,
-        remaining:(.078+.026*Math.cos(seed))*power,released:0,broken:false
+        age:0,waiting:!!lake,wait:0,root,dir,
+        target,seed,power,
+        width:(1.38+.25*i)*Math.sqrt(power), lobes:null, released:0,
+        remaining:(.078+.026*Math.cos(seed))*power
       });
     }
   }
@@ -232,9 +255,10 @@ export function createContactSystem(trace, lake) {
     if (drops.length < MAX_DROPS)
       drops.push({ p: p.slice(), vel, amount, heat, seed, secondary });
   }
-  function step(dt, level, onLakeImpact, onStoneImpact, onBreak) {
+  function step(dt, level, onLakeImpact, onStoneImpact, onBreak, onRimShed) {
     const surface=(x,z)=>level+(lake?.sample(x,z) || 0);
     hotSegments.length=0;
+    const airborneAtStart = drops.length;
     for (let i = tongues.length - 1; i >= 0; i--) {
       const t = tongues[i];
       const head=lake?.sample(...t.root) || 0;
@@ -247,26 +271,33 @@ export function createContactSystem(trace, lake) {
         onBreak?.(t.root,t.dir,Math.min(1.4,.48+.19*discharge));
         t.width*=clamp(.65+.11*discharge+.22*head,.68,1.4);
       }
-      t.age+=dt;
-      t.lift=lake ? Math.max(-.25,head) : .6*t.power;
-      // Melt collecting in a stretched neck overcomes its supporting section.
-      // Later, thinner ligaments fail with less accumulated mass.
-      if(t.age>=t.travel*.92 && !t.broken){
-        t.load+=dt*(.24+.055*t.power+.024*Math.min(3,discharge));
-        const threshold=.033/(1+.38*t.released);
-        if(t.load>=threshold || t.age>t.travel+.47){
-          const amount=Math.min(t.remaining,t.load);
-          const tip=tongueShape(t,t.age,level).c;
-          const vel=sub(tip,tongueShape(t,Math.max(0,t.age-dt),level).c).map(v=>v/dt);
-          vel[0]+=.09*Math.sin(t.seed+t.released);vel[2]+=.08*Math.cos(t.seed);
-          release(tip,vel,amount,1.22,t.seed+t.released);
-          t.remaining-=amount;t.load=0;t.released++;stats.released++;
-          if(t.remaining<.008){t.broken=true;t.breakAge=t.age;}
+      if (!t.lobes) t.lobes = launchSheets(t, level + Math.max(0, head));
+      t.age += dt;
+      for (const lobe of t.lobes) {
+        const age = t.age - lobe.delay;
+        // An edge tears in several places while the larger pieces retain their
+        // bulk velocity. Cosmetic spray uses the same point and derivative.
+        const firstTear = lobe.life * (.15 + .035 * Math.sin(lobe.seed));
+        if (lobe.shed < 5 && age >= firstTear + lobe.shed * .145) {
+          const u = 1 - .09 * lobe.shed;
+          const {p, velocity} = parcel(lobe, age, u);
+          onRimShed?.(p, velocity, t.dir, lobe.width, lobe.seed + lobe.shed);
+          lobe.shed++;
         }
       }
-      if(t.broken && t.age-t.breakAge>.58)tongues.splice(i,1);
+      const main = t.lobes[0];
+      if (t.released < 3 && t.age >= main.life * .44 + t.released * .12) {
+        const u = [1, .986, .87][t.released];
+        const {p, velocity} = parcel(main, t.age, u);
+        const amount = t.remaining * [.48, .63, 1][t.released];
+        release(p, velocity, amount, 1.22, t.seed + t.released);
+        t.remaining -= amount;
+        t.released++;
+        stats.released++;
+      }
+      if (t.lobes.every(lobe => t.age >= lobe.delay + lobe.life)) tongues.splice(i, 1);
     }
-    for (let i = drops.length - 1; i >= 0; i--) {
+    for (let i = airborneAtStart - 1; i >= 0; i--) {
       const d = drops[i],
         next = add(d.p, d.vel, dt);
       next[1] -= 0.5 * GRAVITY * dt * dt;
@@ -303,7 +334,7 @@ export function createContactSystem(trace, lake) {
           }
         }
         deposit(hit.point, hit.n, d.amount * 0.45, d.heat, velocity, !!hit.iron);
-        if (flows.length < 24)
+        if (flows.length < MAX_FLOWS)
           flows.push({
             p: hit.point,
             n: hit.n,
@@ -331,6 +362,29 @@ export function createContactSystem(trace, lake) {
     for (let i = flows.length - 1; i >= 0; i--) {
       const f = flows[i];
       f.heat -= dt * 0.42;
+      if (f.pendant) {
+        const neck = f.pendant;
+        neck.age += dt;
+        const u = Math.min(1, neck.age / neck.life);
+        const point = add(neck.anchor, neck.out, neck.radius * (.45 + 1.5 * u));
+        point[1] -= neck.length * u * u;
+        const hit = trace(neck.tip, point);
+        if (hit) {
+          deposit(hit.point, hit.n, f.amount, f.heat, f.vel, hit.iron);
+          flows.splice(i, 1);
+          continue;
+        }
+        neck.tip = point;
+        if (u >= 1) {
+          const velocity = neck.out.map(n => n * 1.5 * neck.radius / neck.life);
+          velocity[1] = -2 * neck.length / neck.life;
+          release(point, velocity, f.amount * .79, f.heat, i + .37, true);
+          deposit(f.p, f.n, f.amount * .21, f.heat, f.vel, f.iron);
+          stats.edgeDrops++;
+          flows.splice(i, 1);
+        }
+        continue;
+      }
       const tangent = add(down, f.n, -dot(down, f.n));
       f.vel = add(
         f.vel.map((v) => v * Math.exp(-dt * (f.heat > 0.72 ? 1.1 : 4.7))),
@@ -349,9 +403,11 @@ export function createContactSystem(trace, lake) {
       const next = add(f.p, f.vel, dt);
       const probe = trace(add(next, f.n, 0.055), add(next, f.n, -0.09));
       if (!probe || dot(probe.n, f.n) < 0.6) {
-        release(add(next, f.n, 0.018), f.vel, f.amount, f.heat, i + 0.37);
-        stats.edgeDrops++;
-        flows.splice(i, 1);
+        const radius = .14 * Math.cbrt(f.amount);
+        const out = unit([f.vel[0], 0, f.vel[2]]);
+        const anchor = add(next, f.n, Math.max(.018, radius));
+        f.pendant = {anchor, out, tip:anchor, radius, age:0,
+          life:.22 + 1.5 * radius, length:radius * (2.8 + f.heat)};
         continue;
       }
       f.dist += Math.hypot(...sub(probe.point, f.p));
@@ -432,31 +488,26 @@ export function createContactSystem(trace, lake) {
       );
     }
     for (const t of tongues) {
-      if(t.waiting)continue;
-      const s=tongueShape(t,t.age,level);
-      const drain=t.broken?clamp((t.age-t.breakAge)/.58,0,1):0;
-      const env=Math.min(1,t.age*6)*(1-drain);
-      // A rolled cross-section spans the actual wet bank; its underside can overhang.
-      write(s.a,[t.dir[0],t.dir[1],t.width*2.7],s.a,t.width*env,
-        (.45+.32*t.lift)*env,1.05,3,t.seed,[0,1,0]);
-      if(t.broken){
-        // The break opens an air gap, leaving the liquid below the neck to slump.
-        const cut=.72+.12*(1-drain);
-        const mid=add(s.a,sub(s.b,s.a),cut);
-        s.c=add(mid,sub(add(s.b,sub(s.c,s.b),cut),mid),cut);
-        s.b=mid;
+      if (!t.lobes) continue;
+      const foot = clamp(1 - t.age / .80, 0, 1) * Math.min(1, t.age * 14);
+      if (foot > 0) {
+        const root = t.lobes[0].origin;
+        write(root, [t.dir[0], t.dir[1], t.width * 2.35], root, t.width * foot,
+          .64 * foot, .87, 3, t.seed, [0, 1, 0]);
       }
-      if(tip[3]===0)tip.set([...s.c,env]);      write(
-        s.a,
-        s.b,
-        s.c,
-        t.width * env,
-        (.26+.29*env)*env,
-        1.1,
-        0,
-        t.seed,
-        [0, 1, 0],
-      );
+      for (const lobe of t.lobes) {
+        const age = t.age - lobe.delay;
+        if (age <= 0 || age >= lobe.life) continue;
+        const phase = age / lobe.life;
+        const a = parcel(lobe, age, 0).p, half = parcel(lobe, age, .5).p;
+        const c = parcel(lobe, age, 1).p;
+        // Fit the quadratic through the actual middle parcel, keeping the head
+        // coincident with the simulated drops at release.
+        const b = half.map((n, k) => 2 * n - .5 * (a[k] + c[k]));
+        const width = lobe.width * Math.min(1, age * 10);
+        write(a, b, c, width, width * .31, 1.12, 0, lobe.seed, [phase, 0, 0]);
+        if (tip[3] === 0) tip.set([...half, 1 - phase * phase]);
+      }
     }
     for (const d of drops) {
       if(!tip[3] || (d.amount>.018 && d.p[1]>level+2))tip.set([...d.p,Math.min(1,d.heat*Math.cbrt(d.amount)*2.5)]);
@@ -474,6 +525,13 @@ export function createContactSystem(trace, lake) {
         d.seed,
         [0, 1, 0],
       );
+    }
+    for (const flow of flows) {
+      const neck = flow.pendant;
+      if (!neck || neck.age === 0) continue;
+      const mid = add(neck.anchor, neck.out, neck.radius);
+      write(neck.anchor, mid, neck.tip, neck.radius, neck.radius,
+        flow.heat, 5, flow.amount * 30, [neck.age / neck.life, 0, 0]);
     }
     for (const p of patches) {
       let dir = add(p.heading, p.n, -dot(p.n, p.heading));

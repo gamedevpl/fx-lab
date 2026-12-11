@@ -23,10 +23,10 @@ import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=8";
+} from "./shaders.js?v=9";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=8";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=9";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=8";
 
 import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=8";
@@ -539,13 +539,31 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   function spawnShoreSpray(bank,dir,power) {
-    for(let i=0;i<14;i++){
-      const lateral=(Math.random()-.5)*3.2;
+    for(let i=0;i<48;i++){
+      const lateral=(Math.random()-.5)*3.9;
       const x=bank[0]-dir[1]*lateral,z=bank[1]+dir[0]*lateral;
-      const speed=(1.1+Math.random()*1.7)*power;
-      emitSplash(x,level+.12,z,simTime+Math.random()*.15,-dir[0]*speed,
-        (2.4+Math.random()*4.1)*power,-dir[1]*speed,.72+Math.random()*.38,
-        .048+.10*Math.random(),1,1.05);
+      const speed=(.8+Math.random()*2.2)*power, pinch=Math.random();
+      const grit=i%5!==0;
+      emitSplash(x,level+.12,z,simTime+.23*pinch,-dir[0]*speed+.7*lateral,
+        (3.+pinch*6.5)*power,-dir[1]*speed-.54*lateral,.70+.50*pinch,
+        grit ? .04+.07*pinch : .20+.20*pinch, grit ? .8 : .58, .86+.29*pinch);
+    }
+  }
+
+  // Small torn beads inherit the shedding rim's momentum. Their seeds are
+  // local to the tear so the other stage effects keep their random sequence.
+  function spawnRimDrops(point, velocity, dir, width, seed) {
+    for (let i=0; i<16; i++) {
+      const angle=i*2.39996+seed*3.1;
+      const mass=.5+.5*Math.cos(angle*2.6);
+      const side=Math.sin(angle)*width*(.4+.68*mass);
+      const clot=i%4===0;
+      const radius=clot ? width*(.10+.17*mass) : .026+.07*mass;
+      const retained=clot ? .55+.38*mass : .78+.24*mass;
+      emitSplash(point[0]-dir[1]*side, point[1]-.42*mass, point[2]+dir[0]*side,
+        simTime, velocity[0]*retained-dir[1]*side*1.35+.64*Math.cos(angle),
+        velocity[1]*retained+2.4*Math.sin(angle*1.8), velocity[2]*retained+dir[0]*side*1.35,
+        .73+.64*mass, radius, clot ? .58 : .8, .83+.38*mass, mass);
     }
   }
 
@@ -813,7 +831,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     }
     if (t < 28.05) {
       const k=(t-24.9)/3.15;
-      return {yaw:.88-.055*k,pitch:.30,dist:20.8,lookY:3.85,cut:true};
+      return {yaw:1.88+.055*k,pitch:.13,dist:26.8,lookY:2.4,cut:true};
     }
     if (t >= 29.30 && t < 31.03) {
       const recoilShot=smoothstep(29.74,30.56,t);
@@ -1135,7 +1153,7 @@ export function createVolcanoEffect(gl, opts = {}) {
         let remain = dt;
         while (remain > 0.000001) {
           const substep = Math.min(1 / 60, remain);
-          contact.step(substep, level, landInLake, landOnRock, spawnShoreSpray);
+          contact.step(substep, level, landInLake, landOnRock, spawnShoreSpray, spawnRimDrops);
           smith.tick(substep,simTime+smithClockOffset-remain+substep,stroke.lift,kneel,contact.probeHeat,vAudio.foley,stroke.work);
           remain -= substep;
         }

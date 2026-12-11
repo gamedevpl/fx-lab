@@ -100,7 +100,7 @@ import {createCeiling,outlets,ceilingHeight} from "../docs/effects/volcano/ceili
 
 test("the bank feeds a sheet only after discharge arrives, then the free end falls",()=>{
   const lake=createLake(bakeShoreHeight(buildVolcanoEnvironmentMesh()));
-  const state=createContactSystem(trace,lake),strikes=[], heights=[];
+  const state=createContactSystem(trace,lake),strikes=[], profiles=new Map();
   state.burst(-4,1,false,s=>strikes.push(s));
   for(let i=0;i<8;i++){lake.step(-4,null,1/60);state.step(1/60,-4);}
   assert.equal(state.pack(-4),0);
@@ -109,12 +109,59 @@ test("the bank feeds a sheet only after discharge arrives, then the free end fal
     lake.step(-4,strikes.shift(),1/60);state.step(1/60,-4,null,null,()=>broken++);
     const count=state.pack(-4);
     for(let n=0;n<count*16;n+=16)if(state.data[n+12]===0){
-      heights.push(state.data[n+9]);break;
+      const seed=state.data[n+13], heights=profiles.get(seed) || [];
+      heights.push(state.data[n+9]);
+      profiles.set(seed,heights);
     }
   }
   assert.equal(broken,2);
-  assert.ok(Math.max(...heights)>6 && heights.at(-1)<Math.max(...heights)-.9);
+  const arcs=[...profiles.values()];
+  assert.equal(arcs.length,6); // main rim and two shoulders at each of two breaks
+  assert.ok(arcs.some(y=>Math.max(...y)>7));
+  assert.ok(arcs.some(y=>Math.max(...y)-y.at(-1)>1));
+  for (const heights of arcs) {
+    const apex=heights.indexOf(Math.max(...heights));
+    assert.ok(apex>0 && apex<heights.length-2);
+    for(let i=2;i<heights.length;i++) {
+      const acceleration=(heights[i]-2*heights[i-1]+heights[i-2])*3600;
+      assert.ok(Math.abs(acceleration+12)<.02);
+    }
+  }
   assert.ok(state.getStats().anvilDeposits>0);
+});
+
+test("the first heavy bead occupies the moving sheet tip on its release frame",()=>{
+  const state=createContactSystem(trace);
+  state.burst(0,1);
+  for(let i=0;i<120;i++){
+    state.step(1/60,0);
+    if(!state.getStats().released)continue;
+    const count=state.pack(0), tips=[], beads=[];
+    for(let o=0;o<count*16;o+=16){
+      if(state.data[o+12]===0)tips.push(state.data.slice(o+8,o+11));
+      if(state.data[o+12]===1)beads.push(state.data.slice(o+4,o+7));
+    }
+    assert.ok(beads.length);
+    for(const bead of beads)assert.ok(tips.some(p=>Math.hypot(...p.map((v,k)=>v-bead[k]))<1e-4));
+    return;
+  }
+  assert.fail("no release");
+});
+
+test("melt hangs from a supported edge before its neck releases",()=>{
+  const state=createContactSystem(trace);
+  state.burst(0,1);
+  let largestExtension=0, sawBulb=false;
+  for(let i=0;i<240;i++){
+    state.step(1/60,0);
+    const count=state.pack(0);
+    for(let o=0;o<count*16;o+=16)if(state.data[o+12]===5){
+      const extension=state.data[o+1]-state.data[o+9];
+      largestExtension=Math.max(largestExtension,extension);
+      if(extension>.01 && state.data[o+14]>.65)sawBulb=true;
+    }
+  }
+  assert.ok(sawBulb && largestExtension>.02 && state.getStats().edgeDrops>0);
 });
 
 test("roof parcels accelerate, leave a gap and displace the lake only on arrival",()=>{

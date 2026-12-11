@@ -1203,7 +1203,8 @@ void main() {
 
   float age01 = age / life;
   float kind = aMeta.z;
-  float grav = (kind > 1.5) ? -14.5 : -19.5;
+  bool rimDrop=kind>.5 && kind<.9;
+  float grav = rimDrop ? -12. : (kind > 1.5 ? -14.5 : -19.5);
 
   vec3 pos = aOrigTime.xyz + aVelLife.xyz * age + vec3(0.0, 0.5 * grav * age * age, 0.0);
   if (kind >= 0. && kind < 1.5 && pos.y < uLevel - 1.5) {
@@ -1239,7 +1240,7 @@ void main() {
 
   // Smooth near-camera cull/fade so giant magma sheets & droplets never photobomb the lens!
   float camDist = length(pos - uCamPos);
-  float camFade = (kind > 1.5) ? smoothstep(0.35, 0.95, camDist) : smoothstep(7.5, 14.5, camDist);
+  float camFade = (kind > 1.5 || rimDrop) ? smoothstep(0.35, 0.95, camDist) : smoothstep(7.5, 14.5, camDist);
   if (camFade <= 0.005) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
@@ -1369,6 +1370,22 @@ void shadeParticle() {
 
   // ---- KIND 1: Heavy liquid molten droplet / dark cooling volcanic clot ----
   if (vKind > 0.5) {
+    if (vKind<.67) {
+      // A folded clot tumbles away from the liquid film. The low-frequency
+      // outline survives at distance; the thinner incandescent folds cool first.
+      if(vWorldPos.y<uLevel-.12)discard;
+      float spin=(vSeed-.5)*4.8*vAge01+.62*sin(vSeed*15.);
+      vec2 uv=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*p;
+      float broad=vnoise(uv*2.7+vSeed*17.);
+      float knot=fbm(uv*4.+broad+vSeed*13.);
+      float dist=length(uv*vec2(1.05,.91))+.57*(broad-.5)+.22*(knot-.5);
+      if(dist>.86)discard;
+      float exposed=smoothstep(.35,.68,knot+.30*broad);
+      float heat=vHeat*(.59+.42*exposed)-.33*vAge01-.19*smoothstep(.52,.87,dist);
+      vec3 col=magmaBlackbody(heat)*(.27+.66*exposed);
+      col=applyVolcanoFog(col,vWorldPos,uCamPos,uLevel,uErupt,uCym.w,stage);
+      outColor=vec4(col,(1.-smoothstep(.72,.86,dist))*vCamFade);return;
+    }
     if(vWorldPos.y<uLevel-.25)discard;
     vec2 q = p;
     q.x *= 1.1 + 0.35 * q.y;
@@ -1753,10 +1770,11 @@ layout(location=4) in vec4 aMaterial;
 uniform mat4 uViewProj;
 out vec3 vWorld,vNormal,vParam;
 flat out vec3 vMaterial;
-flat out float vMetalSkin;
+flat out float vMetalSkin,vSheetAge;
 void main(){
   float t=aRing.x,kind=aMaterial.x;
-  vMetalSkin=kind>3.5?aMid.x:0.;
+  vSheetAge=aMaterial.z;
+  vMetalSkin=(kind>3.5 && kind<4.5)?aMid.x:0.;
   if(kind>2.5 && kind<3.5){
     vec2 inland=-aMid.xy, along=vec2(-inland.y,inland.x);
     float span=(2.*t-1.)*aMid.z;
@@ -1770,25 +1788,46 @@ void main(){
     gl_Position=uViewProj*vec4(vWorld,1.);return;
   }
   // An iron deposit has a straight runout axis, so its midpoint is implicit.
-  vec3 midpoint=kind>3.5?(aStart.xyz+aEnd.xyz)*.5:aMid.xyz;
+  vec3 midpoint=(kind>3.5 && kind<4.5)?(aStart.xyz+aEnd.xyz)*.5:aMid.xyz;
   vec3 ab=mix(aStart.xyz,midpoint,t),bc=mix(midpoint,aEnd.xyz,t);
   vec3 center=mix(ab,bc,t),axis=normalize(bc-ab+vec3(.000001,0,0));
   vec3 ref=vec3(0,1,0);
-  if(kind>1.5) ref=vec3(aMaterial.z,sqrt(max(.0,1.-dot(aMaterial.zw,aMaterial.zw))),aMaterial.w);
+  if(kind>1.5 && kind<4.5) ref=vec3(aMaterial.z,sqrt(max(.0,1.-dot(aMaterial.zw,aMaterial.zw))),aMaterial.w);
   if(abs(dot(ref,axis))>.96) ref=vec3(0,0,1);
   vec3 side=normalize(cross(axis,ref)),up=normalize(cross(side,axis));
   float section=sqrt(max(0.,4.*t*(1.-t)));
   float width=aStart.w*section, thick=aMid.w*section;
-  if(kind>3.5){
+  if((kind>3.5 && kind<4.5)){
     float bead=.64+.29*cos(t*17.+aMaterial.y)+.07*sin(t*31.-aMaterial.y);
     width*=bead; thick*=.43+.46*bead;
     center+=side*aStart.w*.16*sin(t*8.+aMaterial.y)*section;
   }
+  if(kind>4.5){
+    float belly=smoothstep(.35,.8,t)*(1.-smoothstep(.76,1.,t));
+    float stem=1.-.84*vSheetAge*exp(-pow((t-.37)*5.,2.));
+    width*=stem*(.56+.94*belly);
+    thick*=stem*(.56+.94*belly);
+  }
   if(kind<.5){
-    float neck=1.-.72*exp(-(t-.85)*(t-.85)/.003844);
-    width*=(mix(1.62,.45,t)+.48*smoothstep(.88,.97,t))*neck*(1.+.22*sin(14.*t+aMaterial.y));
-    thick*=(mix(1.,.61,t)+.52*smoothstep(.87,.98,t))*neck;
-    center+=up*(.23*aStart.w*sin(t*9.+aMaterial.y)*section);
+    // Use the launch bearing through the apex. A Frenet frame can flip when
+    // a mostly vertical lobe starts to fall.
+    vec2 d=aEnd.xz-aStart.xz;
+    side=normalize(vec3(-d.y,0.,d.x)+vec3(.00001,0,0));
+    up=normalize(cross(side,axis));
+    float lane=aRing.y,seed=aMaterial.y,age=vSheetAge;
+    float fold=sin(5.*t+seed+lane*2.7),twist=.48*fold+.36*lane;
+    vec3 sheetSide=side*cos(twist)+up*sin(twist);
+    up=normalize(cross(sheetSide,axis));side=sheetSide;
+    float broad=.70+.40*sin(3.9*t+seed*.44)+.18*fold;
+    width=aStart.w*broad*(1.-.48*smoothstep(.70,1.,t))*(.86+.25*sin(12.*t+seed+lane));
+    thick=aMid.w*(.30+.7*section)*(1.-smoothstep(.76,1.,t));
+    // The leading cross-section closes to a folded line of finite width.
+    // Neighbouring filaments reach different heights instead of one pointed apex.
+    float scallop=.73*(sin(lane*5.7+seed)-sin(seed))
+                 +.42*(sin(lane*10.4-seed*.8)-sin(-seed*.8));
+    center+=axis*aStart.w*scallop*smoothstep(.38,1.,t)*smoothstep(0.,.26,age);
+    center+=up*aStart.w*(.24*lane*lane+.10*sin(7.*lane+5.*t+seed))*section;
+    center+=side*aStart.w*.17*sin(8.*t+seed)*section;
   }
   vWorld=center+side*(width*aRing.y)+up*(thick*aRing.z);
   vNormal=normalize(side*aRing.y*max(thick,.001)+up*aRing.z*max(width,.001)+axis*(2.*t-1.)*.02);
@@ -1800,7 +1839,7 @@ export const CONTACT_FS = `#version 300 es
 precision highp float;
 in vec3 vWorld,vNormal,vParam;
 flat in vec3 vMaterial;
-flat in float vMetalSkin;
+flat in float vMetalSkin,vSheetAge;
 uniform vec2 uRes;
 uniform int uStageLeft,uStageRight;
 uniform float uSplitX,uHeatView,uTime;
@@ -1814,8 +1853,38 @@ void main(){
   float kind=vMaterial.x,t=vParam.x,heat=vMaterial.z;
   vec3 v=normalize(uCamPos-vWorld);
   float facing=abs(dot(v,normalize(vNormal)));
+  if(kind<.5){
+    // Material coordinates are shared by both faces: a hole opens right through
+    // the film, stays on its parcel and exposes the lake or rock behind it.
+    float q=vParam.y,seed=vMaterial.y,age=vSheetAge;
+    vec2 uv=vec2(q,t);
+    vec2 warped=uv+vec2(.13*sin(8.*t+seed)+.05*sin(q*9.+seed),.025*sin(q*6.+seed));
+    float grain=vnoise(warped*vec2(13.,30.)+seed);
+    float island=vnoise(warped*vec2(4.7,7.3)+seed*4.);
+    float fiber=ridgeFbm(warped*vec2(9.,3.2)+seed*.85);
+    float film=.48*island+.30*fiber+.22*grain;
+    vec2 cell=warped*vec2(2.2,3.8)+seed;
+    vec2 hole=fract(cell)-(.31+.38*hash22(floor(cell)));
+    float opening=smoothstep(.28,.65,age)*(.15+.18*island);
+    film-=.59*(1.-smoothstep(opening*.48,opening+.025,length(hole)));
+    float cut=mix(.11,.39,smoothstep(.12,.52,age))+.80*smoothstep(.57,1.,age)
+             +.16*smoothstep(.61,.99,abs(q))+.13*smoothstep(.75,.99,t);
+    if(film<cut)discard;
+    float rim=1.-smoothstep(0.,.065,film-cut);
+    float skin=smoothstep(.40,.68,island+.14*fiber-.12*grain);
+    float core=smoothstep(.18,.76,fiber+.22*grain);
+    float temp=.68+.41*core+.22*rim-.25*skin-.13*age;
+    vec3 rock=vec3(.073,.021,.010)*(.55+.85*grain);
+    vec3 across=cross(dFdx(vWorld),dFdy(vWorld));
+    vec3 normal=across*inversesqrt(max(dot(across,across),1e-14));
+    float underside=.5-.5*dot(faceforward(normal,-v,normal),vec3(.18,.95,.25));
+    vec3 molten=magmaBlackbody(temp)*(.28+.40*core+.60*underside+.26*rim);
+    vec3 col=mix(molten,rock,skin*(.58+.33*age)*(1.-.85*rim));
+    col+=vec3(.28,.067,.012)*pow(1.-facing,3.)*core;
+    outColor=vec4(uHeatView>.5?vec3(temp,temp*temp,.1):col,1.);return;
+  }
   vec2 grainUv=vec2(t*9.,vParam.y*2.7+vParam.z*.8)+vMaterial.y;
-  if(kind<.5)grainUv.x-=uTime*2.8;
+
   if(kind>2.5)grainUv+=vWorld.xz*.65;
   float fold=ridgeFbm(grainUv), pores=vnoise(grainUv*4.);
   float skin=smoothstep(.30,.75,fold+.29*pores);
@@ -1829,7 +1898,7 @@ void main(){
     float core=smoothstep(.28,.92,heat-margins)*(.21+.79*seam);
     col=mix(stone,col,core);
   }
-  if(kind>3.5){
+  if((kind>3.5 && kind<4.5)){
     // Cold iron stays dark between grazing highlights. Only small breaks in the
     // chilled skin expose the hotter material underneath.
     vec3 n=faceforward(normalize(vNormal),-v,normalize(vNormal));
@@ -1854,6 +1923,11 @@ void main(){
     col*=.40+.40*facing;
     col+=vec3(.43,.090,.016)*pow(1.-facing,3.)*skin;
     if(kind>.5 && kind<1.5)col=mix(vec3(.32,.058,.013),col,.7);
+  }
+  if(kind>4.5){
+    float core=smoothstep(.19,.85,t)*(1.-.32*pores);
+    col=mix(stone,magmaBlackbody(heat*(.59+.40*core))*(.60+.35*facing),
+            smoothstep(.44,.94,heat)*(.27+.67*core));
   }
   if(uHeatView>.5)col=vec3(temp,temp*temp,.10);
   outColor=vec4(col,1);
