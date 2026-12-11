@@ -128,10 +128,10 @@ export function contactGeometry(surfaces) {
   return trace;
 }
 
-const MAX_PATCHES = 96;
+const MAX_PATCHES = 128;
 const MAX_TONGUES = 9;
-const MAX_DROPS = 32;
-const MAX_FLOWS = 24;
+const MAX_DROPS = 48;
+const MAX_FLOWS = 36;
 export const CONTACT_CAPACITY = MAX_PATCHES + 12 * MAX_TONGUES + MAX_DROPS + MAX_FLOWS;
 export const CONTACT_STRIDE = 16;
 
@@ -366,12 +366,12 @@ export function createContactSystem(trace, lake) {
         for(let i=0;i<patches.length;i++){
           const p=patches[i];
           if(!iron && p.iron)continue;
-          const weight=(.12+p.heat)*Math.sqrt(p.amount);
+          const weight=(.12+p.heat)*Math.sqrt(p.amount)*(p.point[1]>4?2.3:1);
           if(weight<score){score=weight;cold=i;}
         }
         // The surface film already received this footprint. Reserve the close
         // geometry for accumulations that still have a visible raised lip.
-        if(cold<0 || (!iron && score>(.12+heat)*Math.sqrt(amount)))return;
+        if(cold<0 || (!iron && score>(.12+heat)*Math.sqrt(amount)*(point[1]>4?2.3:1)))return;
         patches.splice(cold,1);
       }
       patch = {
@@ -390,7 +390,32 @@ export function createContactSystem(trace, lake) {
   function stick(hit,velocity,amount,heat,radius=0) {
     const tangent=add(velocity,hit.n,-dot(velocity,hit.n));
     const iron=!!hit.iron;
-    const mobile=flows.length<MAX_FLOWS ? (iron?.55:.42) : 0;
+    const portion=iron?.55:.46;
+    // Feed the nearest moving rivulet on this face rather than consuming
+    // a slot for each tiny satellite. Mix heat and momentum by mass.
+    const stream=flows.find(f=>!f.pendant && f.iron===iron && dot(f.n,hit.n)>.88 &&
+        Math.hypot(...sub(f.p,hit.point))<(iron?.026:.115+.16*Math.cbrt(amount)));
+    if(stream){
+      const fraction=amount*portion/(stream.amount+amount*portion);
+      stream.heat=mix(stream.heat,heat,fraction);
+      stream.amount+=amount*portion;
+      stream.vel=stream.vel.map((v,k)=>mix(v,tangent[k]*(iron?.41:.22),fraction));
+      deposit(hit.point,hit.n,amount*(1-portion),heat,tangent,iron);
+      return;
+    }
+    if(flows.length===MAX_FLOWS){
+      let index=-1,best=iron?Infinity:amount*heat*portion;
+      for(let j=0;j<flows.length;j++){
+        const f=flows[j],weight=f.amount*f.heat;
+        if(f.pendant || f.iron || weight>=best)continue;
+        best=weight;index=j;
+      }
+      if(index!==-1){
+        const [f]=flows.splice(index,1);
+        deposit(f.p,f.n,f.amount,f.heat,f.vel,f.iron,f.dist*.5);
+      }
+    }
+    const mobile=flows.length<MAX_FLOWS ? portion : 0;
     deposit(hit.point,hit.n,amount*(1-mobile),heat,tangent,iron);
     if(mobile)flows.push({p:hit.point,n:hit.n,vel:tangent.map(n=>n*(iron?.41:.22)),
       iron,heat,amount:amount*mobile,dist:0,lastMark:hit.point,
@@ -517,7 +542,7 @@ export function createContactSystem(trace, lake) {
     }
     for (let i = flows.length - 1; i >= 0; i--) {
       const f = flows[i];
-      f.heat -= dt * (f.iron?.42:.15+.055/Math.max(.18,Math.cbrt(f.amount)));
+      f.heat -= dt * (f.iron?.42:.12+.042/Math.max(.18,Math.cbrt(f.amount)));
       if(f.hold>0){f.hold-=dt;continue;}
       if (f.pendant) {
         const neck = f.pendant;

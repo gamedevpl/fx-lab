@@ -326,7 +326,7 @@ try {
         throw Error("Basalt dust interval: "+JSON.stringify(stats.ash));
       stats.shelf=await evaluate("("+measureShelfShadows.toString()+")()");
       if(stats.shelf.cocked<100 || stats.shelf.contact<100 || stats.shelf.changed<50 ||
-         stats.shelf.poseDraws!==2 || stats.shelf.repeatDraws!==0)throw Error("Forge silhouette shadows: "+JSON.stringify(stats.shelf));
+         stats.shelf.poseDraws!==3 || stats.shelf.repeatDraws!==0)throw Error("Forge silhouette shadows: "+JSON.stringify(stats.shelf));
       stats.visibility=await evaluate("("+shadowProbe.toString()+")()");
       const v=stats.visibility;
       if(v.rock>3 || v.table>3 || v.armDown>3 || v.clear<245 || v.armRaised<245)
@@ -443,7 +443,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=17');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=18');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -865,7 +865,7 @@ function finiteTargets() {
 // unstruck take so that convection does not count as arrival of the front.
 async function measureShoreTransmission(){
   const {coastRadius,bakeImpactCoast,rockArrival,ANVIL_FACE}=await import("/effects/volcano/impact-wave.js?v=2");
-  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=15");
+  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=16");
   const coast=bakeImpactCoast(bakeShoreHeight(buildVolcanoEnvironmentMesh()));
   const angle=.70,dx=Math.cos(angle),dz=Math.sin(angle),level=-4;
   const edge=coastRadius(coast,angle,level),distances=[1,4,9];
@@ -968,8 +968,8 @@ async function measureShelfShadows(){
 async function shadowProbe(){
   const {FORGE_LIGHT}=await import("/effects/volcano/forge-light.js");
   const {FULL_VS,linkProgram,makeTex2D}=await import("/src/gl-utils.js");
-  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=15");
-  const {createSmith}=await import("/effects/volcano/smith.js?v=7");
+  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=16");
+  const {createSmith}=await import("/effects/volcano/smith.js?v=12");
   const gl=new OffscreenCanvas(1,1).getContext("webgl2");
   try{
     const prog=linkProgram(gl,FULL_VS,`#version 300 es
@@ -1024,7 +1024,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=17');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=18');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

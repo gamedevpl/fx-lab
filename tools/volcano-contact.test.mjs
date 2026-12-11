@@ -346,9 +346,9 @@ test("a heavy swing shifts support before contact, keeps the billet on the face 
     frames.set(i,smith.state());
   }
   for(const i of [-24,-17,-7,0]){
-    const {billet}=frames.get(i);
+    const {billet,workpiece}=frames.get(i);
     const top=trace([billet[0],8,billet[2]],[billet[0],7,billet[2]]);
-    assert.ok(top && Math.abs(billet[1]-top.point[1]-.024)<.001);
+    assert.ok(top && Math.abs(billet[1]-top.point[1]-.024*(1-workpiece[0]))<.001);
   }
   const apex=frames.get(-24),contact=frames.get(0),inspect=frames.get(85);
   assert.ok(apex.balance.frontLoad<.35 && contact.balance.frontLoad>.70);
@@ -419,4 +419,41 @@ test("camera orbit swaps stereo sides and basalt attenuates and filters a source
   for(let z=0;z<192;z++)terrain.fill(135,z*192+93,z*192+99);
   const shaded=acousticPath(ear,[1,0,0],source,terrain,4);
   assert.ok(shaded.cutoff<1100 && shaded.gain<direct.gain*.34);
+});
+
+test("all six powered strokes keep both tools seated during a hot-hand reflex",()=>{
+  const smith=createSmith();
+  let previous=0;
+  for(let kind=0;kind<6;kind++){
+    for(let i=-85;i<=0;i++){
+      const pose=hammerStroke(i/60,1,kind);
+      if(!i)smith.impact(1);
+      const touch=i===-18 && kind===1;
+      smith.tick(1/60,26+kind*2+i/60,pose.lift,0,
+        ()=>({radiance:touch?1:0,touch}),undefined,pose.work,pose);
+    }
+    const {workpiece,hammer,billet,balance}=smith.state();
+    assert.ok(workpiece[0]>previous && workpiece[0]<=.46);
+    previous=workpiece[0];
+    assert.ok(Math.hypot(...hammer.map((v,k)=>v-billet[k]))<.001);
+    assert.ok(Math.abs(hammer[1]-7.122-.024*(1-previous))<.001);
+    assert.ok(balance.elbow>=-.49 && balance.elbow<=.72);
+    assert.ok(balance.scapula>=-.24 && balance.scapula<=.39);
+  }
+  assert.ok(smith.state().contacts>0);
+  smith.renewBillet();
+  assert.equal(smith.state().workpiece[0],0);
+});
+
+test("last blow through the eruption is a continuous camera move that closes the loop",async()=>{
+  const {getForgeCameraTarget}=await import("../docs/effects/volcano/cinematography.js");
+  let previous=getForgeCameraTarget(36.28);
+  for(let tick=2177;tick<=2820;tick++){
+    const shot=getForgeCameraTarget(tick/60);
+    assert.ok(Math.abs(shot.dist-previous.dist)<.45);
+    assert.ok(Math.abs(shot.yaw-previous.yaw)<.02);
+    assert.ok(Math.hypot(...shot.pivot.map((v,k)=>v-previous.pivot[k]))<.11);
+    previous=shot;
+  }
+  assert.deepEqual(previous,getForgeCameraTarget(0));
 });

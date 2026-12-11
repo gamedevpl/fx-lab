@@ -119,6 +119,8 @@ float groundDust(vec3 p,float height){
   vec2 dir=radial/r, crosswind=vec2(-dir.y,dir.x);
   float shear=texture(uNoise,vec3(p.xz*.084,.31)).r;
   vec2 source=p.xz-(dir+crosswind*(shear-.44))*(1.-exp(-3.3*age))*(1.55+1.6*shear);
+  float eddy=(shear-.48)*6.+dot(source,vec2(1.26,-.77))-age*5.7;
+  source+=(crosswind*sin(eddy)+dir*cos(eddy))*.46*age*exp(-age*1.8);
   float launch=texture(uShore,source/136.+.5).r*40.-12.;
   float upstream=texture(uShore,(source-.58*dir)/136.+.5).r*40.-12.;
   float loose=1.-.73*smoothstep(.22,1.05,abs(upstream-launch));
@@ -208,10 +210,13 @@ void main() {
     for(int j=0;j<8;j++){
       vec3 p=base+ray*(float(j)*ds);
       vec3 moving=p-.65*reach*axis*tanh(dot(p,axis)*2.)-vec3(0.,.34*uGust.x,0.);
+      float rollAngle=dot(moving,axis)*4.3-7.*uGust.x+uGust.z;
+      moving+=vec3(axis.z*sin(rollAngle),.68*cos(rollAngle),-axis.x*sin(rollAngle))*.21*reach;
       float coarse=textureLod(uNoise,moving*.42+vec3(.23,uGust.z,.31),0.).r;
       float fine=textureLod(uNoise,moving*1.1+vec3(coarse,.3,-uGust.x*.28),0.).r;
       float roll=smoothstep(.25,.72,coarse*.71+fine*.29);
-      float depth=ds*gustField(p,reach)*(.18+2.9*roll);
+      float distanceFade=mix(.25,1.,smoothstep(1.7,5.2,length(uEye-gustOrigin)));
+      float depth=ds*gustField(p,reach)*(.11+2.35*roll)*distanceFade;
       opticalDepth+=depth;backlit+=depth*roll;
     }
     float opacity=1.-exp(-opticalDepth);

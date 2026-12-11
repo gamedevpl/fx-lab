@@ -1,4 +1,4 @@
-import {createSmithBalance} from "./smith-balance.js";
+import {createSmithBalance} from "./smith-balance.js?v=2";
 import rest from "./smith-rest.json" with {type:"json"};
 import {makeSpring, stepSpring, solveTwoBoneIK} from "../../src/joint-physics.js";
 import {qMul, qFromTo, qRotVec, qEulerXYZ, mat4FromQT} from "../../src/joint-transforms.js";
@@ -21,7 +21,10 @@ export const restingStroke = Object.freeze({lift:0, work:0, coil:0, drive:0, swe
 const strokes=[
   {lead:1.28, apex:.40, down:.205, recover:1.03, arc:.96, height:1, rebound:.23, body:1},
   {lead:.71, apex:.16, down:.135, recover:.62, arc:-.53, height:.56, rebound:.33, body:.48},
-  {lead:1.29, apex:.47, down:.195, recover:1.12, arc:1.44, height:1.09, rebound:.115, body:1.30}
+  {lead:1.29, apex:.47, down:.195, recover:1.12, arc:1.44, height:1.09, rebound:.115, body:1.30},
+  {lead:1.06,apex:.31,down:.163,recover:.89,arc:.33,height:.82,rebound:.30,body:.79},
+  {lead:.84,apex:.22,down:.141,recover:.71,arc:-.79,height:.63,rebound:.16,body:.61},
+  {lead:1.21,apex:.52,down:.21,recover:1.40,arc:1.21,height:1.18,rebound:.085,body:1.35}
 ];
 export function hammerStroke(age,strength=1,kind=0,lead=strokes[kind].lead) {
   const shape=strokes[kind];
@@ -49,12 +52,17 @@ export function createSmith() {
   const joints=new Float32Array(keys.length*8), billet=new Float32Array(2);
   let cloth,heatSide=0,poseVersion=0;
   let hammerRotation,tongRotation;
+  // Reduction in thickness, displaced length, fresh scale and exertion.
+  const workpiece = new Float32Array(4);
   const detail = new Float32Array(4);
   let body, guard, nod, recoil, burn, refractory, contacts, flinches, holdTime, inspectTime;
   let hammerVX=0, hammerVZ=0;
   let hand, spare, soleWorld, billetWorld, leftBoot, rightBoot, touchCooldown, burnedSide, feltHeat;
+  function renewBillet(){
+    workpiece.fill(0);billet.set([.96,.79]);
+  }
   function reset() {
-    cloth=makeSpring();heatSide=0;billet.set([.96,.79]);
+    renewBillet();cloth=makeSpring();heatSide=0;
     body=createSmithBalance(); guard=makeSpring(); nod=makeSpring(); hammerVX=hammerVZ=0;
     recoil=burn=refractory=contacts=flinches=holdTime=inspectTime=0;
     touchCooldown=0;burnedSide=0;feltHeat=0; hand=rest.hammer[0]; spare=rest.tongs[0];
@@ -94,7 +102,8 @@ export function createSmith() {
   function evaluate(time, lift, kneel, work=1, stroke=restingStroke) {
     poseVersion++;
     const {coil,drive,sweep,gather,hang,finish}=stroke;
-    const breath=Math.sin(time*1.9);
+    const strain=workpiece[3];
+    const breath=Math.sin(time*1.9+.43*Math.cos(.64*time)+strain*.64)*(1+.43*strain);
     const restWeight=1-work;
     const shift=Math.sin(time*1.11+.42*Math.sin(time*.7));
     const reach=.5+.5*Math.sin(time*1.65+.85*Math.sin(time*.73));
@@ -107,7 +116,7 @@ export function createSmith() {
       (1-smoothstep(1.86,2.65,inspectAge));
     const blinkPhase=(time+.31*Math.sin(time*.67))%4.36;
     const blink=Math.exp(-((blinkPhase-.21)**2)/.0027);
-    detail.set([Math.min(1,blink+recoil*.86),recoil*.87+(breath+1)*.064,
+    detail.set([Math.min(1,blink+recoil*.86+.39*drive),Math.max(0,recoil*.87+(breath+1)*(.064+.12*strain)+.34*drive),
       Math.max(-1,Math.min(1,cloth.v)),breath]);
     const hip=[body.hips.v+.044*drive-.043*coil-.07*kneel+.022*shift*restWeight,
       .865-.118*gather-.03*coil-.104*drive-.25*kneel-.062*guard.v+.006*breath,
@@ -124,28 +133,36 @@ export function createSmith() {
       hip[1]=Math.min(hip[1],ankle[1]-socket[1]+Math.sqrt(Math.max(0,reachLimit*reachLimit-dx*dx-dz*dz)));
     }
     const chestAngle=lerp(-.10-.12*reach,-.28*(1-lift),work)-.14*kneel-.15*drive+.14*coil-.15*gather+
-      body.lean.v+.10*guard.v+.012*breath;
+      body.lean.v+.10*guard.v+.019*breath-.048*strain*restWeight;
     const chest=qEulerXYZ(-.22*heatSide*guard.v-.17*hang+.12*finish+.05*shift*restWeight,
       -.12*guard.v+.12*lift-.28*coil+.27*drive+body.twist.v,chestAngle);
     const spine=add(hip,qRotVec(pelvis,sub(rest.chest[0],rest.pelvis[0])));
     const upper=p=>add(spine,qRotVec(chest,sub(p,rest.chest[0])));
     const hammerShoulder=upper(rest.rightArm[0]);
     hammerShoulder[0]+=.075*drive-.052*coil;
-    hammerShoulder[1]+=.087*hang-.046*drive;
+    hammerShoulder[1]+=.072*hang-.035*drive+.068*body.scapula.v;
+    hammerShoulder[2]+=.039*body.scapula.v;
     bind("pelvis",hip,pelvis);
     bind("chest",spine,chest);
     bind("head",upper(rest.head[0]),qEulerXYZ(-.15*heatSide*guard.v+.09*hang,
-      .42*heatSide*guard.v-.17*shift*restWeight-.36*turn+.40*inspect+.13*finish,
-      chestAngle*.40-.21-.28*turn-.23*inspect-.26*hang-.17*gather-.13*reach*restWeight+.24*nod.v));
+      .42*heatSide*guard.v-.21*shift*restWeight-.36*turn+.40*inspect+.13*finish,
+      chestAngle*.40-.21-.28*turn-.23*inspect-.26*hang-.17*gather-.13*reach*restWeight+.24*nod.v+.053*breath*restWeight));
     const contactLock=work*Math.max(0,1-lift*7);
     const theta=lerp(-.96+.12*shift,lift*1.93,work)+.15*guard.v*(1-contactLock);
     const tool=qEulerXYZ(.37*sweep,-.49*sweep,theta+.38*hang-.14*finish);
-    const down=sub(strikeLocal,sole);
+    const target=[strikeLocal[0],strikeLocal[1]-.024*workpiece[0],0];
+    const down=sub(target,sole);
     const wristTarget=[lerp(.18+.05*reach,down[0]-.48*lift-.24*hang,work)-.15*guard.v*(1-contactLock),
       lerp(1.02+.025*breath,down[1]+.89*lift-.09*gather+.095*finish,work)-.14*kneel*(1-contactLock)+.08*guard.v*(1-contactLock),
       lerp(.31+.055*shift,.16*lift+.25*sweep+.13*finish,work)+.085*Math.max(0,heatSide)*guard.v*(1-contactLock)];
+    function protract(root,goal,max){
+      const offset=sub(goal,root);
+      const distance=length(offset);
+      if(distance>max)for(let k=0;k<3;k++)root[k]+=offset[k]*(1-max/distance)*contactLock;
+    }
+    protract(hammerShoulder,wristTarget,.981*(lengths.rightArm+lengths.rightForearm));
     hand=chain("rightArm","rightForearm",hammerShoulder,wristTarget,
-      [-.22-.38*hang+.36*drive,1.00+.48*hang,.62+.24*sweep+.10*shift*restWeight]);
+      [-.22-.38*hang+.36*drive,1.00+.48*hang+.19*body.elbow.v,.62+.24*sweep+.12*body.scapula.v+.10*shift*restWeight]);
     bind("hammer",hand,tool);hammerRotation=tool;
     soleWorld=add(origin,add(hand,qRotVec(tool,sole)));
     // Keep the blank against the table while the struck metal rings, then turn it.
@@ -154,10 +171,16 @@ export function createSmith() {
     const follow=restWeight*hold;
     const withdraw = guard.v*(1-Math.max(contactLock,stroke.plant));
     const tongs=qEulerXYZ(.83*turn+1.08*inspect,.28*handling+.28*turn-.27*inspect,
-      -.18-.25*handling+.10*follow+.46*withdraw+.47*inspect);
+      (-.18-.25*handling+.10*follow+.46*withdraw+.47*inspect)*(1-contactLock));
     const jawTarget=[strikeLocal[0]-.08*hang-.21*turn-.13*handling+.02*follow-.34*withdraw-.30*inspect,
       .934+.085*turn+.055*handling+.36*withdraw+.29*inspect,-.105-.06*handling+.028*follow-.15*withdraw-.12*inspect-.07*Math.max(0,-heatSide)*withdraw];
     const shoulder=upper(rest.leftArm[0]), tongWrist=sub(jawTarget,qRotVec(tongs,jaws));
+    // A shortening and widening billet stays seated on the anvil. The
+    // shoulder girdle reaches forward before the tool can slide in the grip.
+    const tip=[billetFace[0],billetFace[1]-.024*workpiece[0],billetFace[2]+workpiece[1]];
+    const seated=sub(target,qRotVec(tongs,tip));
+    for(let k=0;k<3;k++)tongWrist[k]=lerp(tongWrist[k],seated[k],contactLock);
+    protract(shoulder,tongWrist,.978*(lengths.leftArm+lengths.leftForearm));
     // Reserve reach for the elbow. When the thorax leans back, slide the
     // billet towards the smith along the table instead of lifting it off.
     const delta=sub(tongWrist,shoulder), armReach=(.984-.035*hang)*(lengths.leftArm+lengths.leftForearm);
@@ -167,9 +190,9 @@ export function createSmith() {
       tongWrist[0]=shoulder[0]+delta[0]*limit/horizontal;
       tongWrist[2]=shoulder[2]+delta[2]*limit/horizontal;
     }
-    spare=chain("leftArm","leftForearm",shoulder,tongWrist,[-.14,1.02,-.64]);
+    spare=chain("leftArm","leftForearm",shoulder,tongWrist,[-.14+.09*body.elbow.v,1.02+.11*body.scapula.v,-.64]);
     bind("tongs",spare,tongs);tongRotation=tongs;
-    billetWorld=add(origin,add(spare,qRotVec(tongs,billetFace)));
+    billetWorld=add(origin,add(spare,qRotVec(tongs,tip)));
     for (const [i,side] of ["left","right"].entries()) {
       const thigh=side+"Thigh",shin=side+"Shin",foot=side+"Foot";
       const ankle=ankles[i];
@@ -195,7 +218,9 @@ export function createSmith() {
     if(exposure>.25)heatSide+=(Math.tanh(5*(h1.radiance-h2.radiance))-heatSide)*(1-Math.exp(-dt*9));
     if(h1.touch || h2.touch)heatSide=h1.touch?1:-1;
     const touchingTable=Math.abs(billetWorld[1]-7.14)<.065;
-    billet[0]=Math.max(.05,billet[0]-dt*(touchingTable?.027:.012)+dt*.052*exposure);
+    workpiece[2]*=Math.exp(-dt*2.6);
+    workpiece[3]*=Math.exp(-dt*.14);
+    billet[0]=Math.max(.05,billet[0]-dt*(touchingTable?.029:.009)+dt*.052*exposure);
     billet[1]+=(billet[0]*(touchingTable?.59:.84)-billet[1])*(1-Math.exp(-dt*(touchingTable?1.5:.65)));
     stepSpring(cloth,body.twist.vel*.15+body.lean.vel*.12+heatSide*guard.v*.38+lift*.19,40,6.6,dt);
     feltHeat+=(exposure-feltHeat)*(1-Math.exp(-dt*5.2));
@@ -240,6 +265,10 @@ export function createSmith() {
     }
   }
   function impact(power){
+    workpiece[0]=Math.min(.46,workpiece[0]+(.045+.047*billet[0])*power*(1-workpiece[0]));
+    workpiece[1]=.098*(1/Math.pow(1-workpiece[0],.46)-1);
+    workpiece[2]=power;
+    workpiece[3]=Math.min(1,workpiece[3]+power*.28);
     billet[0]=Math.min(1.16,billet[0]+.18*power);
     billet[1]=Math.min(1.08,billet[1]+.28*power);
     body.impulse(power,Math.tanh(hammerVX),Math.tanh(hammerVZ));
@@ -248,9 +277,9 @@ export function createSmith() {
     inspectTime=power>=1.05?2.65:0;
   }
   reset();
-  return {palette,joints,billet,detail,updateBlockers,reset,tick,evaluate,impact,
+  return {palette,joints,billet,workpiece,renewBillet,detail,updateBlockers,reset,tick,evaluate,impact,
     get poseVersion(){return poseVersion;},
     get burn(){return burn*burnedSide;},
-    state:()=>({billetHeat:Array.from(billet),contacts,flinches,burn,guard:guard.v,step:-body.rear/.19,balance:body.state(),hammer:soleWorld,billet:billetWorld,
+    state:()=>({workpiece:Array.from(workpiece),billetHeat:Array.from(billet),contacts,flinches,burn,guard:guard.v,step:-body.rear/.19,balance:body.state(),hammer:soleWorld,billet:billetWorld,
       grip:add(origin,hand),supportHand:add(origin,spare),feet:[leftBoot,rightBoot]})};
 }

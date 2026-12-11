@@ -11,6 +11,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
   let distantSurge = null;
   let ironRoom = null;
   let ironTail = null;
+  let banks;
   let duckUntil = 0;
   let duckDepth = 1;
   let subOsc = null;
@@ -76,7 +77,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     }
     if(closest){playBubblePop(closest);pops++;}
   }
-  const sampleLevel = {hammer:.95, quench:3.1, recoil:.59, step:1.28, surge:.34};
+  const sampleLevel = {hammer:1.04, quench:2.85, recoil:.72, step:1.28, surge:.34};
 
   // Decode each of the five static samples once per unlocked context.
   const buffers=new Map(), voices=new Set(), lastPlayed=new Map();
@@ -112,7 +113,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     gain.connect(route.filter);
     if (name === "hammer") gain.connect(ironRoom);
     if (name === "hammer" || name === "quench" || name === "recoil" || name === "step") {
-      makeSpace(now, name === "hammer" ? .40 : .54, name === "step" ? .29 : .15);
+      makeSpace(now, name === "hammer" ? .26 : .51, name === "step" ? .29 : .15);
     }
     const offset=({quench:.145,step:.105,recoil:.028})[name] || 0;
     const voice={end:now+(source.buffer.duration-offset)/source.playbackRate.value};
@@ -251,7 +252,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     rumbleGain.gain.value = 0.28;
     rSrc.connect(rFlt);
     rFlt.connect(rumbleGain);
-    rumbleGain.connect(master);
+    rumbleGain.connect(lakeDetail);
     rSrc.start();
 
     subOsc = ctx.createOscillator();
@@ -275,7 +276,20 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     sizzleGain.gain.value = 0.075;
     sSrc.connect(sFlt);
     sFlt.connect(sizzleGain);
-    sizzleGain.connect(lakeDetail);
+    // Independent wall returns from the left and right banks. Keep the
+    // sub in the centre and rotate the midrange with the listener.
+    const diffuse=ctx.createGain();diffuse.gain.value=.41;
+    sizzleGain.connect(diffuse);diffuse.connect(lakeDetail);
+    banks=ctx.createGain();banks.connect(lakeDetail);
+    for(const [x,z,offset,hz] of [[-21,8,.69,471],[18,-13,1.81,865]]){
+      const wash=ctx.createBufferSource(), tone=ctx.createBiquadFilter(), level=ctx.createGain();
+      wash.buffer=pinkBuf;wash.loop=true;
+      tone.type="bandpass";tone.frequency.value=hz;tone.Q.value=.53;
+      level.gain.value=.085;
+      wash.connect(tone);tone.connect(level);
+      level.connect(emitter([x,3,z],24,banks).filter);
+      wash.start(0,offset);
+    }
     sSrc.start();
     for(let i=0;i<2;i++){
       const colour=ctx.createBiquadFilter(),gain=ctx.createGain();
@@ -533,7 +547,8 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
 
     const heatLife = Math.max(0.12, 1.0 - curCool * 0.82);
     const stageScale = stage >= 3 ? 1.0 : 0.45;
-    rumbleGain.gain.setTargetAtTime((0.26 + 0.24 * curErupt) * heatLife * stageScale, now, 0.12);
+    rumbleGain.gain.setTargetAtTime((0.21 + 0.25 * curErupt) * heatLife * stageScale, now, 0.12);
+    banks.gain.setTargetAtTime((1+.76*curErupt)*heatLife*stageScale,now,.14);
     sizzleGain.gain.setTargetAtTime((0.065 + 0.08 * curErupt) * heatLife * stageScale, now, 0.12);
     for(let i=0;i<seepGains.length;i++){
       const {gain,route}=seepGains[i],o=i*4;

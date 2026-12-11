@@ -49,7 +49,9 @@ export function diagnosticCameras(source) {
       throw Error("Camera override no longer matches " + from);
     source = source.replace(from, to);
   }
-  return source;
+  // The host setCamera only copies orbit scalars. Restore the authored
+  // world-space pivot on revisions that support it, before computing the eye.
+  return source.replace(/const aim=directorCutEnabled[^;]*;/, "const aim=window.reviewRig?.target;");
 }
 
 export async function recordMotion(output, loadTake, evaluate) {
@@ -74,7 +76,9 @@ export async function recordMotion(output, loadTake, evaluate) {
         for(let j=0;j<${ticks};j++)await d.step(1/60,false);
         const gl=document.querySelector('#c').getContext('webgl2'),rows=[];
         for(const [name,,,rig] of ${JSON.stringify(active)}){
-          window.reviewRig=rig;d.setCamera(v.getForgeCamera());await d.step(0,true);
+          const shot=v.getForgeCamera();
+          window.reviewRig=rig || (shot.pivot && {target:shot.pivot});
+          d.setCamera(shot);await d.step(0,true);
           rows.push({name,metrics:v.getPerfStats(),counts:{...counts},state:v.getContactStats(),
             smith:v.getSmithState(),jpeg:gl.canvas.toDataURL('image/jpeg',.90).split(',')[1]});
           resetCounts();

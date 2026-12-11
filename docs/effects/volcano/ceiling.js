@@ -48,7 +48,7 @@ export function createCeiling() {
     for (let i = 0; i < outlets.length; i++) {
       const [x, z] = outlets[i],
         mouth = ceilingHeight(x, z) + 0.16,
-        radius = i ? 0.34 : 0.64;
+        radius = i ? 0.42 : 0.82;
       impact[i] *= Math.exp(-dt * 2.7);
       const period = (i ? 2.36 : 1.55) + 0.35 * Math.sin(1.7 * cycles[i] + i);
       if (open) pockets[i] += dt / period;
@@ -57,14 +57,14 @@ export function createCeiling() {
         const fill = Math.min(1, pockets[i]);
         pockets[i] = Math.max(0, pockets[i] - 1);
         cycles[i]++;
-        const y = mouth - radius * (.22 + 3.13 * fill * fill);
+        const y = mouth - radius * (.22 + 4.75 * fill * fill);
         const size = radius * Math.cbrt(fill);
         for (let j = 0; j < (fill > .55 ? 2 : 1); j++)
           beads.push({
             i,
             x: x + j * 0.13,
             z: z - j * 0.17,
-            y: y + j * 0.79,
+            y: y + j * size * 2.16,
             vy: j ? -0.14 : -1.9,
             vx: 0.13 * Math.sin(cycles[i] * 2.1 + i),
             r: size * (j ? 0.35 : 0.89),
@@ -78,7 +78,7 @@ export function createCeiling() {
           x,
           z,
           mouth,
-          mouth - radius * (0.22 + 3.86 * p * p),
+          mouth - radius * (0.22 + 5.65 * p * p),
           radius * Math.pow(p, 0.45),
           1,
           p,
@@ -93,7 +93,7 @@ export function createCeiling() {
       b.y += dt * (b.vy - 6 * dt);
       b.vy -= 12 * dt;
       b.x += b.vx * dt;
-      const stretch = b.r * (1 + Math.min(0.88, b.age * 0.72));
+      const stretch = b.r * (1 + Math.min(1.61, b.age * 1.12));
       const y = level + surface(b.x, b.z);
       if (b.y - stretch <= y) {
         impact[b.i] = Math.max(impact[b.i], Math.min(1, b.r * 1.7));
@@ -108,7 +108,7 @@ export function createCeiling() {
         b.z,
         b.y + stretch,
         b.y - stretch,
-        b.r,
+        b.r*Math.sqrt(1.38*b.r/stretch),
         0,
         b.age,
         b.i + j * 0.81,

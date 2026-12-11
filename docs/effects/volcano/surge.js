@@ -9,6 +9,7 @@ export const forgeVents = [[-4,-10], [12,9], [4,-13], [-16,6], [-26,-19], [17,-3
 export function createLake(shore) {
   const bed = new Float32Array(N * N);
   const height = bed.slice(),
+    thermal=bed.slice(), head=bed.slice(),
     east = bed.slice(),
     north = bed.slice(),
     depth = bed.slice();
@@ -126,22 +127,32 @@ export function createLake(shore) {
     const v1 = 0.38 + 0.24 * Math.sin(simTime * 1.14),
       v2 = 0.26 + 0.2 * Math.cos(simTime * 0.78);
     const supply=.84+.26*Math.sin(.68*simTime)+.18*Math.cos(.39*simTime+.7);
-    for (const [i, a, b, rift] of vents)
-      if (depth[i] > 0) height[i] += (a * v1 + b * v2 + rift*supply) * dt;
+    const decay=Math.exp(-.48*dt);
+    for(let i=0;i<thermal.length;i++)thermal[i]=depth[i]>0?thermal[i]*decay:0;
+    for (const [i, a, b, rift] of vents){
+      if(depth[i]<=0)continue;
+      const feed=a*v1+b*v2+rift*supply;
+      height[i]+=feed*dt;
+      thermal[i]=Math.min(1.4,thermal[i]+dt*2.09*Math.max(0,feed));
+    }
     if (strike) impulse(...strike);
-    const pressure = (12 * dt) / DX,
-      drag = Math.exp(-dt * 0.57);
+    const pressure = (12 * dt) / DX;
+    for(let i=0;i<head.length;i++)head[i]=height[i]+.132*thermal[i];
+    const drag=(a,b)=>{
+      const x=Math.min(1,Math.max(0,(.5*(a+b)-.01)/.82));
+      return Math.exp(-dt*(.70-.51*x*x*(3-2*x)+.18*Math.abs(a-b)));
+    };
     for (let i = N + 1; i < N * (N - 1) - 1; i++) {
       const d = depth[i];
       east[i] =
         d > 0 && depth[i + 1] > 0
-          ? drag * east[i] +
-            pressure * Math.min(d, depth[i + 1]) * (height[i] - height[i + 1])
+          ? drag(thermal[i],thermal[i+1]) * east[i] +
+            pressure * Math.min(d, depth[i + 1]) * (head[i] - head[i + 1])
           : 0;
       north[i] =
         d > 0 && depth[i + N] > 0
-          ? drag * north[i] +
-            pressure * Math.min(d, depth[i + N]) * (height[i] - height[i + N])
+          ? drag(thermal[i],thermal[i+N]) * north[i] +
+            pressure * Math.min(d, depth[i + N]) * (head[i] - head[i + N])
           : 0;
     }
     for (let i = N + 1; i < N * (N - 1) - 1; i++)
@@ -190,7 +201,7 @@ export function createLake(shore) {
     isOpenWater: (x,z,level) => bed[index(x,z)] < level-.7,
     reset() {
       wave.fill(0);pickupLevel=Infinity;
-      height.fill(0);
+      height.fill(0);thermal.fill(0);
       east.fill(0);
       north.fill(0);
       lastLevel = Infinity;

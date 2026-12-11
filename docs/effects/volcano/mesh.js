@@ -1,5 +1,5 @@
 import {shelfRelief} from "./shelf-relief.js";
-import {ceilingHeight,outlets} from "./ceiling.js?v=8";
+import {ceilingHeight,outlets} from "./ceiling.js?v=9";
 // Procedural 3D geometry builders for Living Volcano (v5.1, zero external assets).
 // World scale: 1 unit = 1 meter. Cave radius ~64 m, basalt ridge top ~6.2 m, smith ~2.0 m.
 
@@ -162,7 +162,7 @@ function createRockBuilder() {
     return { verts, indices };
   }
 
-  return { addVert, addTri, addBasaltOutcrop, finish, getVertCount: () => pos.length / stride };
+  return { addVert, addTri, addBasaltOutcrop, finish, positions: pos, getIndexCount: () => idx.length, getVertCount: () => pos.length / stride };
 }
 
 // 2) Hero volcanic environment mesh:
@@ -217,6 +217,31 @@ export function buildVolcanoEnvironmentMesh() {
     }
   }
 
+  // Break the cap along oblique faults. Seed each splinter on a vertex
+  // of the actual shelf, with the work area and planted feet left clear.
+  const cap=b.positions;
+  for(let i=0;i<164;i++){
+    const ring=4+Math.floor(hash2(i,8)*15);
+    const sector=Math.floor(hash2(i,91)*segs);
+    const k=9*(baseIdx+ring*row+sector);
+    const x=cap[k],y=cap[k+1],z=cap[k+2];
+    if(Math.hypot(x,z)<1.07 || Math.hypot(x-.62,z)<.71 || y<2.1)continue;
+    const size=.026+.29*Math.pow(hash2(i,54),3);
+    const start=b.getVertCount(),yaw=-.39+.61*hash2(i,4);
+    for(let j=0;j<2;j++)for(let m=0;m<5;m++){
+      const a=2*Math.PI*m/5;
+      const r=size*(1-.31*j)*(.72+.58*hash2(i,m));
+      const u=r*Math.cos(a)+.21*size*j,v=.51*r*Math.sin(a);
+      b.addVert(x+u*Math.cos(yaw)-v*Math.sin(yaw),y+size*(j?.24+.34*hash2(i,m):-.64),
+        z+v*Math.cos(yaw)+u*Math.sin(yaw),0,1,0,x,z,0);
+    }
+    for(let m=0;m<5;m++){
+      const a=start+m,c=start+(m+1)%5;
+      b.addTri(a,a+5,c);b.addTri(c,a+5,c+5);
+      if(m>0 && m<4)b.addTri(start+5,c+5,a+5);
+    }
+  }
+
   // ---- B) Asymmetric fractured basalt shoulder outcrops flanking the ridge (low & jagged, never blocking the smith!) ----
   const outcrops = [
     // [cx, cy, cz, rx, ry, rz, yaw, seed]
@@ -232,6 +257,7 @@ export function buildVolcanoEnvironmentMesh() {
   }
 
   // ---- C) Low jagged volcanic reefs / broken obsidian ledges scattered sparsely in the distant lake ----
+  const shelfIndices=b.getIndexCount();
   const reefs = [
     [-29, -5.2, -16, 6.5, 4.7, 3.2,  0.55, 11.4],
     [ 31, -5.2, -18, 7.2, 4.2, 3.5, -0.60, 14.2],
@@ -300,7 +326,7 @@ export function buildVolcanoEnvironmentMesh() {
       else{b.addTri(a,a+1,a+3);b.addTri(a+1,a+4,a+3);}
     }
   }
-  return b.finish();
+  return {...b.finish(),shelfIndices};
 }
 
 // 5) Volumetric 3D molten lava fall column mesh (unit tube: angle, v=0..1, nx, nz).

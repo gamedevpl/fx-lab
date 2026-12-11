@@ -1,7 +1,7 @@
 import { SOLID_WAVE, WATER_WAVE } from "./impact-wave.js?v=2";
 import { BUBBLE_GLSL } from "./bubbles.js";
 import { FORGE_LIGHT } from "./forge-light.js?v=12";
-import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=16";
+import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=17";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -122,6 +122,25 @@ vec3 forgeLight(vec3 p,vec3 n,vec3 eye,float metal){
     float diffuse=max(dot(n,L),0.);
     float gloss=pow(max(0.,dot(n,H)),mix(12.,44.,metal));
     c+=vec3(1.,.226,.034)*flux*(.23*diffuse+gloss*(.28+metal*.74));
+  }
+  // Two broad banks of reflected firelight. Sample the resident heat
+  // field at three points on each bank and test its line of sight.
+  if(uHasThermal>.5 && dot(p.xz,p.xz)<16. && p.y>5.){
+    for(int k=0;k<2;k++){
+      vec2 bank=k==0?vec2(13.,12.):vec2(-9.,-13.);
+      vec2 tangent=normalize(vec2(-bank.y,bank.x))*3.5;
+      vec4 pool=.5*textureLod(uThermal,worldToSimUv(bank),0.);
+      pool+=.25*(textureLod(uThermal,worldToSimUv(bank+tangent),0.)+
+                   textureLod(uThermal,worldToSimUv(bank-tangent),0.));
+      vec3 source=vec3(bank.x,5.75+.41*pool.r,bank.y);
+      vec3 L=normalize(source-p),V=normalize(eye-p);
+      float diffuse=max(0.,dot(n,L));
+      float sheen=pow(max(0.,dot(n,normalize(V+L))),12.);
+      float visible=sourceVisibility(p+.041*n,source);
+      float power=(.085+.26*pool.b+.21*pool.a+.07*max(0.,pool.r))*visible;
+      power*=1.-.52*smoothstep(.55,1.,metal);
+      c+=vec3(1.,.345,.088)*power*(diffuse*.23+metal*sheen*.51);
+    }
   }
   float angle=atan(p.z,p.x);
   vec2 shore=normalize(p.xz+vec2(.0001))*max(length(p.xz),ridgeRadiusAtAngle(angle)+1.);
@@ -247,8 +266,12 @@ void main() {
   // A shared face has one flux. Use symmetric drag and harmonic boundary conditions
   // on both sides so the outgoing volume enters the neighbouring cell.
   vec4 heatN=vec4(texture(uPrev,vUv+e).b,texture(uPrev,vUv+e.yx).b,texture(uPrev,vUv-e).b,texture(uPrev,vUv-e.yx).b);
-  vec4 drag=exp(-dt*mix(vec4(.76),vec4(.30),clamp(.5*(heatN+c.b),0.,1.)));
-  vec4 flux=(oldFlux*drag+(12.*dt/dx)*depths*(c.r-h)*vec4(1.,1.,-1.,-1.))*step(.001,depths);
+  // Shared pressure and viscosity on the four faces. A hot column
+  // displaces its neighbours. A cold skin slows fast shear at the interface.
+  vec4 fluid=smoothstep(vec4(.01),vec4(.83),.5*(heatN+c.b));
+  vec4 drag=exp(-dt*(mix(vec4(.70),vec4(.19),fluid)+.18*abs(heatN-c.b)));
+  vec4 headDiff=c.r-h+.132*(c.b-heatN);
+  vec4 flux=(oldFlux*drag+(12.*dt/dx)*depths*headDiff*vec4(1.,1.,-1.,-1.))*step(.001,depths);
   outFlux=flux.xy;
   float change=-(flux.x+flux.y-flux.z-flux.w)*dt/dx;
   // A compensated source/sink changes height locally without lifting the whole basin.
@@ -296,10 +319,18 @@ void main() {
   vec2 current=vec2(-w.y,w.x)*(.018/(1.+length(w)*.035))+
      (.48*vent+.37*vec2(-vent.y,vent.x))*exp(-rr/38.)*(.72+.28*sin(.77*uTime));
   current+=supply*exp(-rift2/12.5)*vec2(.65-.17*bend,.36*bend);
+  // Curl of two stream functions. Irregular return currents carry rafts
+  // sideways through the vents without introducing another height source.
+  vec2 a=w*vec2(.19,.27)+uTime*vec2(.27,-.21);
+  vec2 b=w*vec2(.61,.42)+uTime*vec2(-.34,.39);
+  current+=vec2(.54*sin(a.x)*cos(a.y),-.38*cos(a.x)*sin(a.y))+
+           vec2(.15*cos(b.x)*cos(b.y),.218*sin(b.x)*sin(b.y));
+  current*=.61+.62*smoothstep(.03,.94,c.b);
   vec2 bedGrad=vec2(depths.x-depths.z,depths.y-depths.w);
   vec2 alongBank=vec2(-bedGrad.y,bedGrad.x);
   float shear=clamp(dot(drift,bedGrad),-2.,2.);
-  drift+=current+.32*alongBank*shear*sin(dot(w,vec2(.63,.39)));
+  drift+=current+.27*alongBank*shear*sin(dot(w,vec2(.63,.39)));
+  drift-=bedGrad*min(0.,dot(drift,bedGrad))/max(.05,dot(bedGrad,bedGrad));
   vec2 back=vUv-drift*dt/LAKE_DOMAIN;
   if(depthAt(back)<=0.)back=vUv;
   vec4 memory=texture(uPrevCrust,back);
@@ -307,13 +338,18 @@ void main() {
   vec2 oldWorld=(back-.5)*LAKE_DOMAIN;
   vec2 residual=memory.rg+plateFrame(oldWorld,uMaterialTime-dt)-plateFrame(w,uMaterialTime);
   float heat=texture(uPrev,back).b*exp(-dt*.48)+dt*max(0.,ventRate)*2.+abs(impulse)*.55;
+  float conduction=dot(heatN-c.b,step(.001,depths));
+  heat+=dt*(.24*conduction+.055*max(0.,sin(a.x)*cos(a.y))+.09*max(0.,ventRate));
   float strain=clamp(abs(change)*4.+length(flux.xy-flux.zw)*.16+abs(impulse)*.65,0.,1.);
-  float fracture=max(memory.b*exp(-dt*.82),smoothstep(.037,.48,strain));
+  float fracture=max(memory.b*exp(-dt*(.39+.34*min(1.,heat))),smoothstep(.046,.48,strain));
   float compression=mix(memory.a,clamp(change*13.+.20*max(0.,-dot(drift,bedGrad)),0.,1.),.13);
   // Compression exposes melt on the lifting face. Crust closes over the
   // back of the swell while the remaining discharge continues offshore.
   float rise=smoothstep(-.006,.025,change+impulse);
   float crest=max(c.a*exp(-dt*3.4),smoothstep(.10,.82,surface)*smoothstep(.12,1.1,length(drift))*(.19+.81*rise)+.22*fracture);
+  // Fragments remelt in the upwelling. Relax accumulated stretching
+  // here, before the next generation of crust freezes in place.
+  residual*=exp(-dt*(.032+.13*fracture+.32*smoothstep(.38,1.25,heat)));
   outCrust=vec4(clamp(residual,vec2(-12.),vec2(12.)),fracture,compression);
   outColor=vec4(clamp(surface,-4.,4.),change,clamp(heat,0.,1.4),clamp(crest,0.,1.3));
 }
@@ -395,12 +431,28 @@ uniform sampler2D uCrust;
 uniform float uMaterialTime;
 ${MATERIAL_FRAME}
 ${RAFT_GLSL}
+${BUBBLE_GLSL}
+float gasCap(vec2 p){
+  vec2 cell=floor(.17*p),seed=bubbleSeed(ivec2(cell));
+  if(seed.x<=.62)return 0.;
+  float rate=.18+seed.y*.14,phase=fract(uTime*rate+seed.x*7.);
+  float r=length(p-(cell+.25+seed*.5)/.17),age=(phase-rupture)/rate;
+  float dome=smoothstep(.18,.69,phase)*(1.-smoothstep(-.046,.065,age));
+  float radius=.54+.52*seed.y;
+  float cap=.56*radius*dome*sqrt(max(0.,1.-r*r/(radius*radius)));
+  if(age<0.)return cap;
+  float wake=r-.18-1.25*age;
+  return cap+(.22*exp(-wake*wake*12.)-.36*exp(-r*r*3.))*exp(-age*3.9);
+}
 float surfaceHeight(vec2 p,vec4 s,int stage,float amp){
   float r=length(p);
   float swell=sin(p.x*.15+uTime*.85)*cos(p.y*.13-uTime*.65)*.15+(vnoise(p*.11+uTime*.22)-.5)*.26;
   float h=s.r*amp+swell*(.35+.65*clamp(amp,0.,1.));
   if(stage>=5 && uSimOn>.5){
-    h=s.r+s.a*.11+swell*.09;
+    float front=smoothstep(.21,.91,s.a);
+    float detail=vnoise(p*.83+vec2(.22,-.18)*uTime);
+    h=s.r+(s.a*.14+front*(.07+.24*detail))*smoothstep(-.12,.4,s.r)
+      +swell*.38+.075*(detail-.5)+gasCap(p);
   } else {
     for(int i=0;i<4;i++){
       float age=uTime-uPulse[i].z;
@@ -421,7 +473,7 @@ void main() {
   vec4 simVal=texture(uSim,worldToSimUv(xz));
   float h=0.;vec3 wn=vec3(0,1,0);
   if(amp>.01){
-    float eps=.48;
+    float eps=.31;
     vec2 dx=xz+vec2(eps,0), dz=xz+vec2(0,eps);
     h=surfaceHeight(xz,simVal,vStage,amp);
     float hx=surfaceHeight(dx,texture(uSim,worldToSimUv(dx)),vStage,amp);
@@ -432,13 +484,15 @@ void main() {
       if(crust.a<0.)crust=vec4(0);
       vec2 plate=plateFrame(xz,uMaterialTime)+crust.rg;
       vec2 raft=raftSection(plate);
-      float body=smoothstep(.018,.19,raft.x);
+      float body=smoothstep(.018,.19,raft.x)*(1.-.73*min(1.,simVal.b));
       h+=body*(.05+.16*raft.y)+(.40*crust.a-.09*crust.b)*exp(-raft.x*6.);
       float load=smoothstep(.15,.83,simVal.a)*smoothstep(.10,.59,simVal.r);
       if(load>0.){
         float fold=vnoise(plate*.86+.43*raft.y);
         float tooth=smoothstep(.38,.72,fold+.24*(1.-body));
-        h+=load*(.24*tooth-.12*body);
+        h+=load*(.38*tooth-.18*body);
+        // Horizontal overturn is capped below one grid cell.
+        xz+=wn.xz*load*(.15+.17*tooth);
       }
     }
   }
@@ -725,6 +779,21 @@ void main() {
     float broken=.18+.54*smoothstep(.35,.68,crustDetail)+.28*(1.-smoothstep(.015,.16,raft.x));
     float melt=corridor*holes*broken*(1.-.86*cool);
     col=mix(col,magmaBlackbody(.68+.38*ropy+.33*min(1.,vSimHeat)),melt*.72);
+    // A friable skin over flowing melt, with an independent, shorter
+    // length scale for chipped edges. Filter subpixel chips in wide shots.
+    vec2 fragments=plate*vec2(2.9,4.7)+vec2(ropy,brittle)*.89;
+    float resolve=1.-smoothstep(.42,1.7,length(fwidth(fragments)));
+    float grain=mix(.5,vnoise(fragments),resolve);
+    float bed= .48*brittle+.31*crustDetail+.21*grain+.29*history.a
+       -.24*history.b-.21*vSimHeat-.10*crestOpen;
+    float channel=1.-smoothstep(.246,.463,bed+.09*raft.x-.09*mainFissure);
+    float viscous=ridgeFbm(plate*vec2(.57,2.4)+vec2(.57*fineCrack,1.9*fold));
+    float clast=smoothstep(.48,.71,.46*viscous+.54*grain)*resolve;
+    vec3 vein=magmaBlackbody(.54+.36*viscous+.19*min(1.,vSimHeat)+.21*history.b);
+    col=mix(col,vein,channel*(.72-.58*clast)*(1.-.94*cool));
+    col=mix(col,coal*(.56+.61*grain),clast*(.45+.32*history.a));
+    col+=vec3(.72,.106,.007)*(.6+grain)*burb*(1.-cool);
+    col*=mix(.53,1.,smoothstep(-.62,.02,vWaveH));
     // Lifted plates expose a bright, intermittent lip above the darker trough.
     float lip=smoothstep(.15,.80,vWaveCrest)*smoothstep(.10,.52,vWaveH);
     if(lip>.001){
@@ -765,11 +834,13 @@ float shelfVisibility(vec3 p,vec3 geometricNormal){
   if(any(lessThan(q,vec3(.012))) || any(greaterThan(q,vec3(.988))))return 1.;
   q.z-=.00028;
   vec2 texel=1./vec2(textureSize(uShelfDepth,0));
-  float r=2.1;
-  return .25*(texture(uShelfDepth,q+vec3(texel*vec2(-.86,-.36)*r,0.))+
+  float r=mix(1.3,2.7,smoothstep(6.23,7.85,p.y));
+  float vis=.25*(texture(uShelfDepth,q+vec3(texel*vec2(-.86,-.36)*r,0.))+
               texture(uShelfDepth,q+vec3(texel*vec2(.36,-.86)*r,0.))+
               texture(uShelfDepth,q+vec3(texel*vec2(.86,.36)*r,0.))+
               texture(uShelfDepth,q+vec3(texel*vec2(-.36,.86)*r,0.)));
+  vec3 edge=min(q,1.-q);
+  return mix(1.,vis,smoothstep(.012,.06,min(min(edge.x,edge.y),edge.z)));
 }
 `;
 export const SHELF_DEPTH_FS = `#version 300 es
@@ -799,22 +870,41 @@ uniform int uStageLeft,uStageRight;
 uniform float uSplitX;
 uniform vec4 uJointDQ[30];
 vec3 rotateJoint(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
-uniform vec4 uDetail;
+uniform vec4 uDetail,uWork;
 void main() {
   vec3 p=aPos, n=aNorm;
   if(uIsSmith>.5){
-    if(aMat==4.){
+    if(aMat==10.){
+      // Incompressible upset, local to the end outside the jaws. The
+      // lower face stays on the steel, the strike plane follows the top.
+      float u=smoothstep(-.196,-.097,p.z);
+      float compression=1.-uWork.x*u;
+      float spread=pow(compression,-.54);
+      p.y=1.118+(p.y-1.118)*compression;
+      p.x=.85+(p.x-.85)*spread;
+      p.z+=max(0.,p.z+.183)*uWork.y/.098;
+      n=normalize(n/vec3(spread,compression,1.+uWork.y/.098));
+    }else if(aMat==4.){
       // Bind-space eyelid and jaw masks stay aligned with the Blender head while it turns.
       float front=smoothstep(.102,.157,aPos.x);
       float eyeBand=exp(-dot(vec2((abs(aPos.z)-.038)/.026,(aPos.y-1.773)/.022),
                                   vec2((abs(aPos.z)-.038)/.026,(aPos.y-1.773)/.022)));
       p.y-=front*eyeBand*smoothstep(1.765,1.779,aPos.y)*.014*uDetail.x;
       float jaw=front*(1.-smoothstep(1.657,1.682,aPos.y))*smoothstep(1.57,1.62,aPos.y);
-      p.xy-=vec2(.004,.012)*jaw*uDetail.y;
+      p.xy-=vec2(.005,.017)*jaw*uDetail.y;
+      p.y-=front*.007*exp(-pow(abs(aPos.y-1.792)*69.,2.))*uDetail.y;
+    }else if(aMat==11. && p.x>.065 && p.y<1.705){
+      p.xy-=vec2(.004,.016)*uDetail.y*(1.-smoothstep(1.63,1.705,p.y));
+    }else if(aMat==0.){
+      float ribs=smoothstep(1.,1.24,p.y)*(1.-smoothstep(1.4,1.55,p.y));
+      p+=n*.009*ribs*uDetail.w;
+      p.z+=.012*ribs*sin(p.y*18.+p.z*6.)*uDetail.z;
     }else if(aMat==9.){
       p.y=mix(p.y,1.767+(p.y-1.767)*.10,uDetail.x);
     }else if(aMat==2. && aUv.x==0.){
-      float hem=1.-smoothstep(.50,1.08,p.y);
+      float hem=1.-smoothstep(.50,.96,p.y);
+      p.z+=hem*.061*uDetail.z;
+      p.y+=hem*.014*abs(uDetail.z)*sin(p.z*31.+uDetail.w);
       p.x+=hem*(uDetail.z*.046+uDetail.w*.005)*(.65+.35*cos(p.z*18.));
     }
     int base=2*int(aUv.x+.5),other=2*int(aUv.y);
@@ -868,6 +958,7 @@ in vec3 vBindPos;
 flat in float vGlove;
 uniform float uBurn;
 uniform vec2 uBillet;
+uniform vec4 uWork;
 
 out vec4 outColor;
 
@@ -1021,6 +1112,11 @@ void main() {
     float visibility=shelfVisibility(vWorldPos,normalize(vNorm));
     float ao=stage>=4?groundAccessibility(vWorldPos):1.;
     float facet=max(dot(N,L),0.);
+    vec2 cleftUv=vec2(dot(vBindPos.xz,vec2(.48,.87)),vBindPos.y+.21*vBindPos.x);
+    float seam=abs(fract(cleftUv.x*1.53+.21*ridgeFbm(cleftUv*3.1)+.08*grain)-.5);
+    float line=1.-smoothstep(.006,.036+fwidth(seam),seam);
+    rockColor*=1.-line*(.27+.54*grit);
+    rough=clamp(rough+.27*line-.17*(grain-.42),.1,1.);
     vec3 body=mix(rockColor,vec3(.105,.099,.094),ash);
     vec3 indirect=vec3(.24,.25,.29)+underLight*.36;
     vec3 direct=vec3(2.22,1.43,.97)*facet*lavaPower;
@@ -1038,7 +1134,7 @@ void main() {
     float visible=shelfVisibility(vWorldPos,normalize(vNorm));
     float wall=max(0.,dot(N,shelfLightDir()));
     float floorBounce=smoothstep(6.20,6.65,vWorldPos.y);
-    vec3 fill=vec3(.054,.059,.069)*(.48+.52*floorBounce)+vec3(.27,.20,.16)*key+
+    vec3 fill=vec3(.054,.059,.069)*(.48+.52*floorBounce)+vec3(.36,.285,.245)*key+
       lavaPower*(visible*wall*vec3(1.38,.73,.38)+warm*vec3(.32,.104,.035));
     rimCol*=.27+.73*visible;
 
@@ -1052,8 +1148,11 @@ void main() {
       float stubble=jawline*(.55+.45*fleck);
       float grime=smoothstep(.33,.73,soot)*(.21+.26*(1.-max(N.y,0.)));
       vec3 skin=mix(vec3(.37,.193,.112),vec3(.082,.045,.032),clamp(grime+brow*.82+socket*.32+stubble*.75,0.,.92));
-      float hoodShade=1.-.52*smoothstep(1.776,1.884,y);
-      col=skin*fill*hoodShade+.06*col+vec3(.064,.029,.015)*pow(max(dot(N,H),0.),19.);
+      float hoodShade=1.-.26*smoothstep(1.776,1.884,y);
+      float sweat=pow(max(dot(N,normalize(V+vec3(.65,.48,.59))),0.),39.);
+      float cheeks=exp(-pow(abs(y-1.727)*32.,2.))*smoothstep(.038,.065,z);
+      col=skin*(fill+vec3(.125,.067,.036))*hoodShade*(1.12+.28*cheeks)
+          +vec3(.14,.08,.055)*sweat*(.24+fleck)+.06*col+vec3(.064,.029,.015)*pow(max(dot(N,H),0.),19.);
     }else if(vMat>11.5){
       float tendons=smoothstep(.33,.86,soot+.12*sin(vBindPos.z*85.+vBindPos.y*21.));
       vec3 skin=mix(vec3(.39,.198,.107),vec3(.135,.076,.051),.72*soot+.12*fleck);
@@ -1062,12 +1161,15 @@ void main() {
       float strand=vnoise(vec2(vBindPos.z*188.+vBindPos.y*16.,vBindPos.y*42.));
       col=mix(vec3(.045,.037,.033),vec3(.21,.158,.108),strand*soot)*fill+rimCol*.062;
     }else if(vMat>9.5){
-      float hotEnd=smoothstep(-.19,-.038,vBindPos.z);
+      float hotEnd=smoothstep(-.193,-.082,vBindPos.z);
       float oxide=smoothstep(.33,.75,soot*.6+fleck*.4);
       float core=uBillet.x, skin=uBillet.y;
       float endHeat=mix(skin,core,hotEnd*.74);
-      float temp=.09+endHeat*(.38+.59*hotEnd)-.13*oxide;
-      col=vec3(.04,.023,.016)*fill+magmaBlackbody(temp)*(.22+.39*hotEnd)+.07*key;
+      float hammerMark=exp(-dot(vBindPos.xz-vec2(.85,-.085),vBindPos.xz-vec2(.85,-.085))*720.);
+      float flakes=smoothstep(.57,.74,.56*oxide+.44*vnoise(vBindPos.xz*216.));
+      float skinLoss=.24*flakes*(1.-.73*uWork.z)+.095*(1.-smoothstep(1.117,1.14,vBindPos.y));
+      float temp=.17+endHeat*(.48+.65*hotEnd)+hammerMark*.46*uWork.z-skinLoss;
+      col=vec3(.04,.023,.016)*fill+magmaBlackbody(temp)*(.36+.62*hotEnd)+.07*key;
     }else if(vMat>8.5){
       vec2 uv=vec2(abs(vBindPos.z)-.038,vBindPos.y-1.767);
       float iris=1.-smoothstep(.007,.009,length(uv));
@@ -1081,8 +1183,11 @@ void main() {
           mix(vec3(.61,.43,.27),vec3(.94,.49,.14),step(7.5,vMat))*pow(max(dot(N,H),0.),mix(14.,42.,worn));
     }else{
       float leather=1.-step(.4,abs(vMat-2.));
-      vec3 alb=mix(vec3(.093,.131,.147),vec3(.186,.079,.031),leather);
-      float pores=(.58+.52*soot)*(.80+.23*fleck);
+      vec3 alb=mix(vec3(.055,.108,.142),vec3(.158,.058,.021),leather);
+      float warp=.5+.5*cos(weave.x*5.7+soot*4.)*cos(weave.y*6.2);
+      float pores=(.51+.65*soot)*(.74+.32*fleck+.17*warp);
+      float edge=pow(1.-max(0.,dot(V,N)),3.);
+      alb+=edge*mix(vec3(.095,.111,.125),vec3(.12,.06,.025),leather);
       vec3 sheen=vec3(.21,.10,.045)*pow(max(dot(N,normalize(V+vec3(.65,.22,.69))),0.),14.);
       float scuff=smoothstep(.55,.79,soot+.20*fleck);
       col=alb*(.38+.96*pores)*fill+rimCol*.043+sheen*leather*.28*(.29+.55*fleck);
@@ -1104,7 +1209,11 @@ void main() {
     }
   }
 
-  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.2)*(basalt?.66:1.);
+  if(stage>=5){
+    vec3 bounced=forgeLight(vWorldPos,N,uCamPos,0.2);
+    float fabric=uIsSmith>.5 && vMat<3.5?.36:.78;
+    col+=bounced*(basalt?.66:fabric)*(1.-.56*cool);
+  }
   if(stage>=4 && uIsSmith<.5 && vMat>.5){
     float soot=smoothstep(.5,18.,vWorldPos.y-uLevel);
     col*=mix(.48,.085,soot);
@@ -1212,7 +1321,10 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
   float reflected=uImpactAge-length(vec2(p.x,p.y-.73))*.29;
   float echo=reflected>0.?sin(68.*reflected)*exp(-11.*reflected):0.;
   float vib=energy*(.023*primary+.009*echo);
-  float rr = r + vib + .009*(vnoise(p*26.)-.5);
+  float wake=max(0.,front);
+  float skid=energy*(1.-exp(-wake*13.))*exp(-wake*1.14);
+  vec2 grainPos=p-p/max(.012,r)*skid*(.024+.016*vnoise(p*38.));
+  float rr=length(grainPos)+vib+.019*(vnoise(grainPos*26.)-.5);
 
   // 3 signature film Chladni patterns in black volcanic ash:
   //   1) Concentric ripple rings (00:06, 00:36)
@@ -1229,16 +1341,16 @@ vec2 evalChladni(vec2 p, float m, float n, float energy) {
   // Fine wind-rippled black volcanic sand texture across the anvil face
   float sandRipple = sin(p.y * 44.0 + fbm(p * 14.0) * 4.2) * 0.10;
   float env = exp(-r * r * 17.) * (.36+.64*energy);
-  float dune = pat * env + sandRipple + .11*vnoise(p*67.);
+  float dune=pat*env*.45+sandRipple+.17*vnoise(grainPos*78.)+.11*vnoise(grainPos*173.);
 
   // Molten liquid gold droplets & broken central crescent ring pooled in the Chladni nodes (00:32, 00:40, 00:54)!
   float crescent = smoothstep(-0.25, 0.35, sin(a + m * 1.4));
-  float interrupted=vnoise(p*97.+vec2(4.,15.));
+  float interrupted=vnoise(grainPos*97.+vec2(4.,15.));
   float ringDist=(r-.056-.0025*sin(a*7.))/.007;
   float ringCore=exp(-ringDist*ringDist)*crescent*smoothstep(.24,.57,interrupted);
   float nodalLine = smoothstep(.913,.991,abs(pat)) * exp(-r * r * 6.5);
-  float beadBreak = smoothstep(0.44, 0.80, vnoise(p*102.+vec2(m*3.1,n*1.7)));
-  float goldMask = clamp(ringCore * 0.95 + nodalLine * beadBreak * 1.15, 0.0, 1.0);
+  float beadBreak = smoothstep(0.44, 0.80, vnoise(grainPos*102.+vec2(m*3.1,n*1.7)));
+  float goldMask = clamp(ringCore * 0.95 + nodalLine * beadBreak * .68, 0.0, 1.0);
   goldMask *= 1.0 - smoothstep(0.12, 0.44, r);
 
   return vec2(dune, goldMask);
@@ -1310,6 +1422,11 @@ void main() {
     float edgeDist=min(halfWidth-abs(ap.x),.57-ap.y);
     float polish=(1.-smoothstep(.007,.045,edgeDist))*(.65+.35*pitted);
     vec3 polished=vec3(.078,.082,.089)+visible*vec3(.36,.24,.14)*(.25+.75*diff1);
+    vec2 nick=fract(ap*55.)-.32-.36*hash22(floor(ap*55.));
+    float dent=(1.-smoothstep(.03,.24,length(nick)))*smoothstep(.39,.73,pitted);
+    float scuff=ridgeFbm(ap*vec2(310.,21.)+pitted*.83);
+    polished*=.63+.67*scuff-.52*dent;
+    ashLit+=vec3(.043,.031,.023)*scuff*(1.-dent)*(.47+.53*visible);
     col=mix(ashLit,polished,polish);
     col=mix(col,bead,smoothstep(.25,.83,goldMask));
     float localHeat=scatteredForgeLight(vWorldPos+N*.016);
@@ -1345,7 +1462,16 @@ void main() {
     }
   }
 
-  if(stage>=5) col+=forgeLight(vWorldPos,N,uCamPos,0.95)*(abs(vTopMask-1.)<.25?.35:1.);
+  if(stage>=5){
+    float facing=abs(vTopMask-1.)<.25?.36:(vTopMask>1.5?.14:.43);
+    vec3 banks=forgeLight(vWorldPos,N,uCamPos,.95);
+    col+=banks*facing*(1.-.56*cool);
+    if(vTopMask<.5){
+      float oxidized=fbm(vec2(ap.y*23.,vLocalPos.y*46.)+.78*pitted);
+      vec3 scale=mix(vec3(.54,.56,.58),vec3(.98,.94,.87),smoothstep(.24,.74,oxidized));
+      col=col*scale+vec3(.018,.029,.045)*visible;
+    }
+  }
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, erupt, cool, stage);
   outColor = vec4(col, 1.0);
 }
@@ -1360,7 +1486,7 @@ precision highp int;
 layout(location = 0) in vec4 aTube;
 
 uniform mat4 uViewProj;
-uniform vec4 uSections[26],uShapes[26];
+uniform vec4 uSections[58],uShapes[58];
 uniform float uLevel, uTime;
 flat out float vFallSeed;
 
@@ -1372,6 +1498,25 @@ out float vOpen;
 void main() {
   vec4 segment=uSections[gl_InstanceID], shape=uShapes[gl_InstanceID];
   float a=aTube.x,v=aTube.y;
+  if(shape.y<=-2.){
+    vec2 bearing=vec2(cos(shape.w),sin(shape.w));
+    vec2 side=vec2(-bearing.y,bearing.x);
+    float span=-shape.y-2.,age=shape.z,seed=dot(segment.xy,vec2(.81,1.35));
+    float swirl=sin(9.*v+seed-3.*age);
+    float ridge=cos(3.*a+v*6.+seed)+.38*sin(5.*a-9.*v+age);
+    float neck=exp(-pow(abs(v-.73)*7.,2.))*smoothstep(.48,1.,age);
+    float bulb=exp(-pow(abs(v-.94)*12.,2.))*(1.-smoothstep(.96,1.02,age));
+    float body=(1.-.65*v+.43*bulb)*(1.-.84*neck);
+    float r=shape.x*body*(1.+.18*ridge+.14*swirl)*sqrt(max(0.,1.-pow(v,24.)));
+    vec2 center=segment.xy+bearing*span*v*v+side*(1.-v)*v*swirl*shape.x*2.;
+    vec2 normal=side*aTube.z+bearing*aTube.w;
+    vec2 p=center+r*(side*aTube.z+bearing*aTube.w*.74);
+    vWorldPos=vec3(p.x,mix(segment.z,segment.w,v),p.y);
+    vNorm=normalize(vec3(normal.x,.16+.49*bulb-.25*swirl,normal.y));
+    vUv=vec2(a/6.2831853,v);vOpen=1.;vFallSeed=seed;
+    gl_Position=uViewProj*vec4(vWorldPos,1.);
+    return;
+  }
   if(shape.y<0.){
     float age=shape.z,seed=shape.w;
     float fold=cos(3.*a+v*5.-3.2*age+seed)+.48*sin(5.*a-v*7.+seed);
@@ -1387,10 +1532,11 @@ void main() {
     return;
   }
   bool attached=shape.y>.5;
-  float neck=1.-.84*smoothstep(.5,.98,shape.z)*exp(-((v-.43)*(v-.43)/.0441));
+  float neck=1.-.965*smoothstep(.46,.998,shape.z)*exp(-((v-.43)*(v-.43)/.0441));
   float body=attached ? (mix(.82,.43,v)+.65*exp(-((v-.78)*(v-.78)/.0324)))*neck*
       (1.-smoothstep(.88,1.,v)) : sqrt(max(0.,1.-((2.*v-1.)*(2.*v-1.))));
-  float r=shape.x*body*(1.+.11*cos(a*3.+v*5.+shape.w));
+  float ligament=attached?1.:mix(.33,1.22,smoothstep(.04,.65,v));
+  float r=shape.x*body*ligament*(1.+.12*cos(a*3.+v*5.+shape.w)+.055*sin(6.*a-v*9.));
   vec2 tilt=vec2(.24,-.13)*shape.x*v*v;
   vWorldPos=vec3(segment.x+tilt.x+aTube.z*r,mix(segment.z,segment.w,v),segment.y+tilt.y+aTube.w*r*.83);
   vNorm=normalize(vec3(aTube.z,attached?.48-v:1.-2.*v,aTube.w/.83));
@@ -1433,7 +1579,7 @@ void main() {
   float crustStreak = ridgeFbm(flowUv * 1.9 + vec2(0.0, -uTime * 1.4));
 
   float braid=ridgeFbm(vec2(vUv.x*15.+vFallSeed,vUv.y*5.-uTime*1.5));
-  float temp=.36+.23*ndv+.35*n1+.27*braid-.46*crustStreak;
+  float temp=.47+.21*ndv+.43*n1+.34*braid-.56*crustStreak;
   temp += smoothstep(0.86, 1.0, vUv.y) * 0.35;
 
   vec3 col=magmaBlackbody(clamp(temp,.07,1.32));
@@ -2008,7 +2154,7 @@ void main() {
       float focus=dot(toAnvil,uForward);
       float close=1.-smoothstep(2.1,4.0,length(toAnvil));
       float z=limit*dot(ray,uForward);
-      float coc=abs(z-focus)/max(z,.22)*float(textureSize(uSrc,0).y)*.019*close;
+      float coc=max(0.,abs(z-focus)-.105)/max(z,.22)*float(textureSize(uSrc,0).y)*.011*close;
       focusLod=clamp(log2(1.+coc),0.,3.2);
     }
     if(uHaze>.5){
@@ -2167,6 +2313,10 @@ void main(){
     float broad=.70+.40*sin(3.9*t+seed*.44)+.18*fold;
     width=aStart.w*broad*(1.-.48*smoothstep(.70,1.,t))*(.86+.25*sin(12.*t+seed+lane));
     thick=aMid.w*(.30+.7*section)*(1.-smoothstep(.76,1.,t));
+    float tip=exp(-pow(abs(t-.87)*9.,2.));
+    float neck=1.-.59*exp(-pow(abs(t-.67)*8.,2.))*smoothstep(.12,.59,age);
+    width*=neck*(1.-.22*tip);
+    thick=thick*neck*1.36+aMid.w*tip*(.58+.32*sin(7.*lane+seed));
     // The leading cross-section closes to a folded line of finite width.
     // Neighbouring filaments reach different heights instead of one pointed apex.
     float scallop=.73*(sin(lane*5.7+seed)-sin(seed))
@@ -2217,6 +2367,8 @@ void main(){
              +.16*smoothstep(.61,.99,abs(q))+.13*smoothstep(.75,.99,t);
     vec3 across=cross(dFdx(vWorld),dFdy(vWorld));
     vec3 normal=across*inversesqrt(max(dot(across,across),1e-14));
+    float strands=ridgeFbm(warped*vec2(24.,3.8)+seed*1.34);
+    film+=.24*(strands-.42)*smoothstep(.24,.62,age);
     if(film<cut)discard;
     float rim=1.-smoothstep(0.,.065,film-cut);
     float skin=smoothstep(.40,.68,island+.14*fiber-.12*grain);
