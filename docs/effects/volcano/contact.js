@@ -1,4 +1,4 @@
-import { BREAKERS, lipRoot, surgeHeight } from "./surge.js";
+import { BREAKERS, lipRoot, surgeHeight } from "./surge.js?v=7";
 
 // The contact geometry uses the same triangles that are rendered. A small XZ index
 // keeps segment queries local to the forge, including overhangs and the anvil lip.
@@ -139,7 +139,8 @@ export function createContactSystem(trace) {
   let frameCount = 0,
     serial = 0,
     stats,
-    focus = new Float32Array(4);
+    lights = new Float32Array(16);
+  const focus = lights.subarray(0,4);
   const tip = new Float32Array(4);
   const hotSegments=[];
   function reset() {
@@ -155,7 +156,7 @@ export function createContactSystem(trace) {
     };
     serial = 0;
     frameCount = 0;
-    focus.fill(0);
+    lights.fill(0);
     hotSegments.length=0;
     tip.fill(0);
   }
@@ -380,15 +381,24 @@ export function createContactSystem(trace) {
       );
       if (p.iron) p.skin = Math.min(p.skin, p.heat);
     }
-    let source = null;
-    for (const p of patches)
-      if (
-        !source ||
-        p.heat * Math.sqrt(p.amount) > source.heat * Math.sqrt(source.amount)
-      )
-        source = p;
-    if (source) focus.set([...source.point, source.heat]);
-    else focus.fill(0);
+    lights.fill(0);
+    for(let slot=0;slot<4;slot++){
+      let best=null, score=.009;
+      for(const p of patches){
+        const visibleHeat=p.iron?mix(p.skin,p.heat,.19):p.heat;
+        const power=visibleHeat*Math.sqrt(p.amount);
+        if(power<=score)continue;
+        let distinct=true;
+        for(let j=0;j<slot*4;j+=4){
+          const dx=p.point[0]-lights[j],dy=p.point[1]-lights[j+1],dz=p.point[2]-lights[j+2];
+          if(dx*dx+dy*dy+dz*dz<.24*.24)distinct=false;
+        }
+        if(distinct){best=p;score=power;}
+      }
+      if(!best)break;
+      for(let k=0;k<3;k++)lights[slot*4+k]=best.point[k]+best.n[k]*.018;
+      lights[slot*4+3]=Math.min(1.25,score*6.8);
+    }
   }
   function pack(wave, level) {
     frameCount = 0;
@@ -506,6 +516,7 @@ export function createContactSystem(trace) {
     pack,
     probeHeat,
     data,
+    lights,
     focus,
     tip,
     getStats: () => ({
@@ -516,6 +527,7 @@ export function createContactSystem(trace) {
       patches: patches.length,
       anvilDeposits: patches.filter(p => p.iron).length,
       hot: Array.from(focus),
+      emitters: Array.from(lights).filter((v,i)=>i%4===3 && v>0).length,
       solid: patches.filter((p) => p.heat < 0.25).length,
     }),
   };

@@ -1,5 +1,7 @@
-import { CAMERA_RAY } from "./air.js";
-import { SURGE_GLSL } from "./surge.js";
+import { BUBBLE_GLSL } from "./bubbles.js";
+import { FORGE_LIGHT } from "./forge-light.js";
+import { CAMERA_RAY } from "./air.js?v=7";
+import { SURGE_GLSL } from "./surge.js?v=7";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -109,26 +111,30 @@ const CREST_LIGHT = `
 ${SURGE_GLSL}
 uniform sampler2D uThermal;
 uniform float uHasThermal;
-uniform vec4 uWave, uContact, uTongue;
+uniform vec4 uWave;
+${FORGE_LIGHT}
 float waveOffset(vec2 p) {
   float a=atan(p.y,p.x);
   return length(p)-crestRadius(a,uWave.x);
 }
 vec3 forgeLight(vec3 p,vec3 n,vec3 eye,float metal){
   vec3 c=vec3(0);
-  for(int i=0;i<2;i++){
-    vec4 src=i==0?uContact:uTongue;
-    vec3 d=src.xyz+vec3(0,.085,0)-p;
+  for(int i=0;i<6;i++){
+    vec4 src=forgeSource(i);
+    float flux=irradiance(i,p+n*.018,src);
+    if(flux<=0.)continue;
+    vec3 d=src.xyz-p;
     float d2=max(dot(d,d),.002);
     vec3 L=d*inversesqrt(d2), H=normalize(L+normalize(eye-p));
     float diffuse=max(dot(n,L),0.);
     float gloss=pow(max(0.,dot(n,H)),mix(12.,44.,metal));
-    c+=vec3(1.,.226,.034)*src.w*(.14*diffuse+gloss*(.28+metal*.74))/(1.+d2*(i==0?13.:1.3));
+    c+=vec3(1.,.226,.034)*flux*(.23*diffuse+gloss*(.28+metal*.74));
   }
   float crest=uWave.w*exp(-abs(waveOffset(p.xz))*.16);
   float angle=atan(p.z,p.x);
   vec2 shore=normalize(p.xz+vec2(.0001))*max(length(p.xz),ridgeRadiusAtAngle(angle)+1.);
   float bed=uHasThermal>.5?texture(uThermal,worldToSimUv(shore)).b:0.;
+  if(crest>.008)crest*=sourceVisibility(p+.025*n,vec3(cos(angle)*crestRadius(angle,uWave.x),uWave.y+1.5,sin(angle)*crestRadius(angle,uWave.x)));
   return c+vec3(.11,.026,.004)*(crest*crestStrength(angle)+bed*.7)*(.25+max(0.,dot(n,normalize(vec3(p.x,-2.,p.z)+.001))));
 }
 `;
@@ -315,7 +321,7 @@ float surfaceHeight(vec2 p,vec4 s,int stage,float amp){
     float angle=atan(p.y,p.x);
     float power=crestStrength(angle);
     float shoulder=exp(-d*d/(d<0.?12.:3.2))*power;
-    h+=s.a*.55+uWave.w*(3.25*shoulder-.62*exp(-(d+5.)*(d+5.)/6.25));
+    h+=s.a*.55+uWave.w*(3.25*shoulder-.62*(.22+.78*power)*exp(-(d+5.)*(d+5.)/6.25));
   } else {
     for(int i=0;i<4;i++){
       float age=uTime-uPulse[i].z;
@@ -412,6 +418,7 @@ vec2 flowVoronoi(vec2 p, vec2 flow, float speed) {
   return mix(warpedVoronoi(p - flow * ph0), warpedVoronoi(p - flow * ph1), blend);
 }
 
+${BUBBLE_GLSL}
 void main() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
   int stage = sx < uSplitX ? uStageLeft : uStageRight;
@@ -480,12 +487,14 @@ void main() {
   float burb = 0.0;
   if (stage >= 3) {
     vec2 bc = floor(xz * 0.17);
-    vec2 bh = hash22(bc + 5.7);
+    vec2 bh = bubbleSeed(ivec2(bc));
     if (bh.x > 0.62) {
       vec2 bp = (bc + 0.25 + bh * 0.5) / 0.17;
       float cycle = fract(uTime * (0.18 + bh.y * 0.14) + bh.x * 7.0);
       float d = length(xz - bp);
-      float dome = exp(-d * d * 0.65) * sin(cycle * 3.14159);
+      float age=(cycle-rupture)/(.18+bh.y*.14);
+      float dome=exp(-d*d*2.)*smoothstep(.10,.64,cycle)*(1.-smoothstep(rupture-.035,rupture,cycle));
+      if(age>=0.)dome+=exp(-pow(abs(d-.11-age*1.25)/.105,2.))*exp(-age*3.1);
       burb = dome * 0.26 * (0.6 + 0.4 * ropy);
       temp += burb;
     }
@@ -642,6 +651,8 @@ void main() {
       p.x+=hem*(uDetail.z*.046+uDetail.w*.005)*(.65+.35*cos(p.z*18.));
     }
     mat4 bone=uBones[int(aUv.x+.5)];
+    float weight=fract(aUv.y)*(256./255.);
+    if(weight>0.)bone=bone*(1.-weight)+uBones[int(aUv.y)]*weight;
     p=(bone*vec4(p,1.)).xyz+uSmithOrigin;
     n=mat3(bone)*aNorm;
   }
@@ -742,14 +753,7 @@ void main() {
       vec2 d = vWorldPos.xz - uFall[i].xy;
       localLight += vec3(12.0, 2.8, 0.35) * (uFall[i].w / (dot(d, d) + 14.0));
     }
-    for (int i = 0; i < 10; i++) {
-      float age = uTime - uGeyser[i].z;
-      if (uGeyser[i].w <= 0.0 || age < 0.0 || age > 3.2) continue;
-      float env = smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.7, 3.2, age));
-      vec3 gPos = vec3(uGeyser[i].x, uLevel + 5.5, uGeyser[i].y);
-      vec3 gd = gPos - vWorldPos;
-      localLight += vec3(28.0, 7.5, 0.9) * (env * uGeyser[i].w * max(dot(N, normalize(gd)), 0.12) / (dot(gd, gd) + 20.0));
-    }
+
   }
 
   // Anvil forging strike spark light bouncing onto the smith & ridge crest
@@ -988,8 +992,7 @@ void main() {
     vec3 bead = vec3(.026,.015,.008) + vec3(.95,.31,.06) * (.63 * glint + .31 * rim)
                 + vec3(2.35,.67,.085) * heat * goldMask;
     col = mix(ashLit, bead, smoothstep(.25, .83, goldMask));
-    vec3 dp=vWorldPos-uContact.xyz;
-    float localHeat=uContact.w*exp(-dot(dp,dp)*66.);
+    float localHeat=scatteredForgeLight(vWorldPos+N*.016);
     col*=1.-.24*localHeat;
     col+=vec3(.17,.041,.009)*localHeat*(.25+.75*ashSpec);
   } else {
@@ -1374,7 +1377,13 @@ void shadeParticle() {
       float radius=max(0.,strain-.20*rnd.x)*(.12+.16*rnd.y);
       edge=min(edge,length(delta)-radius+.095*(fold-.5)+.068*(grain-.5));
     }
-    float aa=max(.002,fwidth(edge));
+    // Bridges persist across the opening after the film withdraws, then pinch apart.
+    float fibers=shear.x*23.+fold*1.35+.24*sin(uv.y*15.+vSeed*7.);
+    float strand=(.5-abs(fract(fibers)-.5))-.46;
+    float bridge=min(strand/23.,min(edge+.066*strain,bound+.028));
+    bridge=min(bridge,.085*(thread+.30-.87*strain));
+    edge=max(edge,bridge);
+    float aa=max(.001,fwidth(edge));
     if(edge < -aa)discard;
     float cover=smoothstep(-aa,aa,edge);
     float rim=(1.-smoothstep(.002,.021+aa,edge))*(.36+.64*grain);
@@ -1504,7 +1513,8 @@ in float vHeight;
 in vec3 vCenter;
 in vec2 vRotation;
 uniform vec3 uCamRight,uCamUp,uCamPos;
-uniform vec4 uTongue,uVent;
+uniform vec4 uVent;
+${FORGE_LIGHT}
 uniform sampler2D uPositive,uNegative;
 vec2 atlasUv(float frame,vec2 uv){
   return (vec2(mod(frame,4.),floor(frame/4.))+(clamp(uv,0.,1.)*31.+.5)/32.)/vec2(4.,2.);
@@ -1555,8 +1565,15 @@ void shadeParticle() {
   vec2 uv0=atlasUv(floor(frame),vUv), uv1=atlasUv(mod(floor(frame)+1.,8.),vUv);
   vec4 front=mix(texture(uPositive,uv0),texture(uPositive,uv1),fract(frame));
   vec3 back=mix(texture(uNegative,uv0).rgb,texture(uNegative,uv1).rgb,fract(frame));
-  vec3 source=mix(vec3(vCenter.x*.86,0.,vCenter.z*.86),uVent.xyz,.48*uVent.w);
-  vec3 direction=normalize(source-vCenter+vec3(.001,-.15,0));
+  float nearHeat=0.;
+  vec3 incident=normalize(vec3(-vCenter.x*.14,-max(.15,vHeight),-vCenter.z*.14))*.24;
+  for(int i=0;i<6;i++){
+    vec4 source=forgeSource(i);
+    float flux=irradiance(i,vCenter,source);
+    nearHeat+=flux;
+    incident+=flux*normalize(source.xyz-vCenter+vec3(0,.0001,0));
+  }
+  vec3 direction=normalize(incident+vec3(0,-.0001,0));
   vec3 L=vec3(dot(direction,uCamRight),dot(direction,uCamUp),dot(direction,normalize(uCamPos-vCenter)));
   L.xy=mat2(vRotation.x,-vRotation.y,vRotation.y,vRotation.x)*L.xy;
   vec3 weights=L*L;
@@ -1564,7 +1581,6 @@ void shadeParticle() {
   float alpha=front.a*env*depthFade*smoothstep(3.,11.,vViewZ)*.19;
   if(alpha<.003)discard;
   float bounce=exp(-max(vHeight,0.)*.095)*(1.-.84*cool);
-  float nearHeat=uTongue.w/(1.+.32*dot(vCenter-uTongue.xyz,vCenter-uTongue.xyz));
   vec3 col=vec3(.031,.020,.023)+vec3(.74,.162,.030)*lit*(bounce+nearHeat);
   outColor = vec4(col, alpha);
 }
@@ -1761,6 +1777,7 @@ uniform float uSplitX,uHeatView,uTime;
 uniform vec3 uCamPos;
 out vec4 outColor;
 ${GLSL_NOISE}
+${CREST_LIGHT}
 void main(){
   int stage=gl_FragCoord.x/uRes.x<uSplitX?uStageLeft:uStageRight;
   if(stage<5)discard;
@@ -1797,7 +1814,7 @@ void main(){
     float glint=smoothstep(.91,.993,streak)*smoothstep(.41,.78,lobe);
     float shoulder=smoothstep(.76,.97,streak)*(.19+.55*pores);
     col=vec3(.018,.012,.010)*(.72+.48*pores)+vec3(.84,.34,.086)*glint+vec3(.067,.021,.005)*shoulder
-        +vec3(.11,.046,.017)*pow(1.-facing,3.)+magmaBlackbody(temp)*glow*.52;
+        +vec3(.11,.046,.017)*pow(1.-facing,3.)+magmaBlackbody(temp)*glow*.52+forgeLight(vWorld,n,uCamPos,.88);
   }
   if(kind<1.5 || (kind>2.5 && kind<3.5)){
     float shell=smoothstep(.31,.67,fold+.15*pores);

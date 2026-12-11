@@ -10,17 +10,21 @@ export function frontGain(age, power) {
 }
 
 function crestRadius(angle, front) {
-  return front + 1.6*Math.sin(angle*3+.4)+.70*Math.cos(angle*5)
-    +.64*Math.sin(angle*7+front*.073)+.32*Math.cos(angle*11-front*.14);
+  const bank=angle+.38*Math.sin(2*angle+.6)+.19*Math.sin(5*angle-.7);
+  const reach=2.3*Math.sin(3*bank+.4)+1.2*Math.cos(5*bank-.3)+.58*Math.sin(9*angle+front*.09);
+  const speed=.12*Math.sin(angle+.94)*Math.cos(3*bank);
+  return front+reach+(front-12)*speed;
 }
 function crestStrength(angle) {
-  const lobe=.5+.5*Math.cos(angle*2-.72);
-  return (.12+.88*lobe**2.1)*(.78+.14*Math.sin(angle*5+.38)+.08*Math.cos(angle*9));
+  const bank=angle+.27*Math.sin(3*angle+.8);
+  const lobe=.5+.5*Math.cos(bank*2-.72);
+  const broken=.5+.5*Math.sin(5*bank+.9*Math.cos(3*angle));
+  return .055+.95*lobe**1.8*(.30+.70*broken);
 }
 export function surgeHeight(x,z,level,wave) {
   if(!wave || !wave[3]) return level;
   const angle=Math.atan2(z,x), d=Math.hypot(x,z)-crestRadius(angle,wave[0]);
-  return level+wave[3]*(3.25*crestStrength(angle)*Math.exp(-d*d/(d<0?12:3.2))-.62*Math.exp(-((d+5)**2)/6.25));
+  return level+wave[3]*(3.25*crestStrength(angle)*Math.exp(-d*d/(d<0?12:3.2))-.62*(.22+.78*crestStrength(angle))*Math.exp(-((d+5)**2)/6.25));
 }
 // At the middle of the breaker sector the top of the rolled section has turn = pi/2.
 export function lipRoot(angle, level, age, power, surfaceLevel) {
@@ -32,6 +36,13 @@ export function lipRoot(angle, level, age, power, surfaceLevel) {
 }
 
 export const SURGE_GLSL = `
-float crestRadius(float angle,float radius){return radius+1.6*sin(angle*3.+.4)+.70*cos(angle*5.)+.64*sin(angle*7.+radius*.073)+.32*cos(angle*11.-radius*.14);}
-float crestStrength(float angle){return (.12+.88*pow(clamp(.5+.5*cos(angle*2.-.72),0.,1.),2.1))*(.78+.14*sin(angle*5.+.38)+.08*cos(angle*9.));}
+float crestRadius(float a,float front){
+  float bank=a+.38*sin(2.*a+.6)+.19*sin(5.*a-.7);
+  float reach=2.3*sin(3.*bank+.4)+1.2*cos(5.*bank-.3)+.58*sin(9.*a+front*.09);
+  return front+reach+(front-12.)*.12*sin(a+.94)*cos(3.*bank);
+}
+float crestStrength(float a){
+  float bank=a+.27*sin(3.*a+.8), lobe=.5+.5*cos(bank*2.-.72);
+  return .055+.95*pow(max(0.,lobe),1.8)*(.30+.70*(.5+.5*sin(5.*bank+.9*cos(3.*a))));
+}
 `;

@@ -1,4 +1,5 @@
-import { SURGE_GLSL } from "./surge.js";
+import { FORGE_LIGHT } from "./forge-light.js";
+import { SURGE_GLSL } from "./surge.js?v=7";
 
 // Tileable noise is resident on the GPU. Density and light move through it in world space.
 export function airNoise(size = 32) {
@@ -60,7 +61,8 @@ uniform sampler3D uNoise;
 uniform sampler2D uShore,uThermal;
 uniform float uHasThermal;
 ${SURGE_GLSL}
-uniform vec4 uWave, uContact, uVent, uTongue;
+uniform vec4 uWave, uVent;
+${FORGE_LIGHT}
 uniform float uTime,uLevel,uCool,uDust;
 ${CAMERA_RAY}
 float sq(float v){return v*v;}
@@ -87,7 +89,8 @@ void main() {
     float detail=texture(uNoise,p*.115-vec3(.006,.036,.009)*uTime).r;
     float sheet=exp(-abs(h-1.6-n*2.7)*.30)*smoothstep(5.,15.,r);
     float column=plume(p,uVent,2.4);
-    float local=plume(p,uContact,.165)*exp(-max(0.,p.y-uContact.y)*1.9);
+    float local=0.;
+    for(int j=0;j<4;j++)local+=plume(p,uPatches[j],.165)*exp(-max(0.,p.y-uPatches[j].y)*1.9);
     float dust=plume(p,vec4(.62,7.13,0.,uDust),.38)*exp(-max(p.y-7.13,0.)*4.);
     float curl=smoothstep(.22,.73,.68*n+.32*detail);
     float density=air*(.002+sheet*.080*curl+column*.28*curl+local*.55*curl+dust*.62*detail);
@@ -96,18 +99,22 @@ void main() {
     float visibility=mix(.17,1.,smoothstep(-.6,1.8,p.y-1.1-blocker));
     float angle=atan(p.z,p.x);
     float crest=uWave.w*crestStrength(angle)*exp(-sq((r-crestRadius(angle,uWave.x))/4.5));
+    if(crest>.008)crest*=sourceVisibility(p,vec3(radial.x*crestRadius(angle,uWave.x),uWave.y+1.5,radial.y*crestRadius(angle,uWave.x)));
     float bed=(uHasThermal>.5 && h<14.)?texture(uThermal,p.xz/136.+.5).b:0.;
     float light=visibility*exp(-max(h,0.)*.095)*(1.-.78*uCool);
     float inner=column>.04?texture(uNoise,(p-vec3(.3,1.4,.4))*.115-vec3(.006,.036,.009)*uTime).r:0.;
     float selfShade=exp(-column*(1.+inner)*2.1);
     vec3 incoming=vec3(.012,.009,.014)+vec3(.65,.12,.021)*light*(.32+1.15*crest+.95*bed)*selfShade;
-    incoming+=vec3(.97,.24,.046)*(uContact.w/(1.+8.*dot(p-uContact.xyz,p-uContact.xyz))+uTongue.w/(1.+dot(p-uTongue.xyz,p-uTongue.xyz)));
+    incoming+=vec3(.97,.24,.046)*scatteredForgeLight(p);
     float absorb=1.-exp(-density*ds);
     scatter+=T*absorb*incoming; T*=1.-absorb;
   }
   // Small flame at a fresh contact is integrated analytically to survive the coarse ray spacing.
-  float flame=clamp((uContact.w-.84)*3.,0.,1.);
-  vec3 base=uContact.xyz;
+  for(int i=0;i<4;i++){
+  vec4 contact=uPatches[i];
+  if(contact.w<=.84)continue;
+  float flame=clamp((contact.w-.84)*3.,0.,1.);
+  vec3 base=contact.xyz;
   for(int j=0;j<3;j++){
     float q=float(j)/3.;
     vec3 wick=base+vec3(.026*sin(uTime*9.+q*4.)*q,.038+q*.17,.018*cos(uTime*7.)*q);
@@ -116,6 +123,7 @@ void main() {
     float radius=.032*(1.-q*.72);
     float fire=exp(-dot(d,d)/(radius*radius))*smoothstep(-.02,.04,limit-dot(wick-uEye,ray));
     scatter+=vec3(1.12,.235,.026)*fire*flame*(1.-q)*T;
+  }
   }
   outColor=vec4(scatter,T);
 }

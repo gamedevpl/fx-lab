@@ -308,6 +308,12 @@ try {
     )
       throw new Error("Forge actions: " + JSON.stringify(actions));
     stats.actions = actions;
+    if(!revision){
+      stats.visibility=await evaluate("("+shadowProbe.toString()+")()");
+      const v=stats.visibility;
+      if(v.rock>3 || v.table>3 || v.armDown>3 || v.clear<245 || v.armRaised<245)
+        throw new Error("Forge shadow transmission: "+JSON.stringify(v));
+    }
     const haze=await evaluate(`(async()=>{
       d.resetEffect();d.setCamera({yaw:.25,pitch:.16,dist:17,lookY:6.1});v.hammerBlow(1);
       for(let i=0;i<56;i++)await d.step(1/60,false);
@@ -380,7 +386,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=6');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=7');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -404,7 +410,7 @@ try {
   if(sound) {
     const {pcm,...report}=await evaluate("("+soundTake.toString()+")()");
     if(report.smith.contacts<1 || report.audio.loaded.length!==5 || report.audio.played.hammer!==6 || !report.audio.played.quench ||
-       !report.audio.played.recoil || !report.audio.played.step || !report.audio.played.surge)
+       !report.audio.played.recoil || !report.audio.played.step || !report.audio.played.surge || !report.audio.bubblePops || !report.audio.rockOcclusions)
       throw new Error("Sound take: "+JSON.stringify(report));
     await writeFile(join(output,"forge.wav"),Buffer.from(pcm,"base64"));
     stats.sound=report;
@@ -692,6 +698,51 @@ function finiteTargets() {
   return bad;
 }
 
+// Read the production visibility function on both sides of known occluders.
+async function shadowProbe(){
+  const {FORGE_LIGHT}=await import("/effects/volcano/forge-light.js");
+  const {FULL_VS,linkProgram,makeTex2D}=await import("/src/gl-utils.js");
+  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=6");
+  const {createSmith}=await import("/effects/volcano/smith.js?v=7");
+  const gl=new OffscreenCanvas(1,1).getContext("webgl2");
+  try{
+    const prog=linkProgram(gl,FULL_VS,`#version 300 es
+      precision highp float;
+      ${FORGE_LIGHT}
+      uniform vec3 start,end;
+      out vec4 result;
+      void main(){result=vec4(vec3(sourceVisibility(start,end)),1.);}`);
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0);
+    makeTex2D(gl,192,192,gl.R8,gl.RED,gl.UNSIGNED_BYTE,gl.LINEAR,bakeShoreHeight(buildVolcanoEnvironmentMesh()));
+    const buf=gl.createBuffer(),smith=createSmith(),data=new Float32Array(120);
+    const block=gl.getUniformBlockIndex(prog,"ForgeLights");
+    gl.uniformBlockBinding(prog,block,0);
+    gl.bindBufferBase(gl.UNIFORM_BUFFER,0,buf);
+    function pose(lift){
+      smith.evaluate(3,lift,0,lift);
+      data.set(smith.updateBlockers(),24);
+      gl.bufferData(gl.UNIFORM_BUFFER,data,gl.STREAM_DRAW);
+    }
+    function transmission(a,b){
+      gl.uniform3fv(gl.getUniformLocation(prog,"start"),a);
+      gl.uniform3fv(gl.getUniformLocation(prog,"end"),b);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      const pixel=new Uint8Array(4);
+      gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      return pixel[0];
+    }
+    pose(0);
+    const arm=24+5*8;
+    const midpoint=[0,1,2].map(k=>(data[arm+k]+data[arm+k+4])*.5);
+    const before=[midpoint[0]-.12,...midpoint.slice(1)],after=[midpoint[0]+.12,...midpoint.slice(1)];
+    const rock=transmission([-8,2,0],[8,2,0]),clear=transmission([-8,14,0],[8,14,0]);
+    const table=transmission([.23,7.04,.15],[1.06,7.04,.15]),armDown=transmission(before,after);
+    pose(1);
+    return {rock,clear,table,armDown,armRaised:transmission(before,after)};
+  }finally{gl.getExtension("WEBGL_lose_context")?.loseContext();}
+}
+
 // The actual forge schedules its Web Audio nodes on the same 60 Hz clock as the camera.
 // An offline context advances only during rendering, so supply the simulation scheduling time.
 async function soundTake() {
@@ -707,7 +758,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=6');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=7');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);
@@ -717,7 +768,12 @@ async function soundTake() {
   const api=window.FXLAB.volcano;
   try {
     await api.prepareAudio();
-    for(let i=0;i<47*60;i++){time=(i+1)/60;fx.update(1/60,false);}
+    seedCapture();
+    for(let i=0;i<47*60;i++){
+      time=(i+1)/60;
+      api.setAudioCamera({...api.getForgeCamera(),fovDeg:fx.defaultCamera.fovDeg},16/9);
+      fx.update(1/60,false);
+    }
     const mixed=await offline.startRendering();
     const left=mixed.getChannelData(0), right=mixed.getChannelData(1);
     const bytes=new Uint8Array(44+frames*block), dv=new DataView(bytes.buffer);

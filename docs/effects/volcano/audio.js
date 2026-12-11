@@ -1,9 +1,11 @@
-export function createVolcanoAudio(hostAudio) {
+import {acousticPath,heightAt} from "./acoustics.js";
+import {bubbleSites,ruptured} from "./bubbles.js";
+export function createVolcanoAudio(hostAudio,terrain,falls) {
   let ctx = null;
   let master = null;
   let rumbleGain = null;
   let sizzleGain = null;
-  let fallsGain = null;
+  const fallGains=[];
   let lakeDetail = null;
   let distantSurge = null;
   let ironRoom = null;
@@ -16,10 +18,63 @@ export function createVolcanoAudio(hostAudio) {
   let built = false;
   let visible = false;
   let paused = false;
-  let curFalls = 0;
+
   let curCool = 0;
   let curErupt = 0;
-  let bubbleTimer = 0;
+  const sites=bubbleSites(), spatial=new Set();
+  let noiseState=137117;
+  function noiseRandom(){
+    noiseState=(Math.imul(noiseState,1664525)+1013904223)>>>0;
+    return noiseState/4294967296;
+  }
+  const anvil=[.62,7.14,0];
+  let listener=null,lastSpatial=-1, pops=0, screened=0;
+  function setListener(eye,right,up,forward,lensX,lensY,split=0,left=7,rightStage=7){
+    listener={eye,right,up,forward,lensX,lensY,split,left,rightStage};
+  }
+  function position(route,now,initial=false){
+    if(!listener)return;
+    const path=acousticPath(listener.eye,listener.right,route.point,terrain,route.ref);
+    if(path.obstruction>.5)screened++;
+    for(const [param,value] of [[route.pan.pan,path.pan],[route.gain.gain,path.gain],[route.filter.frequency,path.cutoff]]){
+      if(initial)param.setValueAtTime(value,now);
+      else param.setTargetAtTime(value,now,.025);
+    }
+  }
+  function emitter(point,ref,destination,duration=Infinity,lastSource=null){
+    const filter=ctx.createBiquadFilter(),gain=ctx.createGain(),pan=ctx.createStereoPanner();
+    filter.type="lowpass";filter.Q.value=.707;
+    filter.channelCount=1;filter.channelCountMode="explicit";
+    filter.connect(gain);gain.connect(pan);pan.connect(destination);
+    const route={point,ref,filter,gain,pan,end:ctx.currentTime+duration};
+    spatial.add(route);
+    position(route,ctx.currentTime,true);
+    if(lastSource)retireAfter(lastSource,route);
+    return route;
+  }
+  function retireAfter(source,route){
+    source.addEventListener("ended",()=>{
+      spatial.delete(route);
+      route.filter.disconnect();route.gain.disconnect();route.pan.disconnect();
+    },{once:true});
+  }
+  function bubbles(start,end,level){
+    if(!listener || !canPlay() || !built || ctx.state!=="running")return;
+    const {eye,right,up,forward,lensX,lensY}=listener;
+    let closest=null,nearest=32;
+    for(const vent of sites){
+      if(!ruptured(vent,start,end) || heightAt(terrain,vent.x,vent.z)>level-.15)continue;
+      const p=[vent.x,level+.20,vent.z],x=p[0]-eye[0],y=p[1]-eye[1],z=p[2]-eye[2];
+      const project=axis=>x*axis[0]+y*axis[1]+z*axis[2];
+      const depth=project(forward),distance=Math.hypot(x,y,z);
+      if(depth<.22 || distance>=nearest || Math.abs(project(right))>depth*lensX ||
+        Math.abs(project(up))>depth*lensY || acousticPath(eye,right,p,terrain,4).obstruction>.15)continue;
+      const screenX=.5+.5*project(right)/(depth*lensX);
+      if((screenX<listener.split?listener.left:listener.rightStage)<3)continue;
+      nearest=distance;closest=p;
+    }
+    if(closest){playBubblePop(closest);pops++;}
+  }
   const sampleLevel = {hammer:.82, quench:3.1, recoil:.59, step:1.28, surge:.34};
 
   // Decode each of the five static samples once per unlocked context.
@@ -39,7 +94,7 @@ export function createVolcanoAudio(hostAudio) {
     })();
     return ready;
   }
-  function foley(name,power=1,force=false) {
+  function foley(name,power=1,point=anvil,force=false) {
     if(!canPlay() || !ensureBuilt() || ctx.state!=="running" || !buffers.has(name))return false;
     const now=ctx.currentTime;
     const interval=name==="surge"?1.25:name==="quench"?.14:.075;
@@ -51,7 +106,9 @@ export function createVolcanoAudio(hostAudio) {
     source.playbackRate.value=.965+.035*(played[name]%3);
     gain.gain.value=sampleLevel[name]*Math.max(.15,Math.min(1.3,power));
     source.connect(gain);
-    gain.connect(name === "surge" ? distantSurge : master);
+    const route=emitter(point,name==="surge"?16:5,name==="surge"?distantSurge:master,
+      Math.max(.85,source.buffer.duration/.96));
+    gain.connect(route.filter);
     if (name === "hammer") gain.connect(ironRoom);
     if (name === "hammer" || name === "quench" || name === "recoil" || name === "step") {
       makeSpace(now, name === "hammer" ? .40 : .54, name === "step" ? .29 : .15);
@@ -59,7 +116,7 @@ export function createVolcanoAudio(hostAudio) {
     const offset=({quench:.145,step:.105,recoil:.028})[name] || 0;
     const voice={end:now+(source.buffer.duration-offset)/source.playbackRate.value};
     voices.add(voice);
-    source.onended=()=>{voices.delete(voice);source.disconnect();gain.disconnect();};
+    source.onended=()=>{voices.delete(voice);source.disconnect();};
     lastPlayed.set(name,now);played[name]++;
     source.start(now,offset);
     if (name === "hammer") {
@@ -68,8 +125,9 @@ export function createVolcanoAudio(hostAudio) {
       tail.playbackRate.value = source.playbackRate.value;
       tail.connect(gain);
       tail.onended = () => tail.disconnect();
+      retireAfter(voice.end>=now+ironTail.duration/source.playbackRate.value?source:tail,route);
       tail.start(now);
-    }
+    }else retireAfter(source,route);
     return true;
   }
 
@@ -100,14 +158,14 @@ export function createVolcanoAudio(hostAudio) {
     if (type === "brown") {
       let last = 0;
       for (let i = 0; i < len; i++) {
-        const w = Math.random() * 2 - 1;
+        const w = noiseRandom() * 2 - 1;
         last = (last + 0.024 * w) / 1.024;
         d[i] = Math.max(-1, Math.min(1, last * 3.4));
       }
     } else {
       let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
       for (let i = 0; i < len; i++) {
-        const w = Math.random() * 2 - 1;
+        const w = noiseRandom() * 2 - 1;
         b0 = 0.99886 * b0 + w * 0.0555179;
         b1 = 0.99332 * b1 + w * 0.0750759;
         b2 = 0.96900 * b2 + w * 0.1538520;
@@ -170,15 +228,14 @@ export function createVolcanoAudio(hostAudio) {
     ironRoom.type = "bandpass";
     ironRoom.frequency.value = 1350;
     ironRoom.Q.value = .61;
-    for (const [seconds, level, pan] of [[.043, .14, -.48], [.087, .09, .66]]) {
-      const delay = ctx.createDelay(.1), gain = ctx.createGain(), place = ctx.createStereoPanner();
+    for (const [seconds, level, point] of [[.043,.18,[-9,9,-11]],[.087,.14,[16,12,-14]]]) {
+      const delay = ctx.createDelay(.1), gain = ctx.createGain();
       delay.delayTime.value = seconds;
       gain.gain.value = level;
-      place.pan.value = pan;
+
       ironRoom.connect(delay);
       delay.connect(gain);
-      gain.connect(place);
-      place.connect(master);
+      gain.connect(emitter(point,14,master).filter);
     }
 
     // 1) Deep cavern magma rumble bed (lowpass brown noise + subtle 42 Hz tectonic sub-drone)
@@ -221,29 +278,25 @@ export function createVolcanoAudio(hostAudio) {
     sSrc.start();
 
     // 3) Roaring ceiling lava falls cascade bed
-    const fSrc = ctx.createBufferSource();
-    fSrc.buffer = brownBuf;
-    fSrc.loop = true;
-    const fFlt = ctx.createBiquadFilter();
-    fFlt.type = "bandpass";
-    fFlt.frequency.value = 280;
-    fFlt.Q.value = 0.55;
-    fallsGain = ctx.createGain();
-    fallsGain.gain.value = 0.0001;
-    fSrc.connect(fFlt);
-    fFlt.connect(fallsGain);
-    fallsGain.connect(lakeDetail);
-    fSrc.start();
+    for(const [i,[x,z]] of falls.entries()){
+      const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+      src.buffer=brownBuf;src.loop=true;filter.type="bandpass";filter.frequency.value=245+i*13;
+      gain.gain.value=0;
+      const route=emitter([x,3,z],17,lakeDetail);
+      src.connect(filter);filter.connect(gain);gain.connect(route.filter);
+      src.start(ctx.currentTime,(i*.571)%brownBuf.duration);
+      fallGains.push({gain,route});
+    }
 
     return true;
   }
 
-  function playBubblePop() {
+  function playBubblePop(point) {
     if (!built || !ctx || ctx.state !== "running" || !canPlay()) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
-    const f0 = 65 + Math.random() * 95;
+    const f0 = 65 + noiseRandom() * 95;
     osc.type = "sine";
     osc.frequency.setValueAtTime(f0, now);
     osc.frequency.exponentialRampToValueAtTime(f0 * .63, now + 0.064);
@@ -251,7 +304,7 @@ export function createVolcanoAudio(hostAudio) {
     g.gain.linearRampToValueAtTime(0.027, now + 0.009);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     osc.connect(g);
-    g.connect(master);
+    g.connect(emitter(point,9,master,.17,osc).filter);
     osc.start(now);
     osc.stop(now + 0.16);
   }
@@ -268,6 +321,8 @@ export function createVolcanoAudio(hostAudio) {
     }
     makeSpace(now, .40, .15);
 
+    const route=emitter(anvil,5,master,2.52);
+    const dry=route.filter;
     // A) Heavy forged iron anvil metallic clang (inharmonic modal partials)
     const baseF = 310 + (modeIdx % 6) * 28;
     const ratios = [1.0, 1.51, 2.28, 3.19, 4.46, 6.12];
@@ -283,7 +338,7 @@ export function createVolcanoAudio(hostAudio) {
       g.gain.linearRampToValueAtTime(amp, now + 0.003);
       g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       osc.connect(g);
-      g.connect(master);
+      g.connect(dry);
       osc.start(now);
       osc.stop(now + dur + 0.05);
     });
@@ -299,9 +354,10 @@ export function createVolcanoAudio(hostAudio) {
       g.gain.linearRampToValueAtTime(0.042 * p, now + 0.14);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
       osc.connect(g);
-      g.connect(master);
+      g.connect(dry);
       osc.start(now + 0.02);
       osc.stop(now + 2.5);
+      if(k===1)retireAfter(osc,route);
     }
 
     // C) Tectonic mountain shockwave sub-thud
@@ -314,7 +370,7 @@ export function createVolcanoAudio(hostAudio) {
     subG.gain.linearRampToValueAtTime(0.38 * p, now + 0.008);
     subG.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
     sub.connect(subG);
-    subG.connect(master);
+    subG.connect(dry);
     sub.start(now);
     sub.stop(now + 1.0);
 
@@ -329,19 +385,19 @@ export function createVolcanoAudio(hostAudio) {
     nG.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
     nSrc.connect(nFlt);
     nFlt.connect(nG);
-    nG.connect(master);
+    nG.connect(dry);
     nSrc.start(now);
     nSrc.stop(now + 0.1);
   }
 
-  function playGeyser(power = 0.8) {
+  function playGeyser(power, point) {
     if (!canPlay()) return;
     if (!ensureBuilt() || ctx.state !== "running") return;
     const now = ctx.currentTime;
     const p = Math.max(0.3, Math.min(1.4, power));
 
     if (buffers.has("surge")) {
-      foley("surge", p * .77);
+      foley("surge", p * .77,point);
       return;
     }
     // Viscous surging magma fountain roar + heavy splash tail
@@ -360,12 +416,12 @@ export function createVolcanoAudio(hostAudio) {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 1.75);
     nSrc.connect(flt);
     flt.connect(g);
-    g.connect(lakeDetail);
+    g.connect(emitter(point,16,lakeDetail,1.9,nSrc).filter);
     nSrc.start(now);
     nSrc.stop(now + 1.85);
   }
 
-  function playLakeStrike(power = 1.0) {
+  function playLakeStrike(power,point) {
     if (!canPlay()) return;
     if (!ensureBuilt() || ctx.state !== "running") return;
     const now = ctx.currentTime;
@@ -378,18 +434,18 @@ export function createVolcanoAudio(hostAudio) {
     g.gain.linearRampToValueAtTime(0.26 * power, now + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
     osc.connect(g);
-    g.connect(master);
+    g.connect(emitter(point,14,master,.61,osc).filter);
     osc.start(now);
     osc.stop(now + 0.6);
-    playGeyser(0.45 * power);
+    playGeyser(0.45 * power,point);
   }
 
-  function playEruption() {
+  function playEruption(point) {
     if (!canPlay()) return;
     if (!ensureBuilt() || ctx.state !== "running") return;
     const now = ctx.currentTime;
 
-    foley("surge",1.24,true);
+    foley("surge",1.24,point,true);
     // Massive volcanic explosion sub-drop + roaring debris wall
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
@@ -405,7 +461,7 @@ export function createVolcanoAudio(hostAudio) {
     subG.gain.exponentialRampToValueAtTime(0.0001, now + 3.4);
     sub.connect(subF);
     subF.connect(subG);
-    subG.connect(master);
+    subG.connect(emitter(point,22,master,3.61,sub).filter);
     sub.start(now);
     sub.stop(now + 3.6);
 
@@ -421,14 +477,14 @@ export function createVolcanoAudio(hostAudio) {
     nG.gain.exponentialRampToValueAtTime(0.0001, now + 4.0);
     nSrc.connect(nFlt);
     nFlt.connect(nG);
-    nG.connect(lakeDetail);
+    nG.connect(emitter(point,22,lakeDetail,4.21,nSrc).filter);
     nSrc.start(now);
     nSrc.stop(now + 4.2);
   }
 
-  function update(dt, { isPaused, fallsAmt, coolAmt, eruptAmt, stage }) {
+  function update(dt, { isPaused, fallState,level, coolAmt, eruptAmt, stage }) {
     paused = !!isPaused;
-    curFalls = fallsAmt;
+
     curCool = coolAmt;
     curErupt = eruptAmt;
 
@@ -446,13 +502,19 @@ export function createVolcanoAudio(hostAudio) {
     const stageScale = stage >= 3 ? 1.0 : 0.45;
     rumbleGain.gain.setTargetAtTime((0.26 + 0.24 * curErupt) * heatLife * stageScale, now, 0.12);
     sizzleGain.gain.setTargetAtTime((0.065 + 0.08 * curErupt) * heatLife * stageScale, now, 0.12);
-    fallsGain.gain.setTargetAtTime((stage >= 6 ? curFalls * 0.26 : 0.0001) * heatLife, now, 0.18);
-
-    if (active && stage >= 3 && curCool < 0.65) {
-      bubbleTimer -= dt;
-      if (bubbleTimer <= 0) {
-        bubbleTimer = 0.28 + Math.random() * 0.75;
-        playBubblePop();
+    for(let i=0;i<fallGains.length;i++){
+      const {gain,route}=fallGains[i];
+      route.point[1]=level+2+(1-fallState[i*4+2])*14;
+      gain.gain.setTargetAtTime(stage>=6?.122*fallState[i*4+3]*heatLife:0,now,.12);
+    }
+    if(now-lastSpatial>=.05 || lastSpatial<0){
+      lastSpatial=now;
+      for(const route of spatial){
+        if(route.end<=now){
+          // Offline renders schedule into the future. Disconnecting here would
+          // silence already scheduled events. The ended callback retires the graph.
+          spatial.delete(route);
+        } else if(active)position(route,now);
       }
     }
   }
@@ -465,10 +527,10 @@ export function createVolcanoAudio(hostAudio) {
   }
 
   return {
-    setVisible,
+    setVisible,setListener,bubbles,
     foley,
     loaded:()=>{ensureBuilt();return ready;},
-    stats:()=>({loaded:Array.from(buffers.keys()),played:{...played}}),
+    stats:()=>({loaded:Array.from(buffers.keys()),played:{...played},bubblePops:pops,rockOcclusions:screened,activeEmitters:spatial.size}),
     update,
     playHammerBlow,
     playGeyser,

@@ -229,10 +229,45 @@ for (name,(a,b)),parent in zip(rest.items(),parents):
     bone=arm.edit_bones.new(name); bone.head=blender(a); bone.tail=blender(b)
     if parent: bone.parent=arm.edit_bones[parent]
 bpy.ops.object.mode_set(mode="OBJECT")
+def ramp(start,end,value):
+    t=max(0.,min(1.,(value-start)/(end-start)))
+    return t*t*(3-2*t)
+
+def secondary_weight(obj,point):
+    primary=obj["joint"]
+    x,y,z=point
+    side="right" if z>0 else "left"
+    if primary.endswith(("Arm","Forearm","Thigh","Shin")):
+        a,b=map(Vector,rest[primary])
+        axis=b-a
+        t=(Vector(point)-a).dot(axis)/axis.length_squared
+        side="right" if primary.startswith("right") else "left"
+        adjacent={"Arm":("chest",side+"Forearm"),"Forearm":(side+"Arm","hammer" if side=="right" else "tongs"),
+                  "Thigh":("pelvis",side+"Shin"),"Shin":(side+"Thigh",side+"Foot")}
+        proximal,distal=adjacent[primary[len(side):]]
+        if t<.5:
+            return proximal,1-ramp(-.26,.26,t)
+        return distal,ramp(.74,1.26,t)
+    if primary=="chest":
+        if y<1.17:
+            return "pelvis",1-ramp(.96,1.17,y)
+        return side+"Arm",.65*ramp(.125,.30,abs(z))*ramp(1.23,1.43,y)
+    if obj.name.startswith(("Hanging apron","Split skirt")):
+        return side+"Thigh",.45*(1-ramp(.50,.94,y))*ramp(.01,.17,abs(z))
+    if obj.name=="Open wool cowl":
+        return "chest",1-ramp(1.49,1.66,y)
+    return primary,0.
+
 for obj in smith.objects:
     if obj.type!="MESH": continue
-    group=obj.vertex_groups.new(name=obj["joint"])
-    group.add(list(range(len(obj.data.vertices))),1.,"REPLACE")
+    primary=obj["joint"]
+    groups={primary:obj.vertex_groups.new(name=primary)}
+    for vertex in obj.data.vertices:
+        other,weight=secondary_weight(obj,engine(vertex.co))
+        groups[primary].add([vertex.index],1-weight,"REPLACE")
+        if weight>0:
+            if other not in groups: groups[other]=obj.vertex_groups.new(name=other)
+            groups[other].add([vertex.index],weight,"REPLACE")
     obj.parent=rig
     mod=obj.modifiers.new("Forge skeleton","ARMATURE");mod.object=rig
 
@@ -244,6 +279,17 @@ def serialize(collection):
         ev=obj.evaluated_get(deps)
         m=ev.to_mesh(); m.calc_loop_triangles()
         bone=list(rest).index(obj["joint"]) if obj["joint"] else 0
+        weights=[]
+        for vertex in m.vertices:
+            influences=[(list(rest).index(obj.vertex_groups[g.group].name),g.weight)
+                        for g in vertex.groups if g.weight>.0001]
+            influences.sort(key=lambda pair:pair[1],reverse=True)
+            if len(influences)>1:
+                (first,a),(second,b)=influences[:2]
+                weights.append((first,second,round(255*b/(a+b))))
+            else:
+                first=influences[0][0] if influences else bone
+                weights.append((first,first,0))
         material=obj.data.materials[0].name
         for tri in m.loop_triangles:
             poly=m.polygons[tri.polygon_index]
@@ -254,7 +300,7 @@ def serialize(collection):
             for loop in tri.loops:
                 v=m.vertices[m.loops[loop].vertex_index]
                 pos=engine(v.co); normal=engine(m.corner_normals[loop].vector)
-                row=struct.pack("<6hBB",*(round(x*8192) for x in pos),*(round(max(-1,min(1,x))*32767) for x in normal),mat,bone)
+                row=struct.pack("<6hBBBB",*(round(x*8192) for x in pos),*(round(max(-1,min(1,x))*32767) for x in normal),mat,*weights[v.index])
                 if row not in unique:
                     unique[row]=len(rows); rows.append(row)
                 indices.append(unique[row])
@@ -263,7 +309,7 @@ def serialize(collection):
     print(collection.name,len(rows),"vertices",len(indices)//3,"triangles")
     return struct.pack("<II",len(rows),len(indices))+b"".join(rows)+struct.pack("<%dH"%len(indices),*indices)
 
-(OUT/"forge-mesh.bin").write_bytes(b"FRG1"+serialize(smith)+serialize(anvil))
+(OUT/"forge-mesh.bin").write_bytes(b"FRG2"+serialize(smith)+serialize(anvil))
 if "--" in sys.argv:
     path=Path(sys.argv[sys.argv.index("--")+1])
     path.parent.mkdir(parents=True,exist_ok=True)

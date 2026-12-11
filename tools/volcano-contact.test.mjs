@@ -65,6 +65,8 @@ test("pinch-off, landing, runout, secondary fall and solidification survive a re
     assert.ok(hot.impacts > hot.released);
     assert.ok(hot.merged > 0);
     assert.ok(hot.runoutSegments > 0);
+    assert.equal(hot.emitters,4);
+    assert.equal(cold.emitters,0);
     assert.ok(cold.patches > 0);
     assert.equal(cold.solid, cold.patches);
     assert.equal(cold.flows + cold.drops + cold.tongues, 0);
@@ -179,4 +181,28 @@ test("molten drops intersect the displaced analytical breaker", () => {
   for(let i=0;i<250;i++)state.step(1/60,0,p=>hits.push(p),null,wave);
   assert.ok(hits.some(p=>Math.abs(p[1])>.03));
   for(const p of hits)assert.ok(Math.abs(p[1]-surgeHeight(p[0],p[2],0,wave))<.003);
+});
+
+test("shoulders, sleeves and apron have paired weights while the workpiece stays rigid",()=>{
+  const pairs=new Set();
+  for(let i=0;i<smithMesh.verts.length;i+=9){
+    const v=smithMesh.verts,primary=v[i+6],secondary=Math.floor(v[i+7]);
+    const weight=(v[i+7]-secondary)*256/255;
+    assert.ok(primary<15 && secondary<15 && weight>=0 && weight<=.51);
+    if(v[i+8]===10)assert.equal(weight,0);
+    if(weight>.08)pairs.add([primary,secondary].sort((a,b)=>a-b).join("/"));
+  }
+  for(const pair of ["1/3","3/4","1/6","6/7","0/9","0/12","0/1"])assert.ok(pairs.has(pair),pair);
+});
+
+import {acousticPath} from "../docs/effects/volcano/acoustics.js";
+test("camera orbit swaps stereo sides and basalt attenuates and filters a source",()=>{
+  const terrain=new Uint8Array(192*192), ear=[-6,1,0], source=[6,1,0];
+  const direct=acousticPath(ear,[1,0,0],source,terrain,4);
+  assert.equal(direct.pan,1);
+  assert.equal(acousticPath(ear,[-1,0,0],source,terrain,4).pan,-1);
+  assert.ok(acousticPath([-30,1,0],[1,0,0],source,terrain,4).gain<direct.gain);
+  for(let z=0;z<192;z++)terrain.fill(135,z*192+93,z*192+99);
+  const shaded=acousticPath(ear,[1,0,0],source,terrain,4);
+  assert.ok(shaded.cutoff<1100 && shaded.gain<direct.gain*.34);
 });

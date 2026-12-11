@@ -35,9 +35,26 @@ export function createSmith() {
     touchCooldown=0;burnedSide=0;feltHeat=0;stepping=false; hand=rest.hammer[0]; spare=rest.tongs[0];
     evaluate(0,0,0,0);
   }
+  const shapes=[["chest",.19,.225],["head",.127,.135],["leftArm",.094,.071],
+    ["leftForearm",.072,.053],["rightArm",.094,.071],["rightForearm",.072,.053],
+    ["pelvis",.17,.18],["leftThigh",.123,.081],["rightThigh",.123,.081],
+    ["leftShin",.084,.062],["rightShin",.084,.062],["hammer",.023,.053]];
+  const blockers=new Float32Array(8*shapes.length);
   function bind(name, position, rotation) {
     const translation=sub(position,qRotVec(rotation,rest[name][0]));
     palette.set(mat4FromQT(rotation,translation),index[name]*16);
+  }
+  function updateBlockers(){
+    for(let j=0;j<shapes.length;j++){
+      const [name,r0,r1]=shapes[j],base=index[name]*16;
+      for(let end=0;end<2;end++){
+        const [x,y,z]=rest[name][end],off=j*8+4*end;
+        for(let k=0;k<3;k++)blockers[off+k]=origin[k]+palette[base+k]*x+
+          palette[base+4+k]*y+palette[base+8+k]*z+palette[base+12+k];
+        blockers[off+3]=end?r1:r0;
+      }
+    }
+    return blockers;
   }
   function chain(bone1,bone2,root,target,pole) {
     const {elbow,wrist}=solveTwoBoneIK(root,target,pole,lengths[bone1], lengths[bone2]);
@@ -123,19 +140,22 @@ export function createSmith() {
       refractory=touched?1.15: .62;
       if (!alreadyRecoiling) {
         nod.vel+=1.75; balance.vel+=1.22;
-        flinches++; onEvent?.("recoil",recoil);
+        flinches++; if(onEvent){
+          const head=index.head*16,[x,y,z]=rest.head[1];
+          onEvent("recoil",recoil,origin.map((v,k)=>v+palette[head+k]*x+palette[head+k+4]*y+palette[head+k+8]*z+palette[head+k+12]));
+        }
       }
     }
     stepSpring(guard,Math.min(1,recoil+feltHeat*.18+burn*.12),96,15,dt);
     stepSpring(nod,recoil*.7,92,11,dt);
     stepSpring(balance,recoil*.94,58,8,dt);
     stepSpring(step,Math.min(1,recoil*1.42),43,8,dt);
-    if(!stepping && step.v>.59) {stepping=true; onEvent?.("step",.7);}
+    if(!stepping && step.v>.59) {stepping=true; onEvent?.("step",.7,rightBoot);}
     if(step.v<.16) stepping=false;
     evaluate(time,lift,kneel,work);
   }
   reset();
-  return {palette,detail,reset,tick,evaluate, impact(power){balance.vel-=power*.81;nod.vel-=power*.60;holdTime=1.6;},
+  return {palette,detail,updateBlockers,reset,tick,evaluate, impact(power){balance.vel-=power*.81;nod.vel-=power*.60;holdTime=1.6;},
     get burn(){return burn*burnedSide;},
     state:()=>({contacts,flinches,burn,guard:guard.v,step:step.v,hammer:soleWorld,billet:billetWorld,
       grip:add(origin,hand),supportHand:add(origin,spare),feet:[leftBoot,rightBoot]})};
