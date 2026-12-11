@@ -1,6 +1,7 @@
+import { SOLID_WAVE, WATER_WAVE } from "./impact-wave.js?v=1";
 import { BUBBLE_GLSL } from "./bubbles.js";
 import { FORGE_LIGHT } from "./forge-light.js?v=11";
-import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=13";
+import { CAMERA_RAY, GUST_ORIGIN, IMPACT_AIR } from "./air.js?v=14";
 // Living Volcano (v5.1) — GLSL ES 3.00 shaders for the 3D WebGL2 "Forge in the Volcano" lab.
 // Calibrated directly to cinematic dark-volcano look-dev:
 //   - Pitch-dark jagged basalt silhouettes with crisp fiery orange rim-light
@@ -169,6 +170,7 @@ uniform float uLevel;
 uniform float uTime;
 uniform vec4 uStrike;   // xy = world xz, z = strength, w = radius
 uniform float uDirected;
+${WATER_WAVE}
 
 ${GLSL_NOISE}
 
@@ -275,6 +277,20 @@ void main() {
     float tail=skew-sign(uDirected)*uStrike.w*1.75;
     impulse-=.37*uStrike.z*exp(-(tail*tail+.38*across*across)/max(.4,uStrike.w*uStrike.w));
   }
+  // The moving bed pushes only the wet apron of the connected promontory.
+  // Its signed displacement sums to zero over a strike. Beyond that apron
+  // the existing face flux solver transports the disturbance on its own.
+  if(dot(w,w)<27.*27. && ((uImpactWave.y>0. && uImpactWave.x<2.) || (uImpactWave.w>0. && uImpactWave.z<2.))){
+    float offshore,coupling;
+    float arrival=sourceToWater(w,uLevel,offshore,coupling);
+    if(offshore>=0. && offshore<3.3){
+      float gain=coupling*pow(1.-offshore/3.3,.8);
+      float head=frontAt(arrival);
+      impulse+=2.7*gain*(head-frontAt(arrival+dt));
+      vec2 dir=normalize(w-waveOrigin.xz);
+      outFlux+=dir*(dt*34.*gain*head)*step(.001,depths.xy);
+    }
+  }
   float surface=c.r+change+ventRate*dt+impulse;
   vec2 drift=(flux.xy+flux.zw)*.5/max(depth,.30);
   // Sub-grid convection shears the rafts near the upwelling and curls behind it.
@@ -361,6 +377,7 @@ uniform sampler2D uSim;
 uniform float uLevel, uTime, uSplitX, uSimOn, uErupt, uCool;
 uniform int uStageLeft, uStageRight;
 uniform vec4 uPulse[4];
+${WATER_WAVE}
 
 out vec3 vWorldPos;
 out vec3 vWaveN;
@@ -415,14 +432,33 @@ void main() {
       vec2 raft=raftSection(plate);
       float body=smoothstep(.018,.19,raft.x);
       h+=body*(.05+.16*raft.y)+(.40*crust.a-.09*crust.b)*exp(-raft.x*6.);
+      float load=smoothstep(.15,.83,simVal.a)*smoothstep(.10,.59,simVal.r);
+      if(load>0.){
+        float fold=vnoise(plate*.86+.43*raft.y);
+        float tooth=smoothstep(.38,.72,fold+.24*(1.-body));
+        h+=load*(.75*tooth-.30*body);
+      }
     }
   }
 
+  float fallbackCrest=0.;
+  if(vStage>=5 && uSimOn<.5 && (uImpactWave.y>0. || uImpactWave.w>0.)){
+    float offshore,coupling;
+    float arrival=sourceToWater(xz,uLevel,offshore,coupling);
+    if(offshore>=0.){
+      float decay=1.85*coupling*exp(-offshore*.065);
+      fallbackCrest=frontAt(arrival)*decay;
+      h+=fallbackCrest-.32*frontAt(arrival+.27)*decay;
+      vec2 outward=normalize(xz-waveOrigin.xz);
+      float slope=(frontAt(arrival+.025)-frontAt(arrival-.025))*decay/.37;
+      wn=normalize(wn-vec3(outward.x,0.,outward.y)*slope);
+    }
+  }
   vec3 wp = vec3(xz.x, uLevel + h, xz.y);
   vWorldPos = wp;
   vWaveN = wn;
   vWaveH = h;
-  vWaveCrest = (vStage >= 5) ? simVal.a : 0.0;
+  vWaveCrest = uSimOn<.5 ? fallbackCrest : (vStage >= 5 ? simVal.a : 0.);
   vSimHeat = (vStage >= 5) ? simVal.b : 0.0;
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
@@ -572,7 +608,7 @@ void main() {
   // Stage 5+: Textured churning 3D shockwave crests (blazing ridges + dark crimson troughs, NEVER uniform whiteout!)
   float crestOpen = 0.0;
   float waveChurn = 0.30 + 0.70 * (ropy * 0.6 + conv2 * 0.4);
-  if (stage >= 5 && uSimOn > 0.5) {
+  if (stage >= 5) {
     float waveSlope = clamp(1.0 - vWaveN.y, 0.0, 1.0) * 3.2;
     float wHeat = clamp(vSimHeat * 0.34 + max(vWaveH, 0.0) * 0.22 + waveSlope * 0.28, 0.0, 0.58) * waveChurn;
     crestOpen = smoothstep(0.24, 0.92, vWaveCrest * 0.82 + max(vWaveH, 0.0) * 0.28 + waveSlope * 0.32) * waveChurn;
@@ -595,15 +631,8 @@ void main() {
     }
   }
 
-  // Stage 7: Chladni standing-wave cymatic rings glowing through the dark crust + eruption + cooling
+  // The standing modes stay on the anvil. Lake cracks heat at the travelling crest.
   if (stage >= 7) {
-    if (uCym.x > 0.01) {
-      float rNorm = max(0.0, vRad - isleR) * 0.25;
-      float m = uCym.y, n = uCym.z;
-      float pat = cos(rNorm * m * 2.1) * cos(ang * n * 2.0) + 0.5 * sin(rNorm * (m + n) * 1.3);
-      float nodal = smoothstep(0.62, 0.96, abs(pat));
-      temp += nodal * exp(-shoreDist * 0.10) * uCym.x * 0.16;
-    }
     temp += erupt * (0.28 + 0.32 * conv2);
     temp *= (1.0 - 0.85 * cool);
   }
@@ -694,6 +723,14 @@ void main() {
     float broken=.18+.54*smoothstep(.35,.68,crustDetail)+.28*(1.-smoothstep(.015,.16,raft.x));
     float melt=corridor*holes*broken*(1.-.86*cool);
     col=mix(col,magmaBlackbody(.68+.38*ropy+.33*min(1.,vSimHeat)),melt*.72);
+    // Lifted plates expose a bright, intermittent lip above the darker trough.
+    float lip=smoothstep(.15,.80,vWaveCrest)*smoothstep(.10,.52,vWaveH);
+    if(lip>.001){
+      float fold=vnoise(plate*1.52+vec2(.91,-.62)*vWaveH);
+      float gaps=smoothstep(.42,.64,.44*fold+.32*crustDetail+.24*brittle);
+      col=mix(col,coal,.75*lip*(1.-gaps));
+      col=mix(col,magmaBlackbody(1.09+.29*fold),lip*gaps*(1.-cool));
+    }
     vec3 faceted=normalize(cross(dFdx(vWorldPos),dFdy(vWorldPos)));
     N=normalize(N+.52*faceted*sign(faceted.y));
   }
@@ -734,6 +771,9 @@ out float vMat;
 out vec3 vBindPos;
 flat out float vGlove;
 
+${SOLID_WAVE}
+uniform int uStageLeft,uStageRight;
+uniform float uSplitX;
 uniform vec4 uJointDQ[30];
 vec3 rotateJoint(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 uniform vec4 uDetail;
@@ -775,6 +815,16 @@ void main() {
     p=rotateJoint(q,p)+translation+uSmithOrigin;
     n=rotateJoint(q,n);
   }
+  if(uIsSmith<.5 && aMat<.5 && dot(p.xz,p.xz)<25.*25. && (uImpactWave.y>0. || uImpactWave.w>0.)){
+    vec4 clip=uViewProj*vec4(p,1.);
+    int stage=clip.x/clip.w*.5+.5<uSplitX ? uStageLeft : uStageRight;
+    if(stage>=5){
+      float at=rockArrival(p);
+      float compression=frontAt(at)-.42*frontAt(at+.12);
+      float loose=smoothstep(.55,1.8,length(p.xz-waveOrigin.xz));
+      p+=n*(.055*compression*loose);
+    }
+  }
   vWorldPos = p;
   vNorm = normalize(n);
   vMat = aMat;
@@ -808,6 +858,7 @@ uniform vec4 uCym;
 
 ${GLSL_NOISE}
 
+${SOLID_WAVE}
 ${CREST_LIGHT}
 void main() {
   float sx = gl_FragCoord.x / max(uRes.x, 1.0);
@@ -987,6 +1038,14 @@ void main() {
       vec3 film=glass+magmaBlackbody(skin)*smoothstep(.22,.80,skin)*(.42+.40*seam);
       col=mix(col,film,edge);
     }
+  }
+  if(stage>=5 && uIsSmith<.5 && vMat<.5 && dot(vBindPos.xz,vBindPos.xz)<25.*25. && (uImpactWave.y>0. || uImpactWave.w>0.)){
+    float at=rockArrival(vBindPos);
+    float compression=frontAt(at),release=frontAt(at+.12);
+    float chips=smoothstep(.28,.70,d1*.53+d2*.30+d3*.17);
+    float facets=.32+.68*abs(dot(N,normalize(vec3(vBindPos.x-.62,1.,vBindPos.z))));
+    col*=1.-.40*clamp(release-compression,0.,1.);
+    col+=vec3(.39,.166,.064)*compression*(.12+.88*chips)*facets;
   }
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, erupt, cool, stage);
   outColor = vec4(col, 1.0);

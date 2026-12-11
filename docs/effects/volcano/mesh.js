@@ -342,6 +342,16 @@ export function buildBillboardQuadGeo() {
 // Highest rock surface in each lake cell, shared by wave reflection and gas lighting.
 export function bakeShoreHeight(mesh, size = 192) {
   const values = new Uint8Array(size * size);
+  // Submerged ridges slow the front between deeper channels. Even the highest
+  // sill stays below the drained lake, so visible shore still comes from rock triangles.
+  for(let z=0;z<size;z++)for(let x=0;x<size;x++){
+    const wx=((x+.5)/size-.5)*136,wz=((z+.5)/size-.5)*136;
+    const bend=2.7*Math.sin(.14*wz)+3.6*Math.sin(.10*wx+.12*wz);
+    const fold=.5+.5*Math.cos(.42*wx-.24*wz+bend);
+    const shelf=fold*fold*(.52+.48*vnoise2(wx*.18,wz*.18));
+    const bed=-11.7+6.6*shelf;
+    values[z*size+x]=Math.round((bed+12)*255/40);
+  }
   const { verts, indices } = mesh;
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i] * 9,

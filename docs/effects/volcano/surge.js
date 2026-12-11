@@ -1,3 +1,4 @@
+import { ANVIL_FACE, bakeImpactCoast, updateBankTransfer, pulse } from "./impact-wave.js?v=1";
 // Low-resolution counterpart of the GPU face-flux solver. It supplies heights
 // and incoming discharge for CPU collisions without reading back a render target.
 const N = 96,
@@ -14,6 +15,9 @@ export function createLake(shore) {
   let lastLevel = Infinity,
     simTime = 0;
   const vents = [];
+  const coast=bakeImpactCoast(shore),wave=new Float32Array(4);
+  const shoreCells=[], pickups=[];
+  let pickupLevel=Infinity;
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
       const sx = 2 * x,
@@ -29,6 +33,9 @@ export function createLake(shore) {
         12;
       const worldX = (x + 0.5) * DX - 68,
         worldZ = (z + 0.5) * DX - 68;
+      const dx=worldX-ANVIL_FACE[0], r=Math.hypot(dx,worldZ);
+      if(r>1 && r<27 && bed[i]<.5)
+        shoreCells.push({i,r,dx:dx/r,dz:worldZ/r,angle:Math.atan2(worldZ,dx),gain:0,arrival:0});
       const vx = worldX - 14,
         vz = worldZ - 16,
         side = vz - 0.32 * vx;
@@ -86,9 +93,36 @@ export function createLake(shore) {
         }
       }
   }
+  function exciteBank(level,dt){
+    if(pickupLevel!==level){
+      pickups.length=0;
+      for(const site of shoreCells){
+        if(depth[site.i] && updateBankTransfer(coast,site,level))pickups.push(site);
+      }
+      pickupLevel=level;
+    }
+    for(const {i,arrival,gain,dx,dz} of pickups){
+      let load=0,force=0;
+      for(let j=0;j<4;j+=2){
+        const age=wave[j]-arrival,power=wave[j+1];
+        if(!power || age<0 || age>.32+dt)continue;
+        const now=pulse(age)*power;
+        load+=now-pulse(age-dt)*power;
+        force+=now;
+      }
+      height[i]+=2.7*load*gain;
+      if(depth[i+1])east[i]+=dt*34*force*gain*dx;
+      if(depth[i+N])north[i]+=dt*34*force*gain*dz;
+    }
+  }
   function step(level, strike, dt) {
     setLevel(level);
     simTime += dt;
+    for(let j=0;j<4;j+=2)if(wave[j+1]){
+      wave[j]+=dt;
+      if(wave[j]>6)wave[j+1]=0;
+    }
+    if((wave[1] && wave[0]<2) || (wave[3] && wave[2]<2))exciteBank(level,dt);
     const v1 = 0.38 + 0.24 * Math.sin(simTime * 1.14),
       v2 = 0.26 + 0.2 * Math.cos(simTime * 0.78);
     const supply=.84+.26*Math.sin(.68*simTime)+.18*Math.cos(.39*simTime+.7);
@@ -138,21 +172,24 @@ export function createLake(shore) {
     r += DX * 1.1;
     return [x * r, z * r];
   }
-  function incoming(x, z) {
+  function radialFlux(x, z) {
     const i = index(x, z),
       r = Math.hypot(x, z) || 1;
-    return Math.max(
-      0,
-      -((east[i] + east[i - 1]) * x + (north[i] + north[i - N]) * z) / (2 * r),
-    );
+    return ((east[i]+east[i-1])*x+(north[i]+north[i-N])*z)/(2*r);
   }
   return {
     step,
     sample,
     bank,
-    incoming,
+    incoming:(x,z)=>Math.max(0,-radialFlux(x,z)),
+    outgoing:(x,z)=>Math.max(0,radialFlux(x,z)),
+    coast,wave,
+    strikeRock(power){
+      wave[2]=wave[0];wave[3]=wave[1];wave[0]=0;wave[1]=power;
+    },
     isOpenWater: (x,z,level) => bed[index(x,z)] < level-.7,
     reset() {
+      wave.fill(0);pickupLevel=Infinity;
       height.fill(0);
       east.fill(0);
       north.fill(0);

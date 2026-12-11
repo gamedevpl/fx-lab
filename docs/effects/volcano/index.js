@@ -1,6 +1,7 @@
+import { ANVIL_FACE, COAST_ANGLES, COAST_LEVELS } from "./impact-wave.js?v=1";
 import { curtainPoint } from "./curtain.js?v=10";
 import {createCeiling,outlets} from "./ceiling.js?v=8";
-import { createLake, forgeVents } from "./surge.js?v=11";
+import { createLake, forgeVents } from "./surge.js?v=14";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
 //   0: 1996  two scrolling noise layers + palette lookup
@@ -19,16 +20,16 @@ import {
 import {
   buildLavaSeaMesh, buildVolcanoEnvironmentMesh,
   buildLavaFallTubeGeo, buildBillboardQuadGeo, bakeShoreHeight,
-} from "./mesh.js?v=11";
+} from "./mesh.js?v=14";
 import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=13";
+} from "./shaders.js?v=14";
 import { createVolcanoAudio } from "./audio.js?v=8";
 
-import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=10";
-import { AIR_FS, ANVIL_FACE, airNoise, bakeSmokeLighting } from "./air.js?v=13";
+import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } from "./contact.js?v=14";
+import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=14";
 
 import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js?v=8";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
@@ -133,19 +134,19 @@ export function createVolcanoEffect(gl, opts = {}) {
     "uStageRight",
   ]);
 
-  const uSim = uLoc(progSim, ["uStamps[0]","uStampBounds","uStampCount","uPrev", "uFlux", "uLevel", "uTime", "uStrike", "uDirected", "uShore", "uPrevCrust", "uMaterialTime"]);
+  const uSim = uLoc(progSim, ["uImpactWave","uImpactCoast","uStamps[0]","uStampBounds","uStampCount","uPrev", "uFlux", "uLevel", "uTime", "uStrike", "uDirected", "uShore", "uPrevCrust", "uMaterialTime"]);
   const uBg = uLoc(progBg, [
     "uCamRight", "uCamUp", "uCamFwd", "uTanHalfFov", "uAspect", "uTime",
     "uSplitX", "uErupt", "uCool", "uLevel", "uStageLeft", "uStageRight",
   ]);
-  const uLava = uLoc(progLava, [
+  const uLava = uLoc(progLava, ["uImpactWave","uImpactCoast",
     "uCrust", "uSurfaceFlux", "uMaterialTime",
     "uViewProj", "uSim", "uLevel", "uTime", "uSplitX", "uSimOn", "uErupt", "uCool",
     "uStageLeft", "uStageRight", "uPulse", "uRes", "uCamPos", "uHeatView",
     "uFall", "uGeyser", "uCym",
     ...forgeUniforms,
   ]);
-  const uRock = uLoc(progRock, ["uStoneFilm",
+  const uRock = uLoc(progRock, ["uImpactWave","uStoneFilm",
     "uViewProj", "uIsSmith", "uSmithOrigin", "uJointDQ[0]", "uBurn", "uBillet", "uDetail", "uTime",
     "uRes", "uCamPos", "uSplitX", "uLevel", "uWet", "uErupt", "uFlash", "uHeatView",
     "uStageLeft", "uStageRight", "uFall", "uGeyser", "uCym",
@@ -221,6 +222,8 @@ export function createVolcanoEffect(gl, opts = {}) {
   ]);
   const shoreField=bakeShoreHeight(envGeo);
   const lake=createLake(shoreField);
+  const impactCoast=makeTex2D(gl,COAST_ANGLES,COAST_LEVELS,gl.RG8,gl.RG,gl.UNSIGNED_BYTE,gl.LINEAR,lake.coast);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
   const contact=createContactSystem(trace,lake);
   const vAudio=createVolcanoAudio(opts.audio || null,shoreField,outlets);
   const shoreTex = makeTex2D(
@@ -469,6 +472,12 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   const coatStamps=new Float32Array(12*4);
+  function bindImpactWave(u){
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D,impactCoast);
+    gl.uniform1i(u.uImpactCoast,6);
+    gl.uniform4fv(u.uImpactWave,lake.wave);
+  }
   function stepSim(dt=SIM_DT,draw=simOk,clock=simTime) {
     const s=strikes.shift();
     lake.step(level,s,dt);
@@ -479,6 +488,7 @@ export function createVolcanoEffect(gl, opts = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, simFbo[1 - simCur]);
     gl.viewport(0, 0, SIM_N, SIM_N);
     gl.useProgram(progSim);
+    bindImpactWave(uSim);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, simTex[simCur]);
     materialTime += SIM_DT;
@@ -901,8 +911,9 @@ export function createVolcanoEffect(gl, opts = {}) {
       return { yaw: lerp(.69,.49,k), pitch: .12, dist: lerp(3.35,2.95,k), lookY: 7.23, cut: true };
     }
     if (t < 29.30) {
-      const k=(t-24.6)/4.7;
-      return {yaw:.60-.045*k,pitch:.225+.012*k,dist:11.85+.45*k,lookY:7.45,cut:true};
+      // Hold both the contact point and the descending bank through the first blow.
+      const k=smoothstep(25.65,28.35,t);
+      return {yaw:.93-.08*k,pitch:.52+.13*k,dist:21.5+6*k,lookY:7.6-1.0*k,cut:true};
     }
     if (t >= 29.30 && t < 31.03) {
       const recoilShot=smoothstep(29.74,30.56,t);
@@ -1028,7 +1039,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       // only their contact and thermal history, keeping expensive draws bounded.
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
       gl.bindVertexArray(vaoEmpty);
-      const warmFrom=Math.max(0,t-2.2);
+      const warmFrom=Math.max(0,t-6);
       for(let clock=warmFrom;clock<Math.min(BLOWS[0],t)-1e-6;clock+=SIM_DT)
         stepSim(SIM_DT,simOk,clock);
       const events = [...BLOWS, 38.2].filter((at) => at <= t);
@@ -1373,6 +1384,7 @@ export function createVolcanoEffect(gl, opts = {}) {
 
       // 1B) 3D Displaced Lava Sea
       gl.useProgram(progLava);
+      bindImpactWave(uLava);
       bindForgeLight(uLava);
       gl.bindVertexArray(meshLava.vao);
       gl.uniformMatrix4fv(uLava.uViewProj, false, viewProj);
@@ -1407,6 +1419,7 @@ export function createVolcanoEffect(gl, opts = {}) {
 
       // 1C) Jagged Black Basalt Ridge, Reefs, Cavern Walls + Articulated Hooded Smith
       gl.useProgram(progRock);
+      gl.uniform4fv(uRock.uImpactWave,lake.wave);
       bindForgeLight(uRock);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D,simOk?crustTex[simCur]:shoreTex);

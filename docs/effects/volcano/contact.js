@@ -1,3 +1,4 @@
+import { ANVIL_FACE, rockArrival } from "./impact-wave.js?v=1";
 const banks=[-.94,.67,-2.28];
 
 // The contact geometry uses the same triangles that are rendered. A small XZ index
@@ -307,6 +308,8 @@ export function createContactSystem(trace, lake) {
   reset();
   function burst(level, power, eruption = false, enqueue) {
     const k = serial++;
+    const fromRock=!eruption && !!lake?.strikeRock;
+    if(fromRock)lake.strikeRock(power);
     const sites = [
       [0.66, 0.12],
       [0.346, -0.07],
@@ -324,13 +327,14 @@ export function createContactSystem(trace, lake) {
       const root=lake?.bank(angle,level) || dir.map(n=>n*(12-level*.55));
       const seed=k*1.71+i+.23;
       const inlet=3.0+i*.55;
-      enqueue?.([root[0]+dir[0]*inlet,root[1]+dir[1]*inlet,
+      if(!fromRock)enqueue?.([root[0]+dir[0]*inlet,root[1]+dir[1]*inlet,
         power*(2.45-.30*i),2.35+.32*i,1]);
       const target = i===0 ? [x,y,z] : i===1
         ? [root[0]-.9*dir[0],level+2.35*power,root[1]-1.7*dir[1]]
         : [13.5,level+3.2,8.3];
       tongues.push({
-        age:0,waiting:!!lake,wait:0,root,dir,enqueue,returnSent:false,rootDelay:i===0?.33:.44,
+        age:0,waiting:!!lake,wait:0,root,dir,enqueue,returnSent:false,fromRock,
+        rootDelay:fromRock ? rockArrival(root[0]-ANVIL_FACE[0],level,root[1]) : (i===0?.33:.44),
         target,seed,power,
         width:(1.38+.25*i)*Math.sqrt(power), lobes:null, released:0,
         remaining:(.078+.026*Math.cos(seed))*power
@@ -404,10 +408,10 @@ export function createContactSystem(trace, lake) {
     for (let i = tongues.length - 1; i >= 0; i--) {
       const t = tongues[i];
       const head=lake?.sample(...t.root) || 0;
-      const discharge=lake?.incoming(...t.root) || 0;
+      const discharge=t.fromRock ? lake.outgoing(...t.root) : (lake?.incoming(...t.root) || 0);
       if(t.waiting){
         t.wait+=dt;
-        if(t.wait>1.3){tongues.splice(i,1);continue;}
+        if(t.wait>1.3+(t.fromRock?t.rootDelay:0)){tongues.splice(i,1);continue;}
         if(t.wait<t.rootDelay || head<.15 || discharge<.14)continue;
         t.waiting=false;
         onBreak?.(t.root,t.dir,Math.min(1.4,.48+.19*discharge));

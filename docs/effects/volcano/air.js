@@ -1,3 +1,4 @@
+import { ANVIL_FACE } from "./impact-wave.js?v=1";
 import { FORGE_LIGHT } from "./forge-light.js?v=11";
 
 // Tileable noise is resident on the GPU. Density and light move through it in world space.
@@ -52,7 +53,7 @@ float sceneDistance(vec2 uv,vec3 ray) {
 `;
 
 // The contact point is shared with the camera, sparks and anvil surface.
-export const ANVIL_FACE = [.62,7.14,0];
+
 export const GUST_ORIGIN = `const vec3 gustOrigin=vec3(${ANVIL_FACE.map(n=>n.toFixed(3)).join(",")});`;
 
 // Bound the extra samples to the air above the struck billet and clip them at

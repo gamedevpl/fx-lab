@@ -114,6 +114,29 @@ test("the forge stands on the shelf and all authored vent mouths stay submerged 
   }
 });
 
+test("the hammer pulse crosses the dry shelf before it reaches progressively more distant liquid",async()=>{
+  const {rockArrival,coastRadius}=await import("../docs/effects/volcano/impact-wave.js");
+  const shore=bakeShoreHeight(buildVolcanoEnvironmentMesh()),dx=Math.cos(.70),dz=Math.sin(.70);
+  for(const level of [0,-4]){
+    const lake=createLake(shore),quiet=createLake(shore);
+    const edge=coastRadius(lake.coast,.70,level),shoreTime=rockArrival(dx*edge,level,dz*edge);
+    const probes=[1,4,9,17].map(s=>[.62+dx*(edge+s),dz*(edge+s)]);
+    const arrival=probes.map(()=>Infinity),sources=[];
+    createContactSystem(trace,lake).burst(level,1,false,s=>sources.push(s));
+    assert.deepEqual(sources,[]);
+    for(let frame=1;frame<=240;frame++){
+      lake.step(level,null,1/60);quiet.step(level,null,1/60);
+      probes.forEach(([x,z],i)=>{
+        if(lake.sample(x,z)-quiet.sample(x,z)>.12)arrival[i]=Math.min(arrival[i],frame/60);
+      });
+    }
+    assert.ok(rockArrival(2,5,0)<shoreTime && arrival[0]>=shoreTime-.06);
+    assert.ok(arrival.every(Number.isFinite));
+    assert.ok(arrival[1]>arrival[0]+.10 && arrival[2]>arrival[1]+.28 && arrival[3]>arrival[2]+.5);
+    lake.reset();assert.deepEqual(Array.from(lake.wave),[0,0,0,0]);
+  }
+});
+
 test("the bank feeds a sheet only after discharge arrives, then the free end falls",()=>{
   const lake=createLake(bakeShoreHeight(buildVolcanoEnvironmentMesh()));
   const state=createContactSystem(trace,lake),strikes=[], profiles=new Map();
