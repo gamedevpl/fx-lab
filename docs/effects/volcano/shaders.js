@@ -637,7 +637,7 @@ void main() {
       p.xy-=vec2(.004,.012)*jaw*uDetail.y;
     }else if(aMat==9.){
       p.y=mix(p.y,1.767+(p.y-1.767)*.10,uDetail.x);
-    }else if(aMat==2. && aUv.x==1.){
+    }else if(aMat==2. && aUv.x==0.){
       float hem=1.-smoothstep(.50,1.08,p.y);
       p.x+=hem*(uDetail.z*.046+uDetail.w*.005)*(.65+.35*cos(p.z*18.));
     }
@@ -777,16 +777,26 @@ void main() {
       float brow=exp(-dot(browUV,browUV));
       vec2 socketUV=vec2((y-1.766)/.019,(z-.040)/.030);
       float socket=exp(-dot(socketUV,socketUV));
-      float stubble=(1.-smoothstep(1.678,1.718,y))*(.48+.45*fleck);
+      float jawline=1.-smoothstep(1.675,1.707+.034*smoothstep(.034,.083,z),y);
+      float stubble=jawline*(.55+.45*fleck);
       float grime=smoothstep(.33,.73,soot)*(.21+.26*(1.-max(N.y,0.)));
       vec3 skin=mix(vec3(.37,.193,.112),vec3(.082,.045,.032),clamp(grime+brow*.82+socket*.32+stubble*.75,0.,.92));
-      col=skin*fill+.08*col+vec3(.09,.039,.022)*pow(max(dot(N,H),0.),19.);
+      float hoodShade=1.-.52*smoothstep(1.776,1.884,y);
+      col=skin*fill*hoodShade+.06*col+vec3(.064,.029,.015)*pow(max(dot(N,H),0.),19.);
+    }else if(vMat>10.5){
+      float strand=vnoise(vec2(vBindPos.z*188.+vBindPos.y*16.,vBindPos.y*42.));
+      col=vec3(.078,.050,.034)*fill*(.56+.56*strand)+rimCol*.033;
+    }else if(vMat>9.5){
+      float hotEnd=smoothstep(-.19,-.038,vBindPos.z);
+      float oxide=smoothstep(.33,.75,soot*.6+fleck*.4);
+      float temp=.25+.42*hotEnd+.17*uCym.x-.16*oxide;
+      col=vec3(.04,.023,.016)*fill+magmaBlackbody(temp)*(.22+.39*hotEnd)+.07*key;
     }else if(vMat>8.5){
       vec2 uv=vec2(abs(vBindPos.z)-.038,vBindPos.y-1.767);
       float iris=1.-smoothstep(.007,.009,length(uv));
       float pupil=1.-smoothstep(.003,.0045,length(uv));
       vec3 eye=mix(vec3(.48,.40,.30),vec3(.11,.062,.025),iris);
-      col=mix(eye,vec3(.010),pupil)*fill+.45*pow(max(dot(N,normalize(V+vec3(.7,.19,.59))),0.),44.);
+      col=mix(eye,vec3(.010),pupil)*fill+.16*pow(max(dot(N,normalize(V+vec3(.7,.19,.59))),0.),44.);
     }else if(vMat>5.5){
       col+=mix(vec3(.48,.22,.07),vec3(.8,.45,.13),step(7.5,vMat))*pow(max(dot(N,H),0.),18.)+.012*key;
     }else{

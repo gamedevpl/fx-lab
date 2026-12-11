@@ -12,7 +12,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { decodeForgeMeshes } from "../docs/effects/volcano/forge-mesh.js";
 const bytes = await readFile(new URL("../docs/effects/volcano/forge-mesh.bin", import.meta.url));
-const {anvil} = decodeForgeMeshes(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+const {anvil, smith: smithMesh} = decodeForgeMeshes(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
 const trace = contactGeometry([
   { mesh: buildVolcanoEnvironmentMesh(), origin: [0, 0, 0] },
   { mesh: anvil, anvil: true, origin: [0.62, 6.2, 0] },
@@ -105,15 +105,28 @@ test("the base of a growing tongue travels with its breaker", () => {
   assert.ok(Math.abs(radiusAfter(30) - start - 3.2) < 0.12);
 });
 
-import { createSmith } from "../docs/effects/volcano/smith.js";
+import { createSmith, hammerStroke, SMITH_ORIGIN } from "../docs/effects/volcano/smith.js";
 import { surgeHeight } from "../docs/effects/volcano/surge.js";
 
-test("the hammer sole meets the Blender face and the left boot stays planted during a heat reflex", () => {
+test("the hammer meets the blank on the Blender face and the left boot stays planted during a heat reflex", () => {
   const smith=createSmith(), sounds=[];
   smith.evaluate(26,0,0);
-  const {hammer,feet}=smith.state();
+  const {hammer,billet,feet}=smith.state();
   const hit=trace([hammer[0],8,hammer[2]],[hammer[0],7,hammer[2]]);
-  assert.ok(Math.abs(hit.point[1]-hammer[1])<.001);
+  assert.ok(Math.abs(hit.point[1]+.024-hammer[1])<.001);
+  assert.ok(Math.hypot(...billet.map((p,i)=>p-hammer[i]))<.004);
+  const verts=smithMesh.verts.slice();
+  const indices=smithMesh.indices.filter(i=>verts[i*9+8]===10);
+  for(const i of new Set(indices)) {
+    const o=i*9, b=16*verts[o+6], [x,y,z]=verts.slice(o,o+3);
+    for(let k=0;k<3;k++) {
+      const m=smith.palette;
+      verts[o+k]=m[b+k]*x+m[b+4+k]*y+m[b+8+k]*z+m[b+12+k];
+    }
+  }
+  const blank=contactGeometry([{mesh:{verts,indices},origin:SMITH_ORIGIN}]);
+  const steel=blank([hammer[0],8,hammer[2]],[hammer[0],7,hammer[2]]);
+  assert.ok(steel && Math.abs(steel.point[1]-hammer[1])<.001);
   for(let i=0;i<50;i++) smith.tick(1/60,i/60,.72,0,
     ()=>({touch:i===0,radiance:i<25?.95:0}),(name)=>sounds.push(name));
   const hot=smith.state();
@@ -124,6 +137,39 @@ test("the hammer sole meets the Blender face and the left boot stays planted dur
   assert.ok(smith.palette.every(Number.isFinite));
   smith.reset();
   assert.equal(smith.state().burn,0);
+});
+
+test("the smith carries the hammer low, winds up, makes contact, rebounds and settles", () => {
+  const smith=createSmith();
+  function height(age) {
+    const pose=hammerStroke(age);
+    smith.evaluate(26+age,pose.lift,0,pose.work);
+    return smith.state().hammer[1];
+  }
+  assert.ok(height(-3)<7 && height(1.2)<7);
+  assert.ok(height(-.20)>8.15);
+  assert.ok(Math.abs(height(0)-7.146)<.001);
+  assert.ok(height(.12)>height(0)+.16);
+  const positions=[];
+  for(let t=42;t<=46;t+=.1) {
+    smith.evaluate(t,0,0,0);
+    const pose=smith.state();
+    positions.push(pose.billet[0]);
+    assert.ok(pose.hammer[1]<7 && pose.grip[1]<7.4);
+  }
+  assert.ok(Math.max(...positions)-Math.min(...positions)>.08);
+});
+
+test("a hot drop reaching a glove during its heat reflex produces one breath", () => {
+  const smith=createSmith(), sounds=[];
+  function tick(touch) {
+    smith.tick(1/60,0,0,0,()=>({touch,radiance:1.1}),(name)=>sounds.push(name),0);
+  }
+  for(let i=0;i<20 && !smith.state().flinches;i++) tick(false);
+  assert.equal(smith.state().flinches,1);
+  tick(true);
+  assert.equal(smith.state().contacts,1);
+  assert.equal(sounds.filter(name=>name==="recoil").length,1);
 });
 
 test("molten drops intersect the displaced analytical breaker", () => {

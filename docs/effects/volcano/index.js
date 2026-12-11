@@ -28,7 +28,7 @@ import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE } 
 import { frontRadius, frontGain } from "./surge.js";
 import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js";
 
-import { createSmith, SMITH_ORIGIN } from "./smith.js";
+import { createSmith, hammerStroke, restingStroke, SMITH_ORIGIN } from "./smith.js";
 import { decodeForgeMeshes } from "./forge-mesh.js";
 
 const meshResponse = await fetch(new URL("./forge-mesh.bin", import.meta.url));
@@ -571,7 +571,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       const spdY = 1.8 + Math.random() * 5.2;
       emitSplash(
         ANVIL_FACE[0] + (Math.random() - 0.5) * 0.22,
-        ANVIL_FACE[1] + 0.03,
+        ANVIL_FACE[1] + 0.024,
         ANVIL_FACE[2] + (Math.random() - 0.5) * 0.32,
         simTime + Math.random() * 0.04,
         Math.cos(a) * spdH, spdY * power, Math.sin(a) * spdH,
@@ -715,9 +715,11 @@ export function createVolcanoEffect(gl, opts = {}) {
   }
 
   // ---- The Smith, Forging Timeline, Camera Shake & Director Cuts ----
-  let armPose = 1, kneel = 0, strikeImpact = 0, cym = 0, cool = 0, flash = 0, erupt = 0, shake = 0;
+  let stroke = restingStroke, kneel = 0, strikeImpact = 0, cym = 0, cool = 0, flash = 0, erupt = 0, shake = 0;
   let cymMode = MODES[0], blowCount = 0;
   let swingT = -1;
+  const manualContactAt=.46;
+  let smithClockOffset=0;
   let forgeT = 0;
   let directorCutEnabled = true;
 
@@ -795,29 +797,27 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   function resetForge() {
     smith.reset();
+    stroke=restingStroke; kneel=0;
+    smithClockOffset=-simTime;
     forgeT = 0; blowCount = 0; cym = 0; cool = 0; flash = 0; erupt = 0; shake = 0;
     strikeImpact = 0; swingT = -1;
     fallsOn = false; setLowered(false);
     pendingGeysers.length = 0;
   }
 
-  function forgeArm(t) {
-    if (t < 6) return 0.15;
-    if (t < 14) return 0.15 + 0.85 * smoothstep(6, 7, t);
-    if (t < 24) return 1.0 - 0.48 * smoothstep(14, 16, t);
-    if (t >= 38) return smoothstep(38.2, 39.5, t);
-    let prev = 24.0, next = null;
-    for (const b of BLOWS) { if (b <= t) prev = b; else { next = b; break; } }
-    let a = prev === 24.0 ? 0.52 + 0.48 * smoothstep(24.3, 25.5, t) : smoothstep(prev + 0.30, prev + 1.35, t);
-    if (next !== null && next - t < 0.14) a *= (next - t) / 0.14;
-    return a;
+  function forgeStroke(t) {
+    for (let i=0; i<BLOWS.length; i++) {
+      const age=t-BLOWS[i];
+      if (age>=-.92 && age<=.83) return hammerStroke(age,.88+.10*Math.cos(i*1.7));
+    }
+    return restingStroke;
   }
 
   function updateForge(dt) {
     const prev = forgeT;
     forgeT += dt;
     for (const [t, fn] of FORGE_EVENTS) if (prev < t && forgeT >= t) fn();
-    armPose = forgeArm(forgeT);
+    stroke = forgeStroke(forgeT);
     kneel = smoothstep(14, 16, forgeT) * (1 - smoothstep(23.5, 25, forgeT));
     cool = smoothstep(40.2, 43.2, forgeT) * (1 - smoothstep(45.2, FORGE_LOOP, forgeT));
     if (forgeT >= FORGE_LOOP) { forgeT = 0; blowCount = 0; cym = 0; }
@@ -839,21 +839,22 @@ export function createVolcanoEffect(gl, opts = {}) {
       const k = (t - 6.0) / 8.0;
       return { yaw: 0.06 + k * 0.32, pitch: 0.05, dist: lerp(28.0, 24.5, k), lookY: 6.6, cut: false };
     }
-    if (t < 24.0) {
+    if (t < 22.0) {
       const k = (t - 14.0) / 10.0;
       return { yaw: 0.38 + k * 0.44, pitch: lerp(0.08, 0.20, smoothstep(0, 0.35, k)), dist: 33.0, lookY: 5.5, cut: false };
     }
     if (t < 25.75) {
-      const k = (t - 24.0) / 1.75;
-      return { yaw: lerp(0.82, 0.18, k), pitch: 0.14, dist: lerp(24.0, 11.5, k), lookY: 7.0, cut: false };
+      const k = (t - 22.0) / 3.75;
+      return { yaw: lerp(.69,.49,k), pitch: .12, dist: lerp(3.35,2.95,k), lookY: 7.23, cut: true };
     }
     if (t < 28.05) {
       // Blow 1: TIGHT CHLADNI ANVIL CLOSE-UP (angled cleanly from front-right so smith's hammer & golden ash rings frame like a movie!)
       const k = (t - 25.75) / 2.3;
       return { yaw: 0.34 - k * 0.18, pitch: 0.68 - k * 0.06, dist: 1.56 - k * 0.10, lookY: 7.14, cut: true };
     }
-    if (t >= 29.30 && t < 30.62) {
-      return {yaw:.84+(t-29.30)*.14,pitch:.09,dist:1.88,lookY:7.74,cut:true};
+    if (t >= 29.30 && t < 31.03) {
+      const recoilShot=smoothstep(29.74,30.56,t);
+      return {yaw:.86+(t-29.30)*.10,pitch:.09,dist:lerp(2.07,2.86,recoilShot),lookY:lerp(7.63,7.36,recoilShot),cut:true};
     }
     if (t < 30.45) {
       // Blow 2: WIDE BACKLIT SILHOUETTE + 3D SHOCKWAVE & BALLISTIC SPLASH CROWN
@@ -886,10 +887,11 @@ export function createVolcanoEffect(gl, opts = {}) {
 
   let lastCutId = -1;
   function cutIdForTime(t) {
-    if (t < 25.75) return 0;
+    if (t < 22) return 0;
+    if (t < 25.75) return 9;
     if (t < 28.05) return 1;
     if (t < 29.30) return 2;
-    if (t < 30.62) return 8;
+    if (t < 31.03) return 8;
     if (t < 32.85) return 3;
     if (t < 35.25) return 4;
     if (t < 37.05) return 5;
@@ -902,7 +904,13 @@ export function createVolcanoEffect(gl, opts = {}) {
   const emptyLayer=new Float32Array(4);
 
   const api = {
-    addPulse, setLowered, eruptGeysers, hammerBlow,
+    addPulse, setLowered, eruptGeysers,
+    hammerBlow(power=1) {
+      hammerBlow(power);
+      swingT=manualContactAt;
+      stroke=hammerStroke(0);
+      smith.evaluate(simTime+smithClockOffset,stroke.lift,kneel,stroke.work);
+    },
     setFalls: (on) => { fallsOn = !!on; },
     setHeatHaze: (on) => { heatHaze=!!on; },
     setHeatView: (on) => { heatView = !!on; },
@@ -937,19 +945,23 @@ export function createVolcanoEffect(gl, opts = {}) {
       for (let i = 0; i < events.length; i++) {
         const at = events[i],
           giant = at === 38.2;
+        if (!giant) smith.impact(1);
         forgeSurge(giant ? 1.45 : 1, giant, LOW_LEVEL);
         const elapsed = (events[i + 1] ?? t) - at;
         // A replayed cold deposit remains present after the next blow.
         for (let age = 0; age < Math.min(elapsed, 14); age += 1 / 60) {
           const dt=Math.min(1/60,elapsed-age);
           contact.step(dt,level);
-          smith.tick(dt,at+age,forgeArm(at+age),0,contact.probeHeat);
+          const pose=forgeStroke(at+age);
+          smith.tick(dt,at+age,pose.lift,0,contact.probeHeat,undefined,pose.work);
         }
         waveAge = elapsed;
       }
 
-      armPose=forgeArm(t);
-      smith.evaluate(t,armPose,kneel);
+      stroke=forgeStroke(t);
+      kneel=smoothstep(14,16,t)*(1-smoothstep(23.5,25,t));
+      smithClockOffset=t-simTime;
+      smith.evaluate(t,stroke.lift,kneel,stroke.work);
       // Force immediate director camera cut on the very next frame!
       lastCutId = -1;
     },
@@ -1001,7 +1013,7 @@ export function createVolcanoEffect(gl, opts = {}) {
       for (let i = 0; i < N_FALLS; i++) { fallU[i * 4 + 2] = 0; fallU[i * 4 + 3] = 0; }
       geyserU.fill(0);
       resetForge();
-      armPose = 1; kneel = 0;
+      stroke = restingStroke; kneel = 0;
       lastCutId = -1;
       clearSim();
     },
@@ -1086,17 +1098,17 @@ export function createVolcanoEffect(gl, opts = {}) {
 
       if (curStage >= 7) updateForge(dt);
       else {
-        armPose += (1 - armPose) * Math.min(1, dt * 3);
+        stroke = restingStroke;
         kneel += (0 - kneel) * Math.min(1, dt * 3);
       }
 
       if (swingT >= 0) {
         const before = swingT;
         swingT += dt;
-        if (before < 0.14 && swingT >= 0.14) hammerBlow(1.0);
-        const a = swingT < 0.14 ? 1 - swingT / 0.14 : smoothstep(0.45, 1.4, swingT);
-        armPose = Math.min(armPose, a);
-        if (swingT > 1.4) swingT = -1;
+        if (before < manualContactAt && swingT >= manualContactAt) hammerBlow(1.0);
+        const age=swingT-manualContactAt;
+        stroke=hammerStroke(age<0 ? 2*age : age);
+        if (age>=.83) swingT = -1;
       }
 
       strikeImpact *= Math.exp(-dt * 8.0);
@@ -1125,12 +1137,12 @@ export function createVolcanoEffect(gl, opts = {}) {
         while (remain > 0.000001) {
           const substep = Math.min(1 / 60, remain);
           contact.step(substep, level, landInLake, landOnRock, wave);
-          smith.tick(substep,simTime-remain+substep,armPose,kneel,contact.probeHeat,vAudio.foley);
+          smith.tick(substep,simTime+smithClockOffset-remain+substep,stroke.lift,kneel,contact.probeHeat,vAudio.foley,stroke.work);
           remain -= substep;
         }
       }
 
-      if(curStage<5) smith.evaluate(simTime,armPose,kneel);
+      if(curStage<5) smith.evaluate(simTime+smithClockOffset,stroke.lift,kneel,stroke.work);
       if (simOk) {
         simAcc = Math.min(simAcc + dt, SIM_DT * 3);
         gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);

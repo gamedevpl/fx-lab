@@ -8,6 +8,7 @@ from pathlib import Path
 import bpy
 import bmesh
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs/effects/volcano"
@@ -23,7 +24,7 @@ materials = {}
 for key, rgb in dict(cloth=(.10,.075,.05), leather=(.22,.085,.037), skin=(.46,.236,.13),
                      scale=(.15,.135,.11), iron=(.21,.22,.21), horn=(.10,.07,.04),
                      brass=(.42,.25,.075), coal=(.028,.018,.012), ash=(.08,.063,.05),
-                     timber=(.19,.10,.043), eye=(.56,.49,.39)).items():
+                     timber=(.19,.10,.043), eye=(.56,.49,.39), billet=(.33,.115,.045), hair=(.075,.050,.035)).items():
     mat = bpy.data.materials.new(key)
     mat.diffuse_color = (*rgb,1)
     materials[key] = mat
@@ -100,21 +101,29 @@ tube("Split skirt of coat",[(0,.62,0,.23,.266),(0,.75,0,.227,.28),(0,.91,0,.19,.
 tube("Hide belt",[(.012,.937,0,.204,.259),(.012,.948,0,.212,.263),(.012,1.016,0,.20,.247)],32,"pelvis","leather")
 box("Hammered belt clasp",(.218,.973,0),(.016,.036,.048),"pelvis","brass",.009)
 # A separate front panel, hanging from shoulder straps, with a folded lower hem.
-rows=[(.49,.19,.248),(.55,.21,.251),(.82,.228,.226),(1.02,.198,.213),(1.25,.18,.210),(1.44,.14,.212)]
-verts=[]
-for y,width,x in rows:
-    for i in range(13):
-        t=i/6-1
-        verts.append((x-.095*t*t+.012*math.cos(4*math.pi*t+y*6),y+.018*math.cos(t*4)*(1.45-y),t*width))
-mesh("Scorched leather bib",verts,[(i,i+1,i+14,i+13) for j in range(len(rows)-1) for i in range(j*13,j*13+12)],"chest","leather")
+def apron_panel(name, joint, rows):
+    verts=[]
+    for y,width,x in rows:
+        for i in range(13):
+            t=i/6-1
+            verts.append((x-.064*t*t+.005*math.cos(3*math.pi*t+y*5),y+.012*math.cos(t*4)*(1.45-y),t*width))
+    panel=mesh(name,verts,[(i,i+1,i+14,i+13) for j in range(len(rows)-1) for i in range(j*13,j*13+12)],joint,"leather")
+    edge=panel.modifiers.new("Cut hide edge","SOLIDIFY")
+    edge.thickness=.006
+apron_panel("Scorched leather bib","chest",[(.978,.182,.238),(1.11,.178,.239),(1.25,.164,.242),(1.40,.126,.258)])
+apron_panel("Hanging apron","pelvis",[(.49,.195,.275),(.55,.211,.276),(.81,.228,.264),(.94,.198,.245),(.972,.19,.233)])
 for side in [-1,1]:
-    rod("Apron strap",(.202,1.39,side*.126),(.07,1.553,side*.18),.022,"chest","leather")
-    rod("Brass rivet",(.208,1.39,side*.124),(.227,1.39,side*.124),.012,"chest","brass")
+    rod("Apron strap",(.196,1.39,side*.12),(.08,1.553,side*.18),.022,"chest","leather")
+    rod("Brass rivet",(.199,1.386,side*.117),(.21,1.386,side*.117),.009,"chest","brass")
 for side in ("left","right"):
     for which,mat,rad in [("Arm","cloth",.112),("Forearm","leather",.085),("Thigh","cloth",.139),("Shin","leather",.099)]:
         key=side+which
         a,b=map(Vector,rest[key])
-        spindle(key,a,b,[(-.07,rad*.66,rad*.72),(.09,rad,rad*1.03),(.30,rad*1.08,rad),(.66,rad*.87,rad*.9),(.92,rad*.70,rad*.70),(1.08,rad*.53,rad*.54)],key,mat)
+        profile=[(-.07,.66,.72),(.09,1,1.03),(.30,1.08,1),(.66,.87,.9),(.92,.70,.70),(1.08,.53,.54)]
+        if which=="Arm":
+            profile=[(-.09,.73,.75),(.10,1.12,1.06),(.31,1.12,1.04),(.55,.99,.94),
+                     (.64,.83,.80),(.71,1.04,.98),(.77,.94,.88),(.85,1.01,.92),(.89,.81,.76),(1.03,.62,.62)]
+        spindle(key,a,b,[(t,rad*r,rad*h) for t,r,h in profile],key,mat)
         if which in ("Forearm","Shin"):
             for t in (.16,.64):
                 aa=a.lerp(b,t)
@@ -136,10 +145,39 @@ for name,source in heads.items():
     transform=head.matrix_world.inverted() @ source.matrix_world
     coords=[transform@v.co for v in source.data.vertices]
     faces=[list(f.vertices) for f in source.data.polygons if all(coords[i].y>.153 for i in f.vertices)]
-    obj=mesh("Face" if source==head else "Eye",[(.04+p.z,1.39+p.y*1.22,-p.x*1.07) for p in coords],faces,"head","skin" if source==head else "eye")
+    points=[(.04+p.z,1.39+p.y*1.22,-p.x*1.07) for p in coords]
+    obj=mesh("Face" if source==head else "Eye",points,faces,"head","skin" if source==head else "eye")
+    if source==head:
+        face_surface=BVHTree.FromPolygons(points,faces)
     mod=obj.modifiers.new("Game silhouette","DECIMATE")
     mod.ratio=.52
 for source in heads.values(): bpy.data.objects.remove(source,do_unlink=True)
+
+# Fit the facial hair to the actual cheek and brow surfaces in bind space.
+def face_x(y,z):
+    p,_,_,_=face_surface.ray_cast((.4,y,z),(-1,0,0))
+    return p.x if p is not None else .116
+
+for sign in [-1,1]:
+    brow=[(1.789,.013),(1.796,.037),(1.789,.064),(1.781,.078)]
+    for (y,z),(ey,ez) in zip(brow,brow[1:]):
+        spindle("Brow",(face_x(y,sign*z)+.002,y,sign*z),(face_x(ey,sign*ez)+.002,ey,sign*ez),
+                [(0,.004,.005),(.36,.007,.008),(1,.004,.004)],"head","hair",8)
+
+beard=[]
+columns=19
+for row in range(5):
+    v=row/4
+    for i in range(columns):
+        u=2*i/(columns-1)-1
+        z=.084*u*(.83+.17*v)
+        top=1.647+.062*abs(u)**1.4
+        bottom=1.576+.068*abs(u)**1.65+.005*math.sin(5.4*i)
+        y=bottom+(top-bottom)*v
+        x=face_x(max(y,1.61),z)+.004+.014*(1-v)+.003*math.cos(3.1*i+v)
+        beard.append((x,y,z))
+mesh("Short forge beard",beard,[(i,i+1,i+columns+1,i+columns) for row in range(4)
+     for i in range(row*columns,row*columns+columns-1)],"head","hair")
 tube("Open wool cowl",[(.025,1.48,0,.193,.226),(.015,1.56,0,.20,.19),(.018,1.68,0,.184,.174),(.014,1.81,0,.178,.169),(.005,1.91,0,.155,.15),(-.012,1.965,0,.062,.07),(-.012,1.978,0,.01,.018)],36,"head","cloth",.05,[.45,.75,1.12,1.21,.92,.35,.01])
 tube("Folded shoulder mantle",[(.03,1.35,0,.204,.315),(.04,1.42,0,.231,.326),(.055,1.52,0,.187,.273),(.058,1.57,0,.132,.16)],32,"chest","cloth",.077,[.62,.65,.38,.30])
 for bone in ("hammer","tongs"):
@@ -148,14 +186,19 @@ for bone in ("hammer","tongs"):
     for j in range(4):
         z=(j-1.5)*.021
         rod("Curled glove finger",w+Vector((.053,.009,z)),w+Vector((.051,-.047,z+.004)),.014,bone,"leather",8)
+    inward=-1 if bone=="hammer" else 1
+    spindle("Glove thumb",w+Vector((-.006,.015,inward*.041)),w+Vector((.040,-.017,inward*.032)),
+            [(0,.019,.021),(.39,.020,.023),(1,.013,.014)],bone,"leather",10)
 w=Vector(rest["hammer"][0])
 rod("Ashwood handle",w-Vector((.13,0,0)),w+Vector((.566,0,0)),.025,"hammer","horn")
 box("Forged cross peen",w+Vector((.53,.022,0)),(.079,.097,.068),"hammer","iron",.019)
 box("Polished striking face",w+Vector((.53,-.075,0)),(.073,.010,.065),"hammer","scale",.007)
 w=Vector(rest["tongs"][0])
 for sign in [-1,1]:
-    points=[w+Vector((x,y,sign*z)) for x,y,z in [(-.08,0,.028),(.19,0,.007),(.32,-.02,-.04),(.43,-.04,-.013)]]
+    points=[w+Vector((x,y,sign*z)) for x,y,z in [(-.08,0,.028),(.135,0,.007),(.24,-.02,-.04),(.31,-.04,-.018)]]
     for a,b in zip(points,points[1:]): rod("Forging tongs",a,b,.012,"tongs","iron",8)
+# The tongs turn a 24 mm blank on the table. The forward end sits under the hammer.
+box("Workpiece",w+Vector((.31,-.04,.061)),(.032,.012,.095),"tongs","billet",.006)
 # Face, waist, tapered horn and heel are a continuous forged section.
 current=anvil
 tube("Charred stump",[(0,.005,0,.39,.45),(0,.08,0,.389,.434),(0,.36,0,.356,.41),(0,.39,0,.34,.40)],30,"","timber",.045)
@@ -205,7 +248,7 @@ def serialize(collection):
         for tri in m.loop_triangles:
             poly=m.polygons[tri.polygon_index]
             if collection==smith:
-                mat={"cloth":0,"leather":2,"skin":4,"horn":5,"iron":6,"scale":7,"brass":8,"coal":1,"eye":9}[material]
+                mat={"cloth":0,"leather":2,"skin":4,"horn":5,"iron":6,"scale":7,"brass":8,"coal":1,"eye":9,"billet":10,"hair":11}[material]
             else:
                 mat=1 if obj==face and poly.normal.z>.97 else (2 if material=="timber" else 0)
             for loop in tri.loops:
