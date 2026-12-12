@@ -355,6 +355,8 @@ h2{margin:0 0 7px;font:bold clamp(21px,2.3vw,30px)/1.08 var(--sans);letter-spaci
 .row button{font-size:13px;padding:5px 9px;min-height:32px}
 .row #count{font:700 12px var(--pix);color:var(--muted);min-width:48px;text-align:center}
 #prev,#next{padding:5px 9px}
+#volcanoRenderer{display:inline-flex;gap:4px}
+#volcanoRenderer button:disabled{opacity:.55;cursor:not-allowed;background:var(--panel)}
 #actionBtn{background:#2d4a46;color:var(--cream)}
 #actionBtn:hover{background:#375c57}
 #actionBtn[aria-pressed="true"]{background:var(--turquoise);color:var(--ink)}

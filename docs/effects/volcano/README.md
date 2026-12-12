@@ -2,7 +2,7 @@
 
 **Live:** https://gamedevpl.github.io/fx-lab/volcano/
 
-A roughly 224 m wide subterranean volcanic cavern, a jagged black basalt ridge with an articulated smith with a heat guard and raised smoke lenses and forging anvil, and a boiling 3D lava sea — built up across **8 progressive WebGL2 layers** and culminating in a five-act forging sequence with procedural Web Audio and dynamic director camera cuts. Press `S` to drag a real-time A|B split between any layer and the one before it.
+A roughly 224 m wide subterranean volcanic cavern, a jagged black basalt ridge with an articulated smith with a heat guard and raised smoke lenses and forging anvil, and a boiling 3D lava sea — built up across **8 interactive layers in WebGPU or WebGL2** and culminating in a five-act forging sequence with procedural Web Audio and dynamic director camera cuts. Press `S` to drag a real-time A|B split between any layer and the one before it.
 
 | Step | Layer | What it adds |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ A roughly 224 m wide subterranean volcanic cavern, a jagged black basalt ridge w
 | 3 | Heat + Crust | Single temperature field driving a filmic HDR blackbody ramp and folded dark *pahoehoe* volcanic crust. |
 | 4 | Lava Lights | The lava lake becomes the sole light source: fiery under-lighting, sharp backlit obsidian rim-light, glossy basalt specular, shore glow, and organic gas burblers. |
 | 5 | Living Lake | Depth-limited world-space gas, six-direction smoke lighting, local heat refraction and HDR bloom. |
-| 6 | Wave Sim | A 384² shallow-water height and face-discharge field drives crust transport, shoaling at the measured bank and local overhanging sheets. |
+| 6 | Wave Sim | A 512² (WebGPU) or 384² (WebGL2) shallow-water height and face-discharge field drives crust transport, shoaling at the measured bank and local overhanging sheets. |
 | 7 | Falls + Geysers | Two basalt fissures collect melt and release accelerating parcels in one instanced draw. Each lake contact drives a depression, splash and positional sound. Distant spray uses a bounded ballistic pool. |
 | 8 | The Forging | Six strikes in a 47-second loop stir the lake and throw tongues toward the forge. Close cameras follow molten drops, Chladni patterns and cooling deposits. |
 
@@ -19,9 +19,11 @@ One world unit represents one metre. The outer wall is about 112 m from the cent
 
 The director samples an absolute camera track in `cinematography.js`. It tracks the first falling mass from the ceiling fissure through the splash, cuts to the glove before the heat reflex and skims the anvil during inspection. A continuous crane move carries the last strike through the eruption.
 
-## WebGPU variant
+## Renderer selection
 
-Serve `docs/` over localhost or HTTPS. Open `/volcano/?renderer=webgpu&step=8` or use the renderer button in the control card. Switching reloads the scene. The default route and `?renderer=webgl2` select the original renderer. If adapter acquisition or initialization fails, inspect `FXLAB.volcano.getRendererInfo().fallbackReason`. The stage divider still compares adjacent lessons within the selected renderer.
+Serve `docs/` over localhost or HTTPS. [Living Volcano](https://gamedevpl.github.io/fx-lab/volcano/) tries WebGPU first. If the API, adapter or device is unavailable, initialization fails or the device is lost, the forge falls back to WebGL2. Inspect `FXLAB.volcano.getRendererInfo().fallbackReason` for details.
+
+The control card highlights the active renderer. Selecting **WebGL2** or **WebGPU** reloads the scene with the same lesson, split and language, restarting the simulation and camera. Use `?renderer=webgl2` to skip WebGPU entirely or `?renderer=webgpu` to request it explicitly with the same fallback. An automatic fallback keeps the link portable. The stage divider compares adjacent lessons within the selected renderer.
 
 The WebGPU route creates its own canvas and renders native mesh, shadow, HDR, volumetric, bloom and composite passes. It shares the forge asset, animation, contact records, event clock and Web Audio with WebGL2. A direct visit does not allocate a WebGL context. The two paths have different shader implementations.
 

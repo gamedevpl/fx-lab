@@ -410,7 +410,7 @@ docs/
 └── effects/<id>/       # Self-contained shader + simulation + renderer + README.md
 ```
 
-WebGPU compute demos (`gi`, `destruction`, `collisions`) ship both WGSL compute pipelines and automatic WebGL2 fallbacks (`?renderer=webgl2`).
+WebGPU compute demos (`gi`, `destruction`, `collisions`, `volcano`) ship both WGSL compute pipelines and automatic WebGL2 fallbacks (`?renderer=webgl2`).
 
 </details>
 

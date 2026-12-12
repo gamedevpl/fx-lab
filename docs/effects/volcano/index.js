@@ -205,10 +205,12 @@ export async function createVolcanoEffect(gl, opts = {}) {
   let lastTriangles = 0, lastWork={};
   const emptyLayer=new Float32Array(4);
 
+  const requested = opts.params?.get("renderer");
   let gpu, fallbackReason;
-  if (opts.params?.get("renderer") === "webgpu") {
+  if (requested !== "webgl2" && opts.canvas) {
     try {
-      const { createForgeGPU } = await import("./webgpu.js?v=5");
+      if (!navigator.gpu) throw new Error("WebGPU API unavailable");
+      const { createForgeGPU } = await import("./webgpu.js?v=6");
       gpu = await createForgeGPU(opts.canvas, {
         lavaGeo, envGeo, smithGeo, anvilGeo, ribbon, fallGeo, shoreField,
         basaltAlbedo, basaltNormal, coast:lake.coast, maxSpray:MAX_SPLASHES,
@@ -216,32 +218,12 @@ export async function createVolcanoEffect(gl, opts = {}) {
         contactCapacity:contact.data.length / CONTACT_STRIDE, sheetCapacity:SHEET_CAPACITY,
       });
     } catch (error) {
-      fallbackReason=error.message;
-      console.warn("Volcano WebGPU unavailable, using WebGL2",error);
+      fallbackReason=error?.message || String(error);
+      console.info("Volcano WebGPU unavailable, using WebGL2",fallbackReason);
     }
   }
   let renderer = gpu || webGLRenderer();
   let simOk = renderer.simOk;
-  let rendererButton;
-  function showSwitch(visible){
-    if (!opts.canvas) return;
-    if (!rendererButton && visible) {
-      rendererButton=document.createElement("button");
-      rendererButton.id="volcanoRenderer";
-      rendererButton.type="button";
-      rendererButton.addEventListener("click",()=>{
-        const url=new URL(location.href);
-        url.searchParams.set("renderer",gpu?"webgl2":"webgpu");
-        location.assign(url);
-      });
-      document.getElementById("resetBtn")?.after(rendererButton);
-    }
-    if (rendererButton) {
-      rendererButton.hidden=!visible;
-      rendererButton.textContent=gpu?"→ WebGL2":"→ WebGPU";
-      rendererButton.title=gpu?"Switch to WebGL2":"Try the WebGPU simulation";
-    }
-  }
   function clearSim() {
     materialTime=0;
     lake.reset();
@@ -837,7 +819,9 @@ export async function createVolcanoEffect(gl, opts = {}) {
     get usesExternalCanvas(){return !!gpu;},
     keepCanvasInput: true,
     get gpuCanvas(){return gpu?.canvas;},
-    getUrlParams: () => gpu ? {renderer:"webgpu"} : {},
+    getRendererInfo: api.getRendererInfo,
+    // Keep an explicit selection. An automatic fallback must not pin shared links to WebGL2.
+    getUrlParams: () => requested === (gpu ? "webgpu" : "webgl2") ? {renderer:requested} : {},
     maxPixels: 1200000,
     defaultCamera: {
       yaw: -0.14, pitch: 0.08, dist: 29, lookY: 6.4, fovDeg: 48,
@@ -848,7 +832,6 @@ export async function createVolcanoEffect(gl, opts = {}) {
     setVisible(isVis) {
       vAudio.setVisible(isVis);
       gpu?.setVisible(isVis);
-      showSwitch(isVis);
       if (isVis && window.FXLAB) window.FXLAB.volcano = api;
     },
     enterStep(stepIdx) {
@@ -923,8 +906,8 @@ export async function createVolcanoEffect(gl, opts = {}) {
         cam.yaw += 0.022 * dt;
       }
     },
-    getTechBadge(stepIdx) {
-      if (fallbackReason) return "WEBGL2 · WEBGPU UNAVAILABLE";
+    getTechBadge(stepIdx, lang) {
+      if (fallbackReason) return lang === "pl" ? "WEBGL2 · WEBGPU NIEDOSTĘPNE" : "WEBGL2 · WEBGPU UNAVAILABLE";
       if (gpu && !heatView) return "WEBGPU · " + (stepIdx===7 ? currentAct() : gpu.badge(stepIdx));
       if (heatView) return "DEBUG · TEMPERATURE + FLOW";
       if (stepIdx === 7) return currentAct();
@@ -1001,8 +984,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
         gpu=null;
         renderer=webGLRenderer();
         simOk=renderer.simOk;
-        opts.canvas.style.opacity="";
-        showSwitch(true);
+        opts.onRendererChange?.();
         splashChanged=splashUsed;
       }
       renderer.resize(w,h);

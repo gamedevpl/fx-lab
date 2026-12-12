@@ -175,12 +175,12 @@ try {
     const {watchGPU}=await import("./volcano-webgpu.mjs");
     await call("Page.addScriptToEvaluateOnNewDocument",{source:"("+watchGPU.toString()+")()"});
   }
-  async function loadTake(take) {
+  async function loadTake(take, renderer = webgpu ? "webgpu" : "webgl2") {
     await call("Page.navigate", {
       url:
         "http://127.0.0.1:" +
         server.address().port +
-        "/volcano/?director=1&hud=0&mute=1&split=0&step=8&" + (webgpu?"renderer=webgpu&":"")+"capture=" +
+        "/volcano/?director=1&hud=0&mute=1&split=0&step=8&" + (renderer ? "renderer="+renderer+"&" : "") + "capture=" +
         take,
     });
     const deadline = Date.now() + 60000;
@@ -212,7 +212,8 @@ try {
   ];
   const stats = {};
   if(webgpu){
-    const {verifyWebGPU}=await import("./volcano-webgpu.mjs");
+    const {verifyWebGPU,verifyRendererSelection}=await import("./volcano-webgpu.mjs");
+    if(checksOnly && !revision) await verifyRendererSelection({call,loadTake,evaluate});
     stats.webgpu=await verifyWebGPU({loadTake,evaluate,output,record:longRun});
   }
   for (const [name, yaw, pitch, dist, lookY] of webgpu || checksOnly || motion ? [] : shots) {

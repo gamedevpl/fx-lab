@@ -1,4 +1,4 @@
-// Opt-in native renderer. Only static meshes, textures, authored events and the
+// Default native renderer. Only static meshes, textures, authored events and the
 // smith palette cross the API boundary. No WebGL canvas or simulation copies.
 import {ventSource} from "./eruption.js?v=1";
 const N=512, PARCELS=16384, VOLUME=[64,32,64], LIGHT_GRID=[32,16,32];

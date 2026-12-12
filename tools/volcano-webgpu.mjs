@@ -109,6 +109,54 @@ export function watchGPU(){
   };
 }
 
+// Exercise the real control card and its links before the explicit WebGPU take.
+export async function verifyRendererSelection({call,loadTake,evaluate}){
+  await loadTake("default",null);
+  await evaluate(`(() => {
+    if (FXLAB.backend() !== "webgpu" || hasGLContext() || new URLSearchParams(location.search).has("renderer"))
+      throw Error("The default route must select WebGPU without forcing a renderer in the URL");
+    d.setHud(true);
+    d.setStep(5);
+    d.setSplit(true,.42);
+    document.getElementById("lang").click();
+  })()`);
+  for (const backend of ["webgl2","webgpu"]) {
+    await evaluate(`document.querySelector('#volcanoRenderer [data-renderer="${backend}"]').click()`);
+    const deadline=Date.now()+60000;
+    for (;;) {
+      await new Promise(resolve=>setTimeout(resolve,150));
+      const ready=await evaluate(`window.FXLAB?.volcano?.getRendererInfo().backend === "${backend}"`)
+        .catch(error=>{ if (!/context.*destroyed|Cannot find context/i.test(error.message)) throw error; });
+      if (ready) break;
+      if (Date.now()>=deadline) throw Error("Renderer switch timed out: "+backend);
+    }
+    await evaluate(`(() => {
+      const q=new URLSearchParams(location.search);
+      const active=document.querySelectorAll('#volcanoRenderer button[aria-pressed=true]');
+      if (active.length!==1 || active[0].dataset.renderer!=="${backend}" || !active[0].getClientRects().length ||
+          FXLAB.lang()!=="pl" || FXLAB.current().stepIdx!==5 || !FXLAB.current().split ||
+          q.get("renderer")!=="${backend}" || q.get("pos")!=="0.42" || hasGLContext()!==("${backend}"==="webgl2"))
+        throw Error("Wrong renderer or lost lesson state: "+location.href);
+    })()`);
+  }
+  const {identifier}=await call("Page.addScriptToEvaluateOnNewDocument",{
+    source:'Object.defineProperty(navigator,"gpu",{value:undefined})',
+  });
+  try {
+    await loadTake("no-webgpu",null);
+    await evaluate(`(async()=>{
+      await d.step(1/60);
+      if (FXLAB.backend()!=="webgl2" || !v.getRendererInfo().fallbackReason || !v.getPerfStats().drawCalls ||
+          !document.querySelector('#volcanoRenderer [data-renderer="webgpu"]').disabled ||
+          document.getElementById("volcano-gpu") || new URLSearchParams(location.search).has("renderer"))
+        throw Error("Automatic WebGL2 fallback failed");
+    })()`);
+  } finally {
+    await call("Page.removeScriptToEvaluateOnNewDocument",{identifier});
+  }
+  console.log("Default WebGPU, manual switches and automatic WebGL2 fallback passed");
+}
+
 export async function verifyWebGPU({loadTake,evaluate,output,record}){
   await loadTake("webgpu");
   const info=await evaluate("v.getRendererInfo()");

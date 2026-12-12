@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=51";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=52";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=3";
 import { createAudioEngine } from "./audio.js?v=13";
@@ -70,7 +70,7 @@ const LOADERS = {
   borderlands: () => import("../effects/borderlands/index.js").then(m => m.createBorderlandsEffect),
   sfxgen: () => import("../effects/sfxgen/index.js?v=19").then(m => m.createSfxgenEffect),
   citadel: () => import("../effects/citadel/index.js?v=40").then(m => m.createCitadelEffect),
-  volcano: () => import("../effects/volcano/index.js?v=24").then(m => m.createVolcanoEffect),
+  volcano: () => import("../effects/volcano/index.js?v=25").then(m => m.createVolcanoEffect),
   rotoscope: () => import("../effects/rotoscope/index.js?v=31").then(m => m.createRotoscopeEffect),
   music: () => import("../effects/music/index.js?v=29").then(m => m.createMusicEffect),
   shadergraph: () => import("../effects/shadergraph/index.js?v=1").then(m => m.createShadergraphEffect),
@@ -99,8 +99,21 @@ async function loadEngine(id) {
     // Double rAF guarantees the browser paints & composites the pixel loader before synchronous GLSL/WGSL compile.
     await nextFrame();
     await nextFrame();
-    const nativeVolcano = id === "volcano" && params.get("renderer") === "webgpu";
-    engines.set(id, await factory(nativeVolcano ? null : getWebGL(), { canvas, params, audio, getWebGL }));
+    // The forge acquires the shared GL context itself, only if it needs it.
+    const volcano = id === "volcano";
+    const options = { canvas, params, audio, getWebGL };
+    // A renderer override belongs to the linked scene, not the next catalog entry.
+    if (params.has("renderer") && volcano !== (initialEffect.id === "volcano")) {
+      options.params = new URLSearchParams(params);
+      options.params.delete("renderer");
+    }
+    if (volcano) options.onRendererChange = () => {
+      if (currentEffect.id !== id || activeEngine?.id !== id) return;
+      syncCanvasVisibility();
+      syncUrl();
+      updateCard();
+    };
+    engines.set(id, await factory(volcano ? null : getWebGL(), options));
   }
   return engines.get(id);
 }
@@ -114,7 +127,8 @@ if (params.get("hud") === "0") document.body.classList.add("no-hud");
 const audio = createAudioEngine({ mutedByUrl: directorMode || params.get("mute") === "1" || params.get("hud") === "0" });
 let hasBooted = false;
 let lang = params.get("lang") === "pl" ? "pl" : "en";
-let currentEffect = getEffect(params.get("fx") || document.documentElement.dataset.fx);
+const initialEffect = getEffect(params.get("fx") || document.documentElement.dataset.fx);
+let currentEffect = initialEffect;
 let currentStepIdx = (() => {
   const s = params.get("step");
   if (!s) return currentEffect.defaultStep;
@@ -824,12 +838,58 @@ function updateSplitOverlay() {
   btn.setAttribute("aria-pressed", String(split.enabled));
 }
 
+function syncCanvasVisibility() {
+  canvas.style.opacity = activeEngine.usesExternalCanvas ? "0" : "";
+  canvas.style.pointerEvents = activeEngine.usesExternalCanvas && !activeEngine.keepCanvasInput ? "none" : "";
+}
+
+function updateVolcanoRenderer(visible) {
+  let group = $("volcanoRenderer");
+  if (!visible) {
+    if (group) group.hidden = true;
+    return;
+  }
+  if (!group) {
+    group = document.createElement("span");
+    group.id = "volcanoRenderer";
+    group.setAttribute("role", "group");
+    for (const name of ["WebGPU", "WebGL2"]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = name;
+      const backend = name.toLowerCase();
+      button.dataset.renderer = backend;
+      button.addEventListener("click", () => {
+        if (activeEngine.backend === backend) return;
+        // Reload rather than retaining two sets of simulation and HDR targets.
+        const url = new URL(location.href);
+        url.searchParams.set("renderer", backend);
+        location.assign(url);
+      });
+      group.append(button);
+    }
+    $("resetBtn").after(group);
+  }
+  group.hidden = false;
+  group.setAttribute("aria-label", lang === "pl" ? "Silnik renderujący" : "Renderer");
+  const { backend, fallbackReason } = activeEngine.getRendererInfo();
+  for (const button of group.children) {
+    const current = button.dataset.renderer === backend;
+    const name = button.textContent;
+    button.setAttribute("aria-pressed", String(current));
+    button.disabled = button.dataset.renderer === "webgpu" && !current && (!navigator.gpu || !!fallbackReason);
+    if (button.disabled) button.title = lang === "pl" ? "WebGPU niedostępne" : "WebGPU unavailable";
+    else if (current) button.title = lang === "pl" ? `${name} (aktywny)` : `${name} (active)`;
+    else button.title = lang === "pl" ? `Przeładuj scenę w ${name}` : `Reload the scene with ${name}`;
+  }
+}
+
 function updateCard() {
   const u = UI[lang];
   const st = currentStep();
   const n = currentEffect.steps.length;
   const ready = activeEngine && activeEngine.id === currentEffect.id;
-  const badge = ready ? activeEngine.getTechBadge(currentStepIdx) : u.loading;
+  const badge = ready ? activeEngine.getTechBadge(currentStepIdx, lang) : u.loading;
 
   document.documentElement.lang = lang;
   document.title = `${lang === "pl" ? currentEffect.pl : currentEffect.en} — FX Lab | gamedev.pl`;
@@ -871,6 +931,7 @@ function updateCard() {
   $("next").setAttribute("aria-label", u.next);
   $("pauseBtn").textContent = paused ? u.resume : u.pause;
   $("resetBtn").textContent = u.resetCam;
+  updateVolcanoRenderer(ready && currentEffect.id === "volcano");
 
   $("kicker").textContent = `${u.stepLabel(currentStepIdx, n)} · ${badge}`;
   $("stepTitle").textContent = lang === "pl" ? st.pl : st.en;
@@ -1041,8 +1102,7 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
     if (typeof activeEngine.setVisible === "function") {
       activeEngine.setVisible(true);
     }
-    canvas.style.opacity = activeEngine.usesExternalCanvas ? "0" : "";
-    canvas.style.pointerEvents = activeEngine.usesExternalCanvas && !activeEngine.keepCanvasInput ? "none" : "";
+    syncCanvasVisibility();
     resetCamera();
     activeEngine.enterStep(currentStepIdx);
     if (pendingInitUrlParams) {
