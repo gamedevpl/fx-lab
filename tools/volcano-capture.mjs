@@ -453,7 +453,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=23');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=24');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -877,7 +877,7 @@ function finiteTargets() {
 // unstruck take so that convection does not count as arrival of the front.
 async function measureShoreTransmission(){
   const {coastRadius,bakeImpactCoast,rockArrival,ANVIL_FACE}=await import("/effects/volcano/impact-wave.js?v=2");
-  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=17");
+  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=19");
   const coast=bakeImpactCoast(bakeShoreHeight(buildVolcanoEnvironmentMesh()));
   const angle=.70,dx=Math.cos(angle),dz=Math.sin(angle),level=-4;
   const edge=coastRadius(coast,angle,level),distances=[1,4,9];
@@ -980,8 +980,8 @@ async function measureShelfShadows(){
 async function shadowProbe(){
   const {FORGE_LIGHT}=await import("/effects/volcano/forge-light.js");
   const {FULL_VS,linkProgram,makeTex2D}=await import("/src/gl-utils.js");
-  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=17");
-  const {createSmith}=await import("/effects/volcano/smith.js?v=16");
+  const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=19");
+  const {createSmith}=await import("/effects/volcano/smith.js?v=17");
   const gl=new OffscreenCanvas(1,1).getContext("webgl2");
   try{
     const prog=linkProgram(gl,FULL_VS,`#version 300 es
@@ -1068,7 +1068,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=23');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=24');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

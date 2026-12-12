@@ -510,6 +510,11 @@ void main() {
       wn=normalize(wn-vec3(outward.x,0.,outward.y)*slope);
     }
   }
+  float outer=smoothstep(52.,65.,vRad);
+  float swell=.13*sin(.29*xz.x+.22*xz.y-uTime*.62)+.08*cos(.48*xz.y+uTime);
+  h=mix(h,swell,outer*step(4.5,float(vStage)));
+  wn=normalize(mix(wn,vec3(0.,1.,0.),outer));
+  simVal*=1.-outer;
   vec3 wp = vec3(xz.x, uLevel + h, xz.y);
   vWorldPos = wp;
   vWaveN = wn;
@@ -834,6 +839,13 @@ void main() {
     col += vec3(1.5, 0.45, 0.07) * spec * (0.18 + 0.62 * crestOpen) * (1.0 - 0.75 * cool);
   }
 
+  if(stage>=3){
+    float apron=smoothstep(29.,75.,vRad);
+    float pocket=smoothstep(.43,.71,fbm(xz*.081+vec2(.033,-.027)*uTime));
+    float river=apron*pocket*pocket;
+    col*=1.-apron*(.69-.52*pocket);
+    col+=magmaBlackbody(.85+.33*vnoise(xz*.76))*river*(1.-cool)*.57;
+  }
   col = applyVolcanoFog(col, vWorldPos, uCamPos, uLevel, erupt, cool, stage);
   outColor = vec4(col, 1.0);
 }
@@ -918,17 +930,22 @@ void main() {
       p.x=.85+(p.x-.85)*spread;
       p.z+=max(0.,p.z+.183)*uWork.y/.098;
       n=normalize(n/vec3(spread,compression,1.+uWork.y/.098));
-    }else if(aMat==4.){
+    }else if(aMat==4. || aMat==11.){
       // Bind-space eyelid and jaw masks stay aligned with the Blender head while it turns.
       float front=smoothstep(.102,.157,aPos.x);
       float eyeBand=exp(-dot(vec2((abs(aPos.z)-.038)/.026,(aPos.y-1.773)/.022),
                                   vec2((abs(aPos.z)-.038)/.026,(aPos.y-1.773)/.022)));
       p.y-=front*eyeBand*smoothstep(1.765,1.779,aPos.y)*.014*uDetail.x;
-      float jaw=front*(1.-smoothstep(1.657,1.682,aPos.y))*smoothstep(1.57,1.62,aPos.y);
-      p.xy-=vec2(.005,.017)*jaw*uDetail.y;
-      p.y-=front*.007*exp(-pow(abs(aPos.y-1.792)*69.,2.))*uDetail.y;
-    }else if(aMat==11. && p.x>.065 && p.y<1.705){
-      p.xy-=vec2(.004,.016)*uDetail.y*(1.-smoothstep(1.63,1.705,p.y));
+      float mouth=1.-smoothstep(.018,.051,abs(aPos.z));
+      float lip=1.-smoothstep(1.666,1.675,aPos.y);
+      float hinge=1.-smoothstep(1.636,1.699,aPos.y);
+      float jaw=mix(hinge,lip,mouth)*smoothstep(.062,.16,aPos.x);
+      float arch=front*exp(-pow(abs(aPos.y-1.792)*69.,2.));
+      float cheek=front*exp(-pow(abs(aPos.y-1.744)*49.,2.));
+      p.xy-=vec2(.008,.026)*jaw*uDetail.y;
+      p.y-=arch*.009*(uDetail.x+.25*uWork.z-.47*uDetail.y*(1.+.48*sign(p.z)));
+      p.y+=cheek*(.007*uDetail.x+.006*(.48+.38*sign(p.z))*uDetail.y);
+      p.z-=sign(p.z)*arch*.005*uDetail.x;
     }else if(aMat==0.){
       float ribs=smoothstep(1.,1.24,p.y)*(1.-smoothstep(1.4,1.55,p.y));
       p+=n*.009*ribs*uDetail.w;
@@ -999,7 +1016,7 @@ in vec3 vBindPos;
 flat in float vGlove;
 uniform float uBurn;
 uniform vec2 uBillet;
-uniform vec4 uWork;
+uniform vec4 uWork, uDetail;
 
 out vec4 outColor;
 
@@ -1067,6 +1084,31 @@ void main() {
   float cool = (stage >= 7) ? uCym.w : 0.0;
   float erupt = (stage >= 7) ? uErupt : 0.0;
 
+  if(uIsSmith<.5 && abs(vMat-1.)<.1 && stage>=3){
+    float radius=length(vWorldPos.xz),h=max(0.,vWorldPos.y-uLevel);
+    vec2 axis=vWorldPos.xz/max(.01,radius),plane=vWorldPos.xz+.16*vWorldPos.y;
+    float fold=fbm(plane*.29+vnoise(plane*1.1)*.32);
+    float fracture=vnoise(plane*1.75+vWorldPos.y*.41);
+    float ledge=smoothstep(.41,.72,fold+.29*fracture);
+    float hot=smoothstep(49.,102.,radius);
+    float back=fbm(6.1*axis+.14*fold+.012*vWorldPos.y);
+    float sidelight=pow(max(0.,dot(N,normalize(vec3(-.71,.19,-.42)))),2.);
+    vec3 basalt=vec3(.029,.013,.012)*(.13+.67*fold+.68*sidelight)*(.24+.72*ledge);
+    float lip=exp(-h*(.86-.48*fold))*(.12+fracture+.81*ledge);
+    float path=abs(vnoise(axis*31.+.26*fold+.036*vWorldPos.y)-.51+.12*(fracture-.5));
+    float flow=vnoise(axis*280.+vec2(.36*vWorldPos.y+uTime*2.,fracture));
+    float stream=(1.-smoothstep(.009,.051,path))*smoothstep(.55,.74,back)
+      *hot*smoothstep(6.,26.,37.*back-h)*(1.-smoothstep(24.,38.,h));
+    vec2 blockUV=vec2(.049*dot(vWorldPos.xz,vec2(.81,.72)),.081*h-.023*vWorldPos.x)+.043*fold;
+    vec4 block=textureLod(uBasaltColor,blockUV,3.8);
+    float cleft=.22+.78*smoothstep(.25,.76,block.a*.58+fold*.36+.19*fracture);
+    basalt*=cleft*clamp(dot(block.rgb,vec3(.92,1.24,.91)),.17,1.27);
+    float shafts=hot*exp(-h*.091)*smoothstep(.39,.84,back)*(.24+.79*ledge)*cleft;
+    vec3 light=vec3(.51,.119,.019)*(lip*.47+shafts)+magmaBlackbody(.66+.56*flow+.21*fracture)*stream;
+    vec3 rock=basalt+light*(1.-.85*cool)*(1.+erupt*.45);
+    outColor=vec4(applyVolcanoFog(rock,vWorldPos,uCamPos,uLevel,erupt,cool,stage),1.);
+    return;
+  }
   float d1 = ridgeFbm(vWorldPos.xz * 0.52 + vWorldPos.y * 0.14);
   float d2 = fbm(vWorldPos.xy * 1.1 + vWorldPos.z * 0.52);
   float d3 = fbm(vWorldPos.zy * 2.1);
@@ -1199,7 +1241,9 @@ void main() {
       float hoodShade=1.-.26*smoothstep(1.776,1.884,y);
       float sweat=pow(max(dot(N,normalize(V+vec3(.65,.48,.59))),0.),39.);
       float lip=smoothstep(.093,.14,vBindPos.x)*exp(-pow(abs(y-1.674)*218.,2.))*(1.-smoothstep(.021,.048,z));
-      skin*=1.-.43*lip;
+      float fold=abs(z-.047+.51*(y-1.687));
+      skin*=1.-.51*exp(-fold*255.-abs(y-1.689)*64.)*(.31+.69*uDetail.y);
+      skin*=1.-(.48+.41*min(1.,uDetail.y*2.))*lip;
       float cheeks=exp(-pow(abs(y-1.727)*32.,2.))*smoothstep(.038,.065,z);
       col=skin*(fill+vec3(.125,.067,.036))*hoodShade*(1.12+.28*cheeks)
           +vec3(.14,.08,.055)*sweat*(.24+fleck)+.06*col+vec3(.064,.029,.015)*pow(max(dot(N,H),0.),19.);
@@ -1621,13 +1665,21 @@ void main() {
     tilt=shape.x*(vec2(.18,-.12)*smoothstep(.02,.78,v)+vec2(.145,.065)*fold*sin(3.14159*v));
     ny=.77-v*1.21;
   }else{
-    float peel=smoothstep(.09,.56,shape.z);
-    float neck=1.-.98*peel*exp(-pow(abs(v-.32-.04*fold)*12.,2.));
-    r*=sqrt(max(0.,1.-pow(abs(2.*v-1.),2.)))*(.27+.79*smoothstep(.18,.63,v)+.17*fold)*neck;
-    tilt=shape.x*(1.-v)*vec2(.31*fold-.56*peel,.29*cos(shape.z*5.+v*7.));
-    ny=1.2-2.*v;
+    float bead=sqrt(max(0.,1.-pow(abs(2.*v-1.),2.)));
+    float open=smoothstep(.025,.43,shape.z);
+    float tumble=shape.w*2.39+shape.z*(3.8+1.4*sin(shape.w));
+    vec2 axis=vec2(cos(tumble),sin(tumble));
+    float waist=exp(-pow(abs(v-.34-.052*fold)*8.,2.));
+    float tail=(1.-open)*(1.-smoothstep(.15,.55,v));
+    float mode=cos(2.*a-tumble+3.1*v)*sin(shape.z*8.6+shape.w+.6);
+    float cap=.78+.18*fold+.27*mode+.18*sin(3.*a+7.*v+tumble);
+    r*=bead*(cap+.22*smoothstep(.57,.84,v))*(1.-.64*tail)*(1.-.54*waist*(1.-open));
+    tilt=shape.x*(axis*(.32*sin(5.1*v+shape.z*6.)*bead+.76*tail-.19)
+        +vec2(-axis.y,axis.x)*(.42-v)*sin(shape.z*7.4+shape.w));
+    ny=1.-2.*v;
   }
-  vWorldPos=vec3(segment.x+tilt.x+aTube.z*r,mix(segment.z,segment.w,v),segment.y+tilt.y+aTube.w*r*.83);
+  float wrinkle=shape.x*v*(1.-v)*(.93*sin(2.*a+shape.z*6.+shape.w)+.72*shear);
+  vWorldPos=vec3(segment.x+tilt.x+aTube.z*r,mix(segment.z,segment.w,v)+wrinkle,segment.y+tilt.y+aTube.w*r*.83);
   vNorm=normalize(vec3(aTube.z,ny,aTube.w/.83));
   vUv=vec2(a/6.2831853,v);vOpen=1.;vFallSeed=shape.w;
   gl_Position = uViewProj * vec4(vWorldPos, 1.0);

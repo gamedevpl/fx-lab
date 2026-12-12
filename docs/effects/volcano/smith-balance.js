@@ -5,7 +5,7 @@ import {makeSpring, stepSpring} from "../../src/joint-physics.js";
 
 const rearHeel=-.18, frontToe=.35;
 export function createSmithBalance() {
-  const hips=makeSpring(), lean=makeSpring(), twist=makeSpring();
+  const hips=makeSpring(), lean=makeSpring(), twist=makeSpring(), sway=makeSpring();
   // Powered clavicle and elbow pole follow with separate inertia. Limit the
   // angular excursions before applying IK so a hot hand cannot invert a joint.
   const scapula=makeSpring(), elbow=makeSpring();
@@ -40,6 +40,11 @@ export function createSmithBalance() {
     stepSpring(hips,targetHip,85,14,dt,coupling);
     stepSpring(lean,leaning,102,13,dt,-hips.vel*3.1);
     stepSpring(twist,-.55*sweep+.50*drive,82,12,dt,-lean.vel*.36);
+    // Load the back leg before the lift. The waist leads the change of
+    // support, while the thorax lags and then rolls over the front boot.
+    const transfer=.088*stroke.gather+.061*coil-.091*drive-.043*stroke.finish;
+    stepSpring(sway,transfer,91,14,dt,-.042*twist.vel);
+    limit(sway,-.137,.123);
     stepSpring(scapula,.21*coil-.16*drive+.29*guard,98,12,dt,-.21*twist.vel);
     stepSpring(elbow,.34*sweep-.25*drive+.44*guard,65,9,dt,-.51*scapula.vel);
     limit(scapula,-.24,.39);limit(elbow,-.49,.72);
@@ -52,18 +57,20 @@ export function createSmithBalance() {
     return false;
   }
   function impulse(power,vx,vz){
+    sway.vel-=power*(.16+.19*vz);
     scapula.vel+=power*1.63;elbow.vel-=power*2.35;
     hips.vel-=power*(.25+.32*vx);
     lean.vel+=power*(1.12+.32*vx);
     twist.vel+=power*(.29-.82*vz);
   }
   function flinch(strength,side){
+    sway.vel-=strength*side*.46;
     scapula.vel+=strength*2.15;elbow.vel+=strength*2.67;
     hips.vel-=1.33*strength;
     lean.vel+=1.75*strength;
     twist.vel+=1.85*strength*side;
   }
-  return {hips,lean,twist,scapula,elbow,advance,impulse,flinch,
+  return {hips,lean,twist,sway,scapula,elbow,advance,impulse,flinch,
     get rear(){return rear;},get heel(){return heel;},get load(){return load;},
-    state:()=>({hip:hips.v,lean:lean.v,twist:twist.v,projected,scapula:scapula.v,elbow:elbow.v,frontLoad:load,rearOffset:rear,heel})};
+    state:()=>({hip:hips.v,lean:lean.v,twist:twist.v,sway:sway.v,projected,scapula:scapula.v,elbow:elbow.v,frontLoad:load,rearOffset:rear,heel})};
 }

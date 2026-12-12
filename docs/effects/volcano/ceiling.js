@@ -69,20 +69,34 @@ export function createCeiling() {
         // Releasing the controls lets a small pocket recede into its lip.
         // Reserve four moving slots per outlet even during rapid toggles.
         const slots=4-beads.filter(b=>b.i===i).length;
-        const split=fill>.55?(i?2:3):0;
-        if(split && slots>0)onRelease?.(x,y,z,size,cycles[i]+i);
-        for (let j=0;j<Math.min(slots,split);j++)
-          beads.push({
-            i,
-            seed: cycles[i]-1+i+j*.81,
-            x:x+size*[.18,.06,-.12][j],z:z-size*.12,
-            y:y+size*[0,1.94,.39][j],
-            vy:[-4.25,-1.7,-3.47][j],
-            vx:[.37,.74,-.81][j]*Math.sin(cycles[i]*2.1+i),
-            vz:[.16,.62,-.52][j]*Math.cos(cycles[i]*1.7),
-            r:size*[.805,.215,.341][j],
-            age: 0,
-          });
+        const split=fill>.55?Math.min(slots,i?2:3):0;
+        if(split){
+          const seed=cycles[i]-1+i;
+          const spin=seed*2.39+.38;
+          const dx=Math.cos(spin),dz=Math.sin(spin);
+          // Allocate volume, not radius. If the previous batch is still in
+          // flight the new parent retains the mass of any omitted lobe.
+          const thread=split>1?.024+.015*Math.sin(spin):0;
+          const lobe=split>2?.142+.057*Math.cos(spin):0;
+          const mass=[1-thread-lobe,thread,lobe];
+          const kick=1.47+.31*Math.cos(seed*1.72);
+          const slip=kick*lobe-.38*thread;
+          const drift=.27*Math.sin(spin+1.4);
+          const fall=-4.25-2.36*thread-.63*lobe;
+          onRelease?.(x,y,z,size,cycles[i]+i);
+          for(let j=0;j<split;j++){
+            const offset=[.08,-.14,.48][j]*size;
+            const speed=[-slip,-.38-slip,kick-slip][j];
+            beads.push({
+              i,seed:seed+j*.81,
+              x:x+size*.18+offset*dx,z:z-size*.12+offset*dz,
+              y:y+size*[0,1.69,.28][j],
+              vy:fall+[0,2.36,.63][j],
+              vx:drift+dx*speed,vz:.13*Math.cos(spin)+dz*speed,
+              r:size*.83*Math.cbrt(mass[j]),age:0,
+            });
+          }
+        }
       }
       const p = pockets[i];
       const feed=supply[i];
@@ -122,7 +136,10 @@ export function createCeiling() {
       b.x += b.vx * dt;
       b.z += b.vz * dt;
       // Surface tension pulls back the tail before drag stretches it.
-      const elongation=1.28+.61*Math.exp(-b.age*2.6)+.28*Math.sin(11*b.age)*Math.exp(-b.age*1.52)+.43*b.age;
+      const response=Math.sqrt(.54/Math.max(.15,b.r));
+      const mode=(10.2+1.9*Math.sin(b.seed))*response*b.age;
+      const elongation=1.03+(.74*Math.cos(mode)+.37*Math.sin(mode))*
+        Math.exp(-1.68*b.age*response)+.31*b.age+.15*Math.sin(.53*mode);
       const stretch=b.r*elongation;
       const y = level + surface(b.x, b.z);
       if (b.y - stretch <= y) {

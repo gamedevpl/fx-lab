@@ -4,7 +4,7 @@ import {ventSource} from "./eruption.js?v=1";
 const N=512, PARCELS=16384, VOLUME=[64,32,64], LIGHT_GRID=[32,16,32];
 const headerBytes=(244+96)*4;
 const source = async name => {
-  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=4",import.meta.url));
+  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=5",import.meta.url));
   if(!response.ok)throw Error(name+" shader HTTP "+response.status);
   return response.text();
 };
@@ -372,6 +372,7 @@ async function build(d,canvas,context,format,assets){
     submit(e);
     stats={...cost,backend:"webgpu",width:f.w,height:f.h,simN:N,maxSplashes:assets.maxSpray,
       activeSheets:f.sheetCount,edgeChains:2*f.sheetCount,secondaryCapacity:PARCELS,volumeCells:VOLUME.reduce((a,b)=>a*b),volumeSamples:post.half[0]*post.half[1]*20,
+      distantSamplesPerCoveredRay:4,distantSampleUpperBound:post.half[0]*post.half[1]*4,
       simulatedTexels:cost.simulationSteps*N*N,persistentBytes,targetBytes,textureInitBytes,textureInitDraws,geometryBytes,
       simulationFieldWriteBytes:cost.simulationSteps*(water[0].bytes+skin[0].bytes+gas[0].bytes),
       errors,deviceLost:lost};

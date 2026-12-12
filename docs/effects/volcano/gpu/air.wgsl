@@ -12,7 +12,7 @@ struct Quad { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 }
 fn viewZ(uv:vec2f)->f32{
   let z=textureLoad(depth,clamp(vec2i(uv*f.screen.xy),vec2i(),vec2i(f.screen.xy)-1),0);
-  return min(108.,f.screen.z*f.screen.w/(f.screen.w-z*(f.screen.w-f.screen.z)));
+  return min(210.,f.screen.z*f.screen.w/(f.screen.w-z*(f.screen.w-f.screen.z)));
 }
 struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
 @fragment fn integrate(i:Quad)->Media{
@@ -77,11 +77,19 @@ struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
     }
     let roof=gas.w*smoothstep(12.,28.,height)*soot*smoothstep(.18,.76,roll+.19*eddy);
     let haze=gas.w*smoothstep(.16,.76,soot+.13*eddy)*smoothstep(.2,2.,height);
-    let extinction=.005+.017*veil+.055*gas.w+.145*billow+fire*.085+dust*.54+updraft*soot*.14
+    // Narrow layers slide between the first headlands. Extinction
+    // follows the lighted banks without hiding the silhouette at centre.
+    let bank=smoothstep(22.,48.,length(p.xz))*exp(-abs(height-3.-5.*strata)*.145);
+    let lowMist=bank*soot*(.32+.68*roll);
+    let hotBank=smoothstep(24.,52.,length(p.xz))*exp(-height*.125);
+    let ash=hotBank*smoothstep(.21,.76,.33*strata+.67*roll);
+    let upwell=smoothstep(.47,.86,strata+.21*eddy)*ash;
+    let extinction=.004+.013*veil+.045*lowMist+.064*ash+.055*gas.w+.145*billow+fire*.085+dust*.54+updraft*soot*.14
       +.11*haze+.14*roof+.76*fumes;
     let stepAlpha=1.-exp(-extinction*ds*rayLength);
     let sky=vec3f(.011,.006,.009)+veil*vec3f(.156,.032,.006)*(.28+.86*soot);
-    let ambient=sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.032
+    let reflectedLake=vec3f(.67,.163,.027)*lowMist*(1.-.81*f.energy.y);
+    let ambient=reflectedLake+(vec3f(1.58,.44,.036)*upwell-vec3f(.06,.018,.002)*ash)*(1.-.88*f.energy.y)+sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.032
       +vec3f(.29,.084,.015)*gas.z*shadow*(.23+1.23*soot)+vec3f(.68,.178,.026)*plumeLight+vec3f(.25,.154,.092)*dust
       +vec3f(1.82,.38,.034)*fire+vec3f(1.7,.58,.093)*iron+vec3f(.89,.18,.019)*updraft*soot;
     let reflected=vec3f(.56,.231,.082)*(.26+.48*cinder+.37*iron)+vec3f(.074,.062,.054);
@@ -93,6 +101,24 @@ struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
     wind+=vec2f(sin(p.y*16.-time*8.),cos(p.x*11.+time*5.))*plume*f.iron.w*ds*8.;
     wind+=vec2f(eddy,roll-.5)*fumes*ds*3.;
     wind+=(gas.xy+.41*vec2f(eddy,cos(p.y*2.+time*3.)))*(.69*gas.z+.08*veil+.5*dust)*ds;
+  }
+  // Integrate the long path outside the gas grid separately. Truncate
+  // against the first opaque cliff and preserve near-field sample spacing.
+  if(z>extent){
+    let ds=(z-extent)*.25;
+    for(var k=0;k<4;k++){
+      let p=f.eye.xyz+r*(extent+ds*(f32(k)+.5));
+      let h=max(0.,p.y-f.forward.w);
+      let band=noise(.069*p.xz+vec2f(.038*time-.07*h,.09*h-.085*time));
+      let shred=noise(.154*p.xz+band*1.38-.18*h+.075*time);
+      let furnace=smoothstep(.32,.83,band*.68+shred*.32)*exp(-.073*h);
+      let fog=exp(-h*.077);
+      let alpha=1.-exp(-ds*rayLength*(.0049+.022*fog+.036*furnace));
+      let tint=vec3f(.013,.009,.012)+vec3f(.57,.142,.024)*(.09*fog+1.12*furnace)
+        *(1.-.8*f.energy.y)*(1.+.69*f.energy.x);
+      scatter+=trans*alpha*tint;
+      trans*=1.-alpha;
+    }
   }
   return Media(vec4f(scatter,trans),vec4f(wind,z,1.));
 }
@@ -129,7 +155,9 @@ fn aces(x:vec3f)->vec3f{return saturate((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14));}
     // Circle of confusion in screen space, using the orbit pivot as the
     // focal plane. Reject foreground taps to keep silhouettes in focus.
     let focus=max(.32,f.anvil.w);
-    let coc=min(1.,abs(z-focus)/max(.4,z)*1.3)*(1.-smoothstep(3.,12.,focus));
+    let closeFocus=1.-smoothstep(3.,12.,focus);
+    let tracking=smoothstep(12.,24.,f.eye.y)*(1.-smoothstep(10.,15.,focus));
+    let coc=min(1.,abs(z-focus)/max(.4,z)*1.3)*max(closeFocus,tracking*.79);
     if(coc>.073){
       var sum=c;
       var weight=1.;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  buildVolcanoEnvironmentMesh,bakeShoreHeight,
+  buildVolcanoEnvironmentMesh,buildLavaSeaMesh,bakeShoreHeight,
 } from "../docs/effects/volcano/mesh.js";
 import {
   contactGeometry,
@@ -635,4 +635,73 @@ test("the light follows the hot end through impact, cooling, inspection and rese
   }
   assert.ok(highest>7.30 && minimum<impact && minimum>0);
   smith.reset();assert.deepEqual(Array.from(smith.ironGlow),rest);
+});
+
+
+test("two discontinuous ranks of basalt sit inside the continuous outer caldera",()=>{
+  const {verts,indices,shelfIndices,shoreIndices}=buildVolcanoEnvironmentMesh();
+  assert.ok(0<shelfIndices && shelfIndices<shoreIndices && shoreIndices<indices.length);
+  assert.ok(verts.every(Number.isFinite));
+  const sectors=Array.from({length:3},()=>new Set());
+  let radius=0;
+  for(let i=0;i<verts.length;i+=9){
+    const x=verts[i],y=verts[i+1],z=verts[i+2];
+    if(verts[i+8]!==1 || y<1 || y>24)continue;
+    const r=Math.hypot(x,z);
+    radius=Math.max(radius,r);
+    sectors[r<59?0:r<94?1:2].add(Math.floor((Math.atan2(x,z)+Math.PI)*36/Math.PI)%72);
+  }
+  for(const band of sectors.slice(0,2))assert.ok(band.size>16 && band.size<72);
+  assert.equal(sectors[2].size,72);
+  assert.ok(radius>110);
+  const sea=buildLavaSeaMesh();
+  assert.equal(sea.verts[140*181*4],66);
+  assert.ok(sea.verts.at(-4)>radius);
+  assert.equal(sea.indices.length,(140+12)*180*6);
+  assert.ok(sea.indices.every(i=>i<sea.verts.length/4));
+});
+
+test("overhead triangles can never fill the lake height field",()=>{
+  const env=buildVolcanoEnvironmentMesh();
+  const floor=bakeShoreHeight(env,96);
+  const trimmed={verts:env.verts,indices:env.indices.subarray(0,env.shoreIndices)};
+  assert.deepEqual(floor,bakeShoreHeight(trimmed,96));
+  assert.ok(floor[48*96+48]>100);
+  assert.ok(floor[20*96+48]<50);
+  // An extra ceiling across an otherwise empty basin must stay invisible.
+  const verts=new Float32Array(27);
+  verts.set([-25,35,-25]);verts.set([25,35,-25],9);verts.set([0,35,25],18);
+  assert.deepEqual(bakeShoreHeight({verts,indices:[0,1,2],shoreIndices:0},32),
+                   bakeShoreHeight({verts,indices:[]},32));
+});
+
+test("a full and a crowded outlet conserve released volume through separate landings",()=>{
+  const roof=createCeiling(),hits=[];
+  let released=0,events=0,peak=0;
+  for(let i=0;i<1200;i++){
+    roof.step(1/60,i<925,-4,()=>0,
+      (at,mass)=>hits.push({at,mass,i}),
+      (x,y,z,r)=>{released+=1.9*(.83*r)**3;events++;});
+    peak=Math.max(peak,roof.count);
+  }
+  const total=hits.reduce((s,h)=>s+h.mass,0);
+  assert.ok(peak>=14 && peak<=16 && events>10 && hits.length>events);
+  assert.ok(Math.abs(total-released)<1e-8);
+  assert.ok(hits[0].i!==hits[1].i && Math.abs(hits[0].at[0]-hits[1].at[0])>.2);
+  assert.equal(roof.count,0);
+});
+
+test("a loaded swing reverses lateral support and the jaw settles independently of the hammer",()=>{
+  const actor=createSmith(), rest=()=>({radiance:0,touch:false}),samples=[];
+  for(let k=-90;k<=120;k++){
+    const s=hammerStroke(k/60,1,2);
+    if(k===0)actor.impact(1.08);
+    actor.tick(1/60,30.85+k/60,s.lift,0,rest,null,s.work,s);
+    samples.push({sway:actor.state().balance.sway,mouth:actor.detail[1]});
+  }
+  assert.ok(samples[60].sway>.05 && samples[102].sway<-.05);
+  assert.ok(Math.abs(samples.at(-1).sway)<.005);
+  assert.ok(samples[102].mouth>samples[90].mouth+.23);
+  assert.ok(samples[128].mouth<samples[102].mouth*.5);
+  assert.ok(samples.every(p=>Math.abs(p.sway)<=.137 && p.mouth>=0 && p.mouth<=1.151));
 });

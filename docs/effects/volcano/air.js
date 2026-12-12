@@ -187,6 +187,21 @@ void main() {
     float absorb=1.-exp(-density*ds);
     scatter+=T*absorb*incoming; T*=1.-absorb;
   }
+  // Extend the distant smoke beyond the active light grid. The depth
+  // limit keeps the second rank of cliffs behind the first one.
+  float endFog=min(210.,sceneDistance(vUv,ray));
+  if(endFog>limit){
+    float ds=(endFog-limit)*.25;
+    for(int k=0;k<4;k++){
+      vec3 p=uEye+ray*(limit+ds*(float(k)+.5));
+      float h=max(0.,p.y-uLevel);
+      float band=textureLod(uNoise,p*.025-vec3(.008,.015,0)*uTime,0.).r;
+      float fire=smoothstep(.27,.75,band)*exp(-.067*h);
+      float alpha=1.-exp(-ds*(.0038+.014*fire));
+      scatter+=T*alpha*(vec3(.012,.008,.01)+vec3(.64,.16,.022)*fire*(1.-.8*uCool));
+      T*=1.-alpha;
+    }
+  }
   bool sweeping=(uImpactWave.y>0. && uImpactWave.x<2.5) || (uImpactWave.w>0. && uImpactWave.z<2.5);
   if(sweeping){
     vec3 inv=1./(sign(ray+vec3(.0000001))*max(abs(ray),vec3(.00001)));

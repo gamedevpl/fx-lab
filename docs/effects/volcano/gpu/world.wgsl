@@ -59,6 +59,7 @@ fn height(p:vec2f)->f32{
 @vertex fn seaVS(@location(0) v:vec4f)->Surface {
   var q=v.xy;
   let a=water(q); let m=skin(q);
+  let outer=smoothstep(52.,65.,length(q));
   let c=project(vec3f(q.x,f.forward.w,q.y));
   let s=stage((.5+.5*c.x/c.w)*f.screen.x);
   var y=0.; var n=vec3f(0,1,0);
@@ -68,7 +69,10 @@ fn height(p:vec2f)->f32{
     let dz=height(q+vec2f(0,.17))-height(q-vec2f(0,.17));
     n=normalize(vec3f(-dx,.34,-dz));
     let carry=saturate(max(0.,m.w)+smoothstep(.24,1.25,a.x)*max(0.,m.z));
-    q+=.56*carry*a.yz/(.9+length(a.yz));
+    q+=.56*carry*(1.-outer)*a.yz/(.9+length(a.yz));
+    let drift=.13*sin(.29*q.x+.22*q.y-f.eye.w*.62)+.08*cos(.48*q.y+f.eye.w);
+    y=mix(y,drift,outer);
+    n=normalize(mix(n,vec3f(0.,1.,0.),outer));
   } else if(s>=3.) {y=.09*sin(q.x+f.eye.w)*cos(.6*q.y+f.eye.w);}
   let p=vec3f(q.x,f.forward.w+y,q.y);
   return Surface(project(p),p,n,vec3f(v.xy,y),a);
@@ -89,8 +93,10 @@ fn basaltCells(p:vec2f)->vec3f{
 @fragment fn seaFS(i:Surface)->@location(0) vec4f{
   let st=stage(i.clipPos.x);
   let q=i.local.xy; let t=f.eye.w;
-  let flow=water(q);let shell=skin(q);
-  let land=rock(q);
+  let outer=smoothstep(52.,65.,length(q));
+  let flow=mix(water(q),vec4f(0.,0.,0.,.77),outer);
+  let shell=mix(skin(q),vec4f(.16*t,-.075*t,0.,0.),outer);
+  let land=mix(rock(q),-10.,outer);
   let heat=select(.68,flow.w,st>=5.);
   let adv=select(vec2f(.19,-.13)*t,shell.xy,st>=5.);
   // Advect plates and shear bands together. Hot channels remelt the edges
@@ -123,6 +129,13 @@ fn basaltCells(p:vec2f)->vec3f{
   let shellLight=vec3f(.009,.007,.009)*(.15+grit+chips)+molten*(.008+.035*cracks);
   var color=mix(molten*(1.+.39*overturn+.21*banks),shellLight,scab)+fresnel*vec3f(.20,.052,.009)*(.21+chips)+bounceAt(i.p)*.012;
   color+=magma(1.05)*overturn*(.13+.84*chips)*(1.-.86*scab);
+  // Backlight the darker promontories across winding channels of exposed melt.
+  let apron=smoothstep(29.,75.,length(q)+12.*(vent-.5));
+  let channel=fbm(q*.081+warp*.74+.017*t);
+  let pocket=smoothstep(.43,.71,channel+.32*(vent-.5));
+  let river=apron*pocket*pocket;
+  color*=1.-apron*(.69-.52*pocket);
+  color+=magma(.66+.39*chips+.14*grit)*river*(.28+.47*edge+.36*strand)*(1.-f.energy.y);
   color*=1.+f.energy.x*.2;
   if(st<2.){
     let u=q+.51*t;
@@ -161,14 +174,25 @@ fn model(i:Mesh)->Surface{
       p.z+=max(0.,p.z+.183)*f.work.y/.098;
       n=normalize(n/vec3f(spread,compression,1.+f.work.y/.098));
     }else if(i.mat==4. || i.mat==11.){
-      let jaw=(1.-smoothstep(1.65,1.705,p.y))*smoothstep(.062,.13,p.x);
+      // The lower lip follows the jaw hinge. Ease to zero at both mouth
+      // corners, keeping the cheek attached when the chin drops.
+      let mouth=1.-smoothstep(.018,.051,abs(p.z));
+      let lip=1.-smoothstep(1.666,1.675,p.y);
+      let hinge=1.-smoothstep(1.636,1.699,p.y);
+      let jaw=mix(hinge,lip,mouth)*smoothstep(.062,.16,p.x);
       let face=smoothstep(.094,.139,p.x);
       let crease=face*(1.-smoothstep(.012,.036,abs(abs(p.z)-.041)));
       let arch=smoothstep(1.766,1.784,p.y)*(1.-smoothstep(1.792,1.815,p.y));
       let cheek=smoothstep(1.70,1.75,p.y)*(1.-smoothstep(1.758,1.772,p.y));
       let brow=f.detail.x+.25*f.work.z-.47*f.detail.y*(1.+.48*sign(p.z));
-      p.y+=crease*(cheek*.005*f.detail.x-arch*.009*brow)-.022*jaw*f.detail.y;
-      p.x-=.006*jaw*f.detail.y;
+      let sneer=face*cheek*(.48+.38*sign(p.z))*f.detail.y;
+      p.y+=crease*(cheek*.007*f.detail.x-arch*.011*brow)+.006*sneer-.026*jaw*f.detail.y;
+      p.z-=sign(p.z)*crease*.005*arch*f.detail.x;
+      p.x+=.003*sneer-.008*jaw*f.detail.y;
+      if(i.mat==4.){
+        let eyelid=smoothstep(1.767,1.775,i.p.y)*(1.-smoothstep(1.779,1.787,i.p.y));
+        p.y-=crease*eyelid*.011*f.detail.x;
+      }
       if(i.mat==11.){
         let tips=jaw*(1.-smoothstep(1.46,1.635,p.y));
         p.z+=tips*(.012*f.detail.z+.005*f.detail.w);
@@ -215,23 +239,52 @@ fn model(i:Mesh)->Surface{
   let mat=i.info.x;let kind=i.info.y;
   let view=normalize(f.eye.xyz-p);
   var n=normalize(i.n);
-  let fine=vec2f(u.x+u.y*.57,u.z+u.y*1.41);
+  let clothUV=vec2f(u.z+.43*u.x,u.y-.36*u.x);
+  let fine=select(vec2f(u.x+u.y*.57,u.z+u.y*1.41),clothUV,kind==2.);
   let grain=fbm(fine*12.7);
   let dust=noise(fine*156.);
   let stoneUV=u.xz*.54;
   let cliffUV=vec2f(u.x+u.z*.81,u.y+.15*u.x-.11*u.z)*vec2f(.53,.79);
   let vertical=1.-smoothstep(.19,.81,abs(n.y));
-  let stone=mix(textureSample(albedo,tile,stoneUV),textureSample(albedo,tile,cliffUV),vertical);
-  let grainN=mix(textureSample(detail,tile,stoneUV),textureSample(detail,tile,cliffUV),vertical);
+  // Evaluate derivatives before the material branches. Only the shelf
+  // needs the six triplanar samples, even in a dense shot of the smith.
+  let texel=u*.54;
+  let ddx=dpdx(texel);let ddy=dpdy(texel);
   // Back wall is beyond the lake. Avoid projecting the centimetre-scale
   // ledge relief onto an almost edge-on surface high above the smoke.
   if(kind<.5 && mat==1.){
-    let axis=atan2(p.x,p.z);
-    let folds=fbm(vec2f(axis*19.,p.y*.113)+.51*noise(p.xz*.87));
-    let seams=smoothstep(.29,.76,folds);
-    let flank=vec3f(.036,.012,.007)*(.14+.96*folds)*seams;
-    let reflected=vec3f(.215,.054,.007)*exp(-abs(p.y-f.forward.w)*.47)*(.43+seams);
-    return vec4f(select(flank+reflected,vec3f(.04,.06,.12),f.stages.w>.5),1.);
+    // Only the outer scarps catch the distant furnace light. World-space
+    // coordinates keep gullies fixed to the wall during the camera arc.
+    let radius=length(p.xz);
+    let axis=p.xz/max(.01,radius);
+    let h=max(0.,p.y-f.forward.w);
+    let plane=p.xz+.16*p.y;
+    let fold=fbm(plane*.29+noise(plane*1.1)*.32);
+    let fracture=noise(plane*1.75+p.y*.41);
+    let ledge=smoothstep(.41,.72,fold+.29*fracture);
+    let hot=smoothstep(49.,102.,radius);
+    let back=fbm(6.1*axis+.14*fold+.012*p.y);
+    let sidelight=pow(saturate(dot(n,normalize(vec3f(-.71,.19,-.42)))),2.);
+    // Broken column faces, with broad mineral colour variation. Sample
+    // the same scan as the shelf at the scale of a distant lava bed.
+    let blockUV=vec2f(.049*dot(p.xz,vec2f(.81,.72)),.081*h-.023*p.x)+.043*fold;
+    let block=textureSampleLevel(albedo,tile,blockUV,3.8);
+    let basaltTone=clamp(dot(block.rgb,vec3f(.92,1.24,.91)),.17,1.27);
+    let cleft=.22+.78*smoothstep(.25,.76,block.a*.58+fold*.36+.19*fracture);
+    let strata=fbm(vec2f(.18*h,.021*h)+.125*p.xz+.38*fold);
+    let basalt=vec3f(.046,.021,.017)*(.08+.43*fold+.78*sidelight)*(.11+.91*ledge)
+      *cleft*basaltTone*(.24+strata);
+    let lip=exp(-h*(.86-.48*fold))*(.12+fracture+.81*ledge);
+    let slot=noise(axis*31.+.26*fold+.036*p.y);
+    let path=abs(slot-.51+.12*(fracture-.5));
+    let fall=(1.-smoothstep(.009,.051,path))*smoothstep(.55,.74,back);
+    let flow=noise(axis*280.+vec2f(.36*p.y+f.eye.w*2.,fracture));
+    let stream=fall*hot*smoothstep(6.,26.,37.*back-h)*(1.-smoothstep(24.,38.,h));
+    let shafts=hot*exp(-h*.091)*smoothstep(.39,.84,back)*(.24+.79*ledge)*cleft;
+    let reflected=vec3f(.51,.119,.019)*(lip*.47+shafts);
+    let feed=magma(.66+.56*flow+.21*fracture)*stream*smoothstep(.12,.67,fold+.31*fracture);
+    let light=select(vec3f(),(reflected+feed)*(1.-.85*f.energy.y)*(1.+f.energy.x*.45),st>=3.);
+    return vec4f(select(basalt+light,vec3f(.04,.06,.12),f.stages.w>.5),1.);
   }
   var base=vec3f(.035,.032,.037);
   var shine=.07;
@@ -243,18 +296,36 @@ fn model(i:Mesh)->Surface{
   let dist2=dot(delta,delta);
   let blast=f.energy.z*exp(-.77*dot(p-vec3f(.62,7.14,0.),p-vec3f(.62,7.14,0.)));
   if(kind<.5){
+    let side=smoothstep(-.39,.39,abs(n.x)-abs(n.z));
+    let stoneTop=textureSampleGrad(albedo,tile,stoneUV,ddx.xz,ddy.xz);
+    let stoneFront=textureSampleGrad(albedo,tile,texel.xy,ddx.xy,ddy.xy);
+    let stoneSide=textureSampleGrad(albedo,tile,texel.zy,ddx.zy,ddy.zy);
+    let stone=mix(stoneTop,mix(stoneFront,stoneSide,side),vertical);
+    let grainTop=textureSampleGrad(detail,tile,stoneUV,ddx.xz,ddy.xz);
+    let grainFront=textureSampleGrad(detail,tile,texel.xy,ddx.xy,ddy.xy);
+    let grainSide=textureSampleGrad(detail,tile,texel.zy,ddx.zy,ddy.zy);
+    let grainN=mix(grainTop,mix(grainFront,grainSide,side),vertical);
     let run=vec2f(grain-.5,noise(cliffUV*5.)-.5);
     let film=skin(p.xz+run*(.07+.24*vertical));
-    let grit=grainN.xy*2.-1.;
-    let seam=abs(fract(cliffUV.y*2.83+.27*grain+.22*noise(u.xz*1.6))-.5);
-    let cleft=(1.-smoothstep(.011,.086,seam))*vertical;
-    let bump=mix(vec3f(grit.x,0.,grit.y),vec3f(grit.x,grit.y+.39*cleft,.81*grit.x),vertical);
+    let topSlope=grainTop.xy*2.-1.;
+    let xSlope=grainSide.xy*2.-1.;let zSlope=grainFront.xy*2.-1.;
+    let seam=abs(noise(cliffUV*vec2f(2.6,6.1)+.52*grain+.25*noise(u.xz*1.6))-.49);
+    let cleft=(1.-smoothstep(.011,.055,seam))*vertical*smoothstep(.28,.65,grain);
+    let faceSlope=mix(vec3f(zSlope,0.),vec3f(0.,xSlope.yx),side);
+    let bump=mix(vec3f(topSlope.x,0.,topSlope.y),faceSlope+vec3f(0.,.39*cleft,.0),vertical);
     n=normalize(n-(bump-dot(n,bump)*n)*.89);
     let ash=pow(max(0.,n.y),3.)*smoothstep(.45,.82,grain)*(1.-.87*front(p));
     base=mix(pow(stone.rgb,vec3f(1.49))*vec3f(.69,.78,.96),vec3f(.17,.14,.12),ash*.38);
     base*=(.29+.59*grain)*(.41+.59*smoothstep(.04,.8,stone.a));
     ao=(.12+.88*stone.a*stone.a)*(1.-.76*cleft);
     shine=.019+.094*(1.-grainN.w);
+    if(mat<.5 && st>=3.){
+      // Grazing light picks out the chipped ridges on the lee side.
+      let chip=smoothstep(.19,.89,grainN.z+.31*stone.a-.13*cleft);
+      let lateral=dot(n,normalize(vec3f(-.37,-.81,.44)));
+      let reflected=vertical*chip*chip*smoothstep(-.44,.64,lateral)*ao;
+      glow+=vec3f(.125,.042,.016)*reflected*(1.-.86*f.energy.y);
+    }
     if(film.w<0. && st>=5. && p.y<8.){
       let thickness=film.x+film.y;
       let pool=fbm(cliffUV*vec2f(5.,1.4)+.26*run);
@@ -357,10 +428,27 @@ fn model(i:Mesh)->Surface{
     n=normalize(n+vec3f(grain-.5,seam-.5,dust-.5)*.11);
     if(mat==2. || mat==3. || mat==5.){base=vec3f(.096,.037,.018)*(.51+.54*soot);shine=.038+.044*soot;}
     if(mat==4. || mat>11.5){
-      base=vec3f(.34,.155,.066)*(.46+.51*soot+.12*dust);
+      // Keep pores legible when the forearm turns parallel to cloth UVs.
+      let freckle=noise(u.xy*124.+u.z*28.);
+      let pores=fbm(u.xz*18.7-u.y*13.);
+      base=vec3f(.31,.148,.081)*(.53+.21*soot+.19*pores+.12*freckle);
+      n=normalize(i.n+vec3f(pores-.5,freckle-.5,dust-.5)*.043);
       let eyes=vec2f((abs(u.z)-.038)/.031,(u.y-1.771)/.017);
       let sockets=exp(-dot(eyes,eyes));
-      base*=1.-.71*sockets;
+      base*=1.-.56*sockets;
+      if(mat==4.){
+        let skinPore=noise(u.zy*528.+u.x*137.);
+        let soft=fbm(u.zy*38.+u.x*7.7);
+        let lip=vec2f(u.z/.038,(u.y-1.671+.002*cos(104.*u.z))/.006);
+        let mouth=smoothstep(.15,.174,u.x)*(1.-smoothstep(.47,1.12,dot(lip,lip)));
+        let line=abs(abs(u.z)-.047+.51*(u.y-1.687));
+        let furrow=exp(-line*255.-abs(u.y-1.689)*64.)*(.31+.69*f.detail.y);
+        base=vec3f(.345,.172,.103)*(.56+.36*soft+.14*skinPore);
+        let browUV=vec2f((abs(u.z)-.044)/.043,(u.y-1.784+.008*f.detail.x)/.011);
+        let shade=exp(-dot(browUV,browUV))*smoothstep(.09,.15,u.x);
+        base*=(1.-.61*shade)*(1.-.51*sockets)*(1.-mouth*(.59+.34*saturate(f.detail.y*2.)))*(1.-.59*furrow);
+        n=normalize(i.n+vec3f(soft-.5,skinPore-.5,dust-.5)*.064);
+      }
       let brow=smoothstep(.09,.15,u.x)*smoothstep(1.731,1.773,u.y);
       let folds=sin(u.y*635.+3.*grain+28.*abs(u.z));
       let damp=brow*smoothstep(.62,.85,noise(fine*228.))*(.5+.5*f.work.w);
@@ -369,7 +457,10 @@ fn model(i:Mesh)->Surface{
       gloss+=damp*38.;
     }
     if(mat==11.){
-      let strand=noise(vec2f(372.*u.z+74.*u.x+grain*5.,49.*u.y+u.x*34.));
+      let strand=noise(vec2f(486.*u.z+88.*u.x+grain*5.,63.*u.y+u.x*34.));
+      let root=smoothstep(1.72,1.91,u.y);
+      let lock=sin(224.*u.z+19.*u.y+3.1*grain);
+      n=normalize(n+vec3f(.041,.032,.17)*lock*root);
       base=vec3f(.032,.016,.009)*(.36+1.23*strand);
       shine=.012+.064*strand*strand;
       n=normalize(n+vec3f(.31,.1,.36)*(strand-.5));
@@ -393,7 +484,7 @@ fn model(i:Mesh)->Surface{
       let skinColor=vec3f(.211,.085,.043)*(.19+.74*smoothstep(0.,.22,abs(lid)));
       base=mix(skinColor,sclera+vec3f(.13,.058,.018)*pupil,visible);
       let glint=eye-iris-vec2f(.12,-.17);
-      glow+=vec3f(1.37,.59,.19)*exp(-dot(glint,glint)*44.)*visible*f.iron.w;
+      glow+=vec3f(.71,.31,.095)*exp(-dot(glint,glint)*73.)*visible*f.iron.w;
       shine=.012+.021*visible;gloss=78.;
     }
     if(mat>=6. && mat<=8.){base=select(vec3f(.117,.14,.16),vec3f(.30,.138,.032),mat==8.);shine=.23+.17*soot;gloss=39.;}
@@ -407,14 +498,26 @@ fn model(i:Mesh)->Surface{
       shine=.113+.39*polish;
       glow+=vec3f(.97,.21,.019)*f.work.z*exp(-abs(u.y-1.159)*52.)*wear;
     }
-    if(mat==1. && u.y>1.8){base=vec3f(.021,.016,.026);shine=.37;gloss=52.;}
+    if(mat==1. && u.y>1.8){base=vec3f(.014,.013,.024);shine=.16;gloss=58.;}
     if(mat==10.){
       let end=smoothstep(-.193,-.082,u.z);
       let billet=mix(f.metal.y,f.metal.x,end*.74);
       let peel=smoothstep(.52,.78,grain*.47+dust*.53);
       glow=magma(.16+billet*(.48+.65*end)-.23*peel*(1.-.7*f.work.z)+.13*f.work.z);
     }
-    base*=.69+.38*grain+.22*dust;
+    if(mat<.5 || mat==2.){
+      // Cross fibres on stretched sleeves and hide. Wrinkles collapse
+      // along the inner arm as the elbow opens during the strike.
+      let weave=noise(u.zy*vec2f(322.,258.)+u.x*65.);
+      let fibre=noise(u.xy*vec2f(183.,369.)+u.z*93.);
+      let wrinkle=sin(76.*u.y+u.x*39.+u.z*27.+.34*f.detail.w+3.1*grain);
+      let ridge=smoothstep(.46,.93,wrinkle)*(.42+.58*weave);
+      let fold=smoothstep(.87,1.12,u.y)*(1.-smoothstep(1.49,1.59,u.y));
+      base*=.72+.29*weave+.17*fibre+.26*fold*ridge;
+      n=normalize(n+vec3f(weave-.5,ridge-.42,fibre-.5)*(.088+.18*fold));
+      shine*=.65+.65*ridge;
+    }
+    base*=.82+.19*grain+.15*dust;
     if(i.info.z==5. || i.info.z==8.){base*=1.-.6*abs(f.metal.z);}
   }
   if(f.stages.w>0.){return vec4f(vec3f(.04,.06,.12)+glow,1.);}
@@ -497,17 +600,26 @@ fn model(i:Mesh)->Surface{
       ny=.77-u*1.21;
     }else{
       let bead=sqrt(saturate(1.-pow(abs(2.*u-1.),2.)));
-      let peel=smoothstep(.09,.56,phase);
-      let neck=1.-.98*peel*exp(-pow(abs(u-.32-.04*fold)*12.,2.));
-      r*=bead*(.27+.79*smoothstep(.18,.63,u)+.17*fold)*neck;
-      lean=size*(1.-u)*vec2f(.31*fold-.56*peel,.29*cos(phase*5.+u*7.));
-      ny=1.2-2.*u;
+      // A stretching tail recoils into the head as the smaller simulated
+      // parcels peel away. Rotating capillary modes flatten the leading lip.
+      let open=smoothstep(.025,.43,phase);
+      let tumble=seed*2.39+phase*(3.8+1.4*sin(seed));
+      let axis=vec2f(cos(tumble),sin(tumble));
+      let waist=exp(-pow(abs(u-.34-.052*fold)*8.,2.));
+      let tail=(1.-open)*(1.-smoothstep(.15,.55,u));
+      let mode=cos(2.*a-tumble+3.1*u)*sin(phase*8.6+seed+.6);
+      let cap=.78+.18*fold+.27*mode+.18*sin(3.*a+7.*u+tumble);
+      r*=bead*(cap+.22*smoothstep(.57,.84,u))*(1.-.64*tail)*(1.-.54*waist*(1.-open));
+      lean=size*(axis*(.32*sin(5.1*u+phase*6.)*bead+.76*tail-.19)
+          +vec2f(-axis.y,axis.x)*(.42-u)*sin(phase*7.4+seed));
+      ny=1.-2.*u;
     }
     r*=1.+.18*shear+.095*cos(5.*a-13.1*u+phase*3.1);
   }
   let xz=tube.span.xy+lean+r*ring.zw*vec2f(1.,.88);
   let edge=select(0.,size*u*(1.-u)*turn*.78,tube.shape.y<0.);
-  let p=vec3f(xz.x,mix(tube.span.z,tube.span.w,u)+edge,xz.y);
+  let wrinkle=select(0.,size*u*(1.-u)*(.93*sin(2.*a+phase*6.+seed)+.72*turn),tube.shape.y>=0.);
+  let p=vec3f(xz.x,mix(tube.span.z,tube.span.w,u)+edge+wrinkle,xz.y);
   return Surface(project(p),p,normalize(vec3f(ring.z,ny,ring.w)),vec3f(u,ring.zw),vec4f(select(7.,9.,tube.shape.y>=0.),seed,select(1.09,tube.shape.y,tube.shape.y>=0.),phase));
 }
 @vertex fn stripVS(@location(0) ring:vec3f,@builtin(instance_index) j:u32)->Surface{
@@ -614,16 +726,16 @@ fn model(i:Mesh)->Surface{
   if(k==9.){
     // Cool the exposed skin in patches and carry striations with the mass.
     let radial=i.local.yz;
-    let split=select(0.,smoothstep(.26,.64,a),i.info.z==0.);
+    let weather=select(0.,smoothstep(.11,1.72,a),i.info.z==0.);
     let wave=noise(radial*3.1+vec2f(uv.x*2.-a*.7,seed));
-    if(split>0. && abs(uv.x-.31-.05*wave)<split*(.054+.11*grit)){discard;}
     let sheet=fbm(vec2f(radial.x*2.41+radial.y*1.72+seed,uv.x*5.4-a*.84)+1.62*wave);
     let fissure=1.-smoothstep(.007,.062,abs(sheet+.17*grit-.61));
-    let crust=smoothstep(.39,.66,.54*sheet+.19*wave+.27*froth+.057*a);
+    let crust=smoothstep(.39,.66,.54*sheet+.19*wave+.27*froth+.103*weather);
     let core=.79+.23*curl+.17*grit-.7*crust+.28*fissure+.14*blobs;
     let view=normalize(f.eye.xyz-i.p);
-    let edge=pow(1.-abs(dot(normalize(i.n),view)),2.);
-    let hot=magma(core)*(.49+.51*froth+.33*fissure)+vec3f(.22,.049,.008)*edge;
+    let edge=pow(1.-saturate(abs(dot(normalize(i.n),view))),2.);
+    let glass=mix(vec3f(.014,.007,.006),vec3f(.13,.034,.013),edge);
+    let hot=glass*crust+magma(core)*(.49+.51*froth+.33*fissure)+vec3f(.17,.043,.005)*edge;
     return vec4f(hot,1.);
   }
   let bank=abs(uv.y+.21*(curl-.5));

@@ -1,7 +1,7 @@
 import {shelfRelief} from "./shelf-relief.js";
-import {ceilingHeight,outlets} from "./ceiling.js?v=10";
+import {ceilingHeight,outlets} from "./ceiling.js?v=12";
 // Procedural 3D geometry builders for Living Volcano (v5.1, zero external assets).
-// World scale: 1 unit = 1 meter. Cave radius ~64 m, basalt ridge top ~6.2 m, smith ~2.0 m.
+// World scale: 1 unit = 1 meter. Outer caldera radius ~112 m, basalt ridge top ~6.2 m, smith ~2.0 m.
 
 function hash2(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
@@ -77,11 +77,14 @@ function computeSmoothNormals(verts, indices, stride) {
 
 // 1) High-resolution radial disc grid for the 3D displaced lava sea.
 export function buildLavaSeaMesh(rings = 140, segs = 180, maxR = 66.0) {
-  const verts = new Float32Array((rings + 1) * (segs + 1) * 4);
+  // Keep the near grid byte-for-byte identical. The coarser apron runs
+  // under the outer cliffs, outside the dynamic shallow-water domain.
+  const skirt = 12, total = rings + skirt;
+  const verts = new Float32Array((total + 1) * (segs + 1) * 4);
   let v = 0;
-  for (let r = 0; r <= rings; r++) {
-    const t = r / rings;
-    const rad = 2.5 + (maxR - 2.5) * Math.pow(t, 1.38);
+  for (let r = 0; r <= total; r++) {
+    const t = Math.min(1,r / rings);
+    const rad = 2.5 + (maxR - 2.5) * Math.pow(t, 1.38) + Math.max(0, r-rings)*6;
     for (let s = 0; s <= segs; s++) {
       const a = (s / segs) * Math.PI * 2;
       verts[v++] = Math.cos(a) * rad;
@@ -90,10 +93,10 @@ export function buildLavaSeaMesh(rings = 140, segs = 180, maxR = 66.0) {
       verts[v++] = a;
     }
   }
-  const indices = new Uint32Array(rings * segs * 6);
+  const indices = new Uint32Array(total * segs * 6);
   let idx = 0;
   const row = segs + 1;
-  for (let r = 0; r < rings; r++) {
+  for (let r = 0; r < total; r++) {
     for (let s = 0; s < segs; s++) {
       const a = r * row + s;
       const b = a + 1;
@@ -120,7 +123,9 @@ function createRockBuilder() {
 
   // Fractured basalt rock outcrop / jagged reef slab (craggy flat/stepped volcanic strata, NOT pointy party hats!)
   function addBasaltOutcrop(cx, cy, cz, rx, ry, rz, yaw, seed, matId = 0) {
-    const segs = 12, stacks = 7;
+    // The scree beneath the distant cliffs occupies only a few pixels.
+    // Keep the full profile for the forge and nearby reefs.
+    const segs = matId === 1 ? 8 : 12, stacks = matId === 1 ? 3 : 7;
     const ca = Math.cos(yaw), sa = Math.sin(yaw);
     const start = pos.length / stride;
     for (let j = 0; j <= stacks; j++) {
@@ -134,7 +139,7 @@ function createRockBuilder() {
         const jag = 0.62 + 0.68 * n;
         const lx = Math.cos(a) * rx * taper * jag;
         const lz = Math.sin(a) * rz * taper * jag;
-        const ly = t * ry + (hash2(i * 4.3 + seed, j * 6.1) - 0.5) * ry * 0.12 * (t > 0.2 ? 1 : 0);
+        const ly = t * ry + (hash2((i % segs) * 4.3 + seed, j * 6.1) - 0.5) * ry * 0.12 * (t > 0.2 ? 1 : 0);
         const wx = cx + lx * ca - lz * sa;
         const wz = cz + lx * sa + lz * ca;
         addVert(wx, cy + ly, wz, Math.cos(a), 0.3, Math.sin(a), i / segs, t, matId);
@@ -271,35 +276,90 @@ export function buildVolcanoEnvironmentMesh() {
     b.addBasaltOutcrop(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], 0);
   }
 
-  // ---- D) Monumental dark volcanic cavern walls far in the abyss (radius 56..68 m) ----
-  const wRings = 20, wSegs = 76;
-  const wBase = b.getVertCount();
-  for (let j = 0; j <= wRings; j++) {
-    const t = j / wRings;
-    const y = -8.0 + t * 50.0;
-    const arch = 1.0 - 0.22 * Math.pow(Math.max(0, t - 0.45) / 0.55, 1.8);
-    for (let i = 0; i <= wSegs; i++) {
-      const a = (i / wSegs) * Math.PI * 2;
-      const rib = Math.cos(a * 9.0 + Math.sin(a * 3.0) * 0.9) * 4.5;
-      const crag = (ridgeNoise2(a * 2.5, y * 0.07, 3) - 0.5) * 10.0;
-      const rad = (60.0 + rib + crag) * arch;
-      b.addVert(Math.cos(a) * rad, y, Math.sin(a) * rad, -Math.cos(a), -0.15, -Math.sin(a), a * 2.0, t * 4.0, 1);
+  // D) Staggered basalt headlands. Closed cross sections run from the
+  // submerged toe through tilted ash beds to a second, steeper back face.
+  // Leave sight lines through both ranks toward the incandescent gullies.
+  // Bearing is measured east from -Z. Crest heights are above world zero.
+  const spurs = [
+    // bearing, radius, half span (radians), depth, height, shoulder bias
+    [-1.76,48,.26,6,9, .8],[-1.08,47,.27,7,5,-.5],[-.65,41,.16,4,3,.7],
+    [-.09,49,.31,7,6,.47],[.72,45,.29,6,8,-.25],[1.16,52,.35,6,12,.9],
+    [1.87,51,.24,7,8,-.4],[2.67,53,.25,6,5,.8],[-2.63,49,.29,5,11,-.5],
+    [-2.94,84,.37,11,26,.7],[-2.18,79,.44,13,16,-.6],[-1.48,76,.32,9,24,-.7],
+    [-.86,82,.35,12,17,.8],[-.43,74,.31,11,24,-.6],[.08,79,.24,8,9,.4],
+    [.76,81,.32,10,26,-.7],[1.47,72,.38,8,14,.9],[2.25,85,.42,12,25,-.6],
+  ];
+  const profile=[[1,-.12],[.78,.24],[.57,.34],[.51,.59],[.28,.65],[.24,.91],
+    [.07,1],[-.26,.89],[-.52,.62],[-.91,-.12]];
+  for(const [id,[az,r,arc,depth,top,bias]] of spurs.entries()){
+    const first=b.getVertCount(), steps=Math.ceil(arc*r*2.15), stride=profile.length;
+    const seed=17.49*id;
+    for(let i=0;i<=steps;i++){
+      const u=i/steps*2-1, a=az+u*arc;
+      const shape=Math.max(0,1-u*u)**.54;
+      // Slide groups of fault blocks along a common dipping bed. Each
+      // spur gets a different breach, escarpment and erosion profile.
+      const dip=.78+hash2(32,id)*.34;
+      const fault=Math.floor((u+.15)*5+seed);
+      const notch=1.-(.34+.6*hash2(id,3))*Math.exp(-((u+.55-hash2(id,9))**2)/.024);
+      const slope=shape**dip*(1+bias*u*.81)*notch*(.88+.23*hash2(fault,seed));
+      const rib=ridgeNoise2(seed+u*4,2.4,3)-.44;
+      const ledge=top*(.86+.35*rib+.22*vnoise2(u*6,seed));
+      for(const [j,[setback,h]] of profile.entries()){
+        const tear=hash2(id+31*i,j)-.5;
+        const rad=r+3.8*Math.sin(a*7+seed)-depth*shape*(setback+.86*rib+.21*tear+.39*hash2(fault,seed));
+        const y=-8+slope*(8+ledge)*(h+.072*tear)+.74*shape*Math.sin(7*u+id);
+        b.addVert(Math.sin(a)*rad,y,-Math.cos(a)*rad,0,1,0,u,h,1);
+        if(i && j){
+          const k=first+i*stride+j;
+          b.addTri(k-stride-1,k-1,k);b.addTri(k-stride-1,k,k-stride);
+        }
+      }
     }
-  }
-  const wRow = wSegs + 1;
-  for (let j = 0; j < wRings; j++) {
-    for (let i = 0; i < wSegs; i++) {
-      const i0 = wBase + j * wRow + i, i1 = i0 + 1, i2 = i0 + wRow, i3 = i2 + 1;
-      b.addTri(i0, i2, i1); b.addTri(i1, i2, i3);
+    // Broken talus and exposed columns at the foot of the bulkhead.
+    // Nearby chunks sit in the same heightfield that reflects waves.
+    for(let k=0;k<6;k++){
+      const u=(k<3?-1:1)*(.51+.57*hash2(k,id+18));
+      const a=az+u*arc;
+      const base=r-depth*(.38+.86*hash2(k,id+73));
+      const w=depth*(.18+.59*hash2(id+6,k));
+      const ht=top*(.18+.72*hash2(k+83,id))*Math.max(.18,1.19-Math.abs(u));
+      b.addBasaltOutcrop(Math.sin(a)*base,-7,-Math.cos(a)*base,
+        w,6.6+ht,w*(.36+.4*hash2(id,k)),-a+bias*.4,seed+7.13*k,1);
     }
   }
 
-  // A continuous overhang joins the far wall. Exclude its underside from
+  // Close the chamber above the fissures. Periodic Cartesian noise keeps
+  // the meridian welded. The wall undercuts the lip of the upper vault.
+  const shoreIndices=b.getIndexCount();
+  const segments=208, levels=22, wall=b.getVertCount();
+  for(let j=0;j<=levels;j++){
+    const t=j/levels;
+    const y=-10+79*t;
+    const arch=Math.max(0,(t-.58)/.42);
+    for(let i=0;i<segments;i++){
+      const a=i/segments*Math.PI*2;
+      const x=Math.sin(a),z=-Math.cos(a);
+      const rib=9*Math.cos(8*a+Math.sin(3*a)*1.6)+3*Math.sin(19*a+.028*y);
+      const cleft=12*(ridgeNoise2(8*x+y*.035,8*z+.061*y,3)-.46);
+      const radius=(112+rib+cleft)*(1-.98*arch**3);
+      b.addVert(x*radius,y,z*radius,-x,0,-z,x,z,1);
+      if(j){
+        const l=wall+j*segments+i,r=wall+j*segments+(i+1)%segments;
+        b.addTri(l-segments,l,r);b.addTri(l-segments,r,r-segments);
+      }
+    }
+  }
+  const capPoint=b.addVert(0,69,0,0,-1,0,0,0,1);
+  const lip=wall+levels*segments;
+  for(let i=0;i<segments;i++)b.addTri(lip+i,capPoint,lip+(i+1)%segments);
+
+  // The pendant shelf is a lower overhang beneath the vault. Exclude its underside from
   // bathymetry so that liquid can still flow beneath both fissures.
-  const ceilingBase=b.getVertCount(), cols=26, rows=15;
+  const ceilingBase=b.getVertCount(), cols=50, rows=25;
   for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
-    const x=-55+3*i, edge=-6+2.3*Math.sin(x*.23)+1.4*Math.cos(x*.42);
-    const z=edge+j/rows*(-56-edge);
+    const x=-82+3*i, edge=-6+2.3*Math.sin(x*.23)+1.4*Math.cos(x*.42);
+    const z=edge+Math.min(j,15)/15*(-56-edge)-Math.max(0,j-15)*6.3;
     b.addVert(x,ceilingHeight(x,z),z,0,-1,0,x*.12,z*.12,2);
   }
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
@@ -349,7 +409,7 @@ export function buildVolcanoEnvironmentMesh() {
     }
     for(let k=1;k<5;k++)b.addTri(first+18,first+18+k,first+19+k);
   }
-  return {...b.finish(),shelfIndices};
+  return {...b.finish(),shelfIndices,shoreIndices};
 }
 
 // 5) Volumetric 3D molten lava fall column mesh (unit tube: angle, v=0..1, nx, nz).
@@ -402,8 +462,10 @@ export function bakeShoreHeight(mesh, size = 192) {
     const bed=-11.7+6.6*shelf;
     values[z*size+x]=Math.round((bed+12)*255/40);
   }
-  const { verts, indices } = mesh;
-  for (let i = 0; i < indices.length; i += 3) {
+  // The vault projects onto the entire lake. Only include the shelf,
+  // reefs and buttresses in the bathymetry, never the ceiling above them.
+  const { verts, indices, shoreIndices=indices.length } = mesh;
+  for (let i = 0; i < shoreIndices; i += 3) {
     const a = indices[i] * 9,
       b = indices[i + 1] * 9,
       c = indices[i + 2] * 9;

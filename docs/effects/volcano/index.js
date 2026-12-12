@@ -1,9 +1,9 @@
 import { bubbleSites, ruptured } from "./bubbles.js";
-import { getForgeCameraTarget } from "./cinematography.js?v=2";
+import { getForgeCameraTarget } from "./cinematography.js?v=3";
 import { ANVIL_FACE, COAST_ANGLES, COAST_LEVELS } from "./impact-wave.js?v=2";
 import { eruptionBranch } from "./eruption.js?v=1";
 import { curtainPoint } from "./curtain.js?v=10";
-import {createCeiling,outlets} from "./ceiling.js?v=11";
+import {createCeiling,outlets} from "./ceiling.js?v=12";
 import { createLake, forgeVents } from "./surge.js?v=16";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
@@ -23,18 +23,18 @@ import {
 import {
   buildLavaSeaMesh, buildVolcanoEnvironmentMesh,
   buildLavaFallTubeGeo, buildBillboardQuadGeo, bakeShoreHeight,
-} from "./mesh.js?v=18";
+} from "./mesh.js?v=19";
 import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS, SHELF_DEPTH_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=19";
+} from "./shaders.js?v=20";
 import { createVolcanoAudio } from "./audio.js?v=10";
 
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE, SHEET_CAPACITY } from "./contact.js?v=19";
-import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=18";
+import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=19";
 
-import { createSmith, hammerStroke, restingStroke, forgeStroke, BLOWS, BLOW_POWER, STROKES, SMITH_ORIGIN } from "./smith.js?v=16";
+import { createSmith, hammerStroke, restingStroke, forgeStroke, BLOWS, BLOW_POWER, STROKES, SMITH_ORIGIN } from "./smith.js?v=17";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
 const meshResponse = await fetch(new URL("./forge-mesh.bin?v=12", import.meta.url));
@@ -135,7 +135,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
   const contact=createContactSystem(trace,lake);
   const vAudio=createVolcanoAudio(opts.audio || null,shoreField,outlets);
   const ribbon = ribbonGeometry();
-  const fallGeo = buildLavaFallTubeGeo(14, 34);
+  const fallGeo = buildLavaFallTubeGeo(22, 36);
   // ---- GPU-instanced velocity-aligned fluid ballistic splashes & droplets VAO ----
   const quadGeo = buildBillboardQuadGeo();
   const splashData = new Float32Array(MAX_SPLASHES * SPLASH_FLOATS);
@@ -208,7 +208,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
   let gpu, fallbackReason;
   if (opts.params?.get("renderer") === "webgpu") {
     try {
-      const { createForgeGPU } = await import("./webgpu.js?v=4");
+      const { createForgeGPU } = await import("./webgpu.js?v=5");
       gpu = await createForgeGPU(opts.canvas, {
         lavaGeo, envGeo, smithGeo, anvilGeo, ribbon, fallGeo, shoreField,
         basaltAlbedo, basaltNormal, coast:lake.coast, maxSpray:MAX_SPLASHES,
@@ -1903,6 +1903,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
           mipChains: 1,
           volumePixels: airPixels,
           volumeSteps: airPixels * 20,
+          distantSamplesPerCoveredRay:airPixels?4:0,distantSampleUpperBound:airPixels*4,
           groundDustSamplesPerCoveredRay:groundDust?16:0,
           shelfShadowBytes:shadowSize*shadowSize*2, shelfShadowDraws:shadowChanged?3:0,
           basaltTextureBaseBytes:4*(basaltAlbedo.width*basaltAlbedo.height+basaltNormal.width*basaltNormal.height),
