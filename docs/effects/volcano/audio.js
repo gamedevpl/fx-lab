@@ -1,4 +1,4 @@
-import {ceilingHeight} from "./ceiling.js?v=8";
+import {ceilingHeight} from "./ceiling.js?v=11";
 import {acousticPath,heightAt} from "./acoustics.js";
 import {bubbleSites,ruptured} from "./bubbles.js";
 export function createVolcanoAudio(hostAudio,terrain,falls) {
@@ -10,6 +10,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
   let lakeDetail = null;
   let distantSurge = null;
   let ironRoom = null;
+  let cavern = null;
   let ironTail = null;
   let banks;
   let duckUntil = 0;
@@ -77,7 +78,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     }
     if(closest){playBubblePop(closest);pops++;}
   }
-  const sampleLevel = {hammer:1.04, quench:2.85, recoil:.72, step:1.28, surge:.34};
+  const sampleLevel = {hammer:1.04, quench:2.85, recoil:.53, step:1.28, surge:.34};
 
   // Decode each of the five static samples once per unlocked context.
   const buffers=new Map(), voices=new Set(), lastPlayed=new Map();
@@ -105,15 +106,31 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     if(voices.size>=12)return false;
     const source=ctx.createBufferSource(), gain=ctx.createGain();
     source.buffer=buffers.get(name);
-    source.playbackRate.value=.965+.035*(played[name]%3);
+    const breath=name==="recoil";
+    source.playbackRate.value=(breath ? .89 : .965)+.035*(played[name]%3);
     gain.gain.value=sampleLevel[name]*Math.max(.15,Math.min(1.3,power));
-    source.connect(gain);
-    const route=emitter(point,name==="surge"?16:5,name==="surge"?distantSurge:master,
+    if(breath){
+      // Keep the effort, gate the short room already printed on the sample.
+      const tone=ctx.createBiquadFilter();
+      tone.type="highpass";tone.frequency.value=118; tone.Q.value=.62;
+      const presence=ctx.createBiquadFilter();
+      presence.type="highshelf";presence.frequency.value=2400;presence.gain.value=-4;
+      source.connect(tone);tone.connect(presence);presence.connect(gain);
+      gain.gain.setValueAtTime(gain.gain.value,now+.245);
+      gain.gain.exponentialRampToValueAtTime(.0001,now+.49);
+    }else source.connect(gain);
+    const route=emitter(point,name==="surge"?16:breath?2.45:5,name==="surge"?distantSurge:master,
       Math.max(.85,source.buffer.duration/.96));
     gain.connect(route.filter);
-    if (name === "hammer") gain.connect(ironRoom);
+    if(name==="hammer" || breath){
+      // Send after obstruction and distance, before the dry stereo pan.
+      const send=ctx.createGain();
+      send.gain.value=breath ? .83 : .19;
+      route.gain.connect(send);send.connect(cavern);
+      if(!breath)route.gain.connect(ironRoom);
+    }
     if (name === "hammer" || name === "quench" || name === "recoil" || name === "step") {
-      makeSpace(now, name === "hammer" ? .26 : .51, name === "step" ? .29 : .15);
+      makeSpace(now, name === "hammer" ? .26 : breath ? .87 : .51, name === "step" ? .29 : .15);
     }
     const offset=({quench:.145,step:.105,recoil:.028})[name] || 0;
     const voice={end:now+(source.buffer.duration-offset)/source.playbackRate.value};
@@ -181,6 +198,36 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     return buf;
   }
 
+  // One stereo response for the voice and the strike. Each wall has its
+  // own arrival time. Late reflections decorrelate as the high end decays.
+  function cavernResponse(ac){
+    const hz=ac.sampleRate;
+    const ir=ac.createBuffer(2,Math.ceil(hz*1.94),hz);
+    let seed=8141;
+    for(let ear=0;ear<2;ear++){
+      const channel=ir.getChannelData(ear);
+      let energy=0,carry=0;
+      for(let j=Math.ceil(.09*hz);j<ir.length;j++){
+        const t=j/hz-.09;
+        seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+        const w=seed/2147483648-1;
+        carry+=.39*(w-carry);
+        const sample=(carry+.62*w*Math.exp(-t*7))*(1-Math.exp(-22*t))*Math.exp(-3.76*t);
+        channel[j]=sample;energy+=sample*sample;
+      }
+      const level=.19/Math.sqrt(energy);
+      for(let j=0;j<ir.length;j++)channel[j]*=level;
+      for(const [left,right,strength] of [[.071,.083,.16],[.134,.124,.114],[.207,.214,-.089]]){
+        channel[Math.round(hz*(ear?right:left))]+=strength;
+      }
+    }
+    const input=ac.createBiquadFilter(), room=ac.createConvolver();
+    input.type="lowpass";input.frequency.value=3650;input.Q.value=.54;
+    room.normalize=false;room.buffer=ir;
+    input.connect(room);room.connect(master);
+    return input;
+  }
+
   function ensureBuilt() {
     if (built) return true;
     const ac = hostAudio?.getContext ? hostAudio.getContext() : null;
@@ -203,6 +250,7 @@ export function createVolcanoAudio(hostAudio,terrain,falls) {
     master.gain.value = 0.0001;
     master.connect(comp);
     comp.connect(ctx.destination);
+    cavern=cavernResponse(ctx);
 
     // Continue the two measured modes of the recorded anvil beyond its short tail.
     // A soft attack leaves the dry transient intact. All strikes reuse this buffer.

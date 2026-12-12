@@ -18,6 +18,8 @@ export function createCeiling() {
   const beads = [],
     pockets = [0, 0],
     cycles = [0, 0],
+    supply = [0, 0],
+    strand = [0, 0],
     impact = [0, 0];
   const lamp = new Float32Array(4);
   let count = 0,
@@ -25,6 +27,8 @@ export function createCeiling() {
   function reset() {
     pockets.fill(0);
     cycles.fill(0);
+    supply.fill(0);
+    strand.fill(0);
     impact.fill(0);
     columns.fill(0);
     beads.length = 0;
@@ -41,14 +45,16 @@ export function createCeiling() {
     shapes.set([r, hanging, phase, seed], count * 4);
     count++;
   }
-  function step(dt, open, level, surface, onImpact) {
+  function step(dt, open, level, surface, onImpact, onRelease) {
     if (dt <= 0) return;
     count = 0;
     lamp.fill(0);
     for (let i = 0; i < outlets.length; i++) {
       const [x, z] = outlets[i],
         mouth = ceilingHeight(x, z) + 0.16,
-        radius = i ? 0.42 : 0.82;
+        radius = i ? 0.42 : 0.71;
+      supply[i]=Math.max(0,Math.min(1,supply[i]+dt*(open?2.45:-1.6)));
+      strand[i]=Math.max(0,strand[i]-dt*2.35);
       impact[i] *= Math.exp(-dt * 2.7);
       const period = (i ? 2.36 : 1.55) + 0.35 * Math.sin(1.7 * cycles[i] + i);
       if (open) pockets[i] += dt / period;
@@ -57,30 +63,50 @@ export function createCeiling() {
         const fill = Math.min(1, pockets[i]);
         pockets[i] = Math.max(0, pockets[i] - 1);
         cycles[i]++;
-        const y = mouth - radius * (.22 + 4.75 * fill * fill);
+        const y = mouth - radius * (.82 + 4.21 * fill ** 2.4);
+        strand[i]=fill;
         const size = radius * Math.cbrt(fill);
-        for (let j = 0; j < (fill > .55 ? 2 : 1); j++)
+        // Releasing the controls lets a small pocket recede into its lip.
+        // Reserve four moving slots per outlet even during rapid toggles.
+        const slots=4-beads.filter(b=>b.i===i).length;
+        const split=fill>.55?(i?2:3):0;
+        if(split && slots>0)onRelease?.(x,y,z,size,cycles[i]+i);
+        for (let j=0;j<Math.min(slots,split);j++)
           beads.push({
             i,
             seed: cycles[i]-1+i+j*.81,
-            x: x + j * 0.13,
-            z: z - j * 0.17,
-            y: y + j * size * 2.16,
-            vy: j ? -0.14 : -1.9,
-            vx: 0.13 * Math.sin(cycles[i] * 2.1 + i),
-            r: size * (j ? 0.35 : 0.89),
+            x:x+size*[.18,.06,-.12][j],z:z-size*.12,
+            y:y+size*[0,1.94,.39][j],
+            vy:[-4.25,-1.7,-3.47][j],
+            vx:[.37,.74,-.81][j]*Math.sin(cycles[i]*2.1+i),
+            vz:[.16,.62,-.52][j]*Math.cos(cycles[i]*1.7),
+            r:size*[.805,.215,.341][j],
             age: 0,
           });
       }
       const p = pockets[i];
-      if (p * radius > lamp[3]) lamp.set([x, mouth - 0.38, z, p * radius]);
+      const feed=supply[i];
+      if(feed>0){
+        // The seam keeps feeding two small lips while the central mass
+        // breaks free. During recoil the old neck draws back into the roof.
+        if(feed*radius>lamp[3])lamp.set([x,mouth-.38,z,feed*radius]);
+        for(const side of [-1,1]){
+          const ax=x+side*radius*(side>0?1.14:1.55), az=z-side*.31;
+          const root=ceilingHeight(ax,az)+.11;
+          const pulse=.5+.5*Math.sin(6.283185*(p+side*.32)+i);
+          const length=radius*feed*(.56+.9*pulse);
+          record(ax,az,root,root-length,radius*feed*(.21+.19*pulse),2,pulse,i+side*3.1);
+        }
+        const remnant=radius*feed*(.68+2.25*strand[i]**2);
+        record(x,z,mouth,mouth-remnant,radius*feed*.71,2,strand[i],i+.68);
+      }
       if (p > 0.015)
         record(
           x,
           z,
           mouth,
-          mouth - radius * (0.22 + 5.65 * p * p),
-          radius * Math.pow(p, 0.45),
+          mouth - radius * (1.04 + 5.32 * p ** 2.4),
+          radius * Math.cbrt(p),
           1,
           p,
           cycles[i] + i,
@@ -94,7 +120,10 @@ export function createCeiling() {
       b.y += dt * (b.vy - 6 * dt);
       b.vy -= 12 * dt;
       b.x += b.vx * dt;
-      const stretch = b.r * (1 + Math.min(1.61, b.age * 1.12));
+      b.z += b.vz * dt;
+      // Surface tension pulls back the tail before drag stretches it.
+      const elongation=1.28+.61*Math.exp(-b.age*2.6)+.28*Math.sin(11*b.age)*Math.exp(-b.age*1.52)+.43*b.age;
+      const stretch=b.r*elongation;
       const y = level + surface(b.x, b.z);
       if (b.y - stretch <= y) {
         impact[b.i] = Math.max(impact[b.i], Math.min(1, b.r * 1.7));
@@ -107,9 +136,9 @@ export function createCeiling() {
       record(
         b.x,
         b.z,
-        b.y + stretch,
+        b.y + stretch*1.33,
         b.y - stretch,
-        b.r*Math.sqrt(1.38*b.r/stretch),
+        b.r*Math.sqrt(1.69*b.r/stretch),
         0,
         b.age,
         b.seed,

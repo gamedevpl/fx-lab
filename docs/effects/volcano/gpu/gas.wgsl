@@ -53,6 +53,9 @@ fn transport(@builtin(global_invocation_id) id:vec3u){
   let drift=mix(gas.xy,wind*(1.+gas.z+.65*sparks)+pool.yz*source*.18,dt*1.25)
             +dt*gust*13.*normalize(p.xz+vec2f(.01));
   let heat=min(2.,gas.z*exp(-dt*(.46+.47*smoothstep(.72,1.88,gas.z)))+dt*(source*3.4+eruption*4.1+sparks*5.2));
-  let density=min(1.,gas.w*exp(-dt*.39)+dt*(source*(.43+.28*breaker)+1.45*gust+2.76*eruption+sparks*2.35));
+  let hit=tick[2];
+  let landing=select(0.,max(0.,-hit.z)*exp(-dot(p.xz-hit.xy,p.xz-hit.xy)*.21-abs(h)*.57),hit.z<0.);
+  let density=min(1.,gas.w*exp(-dt*.36)+landing*.81+
+    dt*(source*(.59+.42*breaker)+1.52*gust+2.76*eruption+sparks*2.53));
   textureStore(field,vec3i(id),vec4f(drift,heat,density));
 }

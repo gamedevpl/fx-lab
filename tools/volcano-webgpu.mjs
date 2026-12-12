@@ -137,7 +137,7 @@ export async function verifyWebGPU({loadTake,evaluate,output,record}){
   })()`);
   const samples=[],peak={},frames=join(output,"sequence");
   if(record)await mkdir(frames);
-  const probes=new Set([120,1074,1566,1620,1680,1968,2316,2352,2412,2640,2820]);
+  const probes=new Set([120,1074,1128,1218,1566,1620,1680,1968,2316,2352,2412,2640,2820]);
   const stride=record?2:1;
   for(let tick=stride;tick<=2820;tick+=stride){
     const probe=probes.has(tick);
@@ -176,6 +176,8 @@ export async function verifyWebGPU({loadTake,evaluate,output,record}){
   for(const k of ["secondary","rimParcels","ruptures","aloft","apron","links","hot","solid","density","maxWave"]){
     if(!samples.some(s=>s.audit[k]>.0001))throw Error("No GPU activity: "+k);
   }
+  if(!samples.some(s=>s.tick===1074 && s.audit.aloft>0))
+    throw Error("The gathering ceiling melt did not heat the upper volume");
   const last=await evaluate("v.getPerfStats()");
   if(last.errors.length||last.deviceLost)throw Error(JSON.stringify(last));
   console.log("WebGPU checks passed",peak);

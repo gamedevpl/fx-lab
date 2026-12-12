@@ -1604,19 +1604,31 @@ void main() {
     gl_Position=uViewProj*vec4(vWorldPos,1.);
     return;
   }
-  bool attached=shape.y>.5;
-  float throat=.38+.094*shape.z;
-  float neck=1.-.973*smoothstep(.46,.997,shape.z)*exp(-pow(abs(v-throat)*4.85,2.));
-  float bulb=sqrt(max(0.,1.-pow(abs(v-.79)/.21,2.)));
-  float gather=.78*(1.-smoothstep(.0,.42,v))+.36*(1.-smoothstep(.69,.94,v));
-  float body=attached ? mix(gather,bulb,.98*smoothstep(.58,.8,v))*neck :
-        sqrt(max(0.,1.-((2.*v-1.)*(2.*v-1.))));
-  float ligament=attached?1.:mix(.33,1.22,smoothstep(.04,.65,v));
-  float r=shape.x*body*ligament*(1.+.12*cos(a*3.+v*5.+shape.w)+.055*sin(6.*a-v*9.));
-  vec2 tilt=vec2(.19,-.11)*shape.x*v*v;
-  tilt+=vec2(.074,.10)*shape.x*sin(v*6.+shape.w)*sin(v*3.14159);
+  float fold=sin(v*8.6+shape.w-2.7*shape.z);
+  float shear=sin(3.*a+5.4*v+shape.w)+.5*sin(5.*a-9.*v-shape.z);
+  float r=shape.x*(1.+.117*shear);
+  vec2 tilt;
+  float ny;
+  if(shape.y>1.5){
+    r*=sqrt(max(0.,1.-v*v))*(.29+1.12*pow(1.-v,3.)+.11*fold+.21*smoothstep(.72,.93,v));
+    tilt=shape.x*v*vec2(.19*fold,.22*sin(shape.w+v*4.));
+    ny=-v;
+  }else if(shape.y>.5){
+    float neck=1.-.961*smoothstep(.43,1.,shape.z)*exp(-pow(abs(v-.44-.076*shape.z)*6.,2.));
+    float bulb=sqrt(max(0.,1.-pow(abs(v-.784)/.216,2.)));
+    float throat=(.41+.11*fold)*(1.-smoothstep(.59,.87,v));
+    r*=(1.21*pow(1.-v,4.)+throat+bulb*(.52+.22*shape.z))*neck;
+    tilt=shape.x*(vec2(.18,-.12)*smoothstep(.02,.78,v)+vec2(.145,.065)*fold*sin(3.14159*v));
+    ny=.77-v*1.21;
+  }else{
+    float peel=smoothstep(.09,.56,shape.z);
+    float neck=1.-.98*peel*exp(-pow(abs(v-.32-.04*fold)*12.,2.));
+    r*=sqrt(max(0.,1.-pow(abs(2.*v-1.),2.)))*(.27+.79*smoothstep(.18,.63,v)+.17*fold)*neck;
+    tilt=shape.x*(1.-v)*vec2(.31*fold-.56*peel,.29*cos(shape.z*5.+v*7.));
+    ny=1.2-2.*v;
+  }
   vWorldPos=vec3(segment.x+tilt.x+aTube.z*r,mix(segment.z,segment.w,v),segment.y+tilt.y+aTube.w*r*.83);
-  vNorm=normalize(vec3(aTube.z,attached?.48-v:1.-2.*v,aTube.w/.83));
+  vNorm=normalize(vec3(aTube.z,ny,aTube.w/.83));
   vUv=vec2(a/6.2831853,v);vOpen=1.;vFallSeed=shape.w;
   gl_Position = uViewProj * vec4(vWorldPos, 1.0);
 }

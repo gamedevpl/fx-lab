@@ -163,7 +163,15 @@ void main() {
     float local=0.;
     for(int j=0;j<4;j++)local+=plume(p,uPatches[j],.165)*exp(-max(0.,p.y-uPatches[j].y)*1.9);
     float curl=smoothstep(.22,.73,.68*n+.32*detail);
-    float density=air*(.002+sheet*.052*curl+column*.28*curl+local*.55*curl);
+    vec3 wake=p-gustOrigin;
+    wake.xz-=vec2(.38*wake.y+.21*uGust.x,.29*sin(wake.y*2.7+uTime*1.2));
+    float rise=wake.y-uGust.x*1.14;
+    float fumes=uGust.y*exp(-dot(wake.xz,wake.xz)/(.16+.48*uGust.x)
+      -2.4*rise*rise/(.21+uGust.x)-.68*uGust.x)*smoothstep(0.,.11,uGust.x)
+      *smoothstep(-.05,.17,wake.y)*(1.-smoothstep(.72,1.3,uGust.x));
+    float trail=plume(p,hotLeak,1.25)*smoothstep(1.,8.,h);
+    float density=air*(.002+sheet*.067*curl+column*.31*curl+local*.64*curl+
+      (.16*trail+.66*fumes)*smoothstep(.24,.74,.5*n+.5*detail));
     vec2 radial=p.xz/max(r,.1);
     float blocker=texture(uShore,(p.xz+radial*3.)/136.+.5).r*40.-12.;
     float visibility=mix(.17,1.,smoothstep(-.6,1.8,p.y-1.1-blocker));
@@ -174,7 +182,8 @@ void main() {
     float inner=column>.04?texture(uNoise,(p-vec3(.3,1.4,.4))*.115-vec3(.006,.036,.009)*uTime).r:0.;
     float selfShade=exp(-column*(1.+inner)*2.1);
     vec3 incoming=vec3(.012,.009,.014)+vec3(.65,.12,.021)*light*(.32+1.15*crest+.95*bed)*selfShade;
-    incoming+=vec3(.97,.24,.046)*scatteredForgeLight(p);
+    incoming+=vec3(.97,.24,.046)*scatteredForgeLight(p)
+      +vec3(.36,.143,.059)*fumes+vec3(.46,.104,.013)*trail;
     float absorb=1.-exp(-density*ds);
     scatter+=T*absorb*incoming; T*=1.-absorb;
   }

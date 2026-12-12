@@ -63,9 +63,9 @@ export function forgeStroke(t,previous=t) {
 export function createSmith() {
   const palette = new Float32Array(keys.length*16);
   const joints=new Float32Array(keys.length*8), billet=new Float32Array(2);
-  const ironGlow=new Float32Array(4);
+  const ironGlow=new Float32Array(4),mouth=new Float32Array(3);
   let focusYaw,focusPitch,cloth,heatSide=0,poseVersion=0;
-  let hammerRotation,tongRotation;
+  let hammerRotation,tongRotation,hammerElbow;
   // Reduction in thickness, displaced length, fresh scale and exertion.
   const workpiece = new Float32Array(4);
   const detail = new Float32Array(4);
@@ -108,6 +108,7 @@ export function createSmith() {
   }
   function chain(bone1,bone2,root,target,pole) {
     const {elbow,wrist}=solveTwoBoneIK(root,target,pole,lengths[bone1], lengths[bone2]);
+    if(bone2==="rightForearm")hammerElbow=elbow;
     for (const [name,a,b] of [[bone1,root,elbow],[bone2,elbow,wrist]]) {
       bind(name,a,qFromTo(sub(rest[name][1],rest[name][0]),sub(b,a)));
     }
@@ -156,21 +157,25 @@ export function createSmith() {
       const dx=hip[0]+socket[0]-ankle[0],dz=hip[2]+socket[2]-ankle[2];
       hip[1]=Math.min(hip[1],ankle[1]-socket[1]+Math.sqrt(Math.max(0,reachLimit*reachLimit-dx*dx-dz*dz)));
     }
-    const chestAngle=lerp(-.10-.12*reach,-.28*(1-lift),work)-.14*kneel-.15*drive+.14*coil-.15*gather+
-      body.lean.v+.10*guard.v+.019*breath-.048*strain*restWeight+.05*glance-.038*release;
+    const chestAngle=lerp(-.10-.12*reach,-.28*(1-lift),work)-.14*kneel+.055*drive+.14*coil-.15*gather+
+      body.lean.v*(1-.39*drive)+.10*guard.v+.019*breath-.048*strain*restWeight+.05*glance-.038*release;
     const chest=qEulerXYZ(-.22*heatSide*guard.v-.17*hang+.12*finish+.05*shift*restWeight,
-      -.12*guard.v+.12*lift-.28*coil+.27*drive+body.twist.v,chestAngle);
+      -.12*guard.v+.12*lift-.24*coil-.12*drive+.68*body.twist.v,chestAngle);
     const spine=add(hip,qRotVec(pelvis,sub(rest.chest[0],rest.pelvis[0])));
     const upper=p=>add(spine,qRotVec(chest,sub(p,rest.chest[0])));
     const hammerShoulder=upper(rest.rightArm[0]);
-    hammerShoulder[0]+=.075*drive-.052*coil;
+    hammerShoulder[0]-=.036*drive+.052*coil;
     hammerShoulder[1]+=.017*glance-.021*release+.072*hang-.035*drive+.068*body.scapula.v;
-    hammerShoulder[2]+=.039*body.scapula.v;
+    hammerShoulder[2]+=.039*body.scapula.v+.051*drive;
     bind("pelvis",hip,pelvis);
     bind("chest",spine,chest);
     bind("head",upper(rest.head[0]),qEulerXYZ(-.17*heatSide*guard.v+.09*hang-.10*inspect+.05*breath*restWeight-.081*side*glance,
       .47*heatSide*guard.v-.14*shift*restWeight-.17*turn+.12*inspect+.10*finish+focusYaw.v+.32*side*glance,
       chestAngle*.31-.12-.13*turn-.08*inspect-.17*hang-.12*gather+.30*nod.v+.036*breath*restWeight+focusPitch.v+.238*glance-.069*release));
+    // The emitter keeps following the jaw throughout the breath.
+    const head=index.head*16;
+    for(let k=0;k<3;k++)mouth[k]=origin[k]+palette[head+k]*.161+
+      palette[head+k+4]*(1.675-.015*detail[1])+palette[head+k+12];
     const contactLock=work*(1-smoothstep(.02,.42,lift));
     const setDown=Math.max(contactLock,stroke.plant*work);
     // Clear the heel of the anvil before lowering the head. Lead the
@@ -179,21 +184,43 @@ export function createSmith() {
     const carry=1-smoothstep(.36,.97,work);
     const arc=4*work*restWeight;
     const theta=lerp(-.96+.12*shift,lift*1.93,clear)+.15*guard.v*(1-contactLock);
-    const tool=qEulerXYZ(.37*sweep-.09*carry,-.49*sweep-1.02*carry,
-      theta+.38*hang+.12*finish+.23*arc);
+    let tool=qEulerXYZ(.19*sweep-.06*carry,-.31*sweep-.93*carry,
+      theta+.19*hang+.12*finish+.23*arc);
     const target=[strikeLocal[0],strikeLocal[1]-.024*workpiece[0],0];
     const down=sub(target,sole);
-    const wristTarget=[lerp(.18+.05*reach,down[0]-.48*lift-.24*hang,work)-.15*guard.v*(1-contactLock),
-      lerp(1.02+.025*breath,down[1]+.89*lift-.09*gather+.132*finish,work)+.09*arc-.14*kneel*(1-contactLock)+.08*guard.v*(1-contactLock),
-      lerp(.31+.055*shift,.16*lift+.25*sweep+.13*finish,work)+.11*arc+.085*Math.max(0,heatSide)*guard.v*(1-contactLock)];
+    const wristTarget=[lerp(.18+.05*reach,down[0]-.36*lift-.088*hang,work)-.15*guard.v*(1-contactLock),
+      lerp(1.02+.025*breath,down[1]+.88*lift-.09*gather+.065*finish,work)+.09*arc-.14*kneel*(1-contactLock)+.08*guard.v*(1-contactLock),
+      lerp(.31+.055*shift,.26*lift+.14*sweep+.115*finish,work)+.11*arc+.085*Math.max(0,heatSide)*guard.v*(1-contactLock)];
     function protract(root,goal,max,lock){
       const offset=sub(goal,root);
       const distance=length(offset);
       if(distance>max)for(let k=0;k<3;k++)root[k]+=offset[k]*(1-max/distance)*lock;
     }
+    // Keep room for the elbow throughout the rebound. The moving chest
+    // used to overtake the wrist and reverse the bend plane near the hit.
+    const extend=Math.sin(Math.PI*Math.min(1,lift));
+    wristTarget[0]+=.21*extend*work;
+    wristTarget[2]+=.074*extend*work;
+    const reachX=wristTarget[0]-hammerShoulder[0];
+    const clearance=.24*(1-smoothstep(.22,.48,Math.abs(wristTarget[1]-hammerShoulder[1])));
+    const reserve=Math.max(0,clearance-reachX)*work;
+    hammerShoulder[0]-=reserve*contactLock;
+    wristTarget[0]+=reserve*(1-contactLock);
     protract(hammerShoulder,wristTarget,.981*(lengths.rightArm+lengths.rightForearm),contactLock);
     hand=chain("rightArm","rightForearm",hammerShoulder,wristTarget,
-      [-.22-.38*hang+.36*drive,1.00+.48*hang+.19*body.elbow.v,.62+.24*sweep+.12*body.scapula.v+.10*shift*restWeight]);
+      add(hammerShoulder,[-.045-.27*hang,-.19+.075*body.elbow.v,.52+.05*sweep+.07*body.scapula.v]));
+    // Ease the handle into the palm's cone of motion. Swing the whole
+    // glove and tool as one piece and leave the striking face locked.
+    const shaft=qRotVec(tool,[1,0,0]);
+    const forearm=sub(hand,hammerElbow).map(v=>v/lengths.rightForearm);
+    const cosine=forearm.reduce((sum,n,k)=>sum+n*shaft[k],0);
+    const angle=Math.acos(Math.max(-1,Math.min(1,cosine)));
+    const limited=Math.max(.94,Math.min(1.76,angle));
+    if(angle!==limited){
+      const blend=Math.tan(angle-limited)/Math.max(.001,Math.sin(angle));
+      const goal=shaft.map((n,k)=>n+blend*(1-contactLock)*(forearm[k]-cosine*n));
+      tool=qMul(qFromTo(shaft,goal),tool);
+    }
     bind("hammer",hand,tool);hammerRotation=tool;
     soleWorld=add(origin,add(hand,qRotVec(tool,sole)));
     // Keep the blank against the table while the struck metal rings, then turn it.
@@ -275,8 +302,7 @@ export function createSmith() {
       if (!alreadyRecoiling) {
         nod.vel+=1.75; body.flinch(touched?1:.76,heatSide);
         flinches++; if(onEvent){
-          const head=index.head*16,[x,y,z]=rest.head[1];
-          onEvent("recoil",recoil,origin.map((v,k)=>v+palette[head+k]*x+palette[head+k+4]*y+palette[head+k+8]*z+palette[head+k+12]));
+          onEvent("recoil",recoil,mouth);
         }
       }
     }

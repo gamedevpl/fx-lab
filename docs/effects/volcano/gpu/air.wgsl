@@ -18,12 +18,18 @@ struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
 @fragment fn integrate(i:Quad)->Media{
   let uv=i.uv; let r=ray(uv);let z=viewZ(uv);
   let rayLength=length(r);
-  let ds=min(z,65.)/20.;
-  let jitter=.35+.26*hash(i.pos.xy);
+  let extent=min(z,65.);
+  // Keep the first metre of steam sampled even on rays that miss the
+  // silhouette and travel all the way to the back wall.
+  let nearForge=(1.-smoothstep(4.,12.,f.anvil.w))*smoothstep(1.,9.,extent);
+  let split=mix(extent*.50,min(5.,extent*.43),nearForge);
+  let jitter=.5+(.21-.17*nearForge)*(hash(i.pos.xy)-.5);
   var scatter=vec3f();var trans=1.;var wind=vec2f();
   let time=f.eye.w;
   for(var k=0;k<20;k++){
-    let p=f.eye.xyz+r*ds*(f32(k)+jitter);
+    let ds=select(split,extent-split,k>=10)*.1;
+    let offset=select(0.,split,k>=10);
+    let p=f.eye.xyz+r*(offset+ds*(f32(k%10)+jitter));
     let at=(p+vec3f(40.,6.,40.))/vec3f(80.,44.,80.);
     let gas=textureSampleLevel(smoke,linear,at,0.)*select(0.,1.,all(at>=vec3f()) && all(at<=vec3f(1.)));
     let height=max(0.,p.y-f.forward.w);
@@ -51,17 +57,41 @@ struct Media { @location(0) fog:vec4f, @location(1) refraction:vec4f }
     let incandescent=smoothstep(1.13,1.97,gas.z)*smoothstep(3.,11.,height);
     let plumeLight=smoothstep(.15,.83,gas.z)*billow*shadow;
     let fire=incandescent*smoothstep(.36,.88,roll+.23*eddy)*billow*(.51+.72*shadow);
-    let extinction=.005+.017*veil+.055*gas.w+.145*billow+fire*.085+dust*.54+updraft*soot*.094;
+    // Hot air detaches from the billet, carrying fine scale up through
+    // the near field. The surface depth cuts each plume off at the smith.
+    var fumes=0.;
+    var cinder=0.;
+    if(abs(p.x)<4. && abs(p.z)<4. && p.y>5.6 && p.y<12.){
+      let h=p.y-7.12;
+      let age=f.gust.x;
+      let rise=h-age*1.14;
+      let drift=vec2f(.38*h+.21*age,.29*sin(h*2.7+time*1.2));
+      let q=p.xz-f.iron.xz-drift+.32*vec2f(roll-.5,soot-.5);
+      let wake=p.xz-vec2f(.62,0.)-drift;
+      let coil=noise(q*3.1+vec2f(2.4*h,-3.3*h)+time*vec2f(-1.9,2.4));
+      let fine=smoothstep(.19,.81,coil*.64+.42*soot+.13*eddy);
+      let wisp=exp(-dot(q,q)/(.053+.19*max(0.,h))-1.29*abs(h));
+      let plume=exp(-dot(wake,wake)/(.16+.48*age)-2.4*rise*rise/(.21+age));
+      cinder=f.gust.y*plume*exp(-age*.68)*smoothstep(0.,.11,age);
+      fumes=fine*(.85*cinder+.75*f.iron.w*wisp)*smoothstep(-.05,.17,h);
+    }
+    let roof=gas.w*smoothstep(12.,28.,height)*soot*smoothstep(.18,.76,roll+.19*eddy);
+    let haze=gas.w*smoothstep(.16,.76,soot+.13*eddy)*smoothstep(.2,2.,height);
+    let extinction=.005+.017*veil+.055*gas.w+.145*billow+fire*.085+dust*.54+updraft*soot*.14
+      +.11*haze+.14*roof+.76*fumes;
     let stepAlpha=1.-exp(-extinction*ds*rayLength);
     let sky=vec3f(.011,.006,.009)+veil*vec3f(.156,.032,.006)*(.28+.86*soot);
-    let glow=sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.032
+    let ambient=sky*(.81+.75*f.energy.x)*(.68+.32*shadow)+local*.032
       +vec3f(.29,.084,.015)*gas.z*shadow*(.23+1.23*soot)+vec3f(.68,.178,.026)*plumeLight+vec3f(.25,.154,.092)*dust
       +vec3f(1.82,.38,.034)*fire+vec3f(1.7,.58,.093)*iron+vec3f(.89,.18,.019)*updraft*soot;
+    let reflected=vec3f(.56,.231,.082)*(.26+.48*cinder+.37*iron)+vec3f(.074,.062,.054);
+    let glow=mix(ambient+vec3f(.44,.108,.012)*roof,reflected,saturate(fumes*3.6));
     scatter+=trans*stepAlpha*glow;
     trans*=1.-stepAlpha;
     let aboveIron=p-f.iron.xyz;
     let plume=exp(-34.*dot(aboveIron.xz,aboveIron.xz)-abs(aboveIron.y)*2.)*step(0.,aboveIron.y);
     wind+=vec2f(sin(p.y*16.-time*8.),cos(p.x*11.+time*5.))*plume*f.iron.w*ds*8.;
+    wind+=vec2f(eddy,roll-.5)*fumes*ds*3.;
     wind+=(gas.xy+.41*vec2f(eddy,cos(p.y*2.+time*3.)))*(.69*gas.z+.08*veil+.5*dust)*ds;
   }
   return Media(vec4f(scatter,trans),vec4f(wind,z,1.));

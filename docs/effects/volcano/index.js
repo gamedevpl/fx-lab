@@ -1,9 +1,9 @@
 import { bubbleSites, ruptured } from "./bubbles.js";
-import { getForgeCameraTarget } from "./cinematography.js?v=1";
+import { getForgeCameraTarget } from "./cinematography.js?v=2";
 import { ANVIL_FACE, COAST_ANGLES, COAST_LEVELS } from "./impact-wave.js?v=2";
 import { eruptionBranch } from "./eruption.js?v=1";
 import { curtainPoint } from "./curtain.js?v=10";
-import {createCeiling,outlets} from "./ceiling.js?v=10";
+import {createCeiling,outlets} from "./ceiling.js?v=11";
 import { createLake, forgeVents } from "./surge.js?v=16";
 // FX Lab: Living Volcano — "Forge in the Volcano" (v5.1, 3D WebGL2 + Fluid Ballistic Splashes + Chladni Anvil + Web Audio).
 // Built up in 8 stacked educational eras (with A|B split comparison & live interactivity):
@@ -28,13 +28,13 @@ import {
   SIM_FS, SKY_BG_FS, LAVA_VS, LAVA_FS, ROCK_VS, ROCK_FS, SHELF_DEPTH_FS,
   ANVIL_VS, ANVIL_FS, FALL_VS, FALL_FS, SPLASH_VS, SPLASH_FS,
   SMOKE_VS, SMOKE_FS, POST_FS, CONTACT_VS, CONTACT_FS, LAYERS_FS,
-} from "./shaders.js?v=18";
-import { createVolcanoAudio } from "./audio.js?v=9";
+} from "./shaders.js?v=19";
+import { createVolcanoAudio } from "./audio.js?v=10";
 
 import { contactGeometry, createContactSystem, ribbonGeometry, CONTACT_STRIDE, SHEET_CAPACITY } from "./contact.js?v=19";
-import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=17";
+import { AIR_FS, airNoise, bakeSmokeLighting } from "./air.js?v=18";
 
-import { createSmith, hammerStroke, restingStroke, forgeStroke, BLOWS, BLOW_POWER, STROKES, SMITH_ORIGIN } from "./smith.js?v=15";
+import { createSmith, hammerStroke, restingStroke, forgeStroke, BLOWS, BLOW_POWER, STROKES, SMITH_ORIGIN } from "./smith.js?v=16";
 import { decodeForgeMeshes } from "./forge-mesh.js?v=7";
 
 const meshResponse = await fetch(new URL("./forge-mesh.bin?v=12", import.meta.url));
@@ -208,7 +208,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
   let gpu, fallbackReason;
   if (opts.params?.get("renderer") === "webgpu") {
     try {
-      const { createForgeGPU } = await import("./webgpu.js?v=3");
+      const { createForgeGPU } = await import("./webgpu.js?v=4");
       gpu = await createForgeGPU(opts.canvas, {
         lavaGeo, envGeo, smithGeo, anvilGeo, ribbon, fallGeo, shoreField,
         basaltAlbedo, basaltNormal, coast:lake.coast, maxSpray:MAX_SPLASHES,
@@ -558,6 +558,31 @@ export async function createVolcanoEffect(gl, opts = {}) {
   function updateColumns(dt) {
     ceiling.step(dt,fallsOn,level,lake.sample,(point,amount,heat,speed)=>{
       landInLake(point,amount,heat,speed);
+      if(amount<.04)return;
+      // The heavy drop lifts a broken crown around its impact. Both the
+      // return spray and cooling gas start at the displaced water surface.
+      const [x,y,z]=point;
+      const scale=Math.min(1,Math.cbrt(amount)*1.43);
+      for(let k=0;k<38;k++){
+        const a=2.39996*k+x;
+        const seed=.5+.5*Math.sin(k*17.73+z);
+        const v=scale*(2.2+4.7*seed);
+        const lift=scale*speed*(.17+.28*seed*seed);
+        emitSplash(x+Math.cos(a)*.38,y+.028,z+Math.sin(a)*.38,simTime+k*.0026,
+          Math.cos(a)*v,lift,Math.sin(a)*v,.16+lift/9.75,scale*(.056+.117*(1.-seed)),1,heat,seed);
+      }
+    },(x,y,z,r,seed)=>{
+      // Pull hot flecks off the thinning neck. They share the parent's
+      // gravity and separate with different angular and vertical velocities.
+      for(let j=0;j<16;j++){
+        const a=2.39996*j+seed;
+        const t=.014*j;
+        const u=.5+.5*Math.sin(13.57*j+seed);
+        const side=.41+.84*u;
+        emitSplash(x+.38*r*Math.cos(a),y+r*(.67+u)-t*(4.25+6*t),z+.34*r*Math.sin(a),
+          simTime+t,.22+side*Math.cos(a),-2.7-12*t+1.93*u,side*Math.sin(a),
+          2.4,r*(.043+.087*u*u),.7,1.08,u);
+      }
     });
     while (pendingGeysers.length && pendingGeysers[0][0] <= simTime) {
       const [,x,z,power] = pendingGeysers.shift();
@@ -1044,7 +1069,7 @@ export async function createVolcanoEffect(gl, opts = {}) {
         stageLeft,stageRight,splitX,countContact,meltCount,lightUpload};
       if(gpu) {
         gpu.render({...frame,simTime,level,cool,erupt,flash,heatView,heatHaze,
-          smith,gust,cymMode,sheetCount:countContact ? contact.sheetCount : 0,focus:cam.dist,wave:lake.wave,lightData,contacts:contact.data,meltSections,meltShapes,
+          smith,gust,cymMode,ceilingCount:curStage>=6?ceiling.count:0,sheetCount:countContact ? contact.sheetCount : 0,focus:cam.dist,wave:lake.wave,lightData,contacts:contact.data,meltSections,meltShapes,
           splashHead,splashChanged,splashUsed,splashData});
         splashChanged=0;
       } else renderer.render(frame);

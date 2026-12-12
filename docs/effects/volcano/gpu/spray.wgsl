@@ -14,10 +14,15 @@ struct SprayTick { time:vec4f, wave:vec4f, impulse:vec4f, control:vec4f }
 @group(0) @binding(6) var<storage,read_write> film:array<atomic<u32>>;
 @group(0) @binding(7) var<storage,read_write> visible:array<Vertex>;
 @group(0) @binding(8) var<storage,read_write> args:Args;
-@group(0) @binding(9) var<storage,read> launches:array<Vertex>;
+// Scalar layout keeps the stride at 44 bytes. Material ID and visual
+// variation share one word. See uploadSpray in webgpu.js.
+struct Launch { x:f32,y:f32,z:f32,start:f32,vx:f32,vy:f32,vz:f32,life:f32,size:f32,code:u32,heat:f32 }
+@group(0) @binding(9) var<storage,read> launches:array<Launch>;
 @group(0) @binding(10) var<uniform> draw:vec4f;
 @group(0) @binding(11) var<storage,read_write> bins:array<atomic<u32>>;
 @group(0) @binding(12) var<storage,read_write> emberHeat:array<atomic<u32>>;
+struct Melt { span:vec4f, shape:vec4f }
+@group(0) @binding(13) var<storage,read> melt:array<Melt>;
 
 fn index3(c:vec3i)->u32 {
   return u32(c.x+48*(c.z+48*c.y));
@@ -145,6 +150,14 @@ fn emit(p:vec4f,v:vec4f,data:vec4f){
 @compute @workgroup_size(64)
 fn compact(@builtin(global_invocation_id) id:vec3u){
   let j=id.x;
+  // Backlight the steam at the lip and leave a hot trail behind a fall.
+  if(j<u32(fract(draw.y)*32.)){
+    let m=melt[j];
+    for(var k=0;k<4;k++){
+      let p=mix(m.span.z,m.span.w,(f32(k)+.5)*.25);
+      radiate(vec3f(m.span.x,p,m.span.y),m.shape.x*.34,.93);
+    }
+  }
   if(j<arrayLength(&particles)){
     let b=particles[j];
     if(b.pos.w>0.){emit(b.pos,b.vel,vec4f(1.,rnd(j),0.,0.));}
@@ -183,32 +196,35 @@ fn compact(@builtin(global_invocation_id) id:vec3u){
     emit(vec4f(p,.007+.023*seed),vec4f(.41,1.6,.24,.46*fade),vec4f(2.,seed,phase,0.));
   }
   if(j>=u32(draw.y)){return;}
-  let s=launches[j];
-  let age=draw.x-s.pos.w;
-  var heat=s.data.w;
+  let b=launches[j];
+  let age=draw.x-b.start;
+  var heat=b.heat;
   if(heat<0.){
     if(age>(floor(-heat)-1.)/1024.){return;}
     heat=fract(-heat)*4.;
   }
-  if(age<0. || age>=s.vel.w){return;}
-  let kind=s.data.z;
+  if(age<0. || age>=b.life){return;}
+  let kind=(f32(b.code>>21u)-800.)*.01;
+  let seed=f32(b.code&2097151u)/2097151.;
+  let origin=vec3f(b.x,b.y,b.z);
+  let launch=vec3f(b.vx,b.vy,b.vz);
   let g=select(select(19.5,12.,kind>.5 && kind<.9),14.5,kind>1.5);
-  let v=s.vel.xyz-vec3f(0.,g*age,0.);
-  var p=s.pos.xyz+age*(s.vel.xyz+v)*.5;
-  let life=age/s.vel.w;
+  let v=launch-vec3f(0.,g*age,0.);
+  var p=origin+age*(launch+v)*.5;
+  let life=age/b.life;
   let tail=1.-smoothstep(.67,1.,life);
   let water=textureSampleLevel(lake,linear,p.xz/136.+.5,0.);
   if(p.y<draw.z+water.x-.1 && v.y<0.){return;}
-  var size=s.data.x*tail;
+  var size=b.size*tail;
   if(kind<-.5){
     let piece=i32(-kind-1.);
     let lane=f32(piece%4);
-    let mid=curtainPoint(s.pos.xyz,s.vel.xyz,s.data.x,s.data.y,lane,
+    let mid=curtainPoint(origin,launch,b.size,seed,lane,
                          (lane+.5)*.25,.25+.5*f32(piece/4),age,life);
     radiate(mid,size*.28,heat*tail);
     // Retain launch data so adjacent quads evaluate the same material edge.
-    emit(vec4f(s.pos.xyz,s.data.x),vec4f(s.vel.xyz,heat*tail),vec4f(kind,s.data.y,life,age));
+    emit(vec4f(origin,b.size),vec4f(launch,heat*tail),vec4f(kind,seed,life,age));
     return;
   }
-  emit(vec4f(p,size),vec4f(v,heat*tail),vec4f(kind,s.data.y,life,1.));
+  emit(vec4f(p,size),vec4f(v,heat*tail),vec4f(kind,seed,life,1.));
 }

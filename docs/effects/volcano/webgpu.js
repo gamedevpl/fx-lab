@@ -4,7 +4,7 @@ import {ventSource} from "./eruption.js?v=1";
 const N=512, PARCELS=16384, VOLUME=[64,32,64], LIGHT_GRID=[32,16,32];
 const headerBytes=(244+96)*4;
 const source = async name => {
-  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=3",import.meta.url));
+  const response=await fetch(new URL("./gpu/"+name+".wgsl?v=4",import.meta.url));
   if(!response.ok)throw Error(name+" shader HTTP "+response.status);
   return response.text();
 };
@@ -158,7 +158,9 @@ async function build(d,canvas,context,format,assets){
   const visible=buffer("live particles",(PARCELS+assets.maxSpray+240)*48);
   const emberHeat=buffer("airborne heat",32*24*32*4,B.STORAGE|B.COPY_SRC);
   const bins=buffer("emissive bins",LIGHT_GRID.reduce((a,b)=>a*b)*4);
-  const launches=buffer("authored particles",assets.maxSpray*48);
+  const launches=buffer("authored particles",assets.maxSpray*44);
+  const packed=new Float32Array(assets.maxSpray*11);
+  const codes=new Uint32Array(packed.buffer);
   const indirect=buffer("particle arguments",16,B.INDIRECT|B.STORAGE|B.COPY_SRC);
   const contacts=buffer("contact strips",assets.contactCapacity*64,B.STORAGE|B.COPY_SRC);
   const tubes=buffer("jets",64*32);
@@ -185,7 +187,7 @@ async function build(d,canvas,context,format,assets){
     const fluid={0:uniform,1:linear,2:water[i].view};
     const stream={0:uniform,1:linear,5:bounced.view};
     return {
-      compact:group("compact",{1:water[i].view,2:ground,3:linear,4:parcels,7:visible,8:indirect,9:launches,10:controls,11:bins,12:emberHeat}),
+      compact:group("compact",{1:water[i].view,2:ground,3:linear,4:parcels,7:visible,8:indirect,9:launches,10:controls,11:bins,12:emberHeat,13:tubes}),
       constrain:group("constrain",{...fluid,5:contacts,6:links,9:parcels}),
       bounce:group("bounce",{...fluid,4:ground,7:bounced.view,8:bins}),
       shadow:group("shadow",{0:uniform,11:links}),
@@ -272,6 +274,18 @@ async function build(d,canvas,context,format,assets){
     elapsed+=dt;
     needsReset=false;
   }
+  // Match Launch in spray.wgsl. All kinematics and the packed thermal
+  // cutoff stay float32. Kinds range from -8 to 3 in hundredths. The
+  // remaining 21 bits are a normalised seed shared by adjacent patches.
+  function uploadSpray(data,start,count){
+    for(let i=0;i<count;i++){
+      const src=(start+i)*12,dst=i*11;
+      for(let j=0;j<9;j++)packed[dst+j]=data[src+j];
+      codes[dst+9]=((800+Math.round(data[src+10]*100))<<21)|Math.round(data[src+9]*2097151);
+      packed[dst+10]=data[src+11];
+    }
+    write(launches,packed,0,count*11,start*44);
+  }
   function pack(f){
     const a=frameData,s=f.smith;
     a.set(f.viewProj);a.set(assets.shelfFrame,16);
@@ -294,10 +308,12 @@ async function build(d,canvas,context,format,assets){
     if(f.splashChanged){
       const start=(f.splashHead+assets.maxSpray-f.splashChanged)%assets.maxSpray;
       const count=Math.min(f.splashChanged,assets.maxSpray-start);
-      write(launches,f.splashData,start*12,count*12,start*48);
-      write(launches,f.splashData,0,(f.splashChanged-count)*12);
+      uploadSpray(f.splashData,start,count);
+      uploadSpray(f.splashData,0,f.splashChanged-count);
     }
-    drawData.set([f.simTime,f.splashUsed,f.level,f.gust[0]]);
+    // The integer part is the launch count. At most 16 ceiling sections
+    // fit exactly in the five fractional bits, even at full spray capacity.
+    drawData.set([f.simTime,f.splashUsed+f.ceilingCount/32,f.level,f.gust[0]]);
     write(controls,drawData);
   }
   const depthStencilAttachment=t=>({view:t.view,depthLoadOp:"clear",depthClearValue:1,depthStoreOp:"store"});

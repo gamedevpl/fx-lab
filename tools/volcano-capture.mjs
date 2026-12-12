@@ -453,7 +453,7 @@ try {
     const fallback = await evaluate(`(async()=>{
       const gl=document.querySelector('#c').getContext('webgl2');
       const original=gl.getExtension.bind(gl);
-      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=22');
+      const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=23');
       let fx;
       try{
         gl.getExtension=name=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(name)?null:original(name);
@@ -475,7 +475,9 @@ try {
     stats.fallback = fallback;
   }
   if(sound) {
+    const room=await evaluate("("+breathRoomProbe.toString()+")()");
     const {pcm,...report}=await evaluate("("+soundTake.toString()+")()");
+    report.breathRoom=room;
     if(report.smith.contacts<1 || report.audio.loaded.length!==5 || report.audio.played.hammer!==6 || !report.audio.played.quench ||
        !report.audio.played.recoil || !report.audio.played.step || !report.audio.played.surge || !report.audio.bubblePops || !report.audio.rockOcclusions)
       throw new Error("Sound take: "+JSON.stringify(report));
@@ -979,7 +981,7 @@ async function shadowProbe(){
   const {FORGE_LIGHT}=await import("/effects/volcano/forge-light.js");
   const {FULL_VS,linkProgram,makeTex2D}=await import("/src/gl-utils.js");
   const {buildVolcanoEnvironmentMesh,bakeShoreHeight}=await import("/effects/volcano/mesh.js?v=17");
-  const {createSmith}=await import("/effects/volcano/smith.js?v=15");
+  const {createSmith}=await import("/effects/volcano/smith.js?v=16");
   const gl=new OffscreenCanvas(1,1).getContext("webgl2");
   try{
     const prog=linkProgram(gl,FULL_VS,`#version 300 es
@@ -1019,6 +1021,38 @@ async function shadowProbe(){
   }finally{gl.getExtension("WEBGL_lose_context")?.loseContext();}
 }
 
+// Listen only to the actual voice send, with the main mix routed to a
+// silent sink. A real tail must remain after the dry sample fades at .49s.
+async function breathRoomProbe(){
+  const {createVolcanoAudio}=await import("/effects/volcano/audio.js?v=10");
+  const hz=44100,ac=new OfflineAudioContext(2,hz*2,hz);
+  const mute=ac.createGain();mute.gain.value=0;mute.connect(ac.destination);
+  const clock=new Proxy(ac,{get(context,key){
+    if(key==="state")return "running";
+    if(key==="destination")return mute;
+    if(key==="createConvolver")return ()=>{
+      const room=ac.createConvolver();room.connect(ac.destination);return room;
+    };
+    const value=Reflect.get(context,key,context);
+    return typeof value==="function"?value.bind(context):value;
+  }});
+  const audio=createVolcanoAudio({getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock},
+    new Uint8Array(192*192),[]);
+  audio.setVisible(true);await audio.loaded();
+  audio.setListener([0,8,2],[1,0,0],[0,1,0],[0,0,-1],1,1);
+  if(!audio.foley("recoil",1,[0,8,0]))throw Error("Voice failed to start");
+  const wet=await ac.startRendering(),l=wet.getChannelData(0),r=wet.getChannelData(1);
+  function rms(start,end,delta=false){
+    let sum=0;
+    for(let i=start*hz;i<end*hz;i++)sum+=Math.pow(delta?l[i]-r[i]:l[i],2);
+    return Math.sqrt(sum/((end-start)*hz));
+  }
+  const metrics={pre:rms(0,.05),early:rms(.1,.4),late:rms(.6,1),side:rms(.6,1,true),decay:rms(1.5,2)};
+  if(!(metrics.pre<1e-6 && metrics.early>metrics.late && metrics.late>.00001 &&
+       metrics.side>.00001 && metrics.decay<.25*metrics.late))throw Error("Cavern response "+JSON.stringify(metrics));
+  return metrics;
+}
+
 // The actual forge schedules its Web Audio nodes on the same 60 Hz clock as the camera.
 // An offline context advances only during rendering, so supply the simulation scheduling time.
 async function soundTake() {
@@ -1034,7 +1068,7 @@ async function soundTake() {
   const audio={getState:()=>({soundEnabled:true,unlocked:true}),getContext:()=>clock};
   const gl=document.querySelector('#c').getContext('webgl2');
   const get=gl.getExtension.bind(gl);
-  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=22');
+  const {createVolcanoEffect}=await import('/effects/volcano/index.js?v=23');
   let fx;
   try {
     gl.getExtension=n=>/^(EXT_color_buffer_float|EXT_color_buffer_half_float)$/.test(n)?null:get(n);

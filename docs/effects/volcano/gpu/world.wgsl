@@ -121,7 +121,7 @@ fn basaltCells(p:vec2f)->vec3f{
   let v=normalize(f.eye.xyz-i.p);
   let fresnel=pow(1.-saturate(dot(n,v)),4.);
   let shellLight=vec3f(.009,.007,.009)*(.15+grit+chips)+molten*(.008+.035*cracks);
-  var color=mix(molten,shellLight,scab)+fresnel*vec3f(.20,.052,.009)*(.21+chips)+bounceAt(i.p)*.012;
+  var color=mix(molten*(1.+.39*overturn+.21*banks),shellLight,scab)+fresnel*vec3f(.20,.052,.009)*(.21+chips)+bounceAt(i.p)*.012;
   color+=magma(1.05)*overturn*(.13+.84*chips)*(1.-.86*scab);
   color*=1.+f.energy.x*.2;
   if(st<2.){
@@ -270,11 +270,19 @@ fn model(i:Mesh)->Surface{
     let line=abs(p.y-f.forward.w-runup+.11*(grain-.5));
     glow+=magma(.59+.34*grain+.12*dust)*exp(-line*(2.9+grain))*smoothstep(.14,.55,grain+.24*dust);
     if(mat>1.5){
-      let fissure=min(length(p.xz-vec2f(-21.,-14.)),length(p.xz-vec2f(-10.,-28.)));
+      let d1=p.xz-vec2f(-21.,-14.);
+      let d2=p.xz-vec2f(-10.,-28.);
+      let roof=select(d1,d2,dot(d1,d1)>dot(d2,d2));
+      let fissure=length(roof);
+      let split=abs(roof.y+.22*roof.x+.21*sin(roof.x*2.1)+.34*(grain-.5));
+      let lip=exp(-split*(3.1+6.6*grain)-abs(roof.x)*.58);
+      let vent=exp(-fissure*.81);
       let feed=f.lamps[6];
       let hot=abs(p.y-feed.y);
       let undercut=saturate(-n.y*.48+.52)*exp(-.51*hot);
-      glow+=vec3f(.83,.19,.021)*exp(-.58*fissure)*(.12+1.81*grain*grain)*(.18+feed.w*undercut);
+      let press=smoothstep(.01,.48,feed.w);
+      glow+=vec3f(.94,.206,.019)*vent*(.21+2.6*grain*grain)*(.19+.61*press+feed.w*undercut);
+      glow+=magma(.67+.39*grain+.13*press)*lip*(.29+press)*(.43+.72*dust);
     }
     if(distance(p,vec3f(.0,6.2,.0))<1.8){
       ao*=.12+.88*smoothstep(.33,.69,length(p.xz-f.anvil.xz));
@@ -318,15 +326,26 @@ fn model(i:Mesh)->Surface{
       let scale=smoothstep(.55,.96,node)*(.48+.52*grit);
       let grainPile=scale*exp(-r*r*13.)*smoothstep(.0,.08,lag)*sqrt(hit);
       let broken=smoothstep(.33,.65,noise(local*64.+3.)+.09*grit);
-      let sliver=(rr-.062-.002*sin(6.*a))/.005;
+      // A bead collects in the shallow struck recess. The oxide catches
+      // its moving rim at the worn high spots while the centre cools.
+      let groove=rr-.058-.004*sin(3.*a+f.gust.z)-.005*(pits-.5);
+      let sliver=groove/(.0036+.0043*broken);
       let bead=exp(-sliver*sliver)*smoothstep(-.76,.12,sin(a+f.gust.z)+.49*grit);
+      let ridge=sin(151.*groove+.84*spokes+grain*3.-5.8*lag);
+      let skirt=hit*exp(-abs(groove)*18.);
+      let slope=local/max(.004,r);
+      let hammered=skirt*(ridge*.53+sliver*exp(-sliver*sliver)*1.42);
       let vein=pow(node,9.)*broken*(.4+.6*grit)*exp(-r*r*11.);
       let fineLine=pow(noise(u.xz*vec2f(46.,470.)+grain*3.),4.);
       base=vec3f(.036,.039,.043)*(.29+.41*grain+.39*grit+.29*fineLine);
       base*=1.-.85*saturate(grainPile);
-      shine=.019+.098*wear+.16*fineLine;
-      n=normalize(n+vec3f(grit-.5,0.,pits-.5)*(.21+.49*grainPile));
-      glow+=vec3f(2.4,.74,.071)*(bead+.68*vein)*hit*(.53+.47*broken);
+      shine=.024+.14*wear+.16*fineLine+.51*skirt*(.21+.79*broken);
+      gloss=28.+62.*wear;
+      n=normalize(n+vec3f(grit-.5,0.,pits-.5)*(.21+.49*grainPile)
+        +hammered*vec3f(slope.x,0.,slope.y));
+      base*=1.-.53*skirt;
+      glow+=vec3f(2.98,.83,.082)*(bead+.79*vein)*hit*(.43+.57*broken);
+      glow+=vec3f(.85,.193,.018)*skirt*pow(abs(ridge),8.)*broken;
     }else{
       glow+=vec3f(.071,.032,.011)*edge*wear;
     }
@@ -422,7 +441,9 @@ fn model(i:Mesh)->Surface{
   if(kind==2.){
     let edge=pow(1.-saturate(dot(n,view)),2.);
     let sky=saturate(dot(n,normalize(vec3f(.65,.47,-.61))));
-    color+=edge*sky*vec3f(.118,.067,.039)*(.52+.48*grain);
+    let back=saturate(dot(n,normalize(vec3f(-.51,-.39,-.76))));
+    color+=edge*sky*vec3f(.13,.076,.044)*(.52+.48*grain);
+    color+=edge*back*vec3f(.63,.157,.025)*(.44+.78*grain)*fire;
   }
   if(kind==1. && mat==1.){
     color*=1.-.76*exp(-dist2*114.);
@@ -455,23 +476,39 @@ fn model(i:Mesh)->Surface{
     lean=jet*tilt*u+size*attached*(jet*(u*u*(.88+1.35*curl)+.32*sin(7.*u)*u)
          +side*u*(wave*.66+sin(11.*u+seed)*.24));
     ny=u*.61+.18*turn;
-  }else if(tube.shape.y>.5){
-    let neck=1.-.973*smoothstep(.46,.997,phase)*exp(-pow(abs(u-.38-.094*phase)*4.85,2.));
-    let bulb=sqrt(saturate(1.-pow(abs(u-.79)/.21,2.)));
-    let root=(1.-smoothstep(.0,.36,u))*(1.+.21*turn);
-    let tether=.193*(1.-smoothstep(.63,.89,u));
-    r*=(root+tether+bulb*(.77+.16*phase))*neck;
-    lean=vec2f(.14,-.095)*size*u*u;ny=.79-u;
   }else{
-    let wobble=.14*sin(phase*6.+seed+u*7.)+.071*cos(a*3.+phase*4.);
-    r*=sqrt(saturate(1.-pow(abs(2.*u-1.),2.)))*(.45+.72*smoothstep(.04,.65,u)+wobble);
-    lean=size*vec2f(.16*cos(u*5.+seed+phase*3.),.14*sin(phase*3.-u*4.));
-    ny=1.-2.*u;
+    // A broad root feeds a neck, a heavier asymmetric front and a short
+    // receding thread. Keep the hanging and flying tips on the same axis.
+    let drip=tube.shape.y;
+    let fold=sin(u*8.6+seed-2.7*phase);
+    let shear=sin(3.*a+5.4*u+seed)+.5*sin(5.*a-9.*u-phase);
+    if(drip>1.5){
+      let tip=sqrt(saturate(1.-u*u));
+      r*=tip*(.29+1.12*pow(1.-u,3.)+.11*fold+.21*smoothstep(.72,.93,u));
+      lean=size*u*vec2f(.19*fold,.22*sin(seed+u*4.));
+      ny=-u;
+    }else if(drip>.5){
+      let neck=1.-.961*smoothstep(.43,1.,phase)*exp(-pow(abs(u-.44-.076*phase)*6.,2.));
+      let bulb=sqrt(saturate(1.-pow(abs(u-.784)/.216,2.)));
+      let throat=(.41+.11*fold)*(1.-smoothstep(.59,.87,u));
+      let lip=1.21*pow(1.-u,4.);
+      r*=(lip+throat+bulb*(.52+.22*phase))*neck;
+      lean=size*(vec2f(.18,-.12)*smoothstep(.02,.78,u)+vec2f(.145,.065)*fold*sin(3.14159*u));
+      ny=.77-u*1.21;
+    }else{
+      let bead=sqrt(saturate(1.-pow(abs(2.*u-1.),2.)));
+      let peel=smoothstep(.09,.56,phase);
+      let neck=1.-.98*peel*exp(-pow(abs(u-.32-.04*fold)*12.,2.));
+      r*=bead*(.27+.79*smoothstep(.18,.63,u)+.17*fold)*neck;
+      lean=size*(1.-u)*vec2f(.31*fold-.56*peel,.29*cos(phase*5.+u*7.));
+      ny=1.2-2.*u;
+    }
+    r*=1.+.18*shear+.095*cos(5.*a-13.1*u+phase*3.1);
   }
   let xz=tube.span.xy+lean+r*ring.zw*vec2f(1.,.88);
   let edge=select(0.,size*u*(1.-u)*turn*.78,tube.shape.y<0.);
   let p=vec3f(xz.x,mix(tube.span.z,tube.span.w,u)+edge,xz.y);
-  return Surface(project(p),p,normalize(vec3f(ring.z,ny,ring.w)),vec3f(u,ring.zw),vec4f(7.,seed,1.09,phase));
+  return Surface(project(p),p,normalize(vec3f(ring.z,ny,ring.w)),vec3f(u,ring.zw),vec4f(select(7.,9.,tube.shape.y>=0.),seed,select(1.09,tube.shape.y,tube.shape.y>=0.),phase));
 }
 @vertex fn stripVS(@location(0) ring:vec3f,@builtin(instance_index) j:u32)->Surface{
   let count=u32(f.smith.w);
@@ -538,7 +575,7 @@ fn model(i:Mesh)->Surface{
 @fragment fn streamFS(i:Surface)->@location(0) vec4f{
   let st=stage(i.clipPos.x);
   let k=i.info.x;
-  if(st<5. || (st<6. && k==7.)){discard;}
+  if(st<5. || (st<6. && (k==7. || k==9.))){discard;}
   let uv=i.local.xy;
   let a=i.info.w;
   let film=(k>1.5 && k<2.5) || k==4.;
@@ -574,6 +611,21 @@ fn model(i:Mesh)->Surface{
   let cool=select(.13,.0,film || k==1.);
   let temp=i.info.z*(.33+.48*curl+.21*grit+.18*froth+.22*rind-cool*(1.-rind));
   let wet=select(1.,.80+.19*curl-.26*smoothstep(.58,.93,a),k==8.);
+  if(k==9.){
+    // Cool the exposed skin in patches and carry striations with the mass.
+    let radial=i.local.yz;
+    let split=select(0.,smoothstep(.26,.64,a),i.info.z==0.);
+    let wave=noise(radial*3.1+vec2f(uv.x*2.-a*.7,seed));
+    if(split>0. && abs(uv.x-.31-.05*wave)<split*(.054+.11*grit)){discard;}
+    let sheet=fbm(vec2f(radial.x*2.41+radial.y*1.72+seed,uv.x*5.4-a*.84)+1.62*wave);
+    let fissure=1.-smoothstep(.007,.062,abs(sheet+.17*grit-.61));
+    let crust=smoothstep(.39,.66,.54*sheet+.19*wave+.27*froth+.057*a);
+    let core=.79+.23*curl+.17*grit-.7*crust+.28*fissure+.14*blobs;
+    let view=normalize(f.eye.xyz-i.p);
+    let edge=pow(1.-abs(dot(normalize(i.n),view)),2.);
+    let hot=magma(core)*(.49+.51*froth+.33*fissure)+vec3f(.22,.049,.008)*edge;
+    return vec4f(hot,1.);
+  }
   let bank=abs(uv.y+.21*(curl-.5));
   let rivulet=1.-smoothstep(.09,.69,bank);
   let embedded=select(1.,.48+.65*rivulet+.14*froth,film && k!=4.);

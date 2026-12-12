@@ -293,6 +293,29 @@ test("wet bank grows a rock-supported overhang and drives outward return dischar
   assert.ok(sent.some(s=>s[4]===-1) && state.getStats().shelfLandings>=1);
 });
 
+test("the fissure keeps a residual neck at separation and stays within the 16 tube slots",()=>{
+  const roof=createCeiling();
+  let emissions=0,landings=0,legs=0;
+  for(let i=0;i<2400;i++){
+    const earlier=emissions;
+    roof.step(1/60,i<1500||i%152<118,-4,()=>0,()=>landings++,()=>emissions++);
+    assert.ok(roof.count<=16);
+    const types=Array.from({length:roof.count},(_,j)=>roof.shapes[j*4+1]);
+    if(emissions>earlier){
+      assert.ok(types.includes(2) && types.includes(0));
+      legs=Math.max(legs,types.filter(n=>n===0).length);
+    }
+    for(let n=0;n<roof.count*4;n+=4){
+      assert.ok(roof.sections[n+2]>roof.sections[n+3]);
+      assert.ok(roof.shapes[n]>0);
+    }
+  }
+  assert.ok(emissions>20 && landings>emissions && legs>=4);
+  roof.reset();
+  assert.equal(roof.count,0);
+  assert.ok(roof.lamp.every(v=>v===0));
+});
+
 test("roof parcels accelerate, leave a gap and displace the lake only on arrival",()=>{
   const roof=createCeiling(),hits=[];
   for(let i=0;i<260;i++)roof.step(1/60,true,-4,()=>.13,(p,m,h,v)=>hits.push({p,m,v}));
@@ -380,6 +403,31 @@ test("the smith carries the hammer low, winds up, makes contact, rebounds and se
     assert.ok(pose.hammer[1]<7 && pose.grip[1]<7.4);
   }
   assert.ok(Math.max(...positions)-Math.min(...positions)>.08);
+});
+
+test("the working elbow and glove remain continuous across all six blows and hot recoveries",()=>{
+  for(const heated of [false,true]){
+    const smith=createSmith();
+    let previous,hit=0;
+    for(let k=24*60;k<40*60;k++){
+      const t=k/60,stroke=forgeStroke(t,(k-1)/60);
+      if(t>=BLOWS[hit])smith.impact(BLOW_POWER[hit++]);
+      const touch=heated && BLOWS.some(b=>Math.abs(t+.31-b)<.009);
+      smith.tick(1/60,t,stroke.lift,0,()=>({touch,radiance:0}),undefined,stroke.work,stroke);
+      const now=smith.joints;
+      if(previous){
+        for(const [joint,limit] of [[3,30],[4,21],[5,30]]){
+          const q=joint*8;
+          let dot=0;
+          for(let j=q;j<q+4;j++)dot+=previous[j]*now[j];
+          const degrees=360*Math.acos(Math.min(1,Math.abs(dot)))/Math.PI;
+          assert.ok(degrees<limit,"joint "+joint+" at "+t+": "+degrees);
+        }
+      }
+      previous=now.slice();
+    }
+    assert.equal(hit,6);
+  }
 });
 
 test("all six strikes land on the billet and the hammer clears the iron on the return", () => {
@@ -474,6 +522,16 @@ test("a hot drop reaching a glove during its heat reflex produces one breath", (
   tick(true);
   assert.equal(smith.state().contacts,1);
   assert.equal(sounds.filter(name=>name==="recoil").length,1);
+});
+
+test("the breath emitter follows the mouth after a recoil",()=>{
+  const smith=createSmith();
+  let point;
+  smith.tick(1/60,1,0,0,()=>({touch:true,radiance:1}),(name,_,p)=>{if(name==="recoil")point=p;},0);
+  assert.ok(point[1]>7.6 && point[1]<8);
+  const a=point.slice();
+  for(let i=0;i<12;i++)smith.tick(1/60,1+i/60,0,0,()=>({touch:false,radiance:0}),null,0);
+  assert.ok(Math.hypot(...point.map((n,k)=>n-a[k]))>.025);
 });
 
 test("returning drops collide with the current sampled surface",()=>{
