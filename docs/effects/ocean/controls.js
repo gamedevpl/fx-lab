@@ -14,8 +14,6 @@ export function cameraControls(director) {
     .ocean-camera {position:absolute;top:7px;right:var(--right);display:flex;gap:4px;
       padding:4px;background:#151423d9;pointer-events:auto}
     .ocean-camera button {font-size:13px;padding:5px 10px;min-height:31px;box-shadow:none}
-    .ocean-camera a {font-size:13px;padding:0 8px;display:grid;align-items:center;color:var(--cream);
-      border-left:1px solid #ffffff47;margin-left:4px;white-space:nowrap}
     .ocean-camera [data-view=look] {margin-left:4px;color:#99f5e7}
     .ocean-camera [data-view=look][aria-pressed=true] {color:var(--ink);background:var(--turquoise)}
     .no-hud .ocean-camera {display:none}
@@ -23,8 +21,6 @@ export function cameraControls(director) {
       .ocean-camera {left:50%;right:auto;transform:translateX(-50%);gap:3px;top:4px}
       .ocean-camera button {font-size:clamp(11px,3.3vw,13px);padding:4px clamp(4px,1.8vw,9px);min-height:33px}
       .ocean-camera [data-view=look] {margin-left:1px}
-      .ocean-camera a {font-size:11px;padding:0 4px;margin-left:0}
-      .ocean-camera button {font-size:clamp(10px,2.95vw,13px);padding-inline:clamp(3px,1.3vw,9px)}
       #stage:has(.ocean-camera:not([hidden])) .split-tags {top:115px}
     }
     @media (min-width:781px) {
@@ -48,21 +44,8 @@ export function cameraControls(director) {
     panel.append(button);
   }
 
-  const prototype = document.createElement("a");
-  const url = new URL("../../ocean/breaker/",import.meta.url);
-  // The main controller canonicalises the query before the effect loads.
-  const navigation = performance.getEntriesByType("navigation")[0];
-  const unsupported = new URL(navigation?.name || location.href).searchParams.get("fallback") === "webgpu";
-  panel.append(prototype);
-
   function refresh() {
     const pl = lang === "pl";
-    url.searchParams.set("lang",lang);
-    if (!unsupported) prototype.href = url.href;
-    prototype.textContent = unsupported ? "WebGL2" : "WebGPU ↗";
-    prototype.title = unsupported
-      ? (pl ? "WebGPU niedostępne. Używasz WebGL2." : "WebGPU unavailable. Using WebGL2.")
-      : (pl ? "Otwarty ocean z bojką · FFT + FLIP 3D" : "Open ocean with buoy · FFT + 3D FLIP");
     panel.setAttribute("aria-label", pl ? "Kamera oceanu" : "Ocean camera");
     for (const [id, button] of Object.entries(buttons)) {
       button.textContent = id === "look" && anchor ? (pl ? "Wróć do boi" : "Face buoy") : labels[id][+pl];

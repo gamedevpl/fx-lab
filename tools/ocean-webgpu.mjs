@@ -16,7 +16,8 @@ try {
     }
   });
   await page.goto(breaker.href);
-  await page.locator("footer time").waitFor();
+  await page.locator(".ocean-flight time").waitFor();
+  assert.equal(new URL(page.url()).pathname,new URL("ocean/",root).pathname);
   const clock=page.locator("time");
   const frozen=await clock.innerText();
   assert.equal(await page.locator("#water").isVisible(),false);
@@ -34,13 +35,13 @@ try {
     assert.equal(await button.getAttribute("aria-pressed"),"true");
     assert.equal(await clock.innerText(),frozen);
   }
-  await page.locator("#next").click();
+  await page.locator("#advance").click();
   await page.waitForFunction(()=>document.querySelector("time").textContent.startsWith("0,50"));
   const result=await page.evaluate(async()=>{
-    const {createWave}=await import("../../effects/ocean/flip/solve.js");
-    const {createVolume}=await import("../../effects/ocean/flip/volume.js");
-    const {sprayCapacity}=await import("../../effects/ocean/flip/spray.js");
-    const {tank,stride,durationSteps}=await import("../../effects/ocean/flip/seed.js");
+    const {createWave}=await import("../effects/ocean/flip/solve.js");
+    const {createVolume}=await import("../effects/ocean/flip/volume.js");
+    const {sprayCapacity}=await import("../effects/ocean/flip/spray.js");
+    const {tank,stride,durationSteps}=await import("../effects/ocean/flip/seed.js");
     const {nx,ny,nz}=tank;
     const adapter=await navigator.gpu.requestAdapter();
     const device=await adapter.requestDevice();
@@ -159,24 +160,27 @@ try {
   // free-running ocean, with a different fourth view and no lab clock.
   await page.locator("#mode").click();
   await page.locator('[data-view="surface"]').waitFor();
-  assert.equal(await page.locator("h1").innerText(),"Otwarty ocean");
+  assert.equal(await page.locator("#stepTitle").innerText(),"Otwarty ocean");
   assert.doesNotMatch(await clock.innerText(),/\//);
-  await page.locator("#play").click();
+  await page.locator("#pauseBtn").click();
   const stopped=await clock.innerText();
   await page.locator("#weather").click();
   assert.equal(new URL(page.url()).searchParams.get("weather"),"sunset");
   await page.keyboard.press("w");
   assert.equal(await page.locator("#weather").innerText(),"Burza");
-  await page.locator("#sound").click();
-  await page.locator('#sound[aria-pressed="true"]').waitFor();
+  assert.equal(await page.evaluate(()=>FXLAB.audio.getState().unlocked),true);
   await page.keyboard.press("m");
-  assert.equal(await page.locator("#sound").getAttribute("aria-pressed"),"false");
+  assert.equal(await page.locator("#audioBtn").getAttribute("aria-pressed"),"false");
   for(const name of ["swim","film","surface","under","front","side","overhead"]) {
     await page.locator('[data-view="'+name+'"]').click();
     assert.equal(await clock.innerText(),stopped);
   }
   assert.equal(new URL(page.url()).searchParams.get("mode"),"sea");
-  await page.locator('[data-tool="push"]').click();
+  assert.equal(await page.locator("#water").isVisible(),false);
+  assert.equal(await page.evaluate(()=>FXLAB.backend()),"webgpu");
+  assert.equal(await page.locator("#stepsBar [aria-selected=true] b").textContent(),"SOTA");
+  await page.locator("#actionBtn").click();
+  assert.equal(await page.locator('[data-tool="push"]').getAttribute("aria-pressed"),"true");
   assert.equal(new URL(page.url()).searchParams.get("tool"),"push");
   await page.mouse.click(658,326);
   await page.keyboard.press("f");
@@ -190,16 +194,16 @@ try {
   // dispatch counts. Keep timing separate from correctness assertions.
   if(process.env.OCEAN_BENCH==="1") {
     await page.setViewportSize({width:1440,height:810});
-    const bench=new URL("ocean/breaker/?lang=pl&mode=sea&frame=0",root);
+    const bench=new URL("ocean/?lang=pl&mode=sea&frame=0",root);
     bench.searchParams.set("view",process.env.OCEAN_VIEW || "side");
     if(process.env.OCEAN_QUALITY) bench.searchParams.set("quality",process.env.OCEAN_QUALITY);
     await page.goto(bench.href);
     await clock.waitFor();
-    await page.locator("#sound").click();
-    await page.locator('#sound[aria-pressed="true"]').waitFor();
-    await page.locator("#play").click();
+    if(!await page.evaluate(()=>FXLAB.audio.getState().soundEnabled)) await page.locator("#audioBtn").click();
+    await page.waitForFunction(()=>FXLAB.audio.getState().unlocked);
+    await page.locator("#pauseBtn").click();
     const timing=await page.evaluate(async()=>{
-      const output=document.querySelector("time"),canvas=document.querySelector("canvas");
+      const output=document.querySelector("time"),canvas=document.querySelector("#wave");
       const records=[];
       const seconds=()=>parseFloat(output.textContent.replace(",","."));
       let last=seconds(),start=performance.now(),frames=0;
@@ -226,26 +230,26 @@ try {
     await page.setViewportSize({width:1024,height:576});
   }
 
-  const open=new URL("ocean/breaker/?lang=pl&mode=sea&frame=737&view=surface",root);
+  const open=new URL("ocean/?lang=pl&mode=sea&frame=737&view=surface",root);
   if(process.env.OCEAN_QUALITY) open.searchParams.set("quality",process.env.OCEAN_QUALITY);
   await page.goto(open.href);
   await clock.waitFor();
   assert.equal(await clock.innerText(),"8,19 s");
-  await page.locator("#next").click();
+  await page.locator("#advance").click();
   await page.waitForFunction(()=>document.querySelector("time").textContent==="8,20 s");
   await page.reload();
   await clock.waitFor();
   assert.equal(await clock.innerText(),"8,20 s");
-  await page.locator("#play").click();
+  await page.locator("#pauseBtn").click();
   await page.waitForFunction(()=>parseFloat(document.querySelector("time").textContent.replace(",","."))>8.5);
-  await page.locator("#play").click();
+  await page.locator("#pauseBtn").click();
 
   const buoy=await page.evaluate(async()=>{
-    const {createOpenWave}=await import("../../effects/ocean/flip/solve.js");
+    const {createOpenWave}=await import("../effects/ocean/flip/solve.js");
     const device=await (await navigator.gpu.requestAdapter()).requestDevice();
     device.pushErrorScope("validation");
     const wave=createOpenWave(device);
-    const {tank,stride}=await import("../../effects/ocean/flip/seed.js");
+    const {tank,stride}=await import("../effects/ocean/flip/seed.js");
     const {nx,ny,nz,depth,h}=tank;
     const points=device.createBuffer({size:wave.particles.size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
     // Track the leading edge in a narrow central slab. Require several
@@ -266,7 +270,7 @@ try {
     }
     // A fast central section can be hidden behind a slow shoulder.
     // Track the visible edge in the actual side view across the handoff.
-    const {createRenderer,oceanViews}=await import("../../effects/ocean/flip/render.js");
+    const {createRenderer,oceanViews}=await import("../effects/ocean/flip/render.js");
     const render=createRenderer(device,"rgba8unorm",wave);
     const width=768, height=432, bytesPerRow=width*4;
     const scene=device.createTexture({size:[width,height],format:"rgba8unorm",
@@ -291,7 +295,7 @@ try {
     const views=[],shots=[174,183,192,201,210,219];
     const profiles=[];
     const samples=[187,198,207,216,228];
-    const {filmGrid}=await import("../../effects/ocean/flip/film.js");
+    const {filmGrid}=await import("../effects/ocean/flip/film.js");
     const dst=device.createBuffer({size:48+wave.film.size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
     const rows=[];
     // Sample the painted shaft only, excluding the float and the lamp.
@@ -464,12 +468,12 @@ try {
     if(flight[0].cells || !flight.some(s=>s.cells>300 && s.levels>6)) throw Error("Missing volume of entrained air");
     // Sample a 4 m square in the foreground at the end of the film,
     // beyond the lifetime of the local breaker and its wake.
-    const {createSeaFields}=await import("../../effects/ocean/flip/sea.js");
+    const {createSeaFields}=await import("../effects/ocean/flip/sea.js");
     // Compare both 128² spectra, including signed parcel displacement.
     // Rewind also has to clear travel and the previous foam lifetime.
-    const {gpuSpectrum}=await import("../../effects/ocean/flip/fft.js");
-    const {seaElapsed}=await import("../../effects/ocean/flip/sea.js");
-    const {SIZE}=await import("../../effects/ocean/spectrum.js");
+    const {gpuSpectrum}=await import("../effects/ocean/flip/fft.js");
+    const {seaElapsed}=await import("../effects/ocean/flip/sea.js");
+    const {SIZE}=await import("../effects/ocean/spectrum.js");
     const map=device.createTexture({size:[SIZE,SIZE,4],format:"rg16float",
       usage:GPUTextureUsage.COPY_SRC|GPUTextureUsage.COPY_DST});
     const fft=gpuSpectrum(device,map);
@@ -641,7 +645,7 @@ try {
     const peak=await disturb(39);
     if(peak.levels[centre]<.18)throw Error("Held pressure lost its contact");
     const pressure={low,amplitude,volumeChange,lift:lift.levels[centre],held:peak.levels[centre]};
-    const {createSound}=await import("../../effects/ocean/flip/sound.js");
+    const {createSound}=await import("../effects/ocean/flip/sound.js");
     const ctx=new OfflineAudioContext(2,48000,24000);
     const audio=createSound(ctx);
     audio.update({...above,touch:push.data.touch},0);
@@ -713,8 +717,10 @@ try {
 
   await page.addInitScript(()=>Object.defineProperty(navigator,"gpu",{value:undefined}));
   await page.goto(breaker.href);
-  await page.locator(".ocean-camera a").waitFor();
-  assert.equal(await page.locator(".ocean-camera a").textContent(),"WebGL2");
+  await page.locator(".ocean-camera").waitFor();
+  assert.equal(await page.evaluate(()=>FXLAB.backend()),"webgl2");
+  assert.equal(await page.locator('[data-renderer="webgpu"]').isDisabled(),true);
+  assert.equal(await page.locator("#stepsBar [aria-selected=true] b").textContent(),"SOTA");
   assert.deepEqual(failures,[]);
   console.log("Ocean WebGPU passed. Particle counts",result.particles,"(section),",buoy.count,"(open ocean).");
 } finally {

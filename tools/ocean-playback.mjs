@@ -6,7 +6,7 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const root=process.argv[2] || "http://127.0.0.1:8643/";
 const action=process.env.OCEAN_INTERACT==="1";
 const camera=process.env.OCEAN_VIEW || (action ? "overhead" : "film");
-const url=new URL("ocean/breaker/?mode=sea&frame=0&weather=sunset&lang=en",root);
+const url=new URL("ocean/?mode=sea&frame=0&weather=sunset&lang=en",root);
 url.searchParams.set("view",camera);
 url.searchParams.set("quality",process.env.OCEAN_QUALITY || "60");
 const browser=await chromium.launch({channel:"chrome",headless:true});
@@ -16,20 +16,20 @@ try {
   page.on("pageerror",error=>failures.push(error.message));
   page.on("console",msg=>{if(msg.type()==="error")failures.push(msg.text());});
   await page.goto(url.href);
-  await page.locator("footer time").waitFor();
-  assert.equal(await page.locator("nav [aria-pressed=true]").getAttribute("data-view"),camera);
-  await page.locator("#sound").click();
-  await page.locator('#sound[aria-pressed=true]').waitFor();
+  await page.locator(".ocean-flight time").waitFor();
+  assert.equal(await page.locator(".ocean-views [aria-pressed=true]").getAttribute("data-view"),camera);
+  await page.keyboard.press("Control");
+  await page.waitForFunction(()=>FXLAB.audio.getState().unlocked);
   await page.mouse.move(820,525);
   const measure=page.evaluate(async()=>{
-    const canvas=document.querySelector("canvas"),clock=document.querySelector("time");
+    const canvas=document.querySelector("#wave"),clock=document.querySelector("time");
     const samples=[];
     let input="idle";
     canvas.addEventListener("pointerdown",e=>{input=e.shiftKey ? "press" : "orbit";});
     canvas.addEventListener("pointerup",()=>{input="idle";});
     const frame=()=>new Promise(requestAnimationFrame);
     const start=await frame();
-    document.querySelector("#play").click();
+    document.querySelector("#pauseBtn").click();
     // The first player callback establishes its clock origin.
     let now=await frame(),last=now,t=0;
     const origin=now;

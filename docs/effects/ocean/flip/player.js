@@ -1,84 +1,18 @@
-import { createSound } from "./sound.js";
+import { createSound } from "./sound.js?v=2";
 import { ocean, realtime } from "./settings.js";
 import { climates } from "./weather.js";
 import { durationSteps, tank } from "./seed.js";
 import { packetAt } from "./sea.js";
 import { createOpenWave, createWave } from "./solve.js";
 import { createRenderer, oceanViews, views as labViews } from "./render.js";
+import { createControls, step } from "./controls.js";
 
-const $=selector=>document.querySelector(selector);
-const params=new URLSearchParams(location.search);
-const pl=(params.get("lang") || navigator.language).startsWith("pl");
-const label=(en,polish)=>pl ? polish : en;
-const canvas=$("#wave");
-const back=$(".back");
-const stage=$("#notice");
-document.documentElement.lang=label("en","pl");
-const views=ocean ? oceanViews : labViews;
-const title=ocean ? label("Open ocean","Otwarty ocean") : label("Breaking wave","Załamanie fali");
-params.set("mode",ocean ? "sea" : "lab");
-document.title=title+" · WebGPU | FX Lab";
-$("#mode").href="?lang="+document.documentElement.lang+"&mode="+(ocean ? "lab" : "sea");
-$("#mode").textContent=ocean ? label("Single wave","Jedna fala") : label("Open ocean","Otwarty ocean");
-if(ocean) {
-  $('[data-view="slice"]').dataset.view="surface";
-  for(const name of ["swim","film","overhead"]){
-    const button=document.createElement("button");
-    button.dataset.view=name;
-    $("nav").append(button);
-  }
-  $(".track").hidden=true;
-}
-back.href="../?lang="+document.documentElement.lang;
-back.title=label("Return to Ocean in WebGL2","Wróć do oceanu w WebGL2");
-
-function nameButton(id,text) {
-  $(id).title=text;
-  $(id).setAttribute("aria-label",text);
-}
-
-async function start() {
-  const adapter=await navigator.gpu?.requestAdapter({powerPreference:"high-performance"});
-  if(!adapter) {
-    location.replace(back.href+"&fallback=webgpu");
-    return;
-  }
-  const device=await adapter.requestDevice();
-  let stopped=false,audio,mix,listening=false,sequence=0;
-  let climate=climates.includes(params.get("weather")) ? params.get("weather") : "auto";
-  const audible=()=>listening && playing && !document.hidden && !stopped;
-  const silence=()=>{sequence++;mix?.silence();};
-  function describeSound(){
-    $("#sound").setAttribute("aria-pressed",String(listening));
-    nameButton("#sound",label("Ocean sound","Dźwięk oceanu")+" (M)");
-  }
-  async function toggleSound() {
-    if(!ocean) return;
-    if(listening) {
-      listening=false;
-      silence();
-      describeSound();
-      return;
-    }
-    try {
-      audio??=new AudioContext();
-      await audio.resume();
-      mix??=createSound(audio);
-      listening=true;
-      describeSound();
-    } catch(error) {
-      console.warn(error);
-      $("#sound").disabled=true;
-      nameButton("#sound",label("Audio unavailable","Dźwięk niedostępny"));
-    }
-  }
-  function failed(error) {
-    stopped=true;
-    silence();
-    showError(error);
-  }
-  device.lost.then(info=>failed(info.message));
-  device.addEventListener("uncapturederror",event=>failed(event.error));
+// FX Lab supplies the animation clock, scene lifetime, sound bus and URL.
+// This canvas only exists while the FLIP renderer is available.
+export async function createPlayer(device, {params,audio,setPaused,onRendererChange}, failed) {
+  const canvas=document.createElement("canvas");
+  canvas.id="wave";
+  canvas.hidden=true;
   const context=canvas.getContext("webgpu");
   const format=navigator.gpu.getPreferredCanvasFormat();
   context.configure({device,format,alphaMode:"opaque"});
@@ -92,14 +26,16 @@ async function start() {
   const speeds=[1,.5,.25,.125];
   const initialSpeed=Number(params.get("speed"));
   let speed=speeds.includes(initialSpeed) ? initialSpeed : 1;
-  let tick=0, carry=0, last=0;
-  let playing=!params.has("frame") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let tick=0, carry=0;
+  const director=params.get("director")==="1";
+  let clean=params.get("clean")==="1",previousHud;
+  let playing=director || !(params.has("frame") || matchMedia("(prefers-reduced-motion: reduce)").matches);
   let goal=Math.max(0,Math.min(end,1e8,parseInt(params.get("frame"),10)||0));
   // A paused URL may open several hundred steps after release. Drain the
   // queue between batches so a deep link cannot monopolise the GPU.
   const packet=ocean ? packetAt(goal) : null;
   let remaining=ocean ? (packet.age<5.45 ? packet.steps : 0) : goal;
-  while(remaining>12 && !stopped) {
+  while(remaining>12) {
     const encoder=device.createCommandEncoder();
     remaining-=12;
     if(ocean) {
@@ -111,164 +47,97 @@ async function start() {
     device.queue.submit([encoder.finish()]);
     await device.queue.onSubmittedWorkDone();
   }
-  if(stopped) return;
-  let view, camera, dirty=true, pending=0;
-  const labels={
-    side:label("Side","Z boku"),front:label("Front","Od czoła"),
-    under:label("Dive","Pod wodą"),slice:label("Section","Przekrój"),
-    film:label("Cinema","Kino"),swim:label("Swimmer","Pływak"),surface:label("Waterline","Linia wody"),
-    overhead:label("Above","Z góry"),
-  };
-  const buttons=document.querySelectorAll("nav button");
-  const names=Array.from(buttons,button=>button.dataset.view);
-  const amount=wave.count.toLocaleString(document.documentElement.lang);
-  function weather(change) {
-    if(!ocean) return;
-    if(change) {
-      climate=climates[(climates.indexOf(climate)+1)%climates.length];
-      if(climate==="auto") params.delete("weather");
-      else params.set("weather",climate);
-      history.replaceState(null,"","?"+params);
-      dirty=true;
-    }
-    const names=pl ? ["Auto","Zachód","Burza","Noc","Dzień"] : ["Auto","Sunset","Storm","Night","Day"];
-    const name=names[climates.indexOf(climate)];
-    $("#weather span").textContent=name;
-    nameButton("#weather",label("Weather","Pogoda")+" · "+name+" (W)");
-  }
-  $("#conditions").hidden=!ocean;
-  $("#weather").onclick=()=>weather(true);
-  $("#sound").onclick=toggleSound;
-  describeSound();
-  weather(false);
-  const toolNames={
-    orbit:label("Orbit","Kamera"), push:label("Push","Wciśnij"), lift:label("Lift","Unieś"),
-  };
-  let tool="orbit",stroke,pulse,tap;
+
+  const views=ocean ? oceanViews : labViews;
+  const names=ocean ? ["side","front","under","surface","swim","film","overhead"] : Object.keys(views);
+  let view=Object.hasOwn(views,params.get("view")) ? params.get("view") : "side";
+  let camera={...views[view]}, dirty=true, pending=0, elapsed=0;
+  let climate=climates.includes(params.get("weather")) ? params.get("weather") : "auto";
+  let tool=ocean && ["push","lift"].includes(params.get("tool")) ? params.get("tool") : "orbit";
+  let stroke,pulse,lang="en",visible=false,first=true,stopped=false,mix,sequence=0;
   const pointers=new Map();
-  function release(){
+  const events=new AbortController();
+  const controls=createControls(canvas,{select,choose,rate,advance,changeWeather});
+  function refresh(sync=true) {
+    if(tool==="orbit") delete canvas.dataset.brush;
+    else canvas.dataset.brush=tool;
+    controls.refresh(lang,view,tool,climate,speed);
+    if(sync && visible) window.FXLAB.syncUrl();
+  }
+  function release() {
     pointers.clear();
-    stroke=pulse=tap=null;
+    stroke=pulse=null;
   }
   function choose(key) {
     if(!ocean) return;
     release();
     tool=key;
-    const orbit=tool==="orbit";
-    if(orbit) delete canvas.dataset.brush;
-    else canvas.dataset.brush=tool;
-    const hint=orbit ? label("Tap water or Shift + drag","Kliknij wodę lub przeciągnij z Shift")
-      : label("Hold and drag near the buoy","Przytrzymaj i przeciągnij obok bojki");
-    canvas.setAttribute("aria-label",title+" · "+hint);
-    $("#meta").textContent=orbit ? "FFT + FLIP 3D · "+amount+label("+ particles","+ cząstek") : hint;
-    for(const button of $("#water").children) {
-      button.setAttribute("aria-pressed",String(key===button.dataset.tool));
-    }
-    if(orbit) params.delete("tool");
-    else params.set("tool",tool);
-    history.replaceState(null,"","?"+params);
-  }
-  if(ocean) {
-    $("#water").hidden=false;
-    $("#water").setAttribute("aria-label",label("Water interaction","Interakcja z wodą"));
-    for(const button of $("#water").children) {
-      const key=button.dataset.tool;
-      const name=toolNames[key];
-      button.querySelector("span").textContent=name;
-      button.title=name+" (F) · "+(key==="orbit" ? label("Shift + drag to push","Shift + przeciągnięcie wciska wodę")
-        : label("Right drag to orbit","Prawy przycisk obraca kamerę"));
-      button.setAttribute("aria-label",name);
-      button.onclick=()=>choose(key);
-    }
-    const initial=params.get("tool");
-    tool=Object.hasOwn(toolNames,initial) ? initial : "orbit";
+    refresh();
+    onRendererChange();
   }
   function select(key) {
+    release();
     view=key;
     camera={...views[key]};
-    for(const button of buttons)button.setAttribute("aria-pressed",String(key===button.dataset.view));
-    const section=key==="slice";
-    $("h1").textContent=section ? label("Wave section","Przekrój fali") : title;
-    if(ocean) choose(tool);
-    else {
-      $("#meta").textContent=section ? label("Density · grid spacing 1 m","Gęstość · podziałka 1 m")
-        : "FLIP 3D · "+amount+label(" particles"," cząstek");
-      canvas.style.cursor=section ? "zoom-in" : "grab";
-    }
-    if(params.get("view")!==key) {
-      params.set("view",key);
-      history.replaceState(null,"","?"+params);
-    }
     dirty=true;
+    refresh();
   }
-  function toggle(force=!playing) {
-    const changed=playing!==force;
-    playing=force;
-    if(!playing) silence();
-    if(changed && quality<1) resize();
-    carry=0;
-    last=0;
-    $("#glyph").setAttribute("d",playing ? "M7 5v10M13 5v10" : "M6 4v12l9-6Z");
-    nameButton("#play",(playing ? label("Pause","Pauza") : label("Play","Odtwórz"))+label(" (Space)"," (spacja)"));
-    if(playing) params.delete("frame");
-    else params.set("frame",String(goal));
-    history.replaceState(null,"","?"+params);
+  function changeWeather() {
+    if(!ocean) return;
+    climate=climates[(climates.indexOf(climate)+1)%climates.length];
+    dirty=true;
+    refresh();
+  }
+  function rate() {
+    speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];
+    refresh();
+  }
+  function silence() {
+    sequence++;
+    mix?.silence();
+  }
+  function audible() {
+    const {soundEnabled,unlocked}=audio.getState();
+    return ocean && playing && visible && soundEnabled && unlocked && !document.hidden && !stopped;
+  }
+  function pause(paused) {
+    playing=!paused;
+    if(paused) silence();
+    carry=elapsed=0;
+    if(quality<1) resize();
+    refresh();
   }
   function restart() {
     silence();
     release();
     if(!ocean) wave.reset();
     else if(tick===0) wave.current.clear();
-    tick=goal=0;
+    tick=goal=carry=0;
     dirty=true;
-    toggle(true);
   }
   function advance() {
-    if(tick===end){wave.reset();tick=0;}
+    if(tick===end) restart();
     goal=tick+1;
-    toggle(false);
+    setPaused(true);
+    refresh();
   }
-  function rate(change) {
-    if(change) {
-      speed=speeds[(speeds.indexOf(speed)+1)%speeds.length];
-      if(speed===1) params.delete("speed");
-      else params.set("speed",String(speed));
-      history.replaceState(null,"","?"+params);
-    }
-    const value=speed.toLocaleString(document.documentElement.lang)+"×";
-    $("#speed").textContent=value;
-    nameButton("#speed",label("Playback speed","Prędkość odtwarzania")+" "+value+" (T)");
-  }
-  function clean(on) { document.body.classList.toggle("clean",on); }
-  for(const button of buttons) {
-    const key=button.dataset.view;
-    button.textContent=labels[key];
-    button.onclick=()=>select(key);
-  }
-  $("nav").setAttribute("aria-label",label("Camera","Kamera"));
-  nameButton("#restart",label("Replay","Od początku")+" (R)");
-  nameButton("#next",label("One simulation step","Jeden krok symulacji")+" (→)");
-  $("#restart").onclick=restart;
-  $("#play").onclick=()=>toggle();
-  $("#next").onclick=advance;
-  $("#speed").onclick=()=>rate(true);
-  window.addEventListener("keydown",event=>{
-    if(event.altKey || event.metaKey || event.ctrlKey) return;
-    if(event.code==="Space" && event.target instanceof HTMLButtonElement) return;
+  function onKeyDown(event) {
+    if(event.altKey || event.metaKey || event.ctrlKey) return false;
     switch(event.code) {
-      case "Space": toggle();break;
       case "ArrowRight": advance();break;
-      case "KeyR": restart();break;
       case "KeyV": select(names[(names.indexOf(view)+1)%names.length]);break;
-      case "KeyW": weather(true);break;
-      case "KeyM": toggleSound();break;
-      case "KeyF": if(!ocean)return;choose({orbit:"push",push:"lift",lift:"orbit"}[tool]);break;
-      case "KeyT": rate(true);break;
-      case "KeyH": clean(!document.body.classList.contains("clean"));break;
-      default:return;
+      case "KeyW": changeWeather();break;
+      case "KeyF": if(!ocean)return false;choose({orbit:"push",push:"lift",lift:"orbit"}[tool]);break;
+      case "Escape": if(tool==="orbit")return false;choose("orbit");break;
+      case "KeyT": rate();break;
+      case "KeyH":
+        clean=document.body.classList.toggle("no-hud");
+        refresh();
+        break;
+      default:return false;
     }
-    event.preventDefault();
-  });
+    return true;
+  }
   function zoom(ratio) {
     camera.radius=Math.max(camera.swim ? 2.5 : 1.7,Math.min(10,camera.radius*ratio));
     dirty=true;
@@ -283,30 +152,23 @@ async function start() {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,[e.clientX,e.clientY]);
     if(!ocean) return;
-    if(pointers.size>1) {stroke=pulse=tap=null;return;}
+    if(pointers.size>1) {stroke=pulse=null;return;}
     if(e.button!==0) return;
-    if(tool==="orbit" && !e.shiftKey) {
-      tap=[e.clientX,e.clientY];
-      return;
-    }
+    if(tool==="orbit" && !e.shiftKey) return;
     const sign=tool==="lift" && !e.shiftKey ? -1 : 1;
     pulse=point(e,sign);
     stroke={id:e.pointerId,sign,point:pulse};
     dirty=true;
   };
   canvas.onpointerup=e=>{
-    if(pointers.has(e.pointerId) && tap && playing) {
-      pulse=point(e,1);
-      dirty=true;
-    }
     pointers.delete(e.pointerId);
-    tap=stroke=null;
+    stroke=null;
   };
   canvas.onlostpointercapture=canvas.onpointercancel=e=>{
     if(!pointers.delete(e.pointerId))return;
-    stroke=pulse=tap=null;
+    stroke=pulse=null;
   };
-  window.addEventListener("blur",release);
+  window.addEventListener("blur",release,{signal:events.signal});
   canvas.onpointermove=e=>{
     const old=pointers.get(e.pointerId);
     if(!old) return;
@@ -315,10 +177,6 @@ async function start() {
       stroke.point=point(e,stroke.sign);
       pointers.set(e.pointerId,[e.clientX,e.clientY]);
       return;
-    }
-    if(tap) {
-      if(Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<4)return;
-      tap=null;
     }
     if(pointers.size===2) {
       const other=[...pointers.keys()].find(id=>id!==e.pointerId);
@@ -384,27 +242,24 @@ async function start() {
       resize();
     }
   }
-  window.addEventListener("resize",resize);
-  document.addEventListener("visibilitychange",()=>{last=0;if(document.hidden){release();silence();}});
-  resize();
-  select(Object.hasOwn(views,params.get("view")) ? params.get("view") : "side");
-  toggle(playing);
-  rate(false);
-  clean(params.get("clean")==="1");
-  function frame(now) {
-    if(stopped) return;
-    requestAnimationFrame(frame);
-    if(document.hidden || pending>=2) return;
-    const elapsed=last ? Math.min((now-last)*.001,.09) : 0;
-    last=now;
-    adapt(elapsed);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){release();silence();elapsed=0;}
+  },{signal:events.signal});
+  const unsubscribe=audio.subscribe(()=>{ if(!audible()) silence(); });
+  function draw(compare) {
+    if(!visible || document.hidden || (!director && pending>=2)) return;
+    canvas.classList.toggle("compare",compare);
+    if(!director) adapt(elapsed);
     if(playing) {
       carry+=elapsed*speed/tank.dt;
       if(tick===end && carry>=1) restart();
-      goal=Math.min(end,tick+Math.min(5,Math.floor(carry)));
+      const steps=Math.floor(carry);
+      goal=Math.min(end,tick+(director ? steps : Math.min(5,steps)));
       carry=Math.min(5,carry-(goal-tick));
     }
+    elapsed=0;
     if(!dirty && goal===tick) return;
+    if(audible() && !mix) mix=createSound(audio.getContext(),audio.getLessonBus());
     // A quick tap survives pointerup between frames. Hold pressure only
     // as simulation time advances, including single-step playback.
     const press=pulse ? [...pulse,1] : stroke && goal>tick ? [...stroke.point,0] : null;
@@ -432,23 +287,72 @@ async function start() {
       pending--;
       const duration=performance.now()-submitted;
       latency+=.12*(duration-latency);
-    });
+    }).catch(failed);
     dirty=!!press && !playing;
-    const sec=v=>(v*tank.dt).toFixed(2).replace(".",label(".",","));
-    $("time").textContent=sec(tick)+(ocean ? "" : " / "+sec(end))+" s";
-    if(!ocean) $("#progress").style.width=tick/end*100+"%";
-    stage.hidden=true;
-    $("nav").hidden=$("footer").hidden=false;
+    const sec=v=>(v*tank.dt).toFixed(2).replace(".",lang==="pl" ? "," : ".");
+    controls.clock.textContent=sec(tick)+(ocean ? "" : " / "+sec(end))+" s";
   }
-  requestAnimationFrame(frame);
-}
 
-function showError(error) {
-  console.error(error);
-  document.body.classList.remove("clean");
-  $("nav").hidden=$("footer").hidden=true;
-  stage.hidden=false;
-  stage.textContent=label("WebGPU unavailable. Use Ocean to return to WebGL2.",
-    "WebGPU jest niedostępne. Wybierz Ocean, żeby wrócić do WebGL2.");
+  return {
+    step, resize, onKeyDown, pause, render:draw,
+    badge:(ocean ? "WebGPU · FFT + FLIP 3D" : "WebGPU · FLIP 3D")+" · "+wave.count.toLocaleString("en"),
+    toolsOpen:()=>tool!=="orbit",
+    toggleTools:()=>choose(tool==="orbit" ? "push" : "orbit"),
+    getDebugState:()=>({tick,view,tool,climate,speed,playing,particles:wave.count,quality:realtime ? "60" : "full"}),
+    getUrlParams() {
+      return {
+        mode:ocean ? (playing ? null : "sea") : "lab",
+        frame:playing ? null : goal,
+        speed:speed===1 ? null : speed,
+        view:view==="side" ? null : view,
+        weather:climate==="auto" ? null : climate,
+        tool:tool==="orbit" ? null : tool,
+        quality:ocean && !realtime ? "full" : null,
+        clean:clean ? 1 : null,
+      };
+    },
+    setLanguage(value) {
+      if(lang!==value) dirty=true;
+      lang=value;
+      refresh(false);
+    },
+    setVisible(on) {
+      if(visible===on) return;
+      visible=on;
+      release();
+      controls.setVisible(on);
+      if(!on){
+        silence();
+        // A later click on the chapter strip must return to the visible lab.
+        clean=false;
+        document.body.classList.toggle("no-hud",previousHud);
+        return;
+      }
+      previousHud=document.body.classList.contains("no-hud");
+      if(first && !playing) setPaused(true);
+      if(clean) document.body.classList.add("no-hud");
+      first=false;
+      playing=director || !audio.getState().paused;
+      resize();
+      refresh(false);
+    },
+    update(dt,paused) {
+      if(!director && playing===paused) pause(paused);
+      elapsed=director ? dt : Math.min(.09,elapsed+dt);
+    },
+    reset() {
+      restart();
+      select(view);
+    },
+    dispose() {
+      stopped=true;
+      if(visible) document.body.classList.toggle("no-hud",previousHud);
+      release();
+      silence();
+      unsubscribe();
+      events.abort();
+      controls.dispose();
+      context.unconfigure();
+    },
+  };
 }
-start().catch(showError);

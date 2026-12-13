@@ -128,8 +128,8 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/ocean/"><img src="./docs/thumbs/ocean.jpg" width="260" alt="A red navigation buoy riding a breaking wave at sunset"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/ocean/">Evolution of Ocean</a></b> · 8 steps<br>
-      <sub>Build a sea in eight WebGL2 steps or dive through a 3D breaking wave beside a moored buoy.</sub><br>
-      <sub><a href="https://gamedevpl.github.io/fx-lab/ocean/breaker/?view=film&amp;weather=sunset">WebGPU cinema</a> · <a href="https://gamedevpl.github.io/fx-lab/ocean/breaker/?mode=lab&amp;view=slice">Wave section</a></sub><br>
+      <sub>Dive through a breaking wave beside a moored buoy. SOTA opens in WebGPU with automatic WebGL2 fallback.</sub><br>
+      <sub><a href="https://gamedevpl.github.io/fx-lab/ocean/?view=film&amp;weather=sunset">WebGPU cinema</a> · <a href="https://gamedevpl.github.io/fx-lab/ocean/?mode=lab&amp;view=slice">Wave section</a></sub><br>
       <sub><a href="./docs/effects/ocean/">Code &amp; notes</a></sub>
     </td>
   </tr>
@@ -423,7 +423,7 @@ python3 -m http.server 8080 --directory docs
 
 Then open <http://localhost:8080/>.
 
-For Ocean, open the [WebGL2 lessons](http://localhost:8080/ocean/) or the [WebGPU camera flight](http://localhost:8080/ocean/breaker/?view=film&weather=sunset). [Make waves beside the buoy](http://localhost:8080/ocean/breaker/?view=overhead&tool=push&weather=sunset) by pressing the surface, then dragging or releasing it. **F** cycles through Orbit, Push and Lift. Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
+Start with [Ocean · SOTA](http://localhost:8080/ocean/), the [WebGL2 storm](http://localhost:8080/ocean/?renderer=webgl2) or the [WebGPU camera flight](http://localhost:8080/ocean/?view=film&weather=sunset). In WebGPU, select **Interactions** to [make waves beside the buoy](http://localhost:8080/ocean/?view=overhead&tool=push&weather=sunset). Press the surface and drag or release it. **F** cycles through Camera, Push and Lift. Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
 
 <details>
 <summary><b>Project layout</b> (all 47 self-contained effect modules)</summary>
@@ -436,9 +436,9 @@ docs/
 └── effects/<id>/       # Self-contained shader + simulation + renderer + README.md
 ```
 
-WebGPU compute demos (`gi`, `destruction`, `collisions`, `volcano`, `lava`) ship both WGSL compute pipelines and automatic WebGL2 fallbacks (`?renderer=webgl2`).
+WebGPU compute demos (`gi`, `destruction`, `collisions`, `volcano`, `lava`, `ocean`) ship both WGSL compute pipelines and automatic WebGL2 fallbacks (`?renderer=webgl2`).
 
-Ocean keeps the WebGPU simulation in `docs/effects/ocean/flip/` with its own player at `/ocean/breaker/`. Browsers without a WebGPU adapter return to the WebGL2 lesson.
+Ocean runs the WebGPU simulation in `docs/effects/ocean/flip/` as its final chapter. Legacy `/ocean/breaker/` links keep their camera and playback settings on `/ocean/`.
 
 </details>
 

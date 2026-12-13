@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=54";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=55";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=5";
 import { createAudioEngine } from "./audio.js?v=14";
@@ -33,7 +33,7 @@ const $ = id => document.getElementById(id);
 const LOADERS = {
   splats: () => import("../effects/splats/index.js").then(m => m.createSplatsEffect),
   fire: () => import("../effects/fire/index.js").then(m => m.createFireEffect),
-  ocean: () => import("../effects/ocean/index.js").then(m => m.createOceanEffect),
+  ocean: () => import("../effects/ocean/index.js?v=2").then(m => m.createOceanEffect),
   water: () => import("../effects/water/index.js").then(m => m.createWaterEffect),
   shadows: () => import("../effects/shadows/index.js").then(m => m.createShadowsEffect),
   cloth: () => import("../effects/cloth/index.js").then(m => m.createClothEffect),
@@ -102,11 +102,16 @@ async function loadEngine(id) {
     await nextFrame();
     await nextFrame();
     // Dual renderers request the shared GL context only for their fallback.
-    const dualRenderer = id === "volcano" || id === "lava";
+    const dualRenderer = id === "volcano" || id === "lava" || id === "ocean";
     const options = { canvas, params, audio, getWebGL };
+    if (id === "ocean") {
+      options.stepIdx = currentStepIdx;
+      options.setPaused = setPaused;
+      if (id !== initialEffect.id) options.params = new URLSearchParams();
+    }
     // A renderer override belongs to the linked scene, not the next catalog entry.
-    if (params.has("renderer") && id !== initialEffect.id) {
-      options.params = new URLSearchParams(params);
+    if (options.params.has("renderer") && id !== initialEffect.id) {
+      options.params = new URLSearchParams(options.params);
       options.params.delete("renderer");
     }
     if (dualRenderer) options.onRendererChange = () => {
@@ -444,7 +449,9 @@ function syncUrl() {
 }
 
 function currentStep() {
-  return currentEffect.steps[currentStepIdx];
+  const step = currentEffect.steps[currentStepIdx];
+  return activeEngine?.id === currentEffect.id && activeEngine.describeStep
+    ? activeEngine.describeStep(step) : step;
 }
 
 function ensureLoader() {
@@ -936,7 +943,7 @@ function updateCard() {
   $("next").setAttribute("aria-label", u.next);
   $("pauseBtn").textContent = paused ? u.resume : u.pause;
   $("resetBtn").textContent = u.resetCam;
-  updateRendererControl(ready && (currentEffect.id === "volcano" || currentEffect.id === "lava"));
+  updateRendererControl(ready && !!activeEngine.getRendererInfo && activeEngine.showRenderer !== false);
   if (ready) activeEngine.setLanguage?.(lang);
 
   $("kicker").textContent = `${u.stepLabel(currentStepIdx, n)} · ${badge}`;
@@ -1012,7 +1019,7 @@ function updateCard() {
   $("hintLine").textContent = currentEffect.id === "lava"
     ? (lang === "pl" ? "Przeciągnij narzędzie · T termowizja · S porównanie · R od nowa" : "Drag a tool · T thermal · S split · R restart")
     : currentEffect.id === "ocean"
-    ? (lang === "pl" ? "Przeciągnij, by obrócić · V zmienia widok · F rozglądanie" : "Drag to orbit · V changes view · F looks around")
+    ? (lang === "pl" ? st.hintPl || "Przeciągnij, by obrócić · V zmienia widok · F rozglądanie" : st.hintEn || "Drag to orbit · V changes view · F looks around")
     : isWaterLive
     ? u.waterClickHint
     : (isShadows ? u.shadowsClickHint : (isCloth ? u.clothClickHint : (isFurLive ? u.furClickHint : (isGlass ? u.glassClickHint : (isClouds ? u.cloudsClickHint : (isGrass ? u.grassClickHint : (isPathtracing ? u.pathtracingClickHint : (isToon ? u.toonClickHint : (isAa ? u.aaClickHint : (isReflections ? u.reflectionsClickHint : (isSurface ? u.surfaceClickHint : (isFog ? u.fogClickHint : (isGi ? u.giClickHint : (isTextures ? u.texturesClickHint : (isPortals ? u.portalsClickHint : (isTonemapping ? u.tonemappingClickHint : (isPixel3d ? u.pixel3dClickHint : (isAnimation ? u.animationClickHint : (isSkin ? u.skinClickHint : (isTerrain ? u.terrainClickHint : (isDestruction ? u.destructionClickHint : (isCollisions ? u.collisionsClickHint : (isAscii ? u.asciiClickHint : (isHd2d ? u.hd2dClickHint : (isDithering ? u.ditheringClickHint : (isMaterials ? u.materialsClickHint : (isPixelwave ? u.pixelwaveClickHint : (isNeon ? u.neonClickHint : (isStyles ? u.stylesClickHint : (isMetaballs ? u.metaballsClickHint : (isBorderlands ? u.borderlandsClickHint : (isSfxgen ? u.sfxgenClickHint : (isVolcano ? u.volcanoClickHint : (isCitadel ? u.citadelClickHint : (isRotoscope ? u.rotoscopeClickHint : (isMusic ? u.musicClickHint : (isShadergraph ? u.shadergraphClickHint : (isCompositor ? u.compositorClickHint : (isTexgraph ? u.texgraphClickHint : (isLightning ? u.lightningClickHint : u.dragHint))))))))))))))))))))))))))))))))))))))));
@@ -1077,6 +1084,7 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
   currentEffect = nextFx;
   markVisited(nextFx.id);
   currentStepIdx = stepIdx === null ? currentEffect.defaultStep : clamp(stepIdx, 0, currentEffect.steps.length - 1);
+  if (changed && currentStep().autoCollapseCard) cardCollapsed = true;
   if (splitOpt !== null) split.enabled = !!splitOpt;
   else if (changed) {
     wasStickySplit = false;
@@ -1208,12 +1216,15 @@ function setHeld(on) {
   btn.addEventListener("contextmenu", ev => { if (activeEngine && typeof activeEngine.setActionHeld === "function") ev.preventDefault(); });
   window.addEventListener("blur", () => setHeld(false));
 }
-$("pauseBtn").addEventListener("click", () => {
-  paused = !paused;
+function setPaused(value, cue = false) {
+  if (paused === value) return;
+  paused = value;
   audio.setPaused(paused);
-  audio.playUi("pause", paused);
+  activeEngine?.onPause?.(paused);
+  if (cue) audio.playUi("pause", paused);
   updateCard();
-});
+}
+$("pauseBtn").addEventListener("click", () => setPaused(!paused, true));
 $("resetBtn").addEventListener("click", () => {
   resetCamera();
   audio.playUi("reset");
@@ -1241,7 +1252,7 @@ window.addEventListener("keydown", ev => {
   else if (ev.key === "ArrowLeft") { ev.preventDefault(); selectStep(currentStepIdx - 1); }
   else if (ev.code === "BracketLeft") { ev.preventDefault(); stepEffect(-1); }
   else if (ev.code === "BracketRight") { ev.preventDefault(); stepEffect(1); }
-  else if (ev.key === " ") { ev.preventDefault(); paused = !paused; audio.setPaused(paused); audio.playUi("pause", paused); updateCard(); }
+  else if (ev.key === " ") { ev.preventDefault(); setPaused(!paused, true); }
   else if (ev.key === "s" || ev.key === "S") {
     split.enabled = !split.enabled; audio.playUi("splitToggle", split.enabled); syncUrl(); updateSplitOverlay();
   } else if (ev.key === "r" || ev.key === "R") {

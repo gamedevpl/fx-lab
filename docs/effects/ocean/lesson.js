@@ -20,7 +20,7 @@ const steps = [
   ["3D", "Breakers", "Załamanie", "The crest pitches forward", "Grzbiet się załamuje",
     "Look for the hollow beneath the lip. The crest pitches forward, falls and throws spray into the air. Click to send a larger breaker.",
     "Spójrz pod grzbiet. Fala zawija się, opada i wyrzuca wodę w powietrze. Kliknij, żeby wywołać większą falę."],
-  ["FX", "Storm", "Sztorm", "Open ocean in a squall", "Sztorm na otwartym oceanie",
+  ["FX", "SOTA", "SOTA", "Open ocean in a squall", "Sztorm na otwartym oceanie",
     "Choose Waterline and click Rogue wave. Watch the crest curl beside the buoy, then look for water running down the glass.",
     "Wybierz „Linia wody” i kliknij „Wielka fala”. Zobacz, jak grzbiet zawija się przy boi, a woda zalewa obiektyw i spływa po szkle."],
 ];
@@ -30,9 +30,9 @@ export const oceanLesson = {
   categoryEn: "Volumetrics & Fluids", categoryPl: "Wolumeny i płyny",
   accent: "#48d9ec", defaultStep: 7, defaultSplit: false,
   en: "Evolution of Ocean", pl: "Ewolucja oceanu", shortEn: "Ocean", shortPl: "Ocean",
-  summaryEn: "From a sine wave to a storm at sea. Gerstner waves, a Tessendorf FFT, foam and spray.",
-  summaryPl: "Od sinusoidy do sztormu. Fale Gerstnera, FFT Tessendorfa, piana i bryzgi wody.",
-  tags: ["Gerstner", "Tessendorf", "128² FFT", "Spray"],
+  summaryEn: "Dive under a buoy as a wave breaks. From a sine wave to an open ocean with WebGPU and a WebGL2 fallback.",
+  summaryPl: "Zanurkuj pod boję, gdy załamuje się fala. Od sinusoidy do otwartego oceanu w WebGPU lub WebGL2.",
+  tags: ["Gerstner", "Tessendorf FFT", "3D FLIP", "WebGPU"],
   videoUrl: "https://www.youtube.com/@gamedev_pl", videoLabelKey: "channelLink",
   steps: steps.map(([era, tabEn, tabPl, en, pl, noteEn, notePl], i) => {
     const left = i === 7 ? 0 : i - 1;

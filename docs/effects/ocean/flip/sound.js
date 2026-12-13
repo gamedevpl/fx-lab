@@ -1,13 +1,13 @@
 // The same graph accepts real-time GPU samples and offline automation.
 // All sound sources are procedural. Delay in the air is short at this scale.
-export function createSound(ctx) {
+export function createSound(ctx, output=ctx.destination) {
   const compressor=ctx.createDynamicsCompressor();
   compressor.threshold.value=-16;
   compressor.knee.value=9;
   compressor.ratio.value=5;
   compressor.attack.value=.004;
   compressor.release.value=.24;
-  compressor.connect(ctx.destination);
+  compressor.connect(output);
   const surface=ctx.createBiquadFilter();
   surface.type="lowpass";
   surface.Q.value=-2;
