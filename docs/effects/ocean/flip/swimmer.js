@@ -1,5 +1,6 @@
 import { view } from "./optics.js";
 import { oceanField } from "./sea.js";
+import { PATCH,CHOP_PATCH } from "../spectrum.js";
 
 // Follow the connected water around a swimmer's shoulders. A detached
 // sheet can cross the lens without lifting the whole camera to its roof.
@@ -10,6 +11,14 @@ struct Rider {
 }
 @group(0) @binding(8) var<storage,read_write> rider:Rider;
 @group(0) @binding(9) var<storage,read_write> result:Camera;
+
+// Keep the lens on the spectral waterline without a CPU readback.
+@compute @workgroup_size(1)
+fn ride() {
+  let uv=spectralUV(cam.eye.xz+glass*cam.forward.xz);
+  result=cam;
+  result.eye.y+=glassHeight(uv/${PATCH}.,0)+glassHeight(uv/${CHOP_PATCH}.,1)+.035*sin(cam.time*2.71);
+}
 
 fn level(xz:vec2f) -> f32 {
   let base=swell(xz).x;
@@ -85,17 +94,20 @@ export function createSwimmer(device,resources) {
   slots[9]={buffer:result};
   const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
     entries:[0,1,2,5,7,8,9,13].map(binding=>({binding,resource:slots[binding]}))});
+  const ride=device.createComputePipeline({layout:"auto",compute:{module,entryPoint:"ride"}});
+  const line=device.createBindGroup({layout:ride.getBindGroupLayout(0),
+    entries:[0,7,9].map(binding=>({binding,resource:slots[binding]}))});
   let active=false;
-  return (encoder,enabled)=>{
+  return (encoder,enabled,waterline)=>{
     if(!enabled){
       if(active) encoder.clearBuffer(state);
       active=false;
-      return;
+      if(!waterline) return;
     }
-    active=true;
-    const pass=encoder.beginComputePass({label:"Swimmer inertia"});
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0,group);
+    active=enabled;
+    const pass=encoder.beginComputePass({label:waterline ? "Waterline" : "Swimmer inertia"});
+    pass.setPipeline(waterline ? ride : pipeline);
+    pass.setBindGroup(0,waterline ? line : group);
     pass.dispatchWorkgroups(1);
     pass.end();
     encoder.copyBufferToBuffer(result,0,camera,0,camera.size);

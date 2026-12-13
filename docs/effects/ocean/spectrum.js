@@ -185,5 +185,6 @@ export function createSpectrum(seed = 413, short = false, groups = false) {
     }
     return activity;
   }
-  return { displacements, surface, evaluate, focusGain, clearFoam: () => foam.fill(0) };
+  return { displacements, surface, evaluate, focusGain, clearFoam: () => foam.fill(0),
+    coefficients:{amplitude,phase,omega,xDir,zDir} };
 }

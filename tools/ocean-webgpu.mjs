@@ -180,7 +180,10 @@ try {
   // dispatch counts. Keep timing separate from correctness assertions.
   if(process.env.OCEAN_BENCH==="1") {
     await page.setViewportSize({width:1440,height:810});
-    await page.goto(new URL("ocean/breaker/?lang=pl&mode=sea&frame=0",root).href);
+    const bench=new URL("ocean/breaker/?lang=pl&mode=sea&frame=0",root);
+    bench.searchParams.set("view",process.env.OCEAN_VIEW || "side");
+    if(process.env.OCEAN_QUALITY) bench.searchParams.set("quality",process.env.OCEAN_QUALITY);
+    await page.goto(bench.href);
     await clock.waitFor();
     await page.locator("#sound").click();
     await page.locator('#sound[aria-pressed="true"]').waitFor();
@@ -206,10 +209,15 @@ try {
       return records;
     });
     console.table(timing);
+    const total=timing.reduce((a,r)=>a+r.frames,0);
+    const elapsed=timing.reduce((a,r)=>a+r.seconds,0);
+    console.log("Playback",bench.searchParams.get("view"),total+" frames in "+elapsed.toFixed(2)+" s,",
+      (total/elapsed).toFixed(2)+" FPS");
     await page.setViewportSize({width:1024,height:576});
   }
 
   const open=new URL("ocean/breaker/?lang=pl&mode=sea&frame=737&view=surface",root);
+  if(process.env.OCEAN_QUALITY) open.searchParams.set("quality",process.env.OCEAN_QUALITY);
   await page.goto(open.href);
   await clock.waitFor();
   assert.equal(await clock.innerText(),"8,19 s");
@@ -407,7 +415,8 @@ try {
     // Follow the same lens through the actual plunge. Check the air
     // field in 3D and both physical attachments on the visible chain.
     const field=wave.air.field;
-    const bytes=field.width*field.height*field.depthOrArrayLayers*4;
+    const pitch=Math.ceil(field.width*4/256)*256;
+    const bytes=pitch*field.height*field.depthOrArrayLayers;
     const readback=device.createBuffer({size:bytes+render.cable.size,
       usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
     const flight=[];
@@ -415,7 +424,7 @@ try {
       const e=device.createCommandEncoder();
       wave.seek(e,tick);
       const read=render(e,scene,{...oceanViews.film,climate:"sunset",meter:true});
-      e.copyTextureToBuffer({texture:field},{buffer:readback,bytesPerRow:field.width*4,rowsPerImage:field.height},
+      e.copyTextureToBuffer({texture:field},{buffer:readback,bytesPerRow:pitch,rowsPerImage:field.height},
         [field.width,field.height,field.depthOrArrayLayers]);
       e.copyBufferToBuffer(render.cable,0,readback,bytes,render.cable.size);
       device.queue.submit([e.finish()]);
@@ -424,9 +433,9 @@ try {
       const buffer=readback.getMappedRange();
       const plume=new Uint8Array(buffer,0,bytes), nodes=new Float32Array(buffer,bytes);
       let cells=0,levels=new Set(),maxLink=0;
-      for(let j=0;j<plume.length;j+=4) if(plume[j]>24){
+      for(let j=0;j<plume.length;j+=4) if(j%pitch<field.width*4 && plume[j]>24){
         cells++;
-        levels.add(Math.floor(j/(field.width*4))%field.height);
+        levels.add(Math.floor(j/pitch)%field.height);
       }
       for(let i=8;i<nodes.length;i+=8){
         const d=Math.hypot(...[0,1,2].map(k=>nodes[i+k]-nodes[i+k-8]));
@@ -446,6 +455,52 @@ try {
     // Sample a 4 m square in the foreground at the end of the film,
     // beyond the lifetime of the local breaker and its wake.
     const {createSeaFields}=await import("../../effects/ocean/flip/sea.js");
+    // Compare both 128² spectra, including signed parcel displacement.
+    // Rewind also has to clear travel and the previous foam lifetime.
+    const {gpuSpectrum}=await import("../../effects/ocean/flip/fft.js");
+    const {seaElapsed}=await import("../../effects/ocean/flip/sea.js");
+    const {SIZE}=await import("../../effects/ocean/spectrum.js");
+    const map=device.createTexture({size:[SIZE,SIZE,4],format:"rg16float",
+      usage:GPUTextureUsage.COPY_SRC|GPUTextureUsage.COPY_DST});
+    const fft=gpuSpectrum(device,map);
+    const copy=device.createBuffer({size:SIZE*SIZE*16,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+    const reference=createSeaFields();
+    let last=-1,errors=[0,0,0,0];
+    for(const time of [0,1/90,3/90,7.7,7.72,7.74,127.99,128,1000000,1000000+1/90,0]) {
+      const e=device.createCommandEncoder();
+      fft(e,time,seaElapsed(last,time));
+      e.copyTextureToBuffer({texture:map},{buffer:copy,bytesPerRow:SIZE*4,rowsPerImage:SIZE},[SIZE,SIZE,4]);
+      device.queue.submit([e.finish()]);
+      reference.update(time);
+      const cpu=[reference.upload(),reference.uploadTravel()];
+      await copy.mapAsync(GPUMapMode.READ);
+      const data=new Float16Array(copy.getMappedRange());
+      for(let i=0;i<data.length;i++){
+        const d=Math.floor(i/(4*SIZE*SIZE)),j=i%(4*SIZE*SIZE);
+        const channel=2*d+(i&1);
+        errors[channel]=Math.max(errors[channel],Math.abs(data[i]-cpu[d][j]));
+        if(d && !seaElapsed(last,time) && data[i]!==0) throw Error("Parcel travel survived a seek");
+      }
+      copy.unmap();
+      last=time;
+    }
+    copy.destroy();
+    map.destroy();
+    if(!errors.every((v,i)=>v<[.004,.006,.0005,.0005][i])) throw Error("FFT field mismatch "+errors);
+    // Measure the actual camera buffer after the waterline compute pass.
+    const surface=oceanViews.surface;
+    for(const tick of [0,90,168]){
+      const e=device.createCommandEncoder();
+      wave.seek(e,tick);
+      const read=render(e,scene,{...surface,meter:true});
+      device.queue.submit([e.finish()]);
+      const {eye,time}=await read();
+      reference.update(time);
+      const radius=(surface.radius-.14)*Math.cos(surface.pitch);
+      const ride=reference.level(.19+radius*Math.sin(surface.yaw),-radius*Math.cos(surface.yaw));
+      const height=surface.level+surface.radius*Math.sin(surface.pitch)+ride+.035*Math.sin(time*2.71);
+      if(!(Math.abs(eye-height)<.003)) throw Error("Waterline camera lost spectral contact at "+tick);
+    }
     const ocean=createSeaFields();
     const side=128;
     const plane=side*side*8;
@@ -552,6 +607,7 @@ try {
     return {rows,profiles,views,flight,error,count:wave.count};
   });
   assert.equal(buoy.error,undefined);
+  assert.equal(buoy.count,process.env.OCEAN_QUALITY==="full" ? 559285 : 236000);
   console.table(buoy.views);
   console.table(buoy.flight);
   // Over consecutive 100 ms spans the visible front should advance

@@ -1,5 +1,7 @@
 import { createSpectrum, SIZE, PATCH, CHOP_PATCH } from "../spectrum.js";
 import { swellSeed, tank } from "./seed.js";
+import { realtime } from "./settings.js";
+import { gpuSpectrum } from "./fft.js";
 
 // Keep the ocean clock independent of the lifetime of a local FLIP solve.
 // A packet crosses the upwind edge as a broad swell, steepens, then
@@ -27,7 +29,9 @@ export function packetAt(step) {
   // Vary the normal of the leading face as well as the impulse.
   // Counter-offset the source so an oblique wave can still hit the float.
   const heading=.255*Math.sin(1.94*index);
-  const energy=1+.133*Math.sin(index*2.39);
+  // The wider transfer kernel damps oblique impulses more strongly.
+  // Keep the first launch fixed and restore variation in following sets.
+  const energy=1+(realtime ? .19 : .133)*Math.sin(index*2.39);
   const focus=.72*Math.sin(index*2.58)-3.4*heading;
   const offset=Math.round(focus/tank.h);
   const bend=.42*Math.sin(index*4.34);
@@ -132,13 +136,22 @@ export function createSeaFields() {
 }
 
 export function createSeaTexture(device,enabled) {
-  const fields=enabled ? createSeaFields() : null;
   const n=enabled ? SIZE : 1;
   const texture=device.createTexture({label:"FFT height, coverage and travel",size:[n,n,4],
     format:"rg16float",usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING});
+  if(enabled && realtime) {
+    const compute=gpuSpectrum(device,texture);
+    let previous=-1;
+    return {view:texture.createView({dimension:"2d-array"}),update(encoder,time){
+      if(time===previous)return;
+      compute(encoder,time,seaElapsed(previous,time));
+      previous=time;
+    }};
+  }
+  const fields=enabled ? createSeaFields() : null;
   return {
     view:texture.createView({dimension:"2d-array"}),
-    update(time) {
+    update(encoder,time) {
       if(!fields?.update(time)) return;
       device.queue.writeTexture({texture},fields.upload(),{bytesPerRow:4*n,rowsPerImage:n},[n,n,2]);
       device.queue.writeTexture({texture,origin:[0,0,2]},fields.uploadTravel(),{bytesPerRow:4*n,rowsPerImage:n},[n,n,2]);

@@ -2,7 +2,7 @@ import { tank } from "./seed.js";
 
 // Same horizontal lattice as the pressure solve, only around the free
 // surface. RGBA = air fraction, fresh turbulent fraction, lift, liquid.
-const bottom=6, rows=34;
+const bottom=Math.floor(6*tank.depth/16), rows=Math.ceil(34*tank.depth/16);
 const size=[tank.nx,rows,tank.nz];
 export const airCoords=/* wgsl */ `
 const airSize=vec3i(${size.join(",")});

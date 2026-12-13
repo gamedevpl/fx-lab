@@ -1,10 +1,13 @@
 import { oceanField } from "./sea.js";
 import { view } from "./optics.js";
 import { dropCount,windDrops } from "./whitecaps.js";
+import { realtime } from "./settings.js";
 
 // Tracers reaching the water should not disappear in the next burst of spray.
-export const sprayCapacity=81920;
-export const bubbleCapacity=65536;
+// The live tank has 42% as many emitter particles. Leave some headroom
+// for the unchanged buoy runoff and keep the wind sea pool independent.
+export const sprayCapacity=realtime ? 49152 : 81920;
+export const bubbleCapacity=realtime ? 32768 : 65536;
 export const capacity=sprayCapacity+bubbleCapacity;
 export const whitewater=`
 const SPRAY_COUNT=${sprayCapacity}u;
@@ -186,6 +189,9 @@ export function createSpray(device,format,wave,resources,spindrift) {
   return (pass,storm)=>{
     pass.setPipeline(pipeline);
     pass.setBindGroup(0,group);
-    pass.draw(4,capacity+(wave.getPacket ? dropCount+Math.floor(storm*16800) : 0));
+    // The local pool is empty before release and invisible after fade.
+    // Preserve instance indices for the wind sea and rain.
+    const first=wave.getPacket && (!wave.time || !wave.getPacket().height) ? capacity : 0;
+    pass.draw(4,capacity-first+(wave.getPacket ? dropCount+Math.floor(storm*16800) : 0),0,first);
   };
 }

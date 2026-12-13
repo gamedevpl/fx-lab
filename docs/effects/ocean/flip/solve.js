@@ -12,6 +12,9 @@ import { tank, stride, seedWave, refreshSteps, shapePacket } from "./seed.js";
 
 const { nx, ny, nz, dt } = tank;
 const cells = nx*ny*nz;
+// Jacobi propagation distance scales with cell size times sqrt(iterations).
+// Use complete forward/reverse pairs so the projection always reads pa.
+const pressurePairs=Math.ceil(10*(.14/tank.h)**2);
 // MAC grid. Each cell owns its low x,y,z faces. Fixed-point atomics keep
 // scatter portable. Free slip at the tank floor and ends, periodic along z.
 const solve = openOcean=>domain + secondary + motion + runoff + wakeCode + residual + refinement + entrainment + /* wgsl */ `
@@ -44,7 +47,9 @@ const tetrahedral=${openOcean};
 struct Transfer { w:vec4f, node:vec4u }
 fn tapsAt(q:vec3f) -> Transfer {
   let b=vec3i(floor(q));
-  let flip=b&vec3i(1);
+  // Both representations of the seam need the same diagonal even
+  // when the periodic grid has an odd number of cells.
+  let flip=vec3i(b.xy,(b.z+N.z)%N.z)&vec3i(1);
   let frac=fract(q);
   let f=select(frac,1.-frac,flip>vec3i(0));
   let hi=max(max(f.x,f.y),f.z);
@@ -412,7 +417,7 @@ export function createWave(device,openOcean=false) {
       faces.run(pass);
       divergence.run(pass);
       pass=split(pass,encoder,"Pressure");
-      for(let j=0;j<10;j++) {
+      for(let j=0;j<pressurePairs;j++) {
         jacobi.run(pass);
         jacobi.run(pass,reverse);
       }

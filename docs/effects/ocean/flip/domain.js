@@ -1,4 +1,5 @@
 import { tank } from "./seed.js";
+import { realtime } from "./settings.js";
 
 const { nx, ny, nz, h, dt, depth } = tank;
 export const domain = /* wgsl */ `
@@ -33,8 +34,8 @@ fn coordinate(i:u32) -> vec3i {
 `;
 
 // The optical reconstruction refines only the volume above the trough.
-export const ridgeSize=[144,48,88];
+export const ridgeSize=realtime ? [108,36,68] : [144,48,88];
 export const ridgeCoords=/* wgsl */ `
 const fineSize=vec3i(${ridgeSize.join(",")});
-const fineOffset=vec3f(88.,-6.,44.);
+const fineOffset=vec3f(${realtime ? "66.,-4.5,34." : "88.,-6.,44."});
 `;

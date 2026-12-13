@@ -32,12 +32,14 @@ fn evolve(i:i32,source:vec4f) {
 }
 @compute @workgroup_size(128)
 fn exchange(@builtin(global_invocation_id) id:vec3u) {
+  if(i32(id.x)>=N.x*N.z){return;}
   let t=hull.age;
   let scale=smoothstep(.45,1.42,t)*(1.-smoothstep(3.,4.5,t));
   evolve(i32(id.x),surface[id.x]*scale);
 }
 @compute @workgroup_size(128)
 fn coast(@builtin(global_invocation_id) id:vec3u) {
+  if(i32(id.x)>=N.x*N.z){return;}
   evolve(i32(id.x),vec4f(0.));
 }
 `;

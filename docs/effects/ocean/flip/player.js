@@ -1,4 +1,5 @@
 import { createSound } from "./sound.js";
+import { ocean, realtime } from "./settings.js";
 import { climates } from "./weather.js";
 import { durationSteps, tank } from "./seed.js";
 import { packetAt } from "./sea.js";
@@ -13,9 +14,6 @@ const canvas=$("#wave");
 const back=$(".back");
 const stage=$("#notice");
 document.documentElement.lang=label("en","pl");
-// Preserve old paused section links, which predate the mode parameter.
-const ocean=params.has("mode") ? params.get("mode")!=="lab"
-  : !params.has("frame") && params.get("view")!=="slice";
 const views=ocean ? oceanViews : labViews;
 const title=ocean ? label("Open ocean","Otwarty ocean") : label("Breaking wave","Załamanie fali");
 params.set("mode",ocean ? "sea" : "lab");
@@ -256,7 +254,9 @@ async function start() {
   canvas.ondblclick=()=>select(view);
   // Retain every pressure step. Under sustained GPU load trade some
   // shading resolution for smoother motion, restoring it on pause.
-  let quality=1, slow=0, fast=0, breaking=false, lastBreak=.7;
+  const floor=realtime ? .5 : .56;
+  let quality=realtime && speed===1 ? .85 : 1;
+  let slow=0, fast=0, breaking=false, lastBreak=realtime ? .5625 : .7;
   function resize() {
     const cap=Math.min(devicePixelRatio,Math.sqrt(1280*720/(innerWidth*innerHeight)));
     const scale=cap*(playing ? quality : 1);
@@ -283,8 +283,11 @@ async function start() {
     // A mix of 16 ms and 33 ms frames can miss every third refresh.
     slow=elapsed>.0195 ? slow+1 : Math.max(0,slow-.06);
     fast=elapsed<.018 ? fast+1 : Math.max(0,fast-14);
-    if((slow>1.82 && quality>.56) || (fast>(breaking ? 192 : 30) && quality<1)) {
-      quality=slow>1.82 ? Math.max(.56,quality-.15) : Math.min(1,quality+.15);
+    // At 720 × 405 only step down again under sustained load. Require
+    // a longer stretch at refresh rate before reallocating the history.
+    const reduce=slow>(realtime && quality<=.5625 ? 5 : 1.82);
+    if((reduce && quality>floor) || (fast>(breaking ? 192 : realtime ? 90 : 30) && quality<1)) {
+      quality=reduce ? Math.max(floor,quality-.15) : Math.min(1,quality+.15);
       fast=slow=0;
       resize();
     }

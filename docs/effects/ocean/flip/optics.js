@@ -560,7 +560,7 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
       var a=sampleWater(q).x;
       // Include the spectral elevation in the return crossing, even
       // when a thin sheet sits above an air pocket.
-      if(cam.packet.w>.5 && k<=8 && blend>.001){a=density(p+r*transmitted);}
+      if(cam.packet.w>.5 && k<=8 && blend>.001){a=crestDensity(marchSea(p+r*transmitted));}
       if(a<iso){
         optical=mix(optical,r,clamp((inside-iso)/max(.001,inside-a),0.,1.));
         break;

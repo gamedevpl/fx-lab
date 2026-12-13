@@ -1,6 +1,7 @@
 import { createAtmosphere } from "./atmosphere.js";
 import { createColumns } from "./columns.js";
 import { flight } from "./cinema.js";
+import { realtime } from "./settings.js";
 import { timed } from "./profile.js";
 import { createSwimmer } from "./swimmer.js";
 import { createMeter } from "./meter.js";
@@ -25,7 +26,7 @@ export const oceanViews={
   front:{ yaw:1.35, pitch:.127, radius:7.75, level:.86 },
   under:{ yaw:.56, pitch:-.56, radius:4.7, level:.72 },
   film:{yaw:0,pitch:0,radius:5,level:.453,film:true},
-  swim:{ yaw:.79, pitch:-.108, radius:4.15, level:.134, swim:true },
+  swim:{ yaw:.79, pitch:-.108, radius:4.15, level:realtime ? .105 : .134, swim:true },
   surface:{ yaw:.728, pitch:-.145, radius:5.72, level:.823, waterline:true },
 };
 
@@ -43,7 +44,7 @@ function camera(cam,time,width,height,packet,sea,sky,elapsed) {
   const x=packet ? .19 : -2.76+9.16*(1.-Math.exp(-.59*time));
   // The split view rides the long waves. The glass crosses shorter
   // ripples, and changing the pitch still lets the user dive freely.
-  const ride=cam.waterline ? sea.level(x+(radius-.14)*s*a,-(radius-.14)*c*a)
+  const ride=cam.waterline && sea.level ? sea.level(x+(radius-.14)*s*a,-(radius-.14)*c*a)
     +.035*Math.sin(packet.time*2.71) : 0;
   const film=cam.film && flight(packet.age,yaw,pitch,radius/5);
   const tangent=(film ? film.tangent : .47)*Math.max(1,1.22*height/width);
@@ -116,7 +117,7 @@ export function createRenderer(device,format,wave) {
       depth=device.createTexture({size:[width,height],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});
     }
     const packet=wave.getPacket?.();
-    if(packet) sea.update(packet.time);
+    if(packet) sea.update(encoder,packet.time);
     const time=packet?.time??wave.time;
     const sky=weatherAt(time,packet ? cam.climate : "sunset");
     const elapsed=seaElapsed(previous,time);
@@ -144,7 +145,7 @@ export function createRenderer(device,format,wave) {
     render.spill=foam.jets[surface];
     if(cacheColumns) columns.update(encoder);
     if(buoy) {
-      swimmer(encoder,cam.swim);
+      swimmer(encoder,cam.swim,realtime && cam.waterline);
       buoy.prepare(encoder);
       const objects=encoder.beginRenderPass(timed(encoder,"Buoy",{
         colorAttachments:[{view:meshView,loadOp:"clear",storeOp:"store",clearValue:[0,0,0,0]}],

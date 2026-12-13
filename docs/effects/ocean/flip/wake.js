@@ -35,6 +35,7 @@ fn atColumn(p:vec2i) -> vec4f {
 // has its own foam on the FLIP particles until it lands.
 @compute @workgroup_size(128)
 fn readCurrent(@builtin(global_invocation_id) id:vec3u) {
+  if(i32(id.x)>=N.x*N.z){return;}
   let i=i32(id.x);
   let p=vec3i(i%N.x,0,i/N.x);
   var y=i32(SEA.y)-7;

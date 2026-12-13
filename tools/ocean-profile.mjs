@@ -5,7 +5,9 @@ const browser=await chromium.launch({channel:"chrome",headless:true});
 try {
   const page=await browser.newPage();
   const root=process.argv[2] || "http://127.0.0.1:8643/";
-  await page.goto(new URL("effects/ocean/",root).href);
+  const url=new URL("effects/ocean/",root);
+  url.searchParams.set("quality",process.env.OCEAN_QUALITY || "60");
+  await page.goto(url.href);
   const rows=await page.evaluate(async cacheColumns=>{
     const {createRenderer,oceanViews}=await import("./flip/render.js");
     const {createOpenWave}=await import("./flip/solve.js");

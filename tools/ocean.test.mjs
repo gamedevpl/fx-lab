@@ -373,6 +373,19 @@ test("spray launches from the rolling lip with its local downward velocity", () 
   }
 });
 
+test("the 60 fps player keeps reference captures and paused lab links on their own grid",async()=>{
+  const {settings}=await import("../docs/effects/ocean/flip/settings.js");
+  const live=query=>settings(new URLSearchParams(query),"60");
+  assert.deepEqual(live(""),{ocean:true,realtime:true});
+  assert.equal(live("view=film&weather=sunset").realtime,true);
+  assert.deepEqual(live("mode=sea&frame=219"),{ocean:true,realtime:true});
+  assert.deepEqual(live("mode=sea&quality=full"),{ocean:true,realtime:false});
+  for(const query of ["mode=lab&quality=60","frame=44","view=slice"]) {
+    assert.deepEqual(live(query),{ocean:false,realtime:false});
+  }
+  assert.equal(settings(new URLSearchParams()).realtime,false);
+});
+
 test("the WebGPU wave starts from a reproducible 3D fluid volume and a sub-cell time step", async () => {
   const { seedWave, stride, tank } = await import("../docs/effects/ocean/flip/seed.js");
   const { nx, ny, nz, h, depth, dt } = tank;

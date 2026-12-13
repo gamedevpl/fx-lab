@@ -1,5 +1,9 @@
-// Metres, seconds and m/s. Positions in GPU storage are in cell units.
-export const tank = Object.freeze({ nx:128, ny:52, nz:60, depth:16, h:0.14, dt:1/90 });
+import { realtime } from "./settings.js";
+
+// Same physical volume, rest level and clock at both resolutions.
+export const tank = Object.freeze(realtime
+  ? {nx:96,ny:39,nz:45,depth:12,h:.14*4/3,dt:1/90}
+  : {nx:128,ny:52,nz:60,depth:16,h:.14,dt:1/90});
 export const stride = 8;
 export const durationSteps = 288;
 // Alternate two sets of material coordinates every ten physical steps.

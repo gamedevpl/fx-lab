@@ -68,7 +68,10 @@ fn drain(@builtin(global_invocation_id) id:vec3u) {
   let current=water.xyz-velocity;
   // Oblique, fast sheets coat the side even at partial cell fill.
   let strike=smoothstep(.2,2.4,-dot(current,outward)+.43*abs(dot(current,meridian)));
-  let feed=smoothstep(.15,.55,water.w+.24*strike*max(0.,water.w-.15));
+  // Use the liquid column per unit painted area. The same occupancy
+  // in a wider cell delivers a deeper layer to the fixed-size tower.
+  let layer=water.w*(H/.14);
+  let feed=smoothstep(.15,.55,layer+.24*strike*max(0.,layer-.15));
   let flow=vec2f(dot(around,current),dot(meridian,current));
   // Trace backwards through the previous strip, across the shoulder
   // and around the far side. A slight camber drains the flat deck.
