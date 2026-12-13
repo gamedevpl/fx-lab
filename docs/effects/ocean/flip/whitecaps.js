@@ -107,16 +107,21 @@ fn transport(@builtin(global_invocation_id) id:vec3u) {
   // Advect entrained air at the much lower orbital velocity of the
   // water, in the local current. Wind only adds a small surface drift.
   let orbital=band(coord,2)+band(coord,3);
-  let current=textureSampleLevel(oceanState,repeatMap,p/(H*vec2f(N.xz))+vec2f(.5,0.),0.).yz;
+  let local=textureSampleLevel(oceanState,repeatMap,p/(H*vec2f(N.xz))+vec2f(.5,0.),0.);
+  let current=local.yz;
   let drift=meanDrift*cam.weather.z;
   let flow=vec2f(.6*orbital.x+.8*orbital.y,-.8*orbital.x+.6*orbital.y)
     +dt*(drift+current*edge(vec3f(p.x,0.,p.y)));
   let old=textureSampleLevel(oldFoam,field,uv-flow/foamSpan,0.);
   let offset=select(old.zw*exp(-dt*.44)+flow-dt*meanDrift,vec2f(0.),reset);
   let previous=select(old.xy*exp(-dt*vec2f(2.15,10.)),vec2f(0.),reset);
-  // The aerated trail outlives the short impact flash. Compression
-  // without a downward crossing cannot seed either channel.
-  let next=max(previous,vec2f(impact));
+  // The aerated trail outlives the short impact flash.
+  // Fast, aerated flow from a pressure pulse leaves short-lived froth.
+  // The same material displacement as the surrounding water carries it.
+  let energy=dot(current,current)+5.*local.x*local.x;
+  let wash=open*edge(vec3f(p.x,0.,p.y))*smoothstep(.008,.21,energy)
+    *smoothstep(.035,.22,local.w)*clamp(.62+gust*1.6,0.,1.);
+  let next=max(previous,max(vec2f(impact),wash*vec2f(.76,.5)));
   textureStore(newFoam,vec2i(id.xy),vec4f(next,offset));
 }
 `;
@@ -175,7 +180,7 @@ export function createWhitecaps(device,resources,enabled,view) {
     {binding:22,resource:{buffer:drops}},{binding:23,resource:{buffer:cursor}},
   ]}));
   let previous=-1, index=0;
-  return {fields,jets,drops,update(encoder,time,elapsed){
+  return {fields,jets,drops,cursor,update(encoder,time,elapsed){
     if(previous===time) return index;
     if(!elapsed){
       encoder.clearBuffer(drops);

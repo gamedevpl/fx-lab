@@ -22,7 +22,7 @@ $("#mode").href="?lang="+document.documentElement.lang+"&mode="+(ocean ? "lab" :
 $("#mode").textContent=ocean ? label("Single wave","Jedna fala") : label("Open ocean","Otwarty ocean");
 if(ocean) {
   $('[data-view="slice"]').dataset.view="surface";
-  for(const name of ["swim","film"]){
+  for(const name of ["swim","film","overhead"]){
     const button=document.createElement("button");
     button.dataset.view=name;
     $("nav").append(button);
@@ -117,6 +117,7 @@ async function start() {
     side:label("Side","Z boku"),front:label("Front","Od czoła"),
     under:label("Dive","Pod wodą"),slice:label("Section","Przekrój"),
     film:label("Cinema","Kino"),swim:label("Swimmer","Pływak"),surface:label("Waterline","Linia wody"),
+    overhead:label("Above","Z góry"),
   };
   const buttons=document.querySelectorAll("nav button");
   const names=Array.from(buttons,button=>button.dataset.view);
@@ -140,15 +141,60 @@ async function start() {
   $("#sound").onclick=toggleSound;
   describeSound();
   weather(false);
+  const toolNames={
+    orbit:label("Orbit","Kamera"), push:label("Push","Wciśnij"), lift:label("Lift","Unieś"),
+  };
+  let tool="orbit",stroke,pulse,tap;
+  const pointers=new Map();
+  function release(){
+    pointers.clear();
+    stroke=pulse=tap=null;
+  }
+  function choose(key) {
+    if(!ocean) return;
+    release();
+    tool=key;
+    const orbit=tool==="orbit";
+    if(orbit) delete canvas.dataset.brush;
+    else canvas.dataset.brush=tool;
+    const hint=orbit ? label("Tap water or Shift + drag","Kliknij wodę lub przeciągnij z Shift")
+      : label("Hold and drag near the buoy","Przytrzymaj i przeciągnij obok bojki");
+    canvas.setAttribute("aria-label",title+" · "+hint);
+    $("#meta").textContent=orbit ? "FFT + FLIP 3D · "+amount+label("+ particles","+ cząstek") : hint;
+    for(const button of $("#water").children) {
+      button.setAttribute("aria-pressed",String(key===button.dataset.tool));
+    }
+    if(orbit) params.delete("tool");
+    else params.set("tool",tool);
+    history.replaceState(null,"","?"+params);
+  }
+  if(ocean) {
+    $("#water").hidden=false;
+    $("#water").setAttribute("aria-label",label("Water interaction","Interakcja z wodą"));
+    for(const button of $("#water").children) {
+      const key=button.dataset.tool;
+      const name=toolNames[key];
+      button.querySelector("span").textContent=name;
+      button.title=name+" (F) · "+(key==="orbit" ? label("Shift + drag to push","Shift + przeciągnięcie wciska wodę")
+        : label("Right drag to orbit","Prawy przycisk obraca kamerę"));
+      button.setAttribute("aria-label",name);
+      button.onclick=()=>choose(key);
+    }
+    const initial=params.get("tool");
+    tool=Object.hasOwn(toolNames,initial) ? initial : "orbit";
+  }
   function select(key) {
     view=key;
     camera={...views[key]};
     for(const button of buttons)button.setAttribute("aria-pressed",String(key===button.dataset.view));
     const section=key==="slice";
     $("h1").textContent=section ? label("Wave section","Przekrój fali") : title;
-    $("#meta").textContent=section ? label("Density · grid spacing 1 m","Gęstość · podziałka 1 m")
-      : (ocean ? "FFT + FLIP 3D · " : "FLIP 3D · ")+amount+(ocean ? "+" : "")+label(" particles"," cząstek");
-    canvas.style.cursor=section ? "zoom-in" : "grab";
+    if(ocean) choose(tool);
+    else {
+      $("#meta").textContent=section ? label("Density · grid spacing 1 m","Gęstość · podziałka 1 m")
+        : "FLIP 3D · "+amount+label(" particles"," cząstek");
+      canvas.style.cursor=section ? "zoom-in" : "grab";
+    }
     if(params.get("view")!==key) {
       params.set("view",key);
       history.replaceState(null,"","?"+params);
@@ -170,7 +216,9 @@ async function start() {
   }
   function restart() {
     silence();
+    release();
     if(!ocean) wave.reset();
+    else if(tick===0) wave.current.clear();
     tick=goal=0;
     dirty=true;
     toggle(true);
@@ -214,26 +262,64 @@ async function start() {
       case "KeyV": select(names[(names.indexOf(view)+1)%names.length]);break;
       case "KeyW": weather(true);break;
       case "KeyM": toggleSound();break;
+      case "KeyF": if(!ocean)return;choose({orbit:"push",push:"lift",lift:"orbit"}[tool]);break;
       case "KeyT": rate(true);break;
       case "KeyH": clean(!document.body.classList.contains("clean"));break;
       default:return;
     }
     event.preventDefault();
   });
-  const pointers=new Map();
   function zoom(ratio) {
     camera.radius=Math.max(camera.swim ? 2.5 : 1.7,Math.min(10,camera.radius*ratio));
     dirty=true;
   }
+  function point(e,sign) {
+    const bounds=canvas.getBoundingClientRect();
+    const strength=e.pointerType==="pen" ? .45+.75*e.pressure : 1;
+    return [(e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height,sign*strength];
+  }
+  if(ocean) canvas.oncontextmenu=e=>e.preventDefault();
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,[e.clientX,e.clientY]);
+    if(!ocean) return;
+    if(pointers.size>1) {stroke=pulse=tap=null;return;}
+    if(e.button!==0) return;
+    if(tool==="orbit" && !e.shiftKey) {
+      tap=[e.clientX,e.clientY];
+      return;
+    }
+    const sign=tool==="lift" && !e.shiftKey ? -1 : 1;
+    pulse=point(e,sign);
+    stroke={id:e.pointerId,sign,point:pulse};
+    dirty=true;
   };
-  canvas.onlostpointercapture=e=>pointers.delete(e.pointerId);
+  canvas.onpointerup=e=>{
+    if(pointers.has(e.pointerId) && tap && playing) {
+      pulse=point(e,1);
+      dirty=true;
+    }
+    pointers.delete(e.pointerId);
+    tap=stroke=null;
+  };
+  canvas.onlostpointercapture=canvas.onpointercancel=e=>{
+    if(!pointers.delete(e.pointerId))return;
+    stroke=pulse=tap=null;
+  };
+  window.addEventListener("blur",release);
   canvas.onpointermove=e=>{
     const old=pointers.get(e.pointerId);
     if(!old) return;
     const dx=e.clientX-old[0],dy=e.clientY-old[1];
+    if(stroke?.id===e.pointerId) {
+      stroke.point=point(e,stroke.sign);
+      pointers.set(e.pointerId,[e.clientX,e.clientY]);
+      return;
+    }
+    if(tap) {
+      if(Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<4)return;
+      tap=null;
+    }
     if(pointers.size===2) {
       const other=[...pointers.keys()].find(id=>id!==e.pointerId);
       const [x,y]=pointers.get(other);
@@ -251,12 +337,13 @@ async function start() {
     e.preventDefault();
     zoom(Math.exp(e.deltaY*.001));
   };
-  canvas.ondblclick=()=>select(view);
+  canvas.ondblclick=()=>{if(tool==="orbit")select(view);};
   // Retain every pressure step. Under sustained GPU load trade some
   // shading resolution for smoother motion, restoring it on pause.
   const floor=realtime ? .5 : .56;
   let quality=realtime && speed===1 ? .85 : 1;
   let slow=0, fast=0, breaking=false, lastBreak=realtime ? .5625 : .7;
+  let latency=0;
   function resize() {
     const cap=Math.min(devicePixelRatio,Math.sqrt(1280*720/(innerWidth*innerHeight)));
     const scale=cap*(playing ? quality : 1);
@@ -286,14 +373,19 @@ async function start() {
     // At 720 × 405 only step down again under sustained load. Require
     // a longer stretch at refresh rate before reallocating the history.
     const reduce=slow>(realtime && quality<=.5625 ? 5 : 1.82);
-    if((reduce && quality>floor) || (fast>(breaking ? 192 : realtime ? 90 : 30) && quality<1)) {
+    // At vsync a 9 ms and a 16 ms render appear equally fast. Check the
+    // actual queue latency before enlarging the targets. Avoid allocating
+    // a larger history just before the next breaker changes the workload.
+    const room=!realtime || (latency<11 && (!breaking || latency<8) &&
+      !(packet.age<0 && packet.age>-.85) && (!breaking || packet.age<3.8));
+    if((reduce && quality>floor) || (!reduce && room && fast>(breaking ? 192 : realtime ? 90 : 30) && quality<1)) {
       quality=reduce ? Math.max(floor,quality-.15) : Math.min(1,quality+.15);
       fast=slow=0;
       resize();
     }
   }
   window.addEventListener("resize",resize);
-  document.addEventListener("visibilitychange",()=>{last=0;if(document.hidden) silence();});
+  document.addEventListener("visibilitychange",()=>{last=0;if(document.hidden){release();silence();}});
   resize();
   select(Object.hasOwn(views,params.get("view")) ? params.get("view") : "side");
   toggle(playing);
@@ -313,6 +405,10 @@ async function start() {
       carry=Math.min(5,carry-(goal-tick));
     }
     if(!dirty && goal===tick) return;
+    // A quick tap survives pointerup between frames. Hold pressure only
+    // as simulation time advances, including single-step playback.
+    const press=pulse ? [...pulse,1] : stroke && goal>tick ? [...stroke.point,0] : null;
+    pulse=null;
     const encoder=device.createCommandEncoder();
     if(ocean) {
       wave.seek(encoder,goal);
@@ -321,7 +417,7 @@ async function start() {
       while(tick<goal){wave.step(encoder);tick++;}
     }
     const sample=render(encoder,context.getCurrentTexture(),{
-      ...camera,climate,meter:audible(),quality:playing ? quality : 1,
+      ...camera,climate,press,meter:audible(),quality:playing ? quality : 1,
     });
     device.queue.submit([encoder.finish()]);
     if(sample) {
@@ -331,8 +427,13 @@ async function start() {
       }).catch(error=>{if(!stopped) console.warn(error);});
     }
     pending++;
-    device.queue.onSubmittedWorkDone().then(()=>{pending--;});
-    dirty=false;
+    const submitted=performance.now();
+    device.queue.onSubmittedWorkDone().then(()=>{
+      pending--;
+      const duration=performance.now()-submitted;
+      latency+=.12*(duration-latency);
+    });
+    dirty=!!press && !playing;
     const sec=v=>(v*tank.dt).toFixed(2).replace(".",label(".",","));
     $("time").textContent=sec(tick)+(ocean ? "" : " / "+sec(end))+" s";
     if(!ocean) $("#progress").style.width=tick/end*100+"%";

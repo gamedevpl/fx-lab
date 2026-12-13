@@ -19,6 +19,7 @@ try {
   await page.locator("footer time").waitFor();
   const clock=page.locator("time");
   const frozen=await clock.innerText();
+  assert.equal(await page.locator("#water").isVisible(),false);
   assert.match(frozen,/3,20/);
   const speed=page.locator("#speed");
   for(const label of ["1×","0,5×","0,25×","0,125×"]) {
@@ -170,11 +171,20 @@ try {
   await page.locator('#sound[aria-pressed="true"]').waitFor();
   await page.keyboard.press("m");
   assert.equal(await page.locator("#sound").getAttribute("aria-pressed"),"false");
-  for(const name of ["swim","film","surface","under","front","side"]) {
+  for(const name of ["swim","film","surface","under","front","side","overhead"]) {
     await page.locator('[data-view="'+name+'"]').click();
     assert.equal(await clock.innerText(),stopped);
   }
   assert.equal(new URL(page.url()).searchParams.get("mode"),"sea");
+  await page.locator('[data-tool="push"]').click();
+  assert.equal(new URL(page.url()).searchParams.get("tool"),"push");
+  await page.mouse.click(658,326);
+  await page.keyboard.press("f");
+  assert.equal(await page.locator('[data-tool="lift"]').getAttribute("aria-pressed"),"true");
+  assert.equal(await clock.innerText(),stopped);
+  await page.keyboard.press("f");
+  assert.equal(await page.locator('[data-tool="orbit"]').getAttribute("aria-pressed"),"true");
+  assert.equal(new URL(page.url()).searchParams.has("tool"),false);
 
   // Opt in to a real-time run. Report presented clock changes, not GPU
   // dispatch counts. Keep timing separate from correctness assertions.
@@ -588,10 +598,53 @@ try {
     }
     const held=await swim(452,1);
     if(held.eye!==ride.at(-1).eye || held.roll!==ride.at(-1).roll) throw Error("Camera moved on pause");
+    // Test a visible water hit, signed displacement, volume balance,
+    // outgoing waves, and clean release before the next breaker is active.
+    async function disturb(tick,press,camera=oceanViews.overhead) {
+      const e=device.createCommandEncoder();
+      wave.seek(e,tick);
+      const read=render(e,scene,{...camera,press,meter:true});
+      e.copyTextureToBuffer({texture:wave.current.field},{buffer:history,bytesPerRow:nx*8},[nx,nz]);
+      device.queue.submit([e.finish()]);
+      const data=await read();
+      await history.mapAsync(GPUMapMode.READ);
+      const field=new Float16Array(history.getMappedRange(),0,nx*nz*4);
+      if(!field.every(Number.isFinite))throw Error("Nonfinite surface after pointer input");
+      const levels=field.filter((_,i)=>i%4===0);
+      history.unmap();
+      return {data,levels};
+    }
+    const miss=await disturb(0,[.45,.05,1,1],oceanViews.side);
+    if(miss.levels.some(Boolean) || miss.data.touch)throw Error("Sky received pressure");
+    const push=await disturb(1,[.61,.56,1,1]);
+    const low=Math.min(...push.levels);
+    const centre=push.levels.indexOf(low);
+    const volumeChange=push.levels.reduce((sum,y)=>sum+y,0)*h*h;
+    if(!(low<-.33 && Math.max(...push.levels)>.034 && Math.abs(volumeChange)<.003 &&
+        push.data.touch?.pan>0))throw Error("Missing balanced pressure impulse or stereo position");
+    const strength=await disturb(2,[.61,.56,1,0]);
+    if(strength.data.touch)throw Error("Stationary press retriggered the splash");
+    const after=await disturb(64);
+    let amplitude=0;
+    for(let i=0;i<after.levels.length;i++) {
+      const x=i%nx-centre%nx;
+      const z=Math.abs(Math.floor(i/nx)-Math.floor(centre/nx));
+      const r=h*Math.hypot(x,Math.min(z,nz-z));
+      if(r>1.45 && r<2.5)amplitude=Math.max(amplitude,Math.abs(after.levels[i]));
+    }
+    if(!(amplitude>.032 && after.levels[centre]>-.13))throw Error("Pressure did not travel outwards");
+    const clean=await disturb(0);
+    if(clean.levels.some(Boolean))throw Error("Pressure survived rewind");
+    const lift=await disturb(1,[.61,.56,-1,1]);
+    if(Math.abs(lift.levels[centre]+low)>.004)throw Error("Lift did not reverse the displacement");
+    for(let i=2;i<=38;i+=2)await disturb(i,[.61,.56,-1,0]);
+    const peak=await disturb(39);
+    if(peak.levels[centre]<.18)throw Error("Held pressure lost its contact");
+    const pressure={low,amplitude,volumeChange,lift:lift.levels[centre],held:peak.levels[centre]};
     const {createSound}=await import("../../effects/ocean/flip/sound.js");
     const ctx=new OfflineAudioContext(2,48000,24000);
     const audio=createSound(ctx);
-    audio.update(above,0);
+    audio.update({...above,touch:push.data.touch},0);
     audio.update(below,1);
     const sound=await ctx.startRendering();
     const left=sound.getChannelData(0),right=sound.getChannelData(1);
@@ -604,12 +657,13 @@ try {
     if(!(dry>wet*2 && wet>0 && stereo>0)) throw Error("Missing stereo or immersion filter");
     const error=(await device.popErrorScope())?.message;
     device.destroy();
-    return {rows,profiles,views,flight,error,count:wave.count};
+    return {rows,profiles,views,flight,error,count:wave.count,pressure};
   });
   assert.equal(buoy.error,undefined);
   assert.equal(buoy.count,process.env.OCEAN_QUALITY==="full" ? 559285 : 236000);
   console.table(buoy.views);
   console.table(buoy.flight);
+  console.log("Pressure in metres, volume in cubic metres",buoy.pressure);
   // Over consecutive 100 ms spans the visible front should advance
   // even when the top of the crest reaches its maximum height.
   const projected=buoy.views;

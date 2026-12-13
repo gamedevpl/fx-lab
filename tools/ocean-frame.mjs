@@ -18,7 +18,7 @@ try {
   const url=new URL("effects/ocean/",root);
   url.searchParams.set("quality",process.env.OCEAN_QUALITY || "60");
   await page.goto(url.href);
-  const runs=await page.evaluate(async({baseline,width,start,frames,view})=>{
+  const runs=await page.evaluate(async({baseline,width,start,frames,view,interact})=>{
     const {profiler,timed}=await import("./flip/profile.js");
     const adapter=await navigator.gpu?.requestAdapter({powerPreference:"high-performance"});
     if(!adapter) throw Error("No WebGPU adapter");
@@ -76,6 +76,7 @@ try {
         if(i>=8 && meter)meter.begin(encoder);
         const t=performance.now();
         test.wave.seek(e,tick(i));
+        if(interact)test.camera.press=[.59+.097*Math.sin(i*.14),.68,.98,+(i%45===0)];
         test.render(e,target,test.camera);
         const cpu=performance.now()-t;
         if(i<8 || !meter){
@@ -92,7 +93,7 @@ try {
     device.destroy();
     if(error) throw Error(error.message);
     return tests.map(({folder,samples,wave})=>({folder,width,height,view,particles:wave.count,samples}));
-  },{baseline:!!OCEAN_BASELINE,width,start,frames,view:OCEAN_VIEW});
+  },{baseline:!!OCEAN_BASELINE,width,start,frames,view:OCEAN_VIEW,interact:process.env.OCEAN_INTERACT==="1"});
   if(process.env.OCEAN_JSON) console.log(JSON.stringify(runs));
   else {
     const rows=[];

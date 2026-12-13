@@ -423,7 +423,7 @@ python3 -m http.server 8080 --directory docs
 
 Then open <http://localhost:8080/>.
 
-For Ocean, open the [WebGL2 lessons](http://localhost:8080/ocean/) or the [WebGPU camera flight](http://localhost:8080/ocean/breaker/?view=film&weather=sunset). Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
+For Ocean, open the [WebGL2 lessons](http://localhost:8080/ocean/) or the [WebGPU camera flight](http://localhost:8080/ocean/breaker/?view=film&weather=sunset). [Make waves beside the buoy](http://localhost:8080/ocean/breaker/?view=overhead&tool=push&weather=sunset) by pressing the surface, then dragging or releasing it. **F** cycles through Orbit, Push and Lift. Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
 
 <details>
 <summary><b>Project layout</b> (all 47 self-contained effect modules)</summary>

@@ -94,6 +94,15 @@ export function createSound(ctx) {
     foam(at,.026*tide+.137*crash,hit.pan,.095);
     rumble(at,2.26*crash+sky.wind*.15,hit.pan,.082);
     wash(at,.77*crash+.21*splash,hit.pan,.14);
+    if(sample.touch) {
+      const {strength,pan,distance}=sample.touch;
+      const level=strength*Math.min(1,6/(1+distance));
+      spatter(at,.55*level,pan);
+      if(strength>.8) {
+        partial(at,138,69,.15,.13*level,pan);
+        spatter(at+.065,.37*level,pan);
+      }
+    }
     if(!wet) {
       spray+=dt*(39*crash+13*splash+9*sky.storm);
       while(spray>.72) {

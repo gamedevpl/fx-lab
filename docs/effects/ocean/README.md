@@ -8,6 +8,16 @@
 
 Use **WebGPU ↗** in the Ocean camera bar. Browsers without a WebGPU adapter return to the WebGL2 ocean. The eight lessons are in WebGL2. The open WebGPU scene has its own sound and weather controls.
 
+### Make waves
+
+Open [Above with Push selected](https://gamedevpl.github.io/fx-lab/ocean/breaker/?view=overhead&tool=push&weather=sunset). Press the visible water near the buoy, hold to keep a depression, then release to let it rebound. Drag across the surface to pull a wake along with your hand. **Lift** reverses the pressure. The **F** key cycles through **Orbit**, **Push** and **Lift**.
+
+In **Orbit**, tap the water during playback for a single impulse or hold **Shift** and drag to push. In either water tool, use the right mouse button to orbit. Pinch or use the wheel to zoom. Pen pressure controls the strength. While paused, a press with a water tool applies one impulse. Advance with **→** or resume to watch it travel. The URL remembers your tool. Restarting clears the disturbances, and opening a link starts without recorded gestures.
+
+The GPU picks the visible surface from the camera and depth buffer, rejecting the sky, solid objects and water outside the local patch. A discrete Laplacian displaces water into a rim. Sustained pressure loads the horizontal velocity components and dragging adds momentum. The persistent shallow-water field carries the waves and feeds the float pose, chain, surface foam and local 3D solve. Droplets share the existing spray draw. Audio uses the contact position and the underwater filter. On the real-time grid an active stroke adds two compute dispatches with 73 workgroups in total. Idle frames skip both.
+
+### Weather and simulation
+
 **W** cycles through automatic weather, sunset, storm, night and day. The 72-second automatic cycle changes lighting, cloud cover, rain and wind chop. Gusts affect the short waves and surface normals. The large FFT spectrum and the incoming breaker schedule stay independent of the selected weather. The storm includes brief lightning flashes. Use [daylight](https://gamedevpl.github.io/fx-lab/ocean/breaker/?weather=day) for constant daylight without flashes.
 
 **M** enables stereo sound after a user gesture. Impact intensity and position come from the simulated particles. The camera basis determines pan. Chain strikes follow the travel of the visible shackle and changes in line tension. A small asynchronous GPU read samples those values and the medium at the centre of the lens. Immersion filters the mix and adds bubbles. The sound is synthesised locally using Web Audio. Pausing or hiding the tab silences it.
@@ -60,9 +70,13 @@ Run the CPU checks with `node --test tools/ocean.test.mjs`. With Chrome and Play
 
 ### Measuring the 60 FPS budget
 
+Run `node tools/ocean-playback.mjs` for a 30-second cinema run in a 1440 × 810 Chrome viewport with sound. Use `OCEAN_INTERACT=1` for repeated presses, sweeps, orbits and zooms from above, or set `OCEAN_VIEW=film` as well for the moving camera. Set `OCEAN_CSV=frames.csv` to save each interval, internal render size and input state. The benchmark reports the 95th and 99th percentiles, maximum interval and counts above 25 ms. It samples changes in simulation time on animation frames. Display scanout and the frame rate of a separately encoded movie are independent.
+
 For the camera flight with audio, run `OCEAN_VIEW=film OCEAN_BENCH=1 node tools/ocean-webgpu.mjs`. The default view for this benchmark is `side`. Set `OCEAN_QUALITY=full` to check the original grid.
 
-Run `node tools/ocean-frame.mjs http://127.0.0.1:8643/` for a fixed-resolution benchmark. It warms up for eight frames and alternates one and two physics steps per frame, matching 90 Hz simulation at 60 FPS. Defaults are `OCEAN_WIDTH=896`, `OCEAN_VIEW=side`, `OCEAN_START=228`, `OCEAN_FRAMES=80` and `OCEAN_QUALITY=60`. Use `OCEAN_VIEW=film` for the dive. Set `OCEAN_JSON=1` for per-frame data.
+Run `node tools/ocean-frame.mjs http://127.0.0.1:8643/` for a fixed-resolution benchmark. It warms up for eight frames and alternates one and two physics steps per frame, matching 90 Hz simulation at 60 FPS. Defaults are `OCEAN_WIDTH=896`, `OCEAN_VIEW=side`, `OCEAN_START=228`, `OCEAN_FRAMES=80` and `OCEAN_QUALITY=60`. Use `OCEAN_VIEW=film` for the dive. Set `OCEAN_JSON=1` for per-frame data. Set `OCEAN_INTERACT=1` to sweep the pressure tool over the view. A baseline from before this feature ignores the supplied input.
+
+Real-time playback checks queue completion latency before increasing resolution. The slowly moving cloud map can be reused for 50 ms during adaptive playback. Lighting, water, camera motion and contact still update each frame. At low resolution short ray intervals away from the glass can use four refinements, with six retained near the eye and on thin jets.
 
 The benchmark counts draws, submitted vertices including instances, passes, compute dispatches and workgroups. These counts are independent of machine load for the same configuration. CPU timing includes instrumentation and command encoding up to submission. With `timestamp-query`, GPU span runs from the first pass to the last on an offscreen texture. It excludes presentation and audio. Other applications can still affect GPU time. Measure interactive cadence separately with `OCEAN_BENCH=1`.
 

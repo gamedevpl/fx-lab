@@ -33,6 +33,9 @@
     svg{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
     #speed{min-width:73px;font-family:monospace;font-size:14px;color:var(--tint)}
     .bar{padding:7px;gap:5px}
+    #water button{display:flex;align-items:center;gap:6px;padding-inline:10px}
+    #water svg{width:17px}
+    canvas[data-brush],canvas[data-brush]:active{cursor:crosshair}
     .tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}
     #sound,#weather{display:flex;align-items:center;gap:8px}
     #sound[aria-pressed=false] .on,#sound[aria-pressed=true] .off{display:none}
@@ -78,6 +81,14 @@
     @media(max-height:500px) and (max-width:720px){header{flex-direction:column}}
     @media(max-width:410px){.back small{display:none}}
     @media(max-width:385px){.time{max-width:84px} time{font-size:10px} nav button{font-size:12px}}
+    @media(min-width:841px) and (max-width:1240px){#water span{display:none}#water button{padding-inline:7px}#caption{max-width:245px}#meta{font-size:11px}}
+    @media(min-width:841px) and (max-width:1060px){.back small,.back b{display:none}.back span{border:0;padding:0}.back{padding-inline:9px}#mode{font-size:13px}nav button{padding-inline:6px;font-size:13px}}
+    @media(max-width:840px){#water{order:-1}#caption{max-width:94vw}#water button{font-size:13px;padding-inline:7px}}
+    @media(max-width:840px) and (min-height:501px){.tools{max-width:470px}}
+    @media(max-width:520px) and (min-height:501px){.tools{flex-direction:row;gap:5px}#conditions{order:-2}#water button{padding-inline:6px}#water svg{display:none}#weather svg{display:none}#weather{min-width:60px}}
+    @media(max-height:500px){#water span{display:none}#water button{padding-inline:5px}}
+    @media(min-width:416px) and (max-width:550px){nav button{padding-inline:4px;font-size:12px}}
+    @media(max-width:415px){nav:has([data-view=overhead]){grid-template-columns:repeat(4,1fr);width:min(96vw,365px)}nav [data-view=overhead]{grid-column:span 2}}
   </style>
 </head>
 <body>
@@ -101,6 +112,11 @@
   <footer hidden>
     <div id="caption"><h1>Breaking wave</h1><span id="meta"></span></div>
     <div class="tools">
+    <div class="bar" id="water" role="group" hidden>
+      <button data-tool="orbit"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h3l2-2h4l2 2h3a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"/><circle cx="10" cy="11" r="3"/></svg><span>Orbit</span></button>
+      <button data-tool="push"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v9m-4-4 4 4 4-4M2 14q4 0 5 2t6 0q1-2 5-2"/></svg><span>Push</span></button>
+      <button data-tool="lift"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v9M6 6l4-4 4 4M2 17q4 0 5-2t6 0q1 2 5 2"/></svg><span>Lift</span></button>
+    </div>
     <div class="bar" id="conditions" hidden>
       <button id="weather"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 16a4 4 0 1 1 1-8 5 5 0 0 1 10 1 3.5 3.5 0 1 1 0 7Z"/></svg><span></span></button>
       <button id="sound" aria-pressed="false">

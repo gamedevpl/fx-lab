@@ -28,7 +28,11 @@ fn evolve(i:i32,source:vec4f) {
   let nextV=drag*v+DT*.26*impulse;
   let level=drag*height+DT*.099*clamp(source.w,-.7,1.);
   let air=max(u.w*(1.-DT*.53),min(1.,abs(source.z)*.36));
-  textureStore(advanced,p,vec4f(clamp(level,-.23,.23),clamp(nextV,vec2f(-.81),vec2f(.81)),air));
+  // An external load can displace a column beyond the usual wake
+  // limits. Preserve its excursion while it relaxes. Keep the original
+  // limits everywhere else, including the next undisturbed breaker.
+  let bound=select(vec3f(.23,.81,.81),vec3f(.54,1.85,1.85),abs(u.xyz)>vec3f(.231,.811,.811));
+  textureStore(advanced,p,vec4f(clamp(vec3f(level,nextV),-bound,bound),air));
 }
 @compute @workgroup_size(128)
 fn exchange(@builtin(global_invocation_id) id:vec3u) {

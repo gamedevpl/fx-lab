@@ -4,6 +4,7 @@ import { flight } from "./cinema.js";
 import { realtime } from "./settings.js";
 import { timed } from "./profile.js";
 import { createSwimmer } from "./swimmer.js";
+import { createPressure } from "./pressure.js";
 import { createMeter } from "./meter.js";
 import { weatherAt } from "./weather.js";
 import { createLens } from "./lens.js";
@@ -28,6 +29,7 @@ export const oceanViews={
   film:{yaw:0,pitch:0,radius:5,level:.453,film:true},
   swim:{ yaw:.79, pitch:-.108, radius:4.15, level:realtime ? .105 : .134, swim:true },
   surface:{ yaw:.728, pitch:-.145, radius:5.72, level:.823, waterline:true },
+  overhead:{ yaw:.65, pitch:.72, radius:6.25, level:.05 },
 };
 
 function camera(cam,time,width,height,packet,sea,sky,elapsed) {
@@ -101,8 +103,9 @@ export function createRenderer(device,format,wave) {
   const drawSpray=createSpray(device,format,wave,resources,foam.drops);
   const lens=wave.getPacket ? createLens(device,format,resources) : null;
   const swimmer=lens && createSwimmer(device,resources);
+  const pressure=lens && createPressure(device,resources[0],wave.current,foam);
   const measure=lens && createMeter(device,wave,lens,pose);
-  let depth,last=-1,index,previous=-1,compact=false,lastView,phase=0;
+  let depth,last=-1,index,previous=-1,compact=false,lastView,phase=0,lastSky=-1;
   function render(encoder,target,cam) {
     const {width,height}=target;
     if(!depth || width!==depth.width || height!==depth.height) {
@@ -139,7 +142,12 @@ export function createRenderer(device,format,wave) {
       volume.update(encoder,compact);
       last=wave.time;
     }
-    atmosphere.update(encoder);
+    // The hemisphere is independent of the camera. Its cloud density
+    // drifts very slowly. Direct lighting and rain still update every frame.
+    if(!realtime || !adaptive || !stable || time-lastSky>=.05) {
+      atmosphere.update(encoder);
+      lastSky=time;
+    }
     const surface=packet ? foam.update(encoder,time,elapsed) : 0;
     render.whitecaps=foam.fields[surface];
     render.spill=foam.jets[surface];
@@ -165,7 +173,10 @@ export function createRenderer(device,format,wave) {
     if(!cam.slice) drawSpray(pass,sky.storm);
     pass.end();
     lens?.finish(encoder,target);
-    if(cam.meter && measure) return measure(encoder,uniforms,sky,packet);
+    // Sample the depth of this exact view, then leave the displaced
+    // water in the field that the next 90 Hz substep will advance.
+    const contact=pressure && cam.press && pressure(encoder,cam.press,depth,meshView);
+    if(cam.meter && measure) return measure(encoder,uniforms,sky,packet,contact);
   }
   render.cable=buoy?.cable;
   return render;

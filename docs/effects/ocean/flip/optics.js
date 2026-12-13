@@ -124,7 +124,7 @@ fn underwater(o:vec3f,d:vec3f,t:f32,color:vec3f) -> vec3f {
   let beam=pow(max(0.,dot(d,sun)),5.);
   for(var i=0;i<samples;i++) {
     let q=o+d*(ds*(f32(i)+.5));
-    let sea=fetchSea(q);
+    let sea=marchSea(q);
     let uv=q.xz/(H*vec2f(N.xz))+vec2f(.5,0.);
     let trail=textureSampleLevel(oceanState,repeatMap,uv,0.).w*edge(q);
     let cloud=(sea.liquid.z+9.*aeration(sea.point).x)*sea.region+trail*exp(.92*min(0.,q.y));
@@ -240,7 +240,10 @@ fn trace(o:vec3f,d:vec3f,sign:f32) -> vec3f {
     }
     let a=(amount-iso)*sign;
     if(a>=0.) {
-      for(var j=0;j<6;j++){
+      // Stop after four refinements on short intervals at low render
+      // scales. Keep the full solve next to the glass and for thin jets.
+      let steps=select(6,4,cam.frame.z<.65 && t>1.5 && t-prev<.15 && !nearSheet);
+      for(var j=0;j<steps;j++){
         let mid=(prev+t)*.5;
         if(relative(o+mid*d,sign)>0.){t=mid;}else{prev=mid;}
       }
@@ -529,7 +532,7 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
     var thickness=0.;
     var occlusion=0.;
     let stride=select(1,2,cam.frame.z<.9);
-    for(var i=0;i<10;i+=stride){
+    for(var i=0;i<10 && blend>0.;i+=stride){
       let step=f32(stride);
       let r=.09+.028*f32(i*i);
       let h=(.056*f32(i)+.028*step)*step;
@@ -569,7 +572,9 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
       optical=r;
     }
     var back=-n;
-    if(blend>.001 && optical<3.6){back=normalAt(p+optical*transmitted);}
+    if(blend>.001 && (optical<1.53 || (optical<3.55 && blend>.65))){
+      back=normalAt(p+optical*transmitted);
+    }
     let emerge=refract(transmitted,-back,1.333);
     let lobe=pow(max(0.,dot(emerge,sun)),24.);
     // Extinction on both legs of a lit sheet. The green window is
