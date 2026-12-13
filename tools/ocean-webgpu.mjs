@@ -362,6 +362,17 @@ try {
     }
     const approach=[...samples,...shots].sort((a,b)=>a-b);
     for(const frame of [0,...approach,250,276,300,318,340,384,420,505,612,738,945,1020,1045,1110,...crossing,0]){
+      // Accumulate rain during real playback. Loading a paused link at
+      // 19.44 s would reset the glass, hiding correlated late rain hits.
+      if(frame===crossing[0]){
+        for(let t=1650;t<frame;t+=3){
+          const rain=device.createCommandEncoder();
+          wave.seek(rain,t);
+          render(rain,scene,{...oceanViews.film,climate:"auto"});
+          device.queue.submit([rain.finish()]);
+          if(t%12===0) await device.queue.onSubmittedWorkDone();
+        }
+      }
       const e=device.createCommandEncoder();
       wave.seek(e,frame);
       e.copyBufferToBuffer(wave.hull,0,dst,0,48);
@@ -446,27 +457,48 @@ try {
       }
       rows.push(row);
       dst.unmap();
+      if(frame===crossing[0]){
+        for(const t of [1746,1749,1750]){
+          const rain=device.createCommandEncoder();
+          wave.seek(rain,t);
+          render(rain,scene,{...oceanViews.film,climate:"auto"});
+          if(t===1750)rain.copyBufferToBuffer(render.glass,0,pixels,0,render.glass.size);
+          device.queue.submit([rain.finish()]);
+        }
+        await pixels.mapAsync(GPUMapMode.READ);
+        const cells=new Float32Array(pixels.getMappedRange(),0,render.glass.size/4);
+        const drops=cells.filter((v,i)=>i%4===2 && v>0).length;
+        pixels.unmap();
+        if(!drops || drops>80) throw Error("Unexpected rain coverage at 19.44 s: "+drops);
+      }
     }
     // Follow the same lens through the actual plunge. Check the air
     // field in 3D and both physical attachments on the visible chain.
     const field=wave.air.field;
     const pitch=Math.ceil(field.width*4/256)*256;
     const bytes=pitch*field.height*field.depthOrArrayLayers;
-    const readback=device.createBuffer({size:bytes+render.cable.size,
+    const motionOffset=bytes+render.cable.size;
+    const readback=device.createBuffer({size:motionOffset+render.glassMotion.size,
       usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+    const mean=a=>a.reduce((s,v)=>s+v,0)/a.length;
+    const lane=(array,stride,index)=>array.filter((_,i)=>i%stride===index);
     const flight=[];
-    for(const tick of [0,222,247,252,258,276,312,380,387,393,396,402,419,441]){
+    for(const tick of [0,222,247,252,255,258,264,276,312,380,387,393,396,402,419,441]){
       const e=device.createCommandEncoder();
       wave.seek(e,tick);
       const read=render(e,scene,{...oceanViews.film,climate:"sunset",meter:true});
       e.copyTextureToBuffer({texture:field},{buffer:readback,bytesPerRow:pitch,rowsPerImage:field.height},
         [field.width,field.height,field.depthOrArrayLayers]);
       e.copyBufferToBuffer(render.cable,0,readback,bytes,render.cable.size);
+      e.copyBufferToBuffer(render.glassMotion,0,readback,motionOffset,render.glassMotion.size);
       device.queue.submit([e.finish()]);
       const data=await read();
       await readback.mapAsync(GPUMapMode.READ);
       const buffer=readback.getMappedRange();
-      const plume=new Uint8Array(buffer,0,bytes), nodes=new Float32Array(buffer,bytes);
+      const plume=new Uint8Array(buffer,0,bytes), nodes=new Float32Array(buffer,bytes,render.cable.size/4);
+      const motion=new Float32Array(buffer,motionOffset);
+      if(!motion.every(Number.isFinite)) throw Error("Invalid lens state at "+tick);
+      const surge=mean(lane(motion,8,2)),mist=mean(lane(motion,8,3));
       let cells=0,levels=new Set(),maxLink=0,stale=0;
       for(let j=0;j<plume.length;j+=4) if(j%pitch<field.width*4){
         // Dry cells above the upstream half of the tank must drain.
@@ -484,12 +516,15 @@ try {
         [1.05,-9.6,.48].some((v,i)=>Math.abs(v-nodes[nodes.length-8+i])>.001)){
         throw Error("Chain lost an attachment at "+tick+" (max link "+maxLink+")");
       }
-      flight.push({tick,cells,stale,levels:levels.size,maxLink,wet:data.wet,film:data.film});
+      flight.push({tick,cells,stale,levels:levels.size,maxLink,wet:data.wet,film:data.film,surge,mist});
       readback.unmap();
     }
     const immersion=flight.findIndex(s=>s.wet);
     if(!(immersion>0 && flight.slice(immersion+1).some(s=>!s.wet && s.film>0))) throw Error("Cinema missed emergence");
     if(flight[0].cells || !flight.some(s=>s.cells>300 && s.levels>6)) throw Error("Missing volume of entrained air");
+    if(flight[0].surge || flight[0].mist || !flight.some(s=>s.wet && s.surge>.2 && s.mist>.02)){
+      throw Error("The lens missed the aerated plume or started with a phantom splash");
+    }
     // Sample a 4 m square in the foreground at the end of the film,
     // beyond the lifetime of the local breaker and its wake.
     const {createSeaFields}=await import("../effects/ocean/flip/sea.js");
@@ -594,10 +629,10 @@ try {
     caps.destroy();
     // Move the glass through the actual water while leaving the orbit
     // target fixed. A preset cut would deliberately clear lens history.
-    async function listen(tick,pitch) {
+    async function listen(tick,pitch,yaw=oceanViews.side.yaw) {
       const e=device.createCommandEncoder();
       wave.seek(e,tick);
-      const sample=render(e,scene,{...oceanViews.side,pitch,climate:"storm",meter:true});
+      const sample=render(e,scene,{...oceanViews.side,pitch,yaw,climate:"storm",meter:true});
       device.queue.submit([e.finish()]);
       return sample();
     }
@@ -607,6 +642,48 @@ try {
     if(!below.wet || above.wet || above.film!==1 || !(later.film<1 && later.film>0)){
       throw Error("Lens did not retain and drain water");
     }
+    // A uniform fade would pass the centre probe above. On a vertical
+    // window the top clears while the sheet still covers the bottom.
+    const glass=device.createBuffer({size:render.glass.size+render.glassMotion.size,
+      usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+    async function readGlass() {
+      const e=device.createCommandEncoder();
+      e.copyBufferToBuffer(render.glass,0,glass,0,render.glass.size);
+      e.copyBufferToBuffer(render.glassMotion,0,glass,render.glass.size,render.glassMotion.size);
+      device.queue.submit([e.finish()]);
+      await glass.mapAsync(GPUMapMode.READ);
+      const all=new Float32Array(glass.getMappedRange()).slice();
+      glass.unmap();
+      if(!all.every(Number.isFinite)) throw Error("Nonfinite water film");
+      const cells=all.subarray(0,render.glass.size/4),motion=all.subarray(cells.length);
+      return {all,layer:lane(cells,4,3),drops:lane(cells,4,2).filter(Boolean).length,
+        flowX:mean(lane(motion,8,0)),surge:mean(lane(motion,8,2)),mist:mean(lane(motion,8,3))};
+    }
+    for(let i=14;i<=42;i+=4) await listen(i,.2);
+    const drainage=await readGlass();
+    const runoffGlass=drainage.layer;
+    const band=runoffGlass.length/4;
+    const upper=mean(runoffGlass.slice(0,band)),lower=mean(runoffGlass.slice(-band));
+    if(!(lower>upper+.32 && upper<.3)) throw Error("Lens failed to drain from the top: "+upper+", "+lower);
+    if(!drainage.drops || drainage.surge>.01 || drainage.mist>.01) throw Error("Clean breach failed to clear into beads");
+    await listen(42,.2);
+    const heldGlass=await readGlass();
+    if(heldGlass.all.some((v,i)=>Math.abs(v-drainage.all[i])>.0001)) throw Error("Film changed on pause");
+    for(let i=48;i<=162;i+=6) await listen(i,.2);
+    if(mean((await readGlass()).layer)>.04) throw Error("Lens sheet stayed on the glass");
+    // Repeat a clean emergence. Opposite accelerations must deflect the
+    // same water to opposite sides of the glass.
+    async function turn(delta) {
+      await listen(1,-.54);
+      const cut=await readGlass();
+      if(cut.surge || cut.drops || cut.mist) throw Error("Lens history survived rewind");
+      await listen(2,.2);
+      await listen(5,.2);
+      await listen(8,.2,oceanViews.side.yaw+delta);
+      return (await readGlass()).flowX;
+    }
+    if(await turn(.025)-await turn(-.025)<.12) throw Error("Wet lens ignored camera inertia");
+    glass.destroy();
     async function swim(tick,quality) {
       const e=device.createCommandEncoder();
       wave.seek(e,tick);

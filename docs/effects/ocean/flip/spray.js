@@ -151,7 +151,7 @@ fn billboard(@builtin(vertex_index) vertex:u32,@builtin(instance_index) i:u32) -
   let stream=p.size>.0105;
   let r=max(p.size,1.4*z*cam.tangent/cam.pixels);
   let v=vec2f(f32(vertex&1u),f32(vertex>>1u))*2.-1.;
-  let offset=dir*v.y*(r+select(.0016,.006,stream)*length(motion))+vec2f(dir.y,-dir.x)*v.x*r;
+  let offset=dir*v.y*(r+select(.0016,.009,stream)*length(motion))+vec2f(dir.y,-dir.x)*v.x*r;
   let clip=(plane+offset)/(z*cam.tangent*vec2f(cam.aspect,1.));
   let depth=length(rel)/120.;
   var wet=sampleWater(cam.eye).x>.39;
@@ -160,7 +160,7 @@ fn billboard(@builtin(vertex_index) vertex:u32,@builtin(instance_index) i:u32) -
   let bright=vec3f(.96,.979,1.)*mix(.72,1.,smoothstep(-.26,1.2,p.pos.y));
   let tint=select(select(bright,vec3f(.61,.77,.82),stream),vec3f(.62,.95,1.)*exp(-.138*z),wet);
   let visibility=select(1.-smoothstep(.36,.65,surf),smoothstep(.24,.47,surf),wet);
-  let alpha=select(select(.49,.285,stream),.43,bubble)*smoothstep(0.,.19,p.life)*smoothstep(.13,.74,z)
+  let alpha=select(select(.49,.435,stream),.43,bubble)*smoothstep(0.,.19,p.life)*smoothstep(.13,.74,z)
     *min(1.,p.size/r)*visibility;
   return Out(vec4f(clip,depth,1.),v,vec4f(tint*sqrt(cam.weather.x+.6*cam.weather.w),alpha*edge(p.pos)*cam.packet.z));
 }

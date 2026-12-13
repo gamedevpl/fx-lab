@@ -409,7 +409,7 @@ export function createWave(device,openOcean=false) {
       pass.end();
       tide.swap(encoder);
     },
-    step(encoder) {
+    step(encoder,historyOnly=false) {
       encoder.clearBuffer(buckets);
       if(openOcean) {encoder.clearBuffer(hits);encoder.clearBuffer(measures);}
       let pass=encoder.beginComputePass(timed(encoder,"Transfers"));
@@ -428,28 +428,36 @@ export function createWave(device,openOcean=false) {
         current.run(pass);
       }
       pass=split(pass,encoder,"Advection");
-      airborne.run(pass);
+      if(!historyOnly) airborne.run(pass);
       advect.run(pass);
       if(openOcean) {
         pass=split(pass,encoder,"Refinement & wake");
         refine.run(pass);
-        drain.run(pass);
-        carry.run(pass);
+        // Only the current survives a packet reset. Its pressure,
+        // hull coupling and advection still run at full resolution.
+        if(!historyOnly) {
+          drain.run(pass);
+          carry.run(pass);
+        }
         exchange.run(pass);
-        pass=split(pass,encoder,"Air transport");
-        aerate.run(pass);
+        if(!historyOnly) {
+          pass=split(pass,encoder,"Air transport");
+          aerate.run(pass);
+        }
       }
       pass.end();
       if(openOcean) {
-        encoder.copyBufferToBuffer(drained,0,film,0,film.size);
-        air.swap(encoder);
-        wake.swap(encoder);
+        if(!historyOnly) {
+          encoder.copyBufferToBuffer(drained,0,film,0,film.size);
+          air.swap(encoder);
+          wake.swap(encoder);
+        }
         tide.swap(encoder);
       }
       steps++;
       // Replace only the currently invisible map. The shader crossfades
       // the two material samples, never the positions of their features.
-      if(steps%refreshSteps===0) {
+      if(!historyOnly && steps%refreshSteps===0) {
         const map=steps%(2*refreshSteps) ? rest : alternate;
         encoder.copyBufferToBuffer(particles,0,map,0,data.byteLength);
       }
@@ -461,7 +469,7 @@ export function createWave(device,openOcean=false) {
 // without a visible 3D solve. Only the local particle patch is recycled.
 export function createOpenWave(device) {
   const local=createWave(device,true);
-  let tick=0,packet=packetAt(0);
+  let tick=0,packet=packetAt(0),replayUntil=0;
   function restart(at) {
     tick=at;
     packet=packetAt(tick);
@@ -471,7 +479,7 @@ export function createOpenWave(device) {
   function advance(encoder,at) {
     const next=packetAt(at);
     if(next.index!==packet.index) local.reset(next);
-    if(next.steps>packet.steps) local.step(encoder);
+    if(next.steps>packet.steps) local.step(encoder,next.index<replayUntil);
     else {
       local.coast(encoder);
       if(next.age>=4.5){
@@ -489,10 +497,14 @@ export function createOpenWave(device) {
     beginAt(goal) {
       const start=historyStart(goal);
       if(start!==tick) restart(start);
+      replayUntil=packetAt(goal).index;
       return tick;
     },
     seek(encoder,goal) {
-      if(goal<tick || goal-tick>1800) restart(historyStart(goal));
+      if(goal<tick || goal-tick>1800) {
+        replayUntil=0;
+        restart(historyStart(goal));
+      }
       while(goal-tick>12) {
         const batch=device.createCommandEncoder();
         for(let i=0;i<12;i++) advance(batch,tick+1);

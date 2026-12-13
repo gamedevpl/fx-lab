@@ -107,6 +107,11 @@ async function loadEngine(id) {
     if (id === "ocean") {
       options.stepIdx = currentStepIdx;
       options.setPaused = setPaused;
+      options.onReplay = percent => {
+        if (loadingEffectId !== id) return;
+        const label = $("fxLoader")?.querySelector(".fx-loader-meta span");
+        if (label) label.textContent = UI[lang].replayOcean + " " + percent + "%";
+      };
       if (id !== initialEffect.id) options.params = new URLSearchParams();
     }
     // A renderer override belongs to the linked scene, not the next catalog entry.

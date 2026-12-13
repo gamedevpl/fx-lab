@@ -53,6 +53,7 @@ export function createTemporal(device,resources) {
     fragment:{module,entryPoint:"resolve",targets:[{format:"rgba16float"}]}});
   let frames=[],groups=[],slot=0;
   return {
+    prior,
     resize(size,current,depth) {
       for(const f of frames) f.destroy();
       frames=[0,1].map(()=>device.createTexture({size,format:"rgba16float",

@@ -74,14 +74,18 @@ fn wash(v:Vertex,n:vec3f,eye:vec3f,paint:vec3f) -> vec3f {
   let t=cam.sim.x;
   let strip=vec2f(angle/6.2831853,s);
   let warp=textureSampleLevel(noiseMap,repeatMap,vec2f(.042*p.x+.033*p.z,.024*(s+t*1.12)),0.).x;
-  let u=strip.x+.008*(warp-.5);
-  let large=textureSampleLevel(noiseMap,repeatMap,vec2f(u,.066*(s+t*1.32)),0.).x;
-  let fine=textureSampleLevel(noiseMap,repeatMap,vec2f(u*2.,(s+t*1.41)*.32),0.).x;
+  // Carry small glints with the measured flow along and around the
+  // hull. Avoid sliding the pattern down through the rising impact.
+  let flow=state.zw*vec2f(.36,1.);
+  let parcel=strip-flow*.064;
+  let u=parcel.x+.008*(warp-.5);
+  let large=textureSampleLevel(noiseMap,repeatMap,vec2f(u,.066*parcel.y),0.).x;
+  let fine=textureSampleLevel(noiseMap,repeatMap,vec2f(u*2.,parcel.y*.32),0.).x;
   let streams=.51*large+.31*warp+.18*fine;
   let coverage=max(.87*contact,state.x);
   let groove=.5+.5*cos(angle*17.+1.51*sin(9.*angle+2.7*p.y)+1.2*sin(31.*angle));
   let streak=smoothstep(.61,.94,groove+.17*(streams-.5));
-  let sheet=smoothstep(.04,.77,coverage*(.11+1.19*streams+.89*streak));
+  let sheet=smoothstep(.028,.62,coverage*(.11+1.19*streams+.89*streak));
   let rim=pow(1.-clamp(dot(n,eye),0.,1.),3.);
   let glint=smoothstep(.68,.96,fine+.48*(streams-.5));
   let sky=vec3f(.15,.239,.31)*(.41+.59*max(0.,reflect(-eye,n).y));
@@ -92,7 +96,21 @@ fn wash(v:Vertex,n:vec3f,eye:vec3f,paint:vec3f) -> vec3f {
   let air=max(smoothstep(.06,.68,water.y)*contact,cam.packet.z*smoothstep(.13,.74,state.x));
   let froth=vec3f(.268,.415,.47)*(.55+fine*.59+.37*n.y);
   c=mix(c,froth*radiance,.78*lace*air);
-  return c+vec3f(.41,.44,.47)*radiance*glint*(.18*wet+sheet*.68);
+  // Reflect the sky on the outward slope of each runnel and catch
+  // light on the receding edge. Leave visible paint beneath thin water.
+  let around=normalize(cross(n,model[1].xyz)+.001*model[0].xyz);
+  let width=filmAt(uv+vec2f(.62,0.)).x-filmAt(uv-vec2f(.62,0.)).x;
+  let height=filmAt(uv+vec2f(0.,.62)).x-filmAt(uv-vec2f(0.,.62)).x;
+  let facet=normalize(n+around*(.43*(streams-.5)-.68*width)
+    +cross(around,n)*(.39*(fine-.5)-.79*height));
+  let reflected=reflect(-eye,facet);
+  let horizon=smoothstep(-.22,.21,reflected.y);
+  let skyLight=mix(vec3f(.027,.081,.097),vec3f(.56,.74,.83),horizon);
+  let gloss=pow(1.-clamp(dot(facet,eye),0.,1.),3.);
+  let filmLight=skyLight*(.23+.46*gloss)+vec3f(.04,.16,.18);
+  let ridge=smoothstep(.08,.47,length(vec2f(width,height)))*smoothstep(.06,.32,coverage);
+  c=mix(c,filmLight*radiance,clamp(.47*sheet+.31*ridge,0.,.84));
+  return c+vec3f(.54,.65,.71)*radiance*(glint*(.18*wet+sheet*.73)+.25*ridge*horizon);
 }
 
 struct Result { @location(0) color:vec4f, @builtin(frag_depth) depth:f32 }

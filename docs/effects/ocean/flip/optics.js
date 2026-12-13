@@ -1,5 +1,5 @@
 import { secondaryRays } from "./rays.js";
-import { airCoords } from "./aeration.js";
+import { airProbe } from "./aeration.js";
 import { oceanField,cachedSea } from "./sea.js";
 import { foamSurface } from "./whitecaps.js";
 import { refreshSteps } from "./seed.js";
@@ -30,7 +30,7 @@ fn hash(p:vec2f) -> f32 {
 }
 `;
 
-export const optics=view+body+ridgeCoords+airCoords+oceanField+cachedSea+foamSurface+secondaryRays + /* wgsl */ `
+export const optics=view+body+ridgeCoords+airProbe+oceanField+cachedSea+foamSurface+secondaryRays + /* wgsl */ `
 var<private> sun:vec3f;
 var<private> light:vec3f;
 const deep=vec3f(.002,.038,.061);
@@ -110,11 +110,6 @@ fn focusedLight(p:vec3f) -> f32 {
 
 // Accumulate bubbles already deposited by the FLIP tracers. Blue light
 // penetrates farther. Local air plumes reduce contrast under impacts.
-@group(0) @binding(15) var airField:texture_3d<f32>;
-fn aeration(local:vec3f) -> vec4f {
-  let uv=(local/H+SEA-vec3f(airFloor))/vec3f(airSize);
-  return textureSampleLevel(airField,field,uv,0.);
-}
 fn underwater(o:vec3f,d:vec3f,t:f32,color:vec3f) -> vec3f {
   let dist=min(t,13.);
   let samples=select(8,5,cam.frame.z<.9);
@@ -127,12 +122,17 @@ fn underwater(o:vec3f,d:vec3f,t:f32,color:vec3f) -> vec3f {
     let sea=marchSea(q);
     let uv=q.xz/(H*vec2f(N.xz))+vec2f(.5,0.);
     let trail=textureSampleLevel(oceanState,repeatMap,uv,0.).w*edge(q);
-    let cloud=(sea.liquid.z+9.*aeration(sea.point).x)*sea.region+trail*exp(.92*min(0.,q.y));
+    let bubbles=aeration(sea.point);
+    let cloud=(sea.liquid.z+9.*bubbles.x)*sea.region+trail*exp(.92*min(0.,q.y));
     let air=1.-exp(-cloud*.29);
-    let loss=exp(-ds*(vec3f(.35,.149,.096)+.71*air+.06*cam.weather.y));
+    // Young plumes extinguish the background over a much shorter path.
+    // The scattering source dims as the bubbles are carried down.
+    let froth=air*smoothstep(.04,.48,bubbles.y+.38*air);
+    let loss=exp(-ds*(vec3f(.35,.149,.096)+.71*air+2.35*froth+.06*cam.weather.y));
     let ray=focusedLight(q)*(.18+.82*beam);
     let lightDepth=exp(.41*min(0.,q.y));
-    let glow=vec3f(.005,.13,.17)*(.32+1.26*ray)+air*vec3f(.11,.38,.395);
+    let glow=vec3f(.005,.13,.17)*(.32+1.26*ray)+air*vec3f(.11,.38,.395)
+      +vec3f(.38,.34,.3)*froth*(.64+.44*ray);
     haze+=throughput*(1.-loss)*glow*lightDepth;
     throughput*=loss;
   }
@@ -513,8 +513,20 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
   let glare=clamp(dot(reflected,sun),0.,1.);
   var c=vec3f(0);
   if(wet) {
-    let shaft=fbm((d.xz+sun.xz*d.y)*11.+cam.time*.15);
-    var far=deep+vec3f(.009,.17,.19)*(max(reflected.y+.18,0.)+pow(shaft,3.)*1.13);
+    // The underside mirrors the submerged environment. Vary illumination
+    // at the reflected point, avoiding columns locked to the viewing ray.
+    let bounce=p+reflected*1.6;
+    let shaft=fbm(bounce.xz*1.65+bounce.y*vec2f(.71,-.86)+cam.time*.15);
+    let scatter=smoothstep(-.86,.24,reflected.y)*(.24+.63*shaft);
+    var far=deep+vec3f(.009,.15,.19)*scatter+vec3f(.018,.056,.059)*pow(shaft,3.);
+    if(tir && t<2.){
+      // Grazing reflections break up across capillary ripples. Use the
+      // vertical component too, even when the horizon fills the glass.
+      let footprint=bounce.xz+bounce.y*vec2f(.71,-.86)+.06*fine.xz;
+      let glints=smoothstep(.59,.83,noise(footprint*21.7+cam.time*.27));
+      let shine=smoothstep(.36,.79,shaft)*glints;
+      far+=vec3f(.059,.134,.12)*shine*(1.-smoothstep(.15,2.,t));
+    }
     var up=sky(transmitted)*vec3f(.54,.91,1.);
     if(!tir) {
       let object=throughBuoy(p,transmitted,7.);
@@ -523,7 +535,7 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
       up=mix(up,wave.rgb,wave.w);
     }
     if(f>.07){
-      let mirror=throughBuoy(p,reflected,5.);
+      let mirror=throughBuoy(p,reflected,7.);
       if(mirror.w>0.){
         far=mix(far,mirror.rgb,exp(-vec3f(.82,.37,.31)*mirror.w));
       }
@@ -678,10 +690,22 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
       c+=weight*whitewater.x*vec3f(.008,.051,.056)*(1.-f);
     }
     if(foam>.035 && cam.packet.w>.5 && foam>cover) {
-      let cells=airCells(cellUV,footprint);
-      let porous=.51+.35*smoothstep(.01,.21,rafts);
-      foam*=1.-cells.x*porous;
-      cap+=cells.y*(.18+.31*illumination)*vec3f(.85,.96,1.);
+      // The wake texture lives on a horizontal plane. On a vertical lip
+      // its cells stretch into long slots, especially close to the eye.
+      // Fade to the volume grains already carried by the overturn.
+      let planar=mix(smoothstep(.34,.81,abs(n.y)),1.,smoothstep(1.2,2.7,t))
+        *smoothstep(.55,1.8,t);
+      if(planar>0.){
+        let cells=airCells(cellUV,footprint)*planar;
+        let porous=.51+.35*smoothstep(.01,.21,rafts);
+        foam*=1.-cells.x*porous;
+        cap+=cells.y*(.18+.31*illumination)*vec3f(.85,.96,1.);
+      }
+      if(planar<1.){
+        let pores=smoothstep(.16,.42,grain);
+        foam*=mix(.69+.31*pores,1.,planar);
+        cap+=white*(1.-planar)*(.42*pores-.19);
+      }
     }
     c=mix(c+diffuse+backscatter,cap,foam);
     c*=1.-contact*(.38-.24*foam);
@@ -746,8 +770,6 @@ fn pixel(@builtin(position) pixel:vec4f) -> Fragment {
   var c=shade(start,d,hit.x,side);
   let cloud=vec3f(.35,.47,.54)+light*(.12+.32*pow(max(0.,dot(d,sun)),5.));
   c=mix(c,cloud,1.-exp(-hit.z));
-  let meniscus=(1.-smoothstep(.0,.011,abs(film)))*cam.packet.w;
-  if(meniscus>0.){c=mix(c,vec3f(.021,.071,.074)+sky(d)*.18,meniscus*.86);}
   let haze=select(vec3f(.386,.486,.554)+light*.39*pow(max(0.,dot(d,sun)),6.),
     vec3f(.095,.324,.359)*(.34+.68*max(0.,d.y)),side<0.);
   c=mix(c,haze,1.-exp(-hit.y));

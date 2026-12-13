@@ -3,12 +3,12 @@ import { ocean, realtime } from "./settings.js";
 import { climates } from "./weather.js";
 import { durationSteps, tank } from "./seed.js";
 import { createOpenWave, createWave } from "./solve.js";
-import { createRenderer, oceanViews, views as labViews } from "./render.js";
+import { createOptics, createRenderer, oceanViews, views as labViews } from "./render.js";
 import { createControls, step } from "./controls.js";
 
 // FX Lab supplies the animation clock, scene lifetime, sound bus and URL.
 // This canvas only exists while the FLIP renderer is available.
-export async function createPlayer(device, {params,audio,setPaused,onRendererChange}, failed) {
+export async function createPlayer(device, {params,audio,setPaused,onRendererChange,onReplay}, failed) {
   const canvas=document.createElement("canvas");
   canvas.id="wave";
   canvas.hidden=true;
@@ -16,8 +16,9 @@ export async function createPlayer(device, {params,audio,setPaused,onRendererCha
   const format=navigator.gpu.getPreferredCanvasFormat();
   context.configure({device,format,alphaMode:"opaque"});
   device.pushErrorScope("validation");
+  const optics=createOptics(device,format);
   const wave=ocean ? createOpenWave(device) : createWave(device);
-  const render=createRenderer(device,format,wave);
+  const render=createRenderer(device,format,wave,optics);
   const error=await device.popErrorScope();
   if(error) throw error;
 
@@ -32,8 +33,14 @@ export async function createPlayer(device, {params,audio,setPaused,onRendererCha
   let goal=Math.max(0,Math.min(end,1e8,parseInt(params.get("frame"),10)||0));
   // A paused URL may open several hundred steps after release. Drain the
   // queue between batches so a deep link cannot monopolise the GPU.
-  let tick=ocean ? wave.beginAt(goal) : 0;
+  const start=ocean ? wave.beginAt(goal) : 0;
+  let tick=start, progress=-1;
   while(goal-tick>12) {
+    const percent=Math.floor(100*(tick-start)/(goal-start));
+    if(percent>=progress+5 || progress<0) {
+      onReplay?.(percent);
+      progress=percent;
+    }
     const encoder=device.createCommandEncoder();
     if(ocean) {
       tick+=12;

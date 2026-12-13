@@ -82,7 +82,10 @@ fn drain(@builtin(global_invocation_id) id:vec3u) {
   // longer in a groove, then coalesces with the next wave. Discard dry
   // interpolation tails below the minimum transportable film thickness.
   let grooves=.5+.5*cos(angle*17.+1.51*sin(9.*angle+2.7*y)+1.2*sin(31.*angle));
-  let sheet=max(feed,old.x*exp(-DT*(2.44-1.08*grooves)));
+  // Water retained by the paint keeps feeding narrow rivulets after
+  // the bulk of the wave has slipped past. Thin dry patches clear first.
+  let retained=film[i].x*exp(-DT*(6.8-4.1*grooves));
+  let sheet=max(feed,max(retained,old.x*exp(-DT*(2.28-1.19*grooves))));
   let amount=select(0.,sheet,sheet>.001);
   let wet=max(smoothstep(.012,.29,amount),film[i].y*(1.-DT*.82));
   let slope=filmTap(vec2i(uv)+vec2i(1,0)).x-filmTap(vec2i(uv)-vec2i(1,0)).x;
@@ -92,16 +95,16 @@ fn drain(@builtin(global_invocation_id) id:vec3u) {
 
   // Detach drops on the outer edge only while a sheet is spilling
   // into air. The normal spray pass takes over gravity and drag.
-  if(abs(s-.36)<.5*stepHeight && amount>.08 && feed<.35 && drift.y<-.18) {
+  if(abs(s-.36)<.5*stepHeight && amount>.046 && feed<.42 && drift.y<-.09) {
     let seed=id.x+u32(round(hull.age/DT))*167u;
     let downhill=smoothstep(-.13,.3,-dir.y);
     let channel=smoothstep(.22,.96,grooves);
-    if(rng(seed)<amount*(.19+1.18*channel)*(.22+.88*downhill)) {
-      let speed=.31+.76*abs(drift.y);
+    if(rng(seed)<sqrt(amount)*(.12+1.29*channel)*(.28+.88*downhill)) {
+      let speed=.42+.61*abs(drift.y);
       let lateral=drift.x+(rng(seed+2u)-.5)*.24;
-      let start=hull.pos+axis*.348+dir*.622;
-      let v=velocity+speed*dir+lateral*around-.32*axis;
-      let radius=.011+.005*amount;
+      let start=hull.pos+axis*.348+dir*.604;
+      let v=velocity+speed*dir+lateral*around-(.34+.48*abs(drift.y))*axis;
+      let radius=.011+.009*amount;
       // Substep the emission along the falling arc so neighbouring
       // parcels form a short stream, then separate as they accelerate.
       for(var sub=0u;sub<3u;sub++){

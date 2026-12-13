@@ -73,7 +73,17 @@ function camera(cam,time,width,height,packet,sea,sky,elapsed) {
   return data;
 }
 
-export function createRenderer(device,format,wave) {
+// Queue the large ray shader before the CPU seeds the particle volume.
+export function createOptics(device,format) {
+  const module=device.createShaderModule({label:"Wave optics",code:optics});
+  return device.createRenderPipeline({
+    layout:"auto", vertex:{module,entryPoint:"quad"},
+    fragment:{module,entryPoint:"pixel",targets:[{format}]},
+    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"always"},
+  });
+}
+
+export function createRenderer(device,format,wave,pipeline=createOptics(device,format)) {
   const volume=createVolume(device,wave);
   const sea=createSeaTexture(device,!!wave.getPacket);
   const uniforms=device.createBuffer({size:11*16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
@@ -93,12 +103,6 @@ export function createRenderer(device,format,wave) {
   const columns=createColumns(device,resources,!!wave.getPacket);
   const foam=createWhitecaps(device,resources,!!wave.getPacket,viewShader);
   resources.push(atmosphere.sky,columns.view);
-  const module=device.createShaderModule({label:"Wave optics",code:optics});
-  const pipeline=device.createRenderPipeline({
-    layout:"auto", vertex:{module,entryPoint:"quad"},
-    fragment:{module,entryPoint:"pixel",targets:[{format}]},
-    depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"always"},
-  });
   const buoy=wave.getPacket ? createBuoy(device,wave,resources) : null;
   let scene,meshView,groups;
   const drawSpray=createSpray(device,format,wave,resources,foam.drops);
@@ -180,5 +184,9 @@ export function createRenderer(device,format,wave) {
     if(cam.meter && measure) return measure(encoder,uniforms,sky,packet,contact);
   }
   render.cable=buoy?.cable;
+  if(lens) Object.defineProperties(render,{
+    glass:{get:()=>lens.film},
+    glassMotion:{get:()=>lens.motion},
+  });
   return render;
 }

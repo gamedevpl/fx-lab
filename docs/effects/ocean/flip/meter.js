@@ -12,7 +12,7 @@ export function createMeter(device,wave,lens,transform) {
     if(!buffers.includes(buffer)) buffers.push(buffer);
     encoder.copyBufferToBuffer(wave.hull,0,buffer,0,48);
     encoder.copyBufferToBuffer(wave.measures,0,buffer,48,32);
-    encoder.copyBufferToBuffer(lens.film,16*(18*64+32),buffer,80,16);
+    encoder.copyBufferToBuffer(lens.film,lens.centerOffset,buffer,80,16);
     encoder.copyBufferToBuffer(transform,0,buffer,96,64);
     encoder.copyBufferToBuffer(uniforms,0,buffer,160,48);
     if(contact)encoder.copyBufferToBuffer(contact,0,buffer,208,36);

@@ -9,6 +9,14 @@ const airSize=vec3i(${size.join(",")});
 const airFloor=vec3i(0,${bottom},0);
 `;
 
+export const airProbe=airCoords+/* wgsl */ `
+@group(0) @binding(15) var airField:texture_3d<f32>;
+fn aeration(local:vec3f) -> vec4f {
+  let uv=(local/H+SEA-vec3f(airFloor))/vec3f(airSize);
+  return textureSampleLevel(airField,field,uv,0.);
+}
+`;
+
 export const entrainment=airCoords+/* wgsl */ `
 @group(0) @binding(24) var bubbles:texture_3d<f32>;
 @group(0) @binding(25) var churnOut:texture_storage_3d<rgba8unorm,write>;
