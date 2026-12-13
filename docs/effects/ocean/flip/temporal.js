@@ -47,7 +47,7 @@ fn resolve(@builtin(position) pixel:vec4f) -> @location(0) vec4f {
 `;
 
 export function createTemporal(device,resources) {
-  const prior=device.createBuffer({size:160,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  const prior=device.createBuffer({size:resources[0].buffer.size,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   const module=device.createShaderModule({label:"Temporal reconstruction",code});
   const pipeline=device.createRenderPipeline({layout:"auto",vertex:{module,entryPoint:"quad"},
     fragment:{module,entryPoint:"resolve",targets:[{format:"rgba16float"}]}});
@@ -74,7 +74,7 @@ export function createTemporal(device,resources) {
       pass.setBindGroup(0,groups[slot]);
       pass.draw(3);
       pass.end();
-      encoder.copyBufferToBuffer(resources[0].buffer,0,prior,0,160);
+      encoder.copyBufferToBuffer(resources[0].buffer,0,prior,0,prior.size);
       return slot;
     },
   };

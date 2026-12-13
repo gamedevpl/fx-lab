@@ -515,10 +515,15 @@ test("oblique WebGPU packets change course and impulse without moving water outs
   const {nx,ny,nz,depth,h,dt}=tank;
   function launch(tick) {
     shapePacket(source,out,packetAt(tick));
-    let vx=0,vz=0,x=0,count=0,invalid=0,peak=0;
+    let vx=0,vz=0,x=0,count=0,invalid=0,peak=0,left=0,right=0;
     for(let i=0;i<out.length;i+=stride) {
       if(!(out[i]>=0 && out[i]<nx && out[i+1]>=0 && out[i+1]<ny && out[i+2]>=0 && out[i+2]<nz)) invalid++;
       peak=Math.max(peak,out[i+4]**2+out[i+5]**2+out[i+6]**2);
+      if((out[i+1]-depth)*h>.32) {
+        const metres=(out[i]-nx/2)*h;
+        if(metres<-2.6 && out[i+4]>1.5) left++;
+        if(metres>2.6 && out[i+4]<-1.5) right++;
+      }
       if(out[i+1]>depth+12) {
         vx+=out[i+4];
         vz+=out[i+6];
@@ -528,12 +533,17 @@ test("oblique WebGPU packets change course and impulse without moving water outs
     }
     assert.equal(invalid,0);
     assert.ok(Math.sqrt(peak)*dt<h);
-    return {drive:vx/count,cross:vz/count,centre:x/count};
+    return {drive:vx/count,cross:vz/count,centre:x/count,left,right};
   }
   const first=launch(0),second=launch(738),third=launch(1559);
   assert.ok(second.cross>1 && third.cross<-.5);
   assert.ok(second.drive>first.drive && third.drive<first.drive);
   assert.ok(Math.abs(second.centre-third.centre)>.25);
+  assert.ok(first.left>100 && first.right===0);
+  assert.ok(second.left>100 && second.right>100);
+  assert.ok(third.left>100 && third.right>100);
+  const returning=launch(3300);
+  assert.ok(returning.right>100 && returning.left===0 && returning.drive<0);
   assert.deepEqual(launch(738),second);
 });
 
@@ -578,8 +588,11 @@ test("preparing the next breaker in small batches matches a direct seek",async()
 });
 
 test("packet arrivals vary beyond the first five and support distant seeks", async()=>{
-  const {packetAt}=await import("../docs/effects/ocean/flip/sea.js");
+  const {packetAt,historyStart}=await import("../docs/effects/ocean/flip/sea.js");
+  assert.equal(historyStart(737),0);
+  assert.equal(historyStart(1784),738);
   const gaps=[];
+  const sets=new Map();
   let last=0;
   for(let i=1;i<=64000;i++) {
     const packet=packetAt(i);
@@ -588,12 +601,23 @@ test("packet arrivals vary beyond the first five and support distant seeks", asy
     assert.ok(i-last>=690 && i-last<=890);
     assert.equal(packetAt(i-1).height,0);
     assert.equal(packet.height,0);
+    const key=packet.direction*(packet.counter ? 2 : 1);
+    sets.set(key,(sets.get(key)??0)+1);
+    const launch=packetAt(i+187);
+    for(const field of ["direction","counter","stagger","oblique"]) {
+      assert.equal(packet[field],launch[field]);
+    }
     gaps.push(i-last);
     last=i;
   }
   assert.ok(new Set(gaps).size>30);
+  for(const key of [-2,-1,1,2]) assert.ok(sets.get(key)>8);
   const a=packetAt(90000113),b=packetAt(90000114);
   assert.ok(a.index>100000 && b.time>a.time && b.index>=a.index);
+  const start=historyStart(90000113);
+  assert.ok(90000113-start<1800);
+  assert.equal(packetAt(start).index,a.index-1);
+  assert.equal(packetAt(start-1).index,a.index-2);
 });
 
 test("dispersive groups change the locations of breaking crests",()=>{

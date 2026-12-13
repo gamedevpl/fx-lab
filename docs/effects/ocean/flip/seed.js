@@ -122,7 +122,8 @@ export function seedWave(incoming=false) {
 // Shear the packet periodically along the crest. Keep the particle
 // count and fade the change of shape before the tank boundaries.
 // Steering acts on the incident velocity, never on the camera or wake.
-export function shapePacket(source,out,{heading,energy,offset,bend,spread,index=0},start=0,end=source.length) {
+export function shapePacket(source,out,packet,start=0,end=source.length) {
+  const {heading,energy,offset,bend,spread,index=0,direction=1,counter=0,stagger,oblique}=packet;
   const {nx,nz,h,depth}=tank;
   const normalX=Math.cos(heading), normalZ=Math.sin(heading);
   const period=nz*h/(2*Math.PI);
@@ -146,6 +147,39 @@ export function shapePacket(source,out,{heading,energy,offset,bend,spread,index=
       out[i+4]+=cross;
       out[i+5]-=.65*cross;
       out[i+6]+=.42*cross;
+    }
+    if(counter && x>swellSeed.upstream+.5) {
+      // Draw a second crest out of the flat half of the same volume.
+      // x' = x - A*s*(1-(s/R)^2)^3 has a compact footprint. Stretch
+      // each column by 1/(dx'/dx) from the bed to conserve its volume.
+      // This also draws down the water between the approaching fronts.
+      const phase=2*Math.PI*out[i+2]/nz;
+      const angle=Math.sin(phase), cosine=Math.cos(phase);
+      const center=swellSeed.upstream+stagger+oblique*period*angle+.18*Math.sin(3*phase+index);
+      const s=x-swellSeed.upstream-center;
+      const r=s/Math.min(3.54,center-.52,nx*.5*h-center-.06);
+      if(Math.abs(r)<1) {
+        const q=1-r*r;
+        const cross=a-.5*oblique;
+        const focus=.80+.15*Math.cos(cross)+.05*Math.cos(3*cross+.4*index);
+        const squeeze=.483*counter*focus;
+        const compression=squeeze*q*q*q;
+        const jacobian=1-squeeze*q*q*(1-7*r*r);
+        out[i]-=s*compression/h;
+        out[i+1]/=jacobian;
+        const y=(out[i+1]-depth)*h;
+        const run=-s*(1-compression);
+        const current=q*q*Math.exp(.61*Math.min(0,y))*counter*focus;
+        const lip=Math.max(0,y-.48);
+        const drive=current*(2.72+3.98*lip+.35*angle+Math.max(0,counter-.79)*(7.8+3.6*lip));
+        out[i+4]-=drive;
+        out[i+5]+=current*(1.46*run+1.53*y-3.1*run*lip-2.8*Math.max(0,y-1.42))*(1-Math.exp(-out[i+1]*.4));
+        out[i+6]+=drive*(oblique*cosine+.13*Math.cos(3*phase+index));
+      }
+    }
+    if(direction<0) {
+      out[i]=nx-out[i];
+      out[i+4]=-out[i+4];
     }
     limitLaunch(out,i);
   }

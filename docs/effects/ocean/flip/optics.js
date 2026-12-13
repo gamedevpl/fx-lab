@@ -10,7 +10,7 @@ export const view = domain + /* wgsl */ `
 struct Camera {
   eye:vec3f, time:f32, forward:vec3f, tangent:f32, right:vec3f, aspect:f32,
   up:vec3f, pixels:f32, packet:vec4f, sim:vec4f, waves:vec4f,
-  weather:vec4f, solar:vec4f, frame:vec4f
+  weather:vec4f, solar:vec4f, frame:vec4f, fronts:vec4f
 }
 @group(0) @binding(0) var<uniform> cam:Camera;
 @group(0) @binding(1) var water:texture_3d<f32>;
@@ -217,7 +217,9 @@ fn trace(o:vec3f,d:vec3f,sign:f32) -> vec3f {
         if(air.x>.024) {
           let shade=aeration(local+sun*.21);
           let scatter=air.x*(1.-.53*shade.x);
-          plume=scatter*(2.5+3.1*air.y)*(.63+.37*air.w);
+          // Suspended spray only scatters above the surface while the
+          // impact is fresh. Submerged air is integrated by underwater().
+          plume=scatter*(2.5+3.1*air.y)*(.63+.37*air.w)*smoothstep(.012,.13,air.y);
         }
       }
       let limit=sea.region*vec2f(2.1,4.2)+.18;
@@ -374,7 +376,11 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
   if(cam.packet.w>.5){
     let oceanSample=swell(p.xz);
     let sea=atSeaLevel(p,oceanSample.x);
-    blend=sea.region;
+    // The local solver has a flat column underneath and behind the
+    // breaker. Keep the spectral ripples there instead of imprinting
+    // the whole simulation rectangle in the roughness and lighting.
+    let activity=smoothstep(.04,.44,abs(sea.height)+.58*sea.liquid.y+.08*sea.liquid.z);
+    blend=sea.region*activity;
     samplePos=sea.point;
     caps=oceanSample.y;
     level=sea.height;

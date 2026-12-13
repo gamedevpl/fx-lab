@@ -10,6 +10,7 @@ try {
   const failures=[];
   page.on("pageerror",error=>failures.push(error.message));
   page.on("console",message=>{
+    if(message.type()==="warning" && message.text().includes("Ocean · WebGL2")) console.warn(message.text());
     if(message.type()==="error") {
       failures.push(message.text());
       console.error(message.text());
@@ -340,8 +341,27 @@ try {
     const tracer=device.createBuffer({size:2*layerBytes,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
     const history=device.createBuffer({size:32+nx*nz*8,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
     const impacts=[250,276,300,318,384,1020,1045];
+    // Keep the particle identities of the two disconnected crests. A
+    // visual crossfade cannot put their water into the same 50 cm cells.
+    const crossing=[1746,1821,1866];
+    const origin=new Int8Array(wave.count);
+    function collision(p,launch) {
+      const cells=new Map();
+      let upward=0;
+      for(let i=0;i<p.length;i+=stride) {
+        const x=(p[i]-nx/2)*h,y=(p[i+1]-depth)*h,z=p[i+2]*h;
+        if(launch && y>.22 && Math.abs(x)>2.6 && Math.abs(x)<6.65 && x*p[i+4]<-4) {
+          origin[i/stride]=x<0 ? 1 : 2;
+        }
+        if(Math.abs(x)>2.5 || y<-.4) continue;
+        if(y>.52 && p[i+5]>1.35) upward++;
+        const key=Math.floor(x*2)+100*Math.floor(z*2)+10000*Math.floor(y*2);
+        cells.set(key,(cells.get(key)||0)|origin[i/stride]);
+      }
+      return {mixed:[...cells.values()].filter(v=>v===3).length,upward};
+    }
     const approach=[...samples,...shots].sort((a,b)=>a-b);
-    for(const frame of [0,...approach,250,276,300,318,340,384,420,505,612,738,945,1020,1045,1110,0]){
+    for(const frame of [0,...approach,250,276,300,318,340,384,420,505,612,738,945,1020,1045,1110,...crossing,0]){
       const e=device.createCommandEncoder();
       wave.seek(e,frame);
       e.copyBufferToBuffer(wave.hull,0,dst,0,48);
@@ -355,7 +375,7 @@ try {
         meter=render(e,scene,{...oceanViews.side,meter:true});
         e.copyTextureToBuffer({texture:scene},{buffer:pixels,bytesPerRow},[width,height]);
       }
-      const inspect=samples.includes(frame) || impacts.includes(frame);
+      const inspect=samples.includes(frame) || impacts.includes(frame) || crossing.includes(frame);
       if(inspect) e.copyBufferToBuffer(wave.particles,0,points,0,points.size);
       device.queue.submit([e.finish()]);
       if(meter) {
@@ -421,6 +441,7 @@ try {
         const p=new Float32Array(points.getMappedRange());
         if(samples.includes(frame)) profiles.push(front(p));
         if(impacts.includes(frame)) Object.assign(row,contact(p,row));
+        if(crossing.includes(frame)) Object.assign(row,collision(p,frame===crossing[0]));
         points.unmap();
       }
       rows.push(row);
@@ -446,8 +467,11 @@ try {
       await readback.mapAsync(GPUMapMode.READ);
       const buffer=readback.getMappedRange();
       const plume=new Uint8Array(buffer,0,bytes), nodes=new Float32Array(buffer,bytes);
-      let cells=0,levels=new Set(),maxLink=0;
-      for(let j=0;j<plume.length;j+=4) if(j%pitch<field.width*4 && plume[j]>24){
+      let cells=0,levels=new Set(),maxLink=0,stale=0;
+      for(let j=0;j<plume.length;j+=4) if(j%pitch<field.width*4){
+        // Dry cells above the upstream half of the tank must drain.
+        if(j%pitch<field.width*1.25 && plume[j+3]===0 && plume[j]>6) stale++;
+        if(plume[j]<=24) continue;
         cells++;
         levels.add(Math.floor(j/pitch)%field.height);
       }
@@ -460,7 +484,7 @@ try {
         [1.05,-9.6,.48].some((v,i)=>Math.abs(v-nodes[nodes.length-8+i])>.001)){
         throw Error("Chain lost an attachment at "+tick+" (max link "+maxLink+")");
       }
-      flight.push({tick,cells,levels:levels.size,maxLink,wet:data.wet,film:data.film});
+      flight.push({tick,cells,stale,levels:levels.size,maxLink,wet:data.wet,film:data.film});
       readback.unmap();
     }
     const immersion=flight.findIndex(s=>s.wet);
@@ -682,6 +706,12 @@ try {
   for(let i=1;i<fronts.length;i++) assert.ok(fronts[i].lip>fronts[i-1].lip+.28);
   assert.ok(fronts.at(-1).lip-fronts.at(-1).foot>.85);
   const at=tick=>buoy.rows.find(row=>row.frame===tick);
+  console.table(buoy.rows.filter(row=>row.mixed!==undefined).map(({frame,mixed,upward})=>({frame,mixed,upward})));
+  assert.equal(at(1746).mixed,0);
+  assert.ok(at(1821).mixed>8 && at(1821).upward>150,"No upward jet where the fronts meet");
+  assert.ok(at(1866).mixed>28,"Opposing fronts did not exchange water");
+  const {stale}=buoy.flight.at(-1);
+  assert.ok(stale<40,"Persistent dry air trail behind the impact in "+stale+" cells");
   for(const row of buoy.rows) {
     assert.ok(Object.values(row).every(Number.isFinite));
     assert.equal(row.enabled,1);

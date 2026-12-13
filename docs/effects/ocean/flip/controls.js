@@ -17,8 +17,8 @@ export const step = {
   ...oceanLesson.steps.at(-1),
   ...ocean ? {
     en: "Open ocean", pl: "Otwarty ocean",
-    noteEn: "The long swells come from two wave spectra. At the crest, a 3D FLIP simulation takes over. Try Cinema to follow the breaking wave past the buoy.",
-    notePl: "Dwa widma fal tworzą rozkołysane morze. Na grzbiecie ruch wody przejmuje symulacja FLIP 3D. Wybierz Kino, żeby przepłynąć pod falą obok boi.",
+    noteEn: "Two wave spectra drive the swell. Near the buoy, a 3D FLIP simulation handles breaking waves and collisions. Choose Above to see two crests meet around 20 seconds in.",
+    notePl: "Dwa widma fal tworzą rozkołysane morze. Przy boi symulacja FLIP 3D oblicza, jak fale się łamią i zderzają. Wybierz „Z góry”, żeby zobaczyć spotkanie dwóch grzbietów około 20. sekundy.",
     hintEn: "Drag to orbit · V camera · W weather · F water tools",
     hintPl: "Przeciągnij, by obrócić · V kamera · W pogoda · F interakcje",
     action: { id: "water", en: "Interactions", pl: "Interakcje", toggle: true },

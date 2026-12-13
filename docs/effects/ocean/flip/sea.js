@@ -19,6 +19,23 @@ const fade=(x)=>{
   return t*t*(3-2*t);
 };
 
+// Draw a reproducible sea state from the encounter number. The first
+// plunge stays in the opening camera shot. Later sets can travel back
+// across the mooring or meet another front coming from the other side.
+function fronts(index) {
+  const reverse=Math.sin(2.42*index)<-.18;
+  const crossing=Math.sin(1.09*index+.2);
+  const counter=index && crossing>.03 ? .86+.15*Math.cos(2.86*index) : 0;
+  return {
+    direction:reverse ? -1 : 1,
+    counter,
+    oblique:.42*Math.sin(1.78*index),
+    // Let weaker cross seas arrive behind the main impact. Stronger
+    // crests start closer together so their lips meet before collapsing.
+    stagger:.48*Math.sin(2.69*index)+(counter>.87 ? -.96 : 1.04),
+  };
+}
+
 export function packetAt(step) {
   let index=Math.floor(step/period);
   if(step<arrival(index)) index--;
@@ -27,12 +44,12 @@ export function packetAt(step) {
   const age=(local-lead)*tank.dt;
   const launch=Math.max(0,-age);
   // Vary the normal of the leading face as well as the impulse.
-  // Counter-offset the source so an oblique wave can still hit the float.
+  // Keep the first impacts near the buoy, then let the focus wander.
   const heading=.255*Math.sin(1.94*index);
   // The wider transfer kernel damps oblique impulses more strongly.
   // Keep the first launch fixed and restore variation in following sets.
   const energy=1+(realtime ? .19 : .133)*Math.sin(index*2.39);
-  const focus=.72*Math.sin(index*2.58)-3.4*heading;
+  const focus=(index<2 ? .72 : 1.65)*Math.sin(index*2.58)-3.4*heading;
   const offset=Math.round(focus/tank.h);
   const bend=.42*Math.sin(index*4.34);
   const spread=1+.13*Math.sin(index*1.77);
@@ -40,13 +57,18 @@ export function packetAt(step) {
   // advances faster than the base until the particles take over.
   const weight=fade(local*tank.dt/1.9)*(1-fade((age-2.85)/1.65));
   return {
-    index,age,energy,weight,heading,offset,bend,spread,
+    index,age,energy,weight,heading,offset,bend,spread,...fronts(index),
     time:step*tank.dt,
     steps:Math.min(405,Math.max(0,local-lead)),
     shift:-launch*(7.42-1.11*launch+3.27/(1.+3.6*launch))*energy,
     width:1+1.76*launch*energy/(1+.83*launch),
     height:weight/(1+.77*launch),
   };
+}
+
+// Reconstruct one complete previous encounter for its residual current.
+export function historyStart(goal) {
+  return arrival(Math.max(0,packetAt(goal).index-1));
 }
 
 function sample(data,x,z,stride=4,channel=1) {
@@ -177,11 +199,19 @@ fn shoulder(xz:vec2f) -> f32 {
   let travel=cam.packet.x+age*(3.74-.22*age+2.68/(1.+8.*age))*cam.sim.z;
   let center=-upstream-.58+travel-.109*along-.024*a*a-cam.waves.x*xz.y+cam.waves.y;
   let spread=2.14*cam.waves.z+.148*a+.35*age+.94*(cam.packet.y-1.);
-  let r=(xz.x-center)/spread;
+  let x=cam.fronts.x*xz.x;
+  let r=(x-center)/spread;
   let q=r*select(.73,1.35,r>0.);
   let support=smoothstep(2.2,4.0,a)*(1.-smoothstep(4.,17.+.21*along,a));
-  return cam.packet.z*support*(1.68-.012*along)/(1.+q*q*(1.23+.6*q*q))
-    *(1.-smoothstep(.1,2.96,age));
+  var wing=(1.68-.012*along)/(1.+q*q*(1.23+.6*q*q));
+  if(cam.fronts.y>0.) {
+    let second=upstream+cam.fronts.w+cam.fronts.z*xz.y+.017*a*a-cam.packet.x
+      -age*(3.52-.26*age+1.98/(1.+8.*age))*cam.fronts.y;
+    let v=(second-x)/(.81*spread);
+    let u=v*select(.75,1.26,v>0.);
+    wing+=1.36*cam.fronts.y/(1.+u*u*(1.29+.48*u*u));
+  }
+  return cam.packet.z*support*wing*(1.-smoothstep(.1,2.96,age));
 }
 // At the lens, even rounding a texture interpolation weight to 8 bits
 // can move the meniscus by several pixels. Interpolate the taps in f32.
@@ -227,27 +257,47 @@ fn swell(xz:vec2f) -> vec2f {
 }
 
 fn localXZ(world:vec2f) -> vec2f {
+  // Both incoming crests reach their actual particle coordinates at
+  // release. From then on the solver alone advances their intersection.
+  if(cam.sim.y>=0.){return world;}
+  let paired=cam.fronts.y>0.;
+  let dir=select(cam.fronts.x,-sign(world.x),paired);
   // Limit compression beyond the trough. Scaling the entire domain
   // would pull the water in front of the wave backwards on approach.
-  let x=world.x-cam.packet.x+upstream;
+  let x=dir*world.x-cam.packet.x+upstream;
   let u=clamp(x-2.85,0.,1.);
   let run=min(x,3.85)-.5*u*u;
-  return vec2f(x-run*(1.-1./cam.packet.y)-upstream,world.y);
+  let local=x-run*(1.-1./cam.packet.y)-upstream;
+  return vec2f(dir*select(local,min(0.,local),paired),world.y);
 }
 fn packetMask(xz:vec2f) -> f32 {
-  // Feather the two axes independently. A rectangular maximum leaves
-  // hard corners when the wake reaches both sides of the local volume.
+  // Follow the moving front. Release the water behind it back to the
+  // FFT as the crest passes, instead of exposing a full tank of chop.
+  let t=max(0.,cam.sim.y);
+  let x=cam.fronts.x*xz.x;
+  let behind=upstream+x-t*(3.72-.27*t)*cam.sim.z;
+  let back=1.-smoothstep(2.45,5.4+t*.84,-behind);
+  let front=1.-smoothstep(2.9,5.16,upstream+x-8.6*t);
+  var support=back*front;
+  if(cam.fronts.y>0.) {
+    let second=upstream-x+cam.fronts.w;
+    let other=1.-smoothstep(2.2,5.4+t*.94,t*3.47*cam.fronts.y-second);
+    support=max(support,other*(1.-smoothstep(2.3+5.*t,5.16+cam.fronts.w+5.*t,second)));
+  }
+  // Keep the near-hull flow coupled to the float during the run-up.
+  let hull=(1.-smoothstep(1.42,3.8,abs(xz.x-1.05)))*smoothstep(.0,.66,t);
   let a=abs(xz);
   let lateral=1.-smoothstep(2.32,4.18,a.y);
-  let upstream=1.-smoothstep(5.03,8.85,a.x);
-  return cam.packet.z*lateral*upstream;
+  let ends=1.-smoothstep(5.03,8.85,a.x+.21*max(0.,a.y-2.32));
+  return cam.packet.z*lateral*ends*max(hull,support);
 }
 // Keep the foot on the moving spectral surface. Farther up the face,
 // reduce the vertical offset inherited from that surface. Otherwise a
 // falling swell cancels the rise of the advancing crest. Fade the
 // correction before the buoy, where the hull rides the full swell.
 fn columnScale(base:f32,xz:vec2f) -> f32 {
-  let weight=(1.-smoothstep(-2.,.18,xz.x))*(1.-smoothstep(2.7,4.1,abs(xz.y)));
+  let x=select(cam.fronts.x*xz.x,-abs(xz.x),cam.fronts.y>0.);
+  let weight=(1.-smoothstep(-2.,.18,x))*(1.-smoothstep(2.7,4.1,abs(xz.y)));
   return 1.-weight*clamp(.36*base,-.32,.42);
 }
 fn worldPos(p:vec3f) -> vec3f {
@@ -266,12 +316,15 @@ fn fetchSea(p:vec3f) -> SeaSample {
 }
 fn columnSample(xz:vec2f,y:f32,mask:f32,above:f32) -> SeaSample {
   let scale=select(1.,above,y>0.);
-  let local=vec3f(xz.x,y/(max(.12,mask)*scale),xz.y);
+  // Keep the density transition wider than the normal stencil as
+  // the patch tapers. A thinner interface flattens the surrounding
+  // ripples into a dark outline when viewed from above.
+  let local=vec3f(xz.x,y/(max(.39,mask)*scale),xz.y);
   let base=clamp(iso-y/.34,0.,1.);
   var fluid=vec4f(base,0.,0.,0.);
   if(mask>.001 && y<4.2*mask*scale+.18 && y> -2.1*mask-.18) {
     let v=sampleWater(local);
-    fluid=mix(fluid,v,smoothstep(0.,.16,mask));
+    fluid=mix(fluid,v,smoothstep(0.,.52,mask));
   } else if(mask>.001 && y<0.) {fluid.x=1.;}
   return SeaSample(fluid,mask,y,local);
 }

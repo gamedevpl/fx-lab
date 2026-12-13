@@ -62,6 +62,7 @@ function camera(cam,time,width,height,packet,sea,sky,elapsed) {
     packet?.heading??0,packet?.bend??0,packet?.spread??1,0,
     sky.ambient,sky.storm,sky.wind,sky.flash,...sky.sun,sky.day,
     sky.night,elapsed,cam.quality??1,0,
+    packet?.direction??1,packet?.counter??0,packet?.oblique??0,packet?.stagger??0,
   ]);
   if(film){
     data.set(film.eye,0);
@@ -75,7 +76,7 @@ function camera(cam,time,width,height,packet,sea,sky,elapsed) {
 export function createRenderer(device,format,wave) {
   const volume=createVolume(device,wave);
   const sea=createSeaTexture(device,!!wave.getPacket);
-  const uniforms=device.createBuffer({size:160,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
+  const uniforms=device.createBuffer({size:11*16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_SRC|GPUBufferUsage.COPY_DST});
   const tex=device.createTexture({size:[256,256],format:"r8unorm",
     usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING});
   let seed=7623;

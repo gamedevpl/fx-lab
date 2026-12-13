@@ -37,10 +37,13 @@ fn aerate(@builtin(global_invocation_id) id:vec3u) {
   let prev=textureSampleLevel(bubbles,airSampler,q/vec3f(airSize),0.);
   let shear=length(u-projected[index(c-Y)].xyz);
   let injected=hit*(.36+.64*smoothstep(.21,2.8,shear));
-  let fresh=max(prev.y*.952,injected);
-  let lift=max(prev.z*.939,hit*clamp(.65+.16*u.y,.1,1.));
-  let decay=mix(.935,.989,wet);
-  let air=prev.x*decay+(1.-prev.x)*(.32*injected+.069*fresh);
+  // The field is UNORM8. A loss below half a code point rounds back
+  // to the old value, leaving "fresh" air feeding a stationary plume.
+  // Always drain at least one code point from unforced cells.
+  let aged=max(vec3f(0.),min(prev.xyz-1./255.,prev.xyz*vec3f(mix(.935,.989,wet),.952,.939)));
+  let fresh=max(aged.y,injected);
+  let lift=max(aged.z,hit*clamp(.65+.16*u.y,.1,1.));
+  let air=aged.x+(1.-prev.x)*(.32*injected+.069*fresh);
   textureStore(churnOut,p,vec4f(air,fresh,lift,wet));
 }
 `;

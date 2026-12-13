@@ -2,7 +2,6 @@ import { createSound } from "./sound.js?v=2";
 import { ocean, realtime } from "./settings.js";
 import { climates } from "./weather.js";
 import { durationSteps, tank } from "./seed.js";
-import { packetAt } from "./sea.js";
 import { createOpenWave, createWave } from "./solve.js";
 import { createRenderer, oceanViews, views as labViews } from "./render.js";
 import { createControls, step } from "./controls.js";
@@ -26,23 +25,22 @@ export async function createPlayer(device, {params,audio,setPaused,onRendererCha
   const speeds=[1,.5,.25,.125];
   const initialSpeed=Number(params.get("speed"));
   let speed=speeds.includes(initialSpeed) ? initialSpeed : 1;
-  let tick=0, carry=0;
+  let carry=0;
   const director=params.get("director")==="1";
   let clean=params.get("clean")==="1",previousHud;
   let playing=director || !(params.has("frame") || matchMedia("(prefers-reduced-motion: reduce)").matches);
   let goal=Math.max(0,Math.min(end,1e8,parseInt(params.get("frame"),10)||0));
   // A paused URL may open several hundred steps after release. Drain the
   // queue between batches so a deep link cannot monopolise the GPU.
-  const packet=ocean ? packetAt(goal) : null;
-  let remaining=ocean ? (packet.age<5.45 ? packet.steps : 0) : goal;
-  while(remaining>12) {
+  let tick=ocean ? wave.beginAt(goal) : 0;
+  while(goal-tick>12) {
     const encoder=device.createCommandEncoder();
-    remaining-=12;
     if(ocean) {
-      tick=goal-remaining;
+      tick+=12;
       wave.seek(encoder,tick);
     } else {
-      while(tick<goal-remaining){wave.step(encoder);tick++;}
+      for(let i=0;i<12;i++) wave.step(encoder);
+      tick+=12;
     }
     device.queue.submit([encoder.finish()]);
     await device.queue.onSubmittedWorkDone();

@@ -5,7 +5,7 @@ import { createCurrent, residual } from "./current.js";
 import { createWake, wakeCode, wakeCells } from "./wake.js";
 import { filmCells, runoff } from "./film.js";
 import { motion } from "./float.js";
-import { packetAt } from "./sea.js";
+import { historyStart, packetAt } from "./sea.js";
 import { domain } from "./domain.js";
 import { capacity, secondary } from "./spray.js";
 import { tank, stride, seedWave, refreshSteps, shapePacket } from "./seed.js";
@@ -484,15 +484,15 @@ export function createOpenWave(device) {
   }
   return Object.assign(Object.create(local),{
     getPacket:()=>packet,
+    // Called before the first draw so the player can pace *all* the
+    // simulation work needed by a paused link, including the last wake.
+    beginAt(goal) {
+      const start=historyStart(goal);
+      if(start!==tick) restart(start);
+      return tick;
+    },
     seek(encoder,goal) {
-      // Bound the warm-up on jumps to distant links. Include a complete
-      // preceding breaker so its currents can affect the requested shot.
-      if(goal<tick || goal-tick>1800) {
-        const first=packetAt(goal).index;
-        let start=goal;
-        while(start>0 && packetAt(start-1).index>=first-1) start--;
-        restart(start);
-      }
+      if(goal<tick || goal-tick>1800) restart(historyStart(goal));
       while(goal-tick>12) {
         const batch=device.createCommandEncoder();
         for(let i=0;i<12;i++) advance(batch,tick+1);
