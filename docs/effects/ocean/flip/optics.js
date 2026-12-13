@@ -362,6 +362,14 @@ fn meshThrough(o:vec3f,ray:vec3f,limit:f32) -> vec4f {
   return vec4f(color,distance);
 }
 
+// For the broad underwater light field, filtered spectral heights suffice
+// even by the camera. The actual interface still uses the full density.
+fn reflectedDepth(p:vec3f) -> f32 {
+  let uv=spectralUV(p.xz);
+  let y=band(uv,0).x+band(uv,1).x*(.74+.26*cam.weather.z);
+  return max(0.,y-p.y);
+}
+
 fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
   let wet=side<0.;
   if(t>120.){
@@ -513,22 +521,20 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
   let glare=clamp(dot(reflected,sun),0.,1.);
   var c=vec3f(0);
   if(wet) {
-    // The underside mirrors the submerged environment. Vary illumination
-    // at the reflected point, avoiding columns locked to the viewing ray.
-    let bounce=p+reflected*1.6;
-    let shaft=fbm(bounce.xz*1.65+bounce.y*vec2f(.71,-.86)+cam.time*.15);
-    let scatter=smoothstep(-.86,.24,reflected.y)*(.24+.63*shaft);
-    var far=deep+vec3f(.009,.15,.19)*scatter+vec3f(.018,.056,.059)*pow(shaft,3.);
-    if(tir && t<2.){
-      // Grazing reflections break up across capillary ripples. Use the
-      // vertical component too, even when the horizon fills the glass.
-      let footprint=bounce.xz+bounce.y*vec2f(.71,-.86)+.06*fine.xz;
-      let glints=smoothstep(.59,.83,noise(footprint*21.7+cam.time*.27));
-      let shine=smoothstep(.36,.79,shaft)*glints;
-      far+=vec3f(.059,.134,.12)*shine*(1.-smoothstep(.15,2.,t));
-    }
-    var up=sky(transmitted)*vec3f(.54,.91,1.);
+    // In a grazing view the surface mirrors light scattered in the water.
+    // Measure optical depth along that ray relative to the moving swell.
+    // The short and long waves both affect the light reaching the water.
+    let nearPoint=p+reflected*.82;
+    let farPoint=p+reflected*3.1;
+    let nearDepth=reflectedDepth(nearPoint);
+    let farDepth=reflectedDepth(farPoint);
+    let diffuse=.32*exp(-1.22*nearDepth)+.68*exp(-.93*farDepth);
+    let sunInWater=-refract(-sun,vec3f(0.,1.,0.),.7502);
+    let forward=pow(max(0.,.5+.5*dot(reflected,sunInWater)),4.);
+    var far=deep+diffuse*(vec3f(.009,.111,.149)+vec3f(.088,.248,.232)*light*forward);
+    var up=vec3f(0.);
     if(!tir) {
+      up=sky(transmitted)*vec3f(.54,.91,1.);
       let object=throughBuoy(p,transmitted,7.);
       let wave=nextWave(p+n*(-.045),transmitted,select(5.,object.w,object.w>0.));
       if(object.w>0.){up=object.rgb;}
@@ -544,7 +550,6 @@ fn shade(o:vec3f,d:vec3f,t:f32,side:f32) -> vec3f {
     let filmLight=vec3f(.186,.5,.534)*(.15+grain+streak*.62);
     c=mix(c,filmLight,foam);
     c=underwater(o,d,t,c);
-    c+=vec3f(.015,.13,.115)*pow(shaft,3.)*smoothstep(.08,1.2,d.y);
   } else {
     // Optical path towards the light, including the self-shadow of the lip.
     var thickness=0.;

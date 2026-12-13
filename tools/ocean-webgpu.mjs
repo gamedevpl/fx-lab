@@ -472,6 +472,31 @@ try {
         if(!drops || drops>80) throw Error("Unexpected rain coverage at 19.44 s: "+drops);
       }
     }
+    // Glancing upward to the right of the buoy, outside Snell's window.
+    // The projected noise used to draw bright, hard-edged islands here.
+    for(const tick of [108,111,114]){
+      const e=device.createCommandEncoder();
+      wave.seek(e,tick);
+      render(e,scene,{yaw:.61,pitch:-.301,radius:4.45,level:.61,climate:"day",quality:1});
+      e.copyTextureToBuffer({texture:scene},{buffer:pixels,bytesPerRow},[width,height]);
+      device.queue.submit([e.finish()]);
+      await pixels.mapAsync(GPUMapMode.READ);
+      const rgba=new Uint8Array(pixels.getMappedRange());
+      let edges=0,samples=0,min=255,max=0;
+      for(let y=24;y<168;y++) for(let x=416;x<736;x++){
+        const i=y*bytesPerRow+4*x+1;
+        samples++;
+        min=Math.min(min,rgba[i]);
+        max=Math.max(max,rgba[i]);
+        if(Math.abs(rgba[i]-rgba[i+4*5])>25) edges++;
+      }
+      pixels.unmap();
+      // Keep the broad gradients. Before the fix 10–12% of horizontal
+      // five-pixel spans jumped by more than 25 green levels at 768×432.
+      if(max-min<20 || edges/samples>.03){
+        throw Error("Unexpected underside contrast at "+tick+": range="+(max-min)+", edges="+edges/samples);
+      }
+    }
     // Follow the same lens through the actual plunge. Check the air
     // field in 3D and both physical attachments on the visible chain.
     const field=wave.air.field;
