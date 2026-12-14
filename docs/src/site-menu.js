@@ -1,9 +1,10 @@
 // Unified gamedev.pl hamburger navigation menu.
 // Keep byte-for-byte identical across:
-//   - gamedevpl/gamedevpl.github.io: site-menu.js
-//   - gamedevpl/fx-lab:           docs/src/site-menu.js
-//   - gamedevpl/gdc:              docs/src/site-menu.js
-//   - gamedevpl/silnik3d-od-zera: docs/site-menu.js
+//   - gamedevpl/gamedevpl.github.io:  site-menu.js
+//   - gamedevpl/game-bot-benchmark:   docs/src/site-menu.js
+//   - gamedevpl/fx-lab:               docs/src/site-menu.js
+//   - gamedevpl/gdc:                  docs/src/site-menu.js
+//   - gamedevpl/silnik3d-od-zera:     docs/site-menu.js
 
 export const SITE_PROJECTS = [
   {
@@ -11,6 +12,12 @@ export const SITE_PROJECTS = [
     href: "https://www.gamedev.pl",
     title: { en: "gamedev.pl", pl: "gamedev.pl" },
     sub: { en: "Browser games & projects", pl: "Gry przeglądarkowe i projekty" },
+  },
+  {
+    id: "game-bot-benchmark",
+    href: "https://gamedevpl.github.io/game-bot-benchmark/",
+    title: { en: "Game Bot Benchmark", pl: "Game Bot Benchmark" },
+    sub: { en: "AI agents on real game engines (WASM)", pl: "Agenci AI na prawdziwych silnikach gier (WASM)" },
   },
   {
     id: "fx-lab",
@@ -177,7 +184,7 @@ function escapeAttr(s) {
 /**
  * Mount and manage the unified gamedev.pl hamburger menu.
  * @param {object} opts
- * @param {string|null} opts.currentSite - "gamedev" | "fx-lab" | "gdc" | "lumen-lab" | "silnik3d" | "neon-canal" | null
+ * @param {string|null} opts.currentSite - "gamedev" | "game-bot-benchmark" | "fx-lab" | "gdc" | "lumen-lab" | "silnik3d" | "neon-canal" | null
  * @param {() => string} [opts.getLang] - returns "pl" or "en"
  * @param {() => string} [opts.getGithubUrl] - per-page GitHub link (defaults to https://github.com/gamedevpl)
  * @param {string} [opts.githubSub] - short caption under GitHub (e.g. "fx-lab", "gdc", "silnik3d-od-zera")
