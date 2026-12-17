@@ -818,6 +818,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       case "dof":         playCue({ type: "lensFocus" }); break;
       case "motionblur":  playCue({ type: "speedBurst" }); break;
       case "destruction": /* handled directly by shared.js fireShell/applyBlast! */ break;
+      case "winter":      /* winter/index.js dispatches fxlab:sfx blast itself */ break;
       case "lightning":   /* the lab dispatches fxlab:sfx forceLightning itself */ break;
       case "animation":   playCue({ type: "ragdollShove" }); break;
       case "cloth":       playCue({ type: "clothRip", rip: stepIdx === 7 }); break;

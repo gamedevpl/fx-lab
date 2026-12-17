@@ -151,9 +151,11 @@ void main(){
   if(stage<2.) color=albedo*(.6+.5*sun);
   if(stage>=3.){
     for(int i=0;i<4;i++){
+      if(uLights[i].w<=0.) continue;
       vec3 delta=uLights[i].xyz-p;
-      float att=uLights[i].w/(1.+.21*dot(delta,delta));
-      color+=att*vec3(1.,.345,.068)*(.35+.65*max(dot(normalize(delta),n),0.))*(albedo+.43);
+      float d2=dot(delta,delta);
+      float att=uLights[i].w/(1.+.21*d2);
+      color+=att*vec3(1.,.345,.068)*(.35+.65*max(dot(delta/sqrt(max(d2,1e-6)),n),0.))*(albedo+.43);
     }
   }
   outColor=vec4(color+emit,1.);

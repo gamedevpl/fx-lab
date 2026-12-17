@@ -4,7 +4,7 @@
 import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=56";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=6";
-import { createAudioEngine } from "./audio.js?v=14";
+import { createAudioEngine } from "./audio.js?v=15";
 import { initSiteMenu } from "./site-menu.js";
 
 const canvas = document.getElementById("c");

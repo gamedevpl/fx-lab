@@ -112,13 +112,14 @@ function renderer(gl,ground,fixed) {
   const sunMap=target(shadowSize,shadowSize,true);
   const sun={basis:basis(-1.96,.565),center:[0,0,0],half:[21,21]};
   let frame, staticMap;
-  function releaseFrame(){
-    if(!frame) return;
-    gl.deleteFramebuffer(frame.fbo);
-    gl.deleteTexture(frame.color);
-    gl.deleteTexture(frame.depth);
-    frame=null;
-    if(staticMap){
+  function releaseFrame(all=false){
+    if(frame){
+      gl.deleteFramebuffer(frame.fbo);
+      gl.deleteTexture(frame.color);
+      gl.deleteTexture(frame.depth);
+      frame=null;
+    }
+    if(all && staticMap){
       gl.deleteTexture(staticMap.depth);
       gl.deleteFramebuffer(staticMap.fbo);
       staticMap=null;
@@ -326,8 +327,8 @@ export function createWinterEffect(gl) {
         direct(cam,start);
       }
     },
-    setVisible(on){held=0;if(!on) gpu.releaseFrame();},
-    setActionHeld(on){held=on ? .42:0;},
+    setVisible(on){held=0;if(!on) gpu.releaseFrame(true);},
+    setActionHeld(id,on){held=id==="blast"&&on ? .42:0;},
     onCanvasClick(x,y,w,h,st,cam){
       battle.click(cameraFrame(cam,w,h,battle.state().offset),x,y,h);
       reportBlast();
@@ -343,9 +344,9 @@ export function createWinterEffect(gl) {
           held=.36;
         }
       }
-      const serial=battle.serial;
+      const serial=battle.serial, prevTime=battle.time;
       battle.advance(dt);
-      if(battle.serial>serial) reportBlast();
+      if(battle.serial>serial || (battle.time<prevTime && battle.serial>0)) reportBlast();
     },
     render(w,h,st,split,cam){gpu.render(w,h,st,split,cam,battle);},
   };
