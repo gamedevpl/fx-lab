@@ -23,6 +23,22 @@
 
 ---
 
+## Winter Front
+
+[Follow the carrier into an ambush](https://gamedevpl.github.io/fx-lab/winter/) or
+[try free play](https://gamedevpl.github.io/fx-lab/winter/?shot=play).
+Press **M** for sound. Hit the carrier once to knock the turret loose,
+then hold **Hit vehicle** to break up the hull. Pause with **Space** and
+orbit the flying pieces. [See the eight rendering layers and how the simulation works.](./docs/effects/winter/)
+
+<p align="center">
+  <a href="https://gamedevpl.github.io/fx-lab/winter/?shot=play"><img src="./media/winter/before.jpg" width="32%" alt="Carrier on a snowy road"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/winter/?shot=hit"><img src="./media/winter/hit.jpg" width="32%" alt="Wheels and turret separating on the first hit"></a>
+  <a href="./docs/effects/winter/"><img src="./media/winter/wreck.jpg" width="32%" alt="Debris after five hits"></a>
+</p>
+
+---
+
 ## Featured: 28 Game Art Styles in one 3D scene
 
 Switch the exact same live 3D twilight clearing across **28 rendering styles** — from Cook–Torrance GGX PBR and real 3D voxels to PS1 affine wobble, Game Boy DMG-01 LCD, 1-Bit *Obra Dinn* dithering, watercolor, stained glass, and 1980 wireframe — or drag the A|B divider to compare any two side by side.
@@ -395,8 +411,8 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/winter/"><img src="./docs/thumbs/winter.jpg" width="260" alt="Armoured carrier passing a blast on a snow-covered road"></a><br>
       <b><a href="https://gamedevpl.github.io/fx-lab/winter/">Winter Front</a></b> · 8 layers<br>
-      <sub>Break the carrier apart, breach the trench and compare rolling smoke, snowfall and tilt-shift focus.</sub><br>
-      <sub><a href="./docs/effects/winter/">Code &amp; notes</a></sub>
+      <sub>Tear apart the carrier, break the trench walls and hear the debris land in stereo.</sub><br>
+      <sub><a href="https://gamedevpl.github.io/fx-lab/winter/?shot=play">Free play</a> · <a href="./docs/effects/winter/">Code &amp; notes</a></sub>
     </td>
   </tr>
   <tr>
@@ -429,7 +445,7 @@ No `npm install`, no bundler — just serve `docs/`:
 python3 -m http.server 8080 --directory docs
 ```
 
-Then open <http://localhost:8080/>.
+Then open <http://localhost:8080/> or jump to [Winter Front free play](http://localhost:8080/winter/?shot=play).
 
 Start with [Ocean · SOTA](http://localhost:8080/ocean/), the [WebGL2 storm](http://localhost:8080/ocean/?renderer=webgl2) or the [WebGPU camera flight](http://localhost:8080/ocean/?view=film&weather=sunset). In WebGPU, select **Interactions** to [make waves beside the buoy](http://localhost:8080/ocean/?view=overhead&tool=push&weather=sunset). Press the surface and drag or release it. **F** cycles through Camera, Push and Lift. Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
 
