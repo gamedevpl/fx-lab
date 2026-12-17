@@ -2,7 +2,7 @@ import { mulberry32, norm3, smoothstep } from "../../src/gl-utils.js";
 import { batch, carrier, fittings, APC, axles } from "./geometry.js";
 import { convoy, HIT, LENGTH } from "./sequence.js";
 import { strikes, barrage } from "./effects.js";
-import { squad, stepSupport, pose, response, drawTrooper, release, kick, fall, STEP, sub, length } from "./squad.js";
+import { squad, stepSupport, pose, response, drawTrooper, looseKit, release, kick, fall, STEP, sub, length } from "./squad.js";
 import { bounds, distanceToBox, trace, append, breakProp, rigid, solidMesh, fling, advancePiece, fracture } from "./solids.js";
 
 const {abs,min,max,hypot}=Math;
@@ -249,8 +249,7 @@ export class Battle {
           for(const j of gear){
             const pos=joints[j].slice(), dir=radial(pos,origin,j+id);
             this.eject("kit",pos,dir,1.56+2.6*rng(),add=>{
-              if(j===2) add("plate",...pos,.38,.21,.38,0x83775b);
-              else if(j===1 && !gone) add("box",...pos,.32,.49,.42,0x5c5138);
+              if(!gone && (j===2 || j===1)) looseKit(add,j,pos,id);
               else add("plate",...pos,.137+rng()*.16,.07,.14+rng()*.18,j%2?0x4b412e:0x75664c);
             },.08);
           }
@@ -430,7 +429,7 @@ export class Battle {
     }
     for(const [id,body] of this.bodies){
       const group=batch();
-      drawTrooper(group,body.joints,body.damage);
+      drawTrooper(group,body.joints,body.damage,0,null,id);
       models.push({type:"soldier",id,data:group.data,position:body.joints[1],fallen:true});
     }
     for(const piece of this.pieces) models.push({type:piece.type,piece,data:solidMesh(piece)});

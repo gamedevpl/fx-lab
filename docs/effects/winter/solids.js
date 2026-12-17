@@ -54,8 +54,11 @@ export function trace(camera,x,y,h,targets,sample){
   const dir=[-b[6],-b[7],-b[8]];
   // A low-angle ray must stop on the near bank, even if a soldier is
   // standing directly under the cursor behind it.
-  let depth=(origin[1]-1.5)/b[7], samplePoint;
-  for(let i=0;i<220;i++,depth+=.05){
+  const incline=max(.01,b[7]);
+  let depth=(origin[1]-1.5)/incline, samplePoint;
+  // Even the lowest orbit must reach the bottom of a fresh crater.
+  const limit=(origin[1]+2.6)/incline;
+  for(;depth<limit;depth+=.05){
     samplePoint=plus(origin,dir,depth);
     if(samplePoint[1]<=sample(samplePoint[0],samplePoint[2])) break;
   }
@@ -89,8 +92,11 @@ function contacts(type,data,origin){
   }
   if(type==="wheel" && data.box){
     for(let i=0;i<data.box.length;i+=16){
-      if(Math.abs(data.box[i+10])<.4) continue;
-      for(const s of [-.49,.49]) tip(data.box,i,.5,0,s);
+      if(Math.abs(data.box[i+10])<.24) continue;
+      // The opposite tread angles identify the two shoulders even
+      // when the damaged axle has shifted away from the spin centre.
+      const side=Math.sign(data.box[i+6]);
+      tip(data.box,i,.5,0,.49*side);
     }
   }
   if(type==="turret" && data.round && data.plate){
@@ -237,7 +243,7 @@ export function fracture(p,point,seed,pieces) {
       const q=plus(mid,axis,(i+.5)/count-.5);
       emit(q,.22,length(axis)/count,.19,0x684934,1,"plate");
     }
-    const branches=data.ball||data.cone;
+    const branches=data.bough||data.cone;
     for(let i=0;i<branches.length;i+=48){
       const pos=[branches[i+3],branches[i+7],branches[i+11]];
       if(p.type==="fir"){

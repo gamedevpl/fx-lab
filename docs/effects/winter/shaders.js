@@ -21,6 +21,7 @@ layout(location=5) in vec4 material;
 out vec3 vWorld;
 out vec3 vNormal;
 out vec4 vFace;
+out vec3 vLocal;
 flat out vec4 vMat;
 ${view}
 void main() {
@@ -32,6 +33,7 @@ void main() {
   vec3 size=sqrt(len2), q=point*size, a=abs(normal);
   vFace=a.y>max(a.x,a.z)?vec4(q.xz,size.xz*.5):
         a.z>a.x?vec4(q.xy,size.xy*.5):vec4(q.zy,size.zy*.5);
+  vLocal=q;
   vMat=material;
   gl_Position=project(vWorld);
 }`;
@@ -46,6 +48,8 @@ precision highp sampler2DShadow;
 in vec3 vWorld;
 in vec3 vNormal;
 in vec4 vFace;
+in vec3 vLocal;
+uniform highp sampler3D uVolume;
 uniform mat3 uBasis;
 flat in vec4 vMat;
 out vec4 outColor;
@@ -58,13 +62,13 @@ uniform float uDamage;
 ${split}
 
 float visibility(vec3 p, vec3 n) {
-  vec3 q=(p+.016*n)*uSun;
+  vec3 q=(p+.012*n)*uSun;
   vec3 uvz=.5+q*vec3(1./42.,1./42.,-1./240.);
   float edge=max(abs(q.x),abs(q.y));
   if(edge>20.9) return 1.;
   float occ=0.;
   for(int j=-1;j<=1;j+=2) for(int i=-1;i<=1;i+=2)
-    occ+=texture(uShadow,uvz+vec3(vec2(i,j)*.000318,-.000095));
+    occ+=texture(uShadow,uvz+vec3(vec2(i,j)*.000244,-.000066));
   return mix(occ*.25,1.,smoothstep(17.,20.9,edge));
 }
 void main(){
@@ -75,6 +79,8 @@ void main(){
   vec2 uv=p.xz+vec2(.31,.52)*p.y;
   bool vehicle=mat==2. || mat==9. || mat==10. || mat==11.;
   if(vehicle) uv=vFace.xy+fract(vMat.w)*vec2(8.7,4.2);
+  if(mat==9.) uv=vLocal.xz+.6*vLocal.y;
+  if(mat==6. || mat==12.) uv=vLocal.xy+vec2(.76,-.58)*vLocal.z;
   vec3 grain=texture(uNoise,uv*.088).rgb;
   float broad=texture(uNoise,uv*.021).r;
   float speck=texture(uNoise,uv*.29).g;
@@ -94,11 +100,18 @@ void main(){
       float dist=abs(abs(p.z-uAPC.z)-1.14);
       float track=(1.-smoothstep(.2,.34,dist+grain.g*.047))*(1.-smoothstep(2.06,2.4,p.x-uAPC.x));
       // Compressed snow between the tyre lugs, with a raised, broken shoulder.
-      float tread=cos(p.x*24.+6.*dist+grain.b*.34);
-      float lug=smoothstep(-.05,.5,tread);
+      // Match the rear axle's 24 lugs and 61 cm rolling radius.
+      float phase=(p.x+3.21+.34*dist)*(24./.61)+.42*(grain.b-.5);
+      float tread=cos(phase);
+      float lug=smoothstep(-.41,.2,tread+.38*(speck-.5));
+      float shoulder=smoothstep(.145,.26,dist);
+      float powder=texture(uNoise,p.xz*.78).g;
+      lug*=.84+.16*powder-.31*shoulder;
       float ridge=1.-smoothstep(.012,.085,abs(dist-.274+.058*(grain.r-.5)));
       float side=sign(p.z-uAPC.z)*sign(abs(p.z-uAPC.z)-1.14);
-      float slope=track*(.19*sin(p.x*24.+6.*dist)+.28*side*ridge);
+      float slope=track*(.27*sin(phase)*(1.-abs(tread))+.28*side*ridge);
+      vec2 grit=texture(uNoise,p.xz*.44).gb-.5;
+      n=normalize(n+vec3(grit.x,.0,grit.y)*(.105+.2*dirt+.17*shoulder*track));
       n=normalize(n+vec3(slope,0.,slope*side*.73)+vec3(.09,0.,-.13)*(crust-.5));
       sheen=.054+.19*track*(.56+.44*lug);
       albedo=vec3(.923,.91,.918)*(.949+.198*(rough-.5)+.074*fur+.108*(speck-.5));
@@ -106,9 +119,13 @@ void main(){
       albedo=mix(albedo,mix(vec3(.25,.218,.2),vec3(.6,.541,.494),rough),dirt*.95);
       albedo*=1.-track*(.08+.22*lug+.14*rough+.08*crust);
       albedo+=vec3(.07,.08,.11)*ridge*track;
+      albedo*=.947+.106*powder;
+      sheen+=.26*smoothstep(.82,.99,powder)*(1.-dirt);
       albedo-=vec3(.055,.027,0.)*(.6+.4*rough)*(1.-dirt);
-      float sole=texture(uBoots,p.xz/32.+.5).r;
-      albedo*=1.-sole*(.18+.19*crust)*(1.-dirt);
+      vec2 printUV=p.xz/32.+.5;
+      float sole=texture(uBoots,printUV).r;
+      float bank=textureOffset(uBoots,printUV,ivec2(-1,1)).r-sole;
+      albedo*=1.-(sole*(.21+.18*crust)-.18*bank)*(1.-dirt);
       albedo*=1.-.69*scar;
       ao*=.97+.03*n.y;
       ao*=.56+.44*smoothstep(-1.5,-.05,p.y);
@@ -132,20 +149,51 @@ void main(){
   } else {
     if(stage>=1.){
       albedo*=.74+.53*rough;
+      if(mat==0. || mat==1.){
+        float fibre=texture(uNoise,vLocal.xy*vec2(2.07,.2)+vLocal.z*.22).g;
+        albedo*=.913+.174*fibre;
+      }
       if(mat==6.) {
-        vec2 st=vFace.xy*.65+vFace.zw*4.2;
-        float camo=texture(uNoise,st).r;
-        albedo*=.77+.47*smoothstep(.43,.58,camo);
+        // Solid texture through the garment avoids UV seams at the elbow.
+        vec3 st=vLocal*2.7+fract(vMat.w)*vec3(.19,1.3,1.7);
+        float dye=texture(uVolume,st).r;
+        float flecks=texture(uVolume,st*3.47).r;
+        float print=dye+.27*(flecks-.5);
+        albedo=mix(albedo,albedo*vec3(.49,.59,.63),1.-smoothstep(.358,.428,print));
+        albedo=mix(albedo,albedo*vec3(1.34,1.29,1.21),smoothstep(.61,.67,print));
+        albedo*=.914+.17*texture(uNoise,uv*.85).g;
+        sheen=.043;
+      }
+      if(mat==12.){
+        // The goggles reflect a pale sky above a dark tree line.
+        vec3 ray=reflect(-viewDir,n);
+        float sky=smoothstep(-.24,.5,ray.y);
+        float line=1.-smoothstep(.01,.11,abs(ray.y-.28));
+        albedo=mix(vec3(.065,.108,.122),vec3(.43,.655,.754),sky);
+        emit=vec3(.18,.28,.34)*(.09+.45*sky+line*.39);
+        sheen=.76;
+      }
+      if(mat==13.){
+        float dust=texture(uNoise,uv*.44).r;
+        float cap=smoothstep(.51,.762,n.y*.49+.63*rough+.49*(dust-.5)+.48*(fract(vMat.w)-.5));
+        albedo=mix(albedo*(.62+.69*dust),vec3(.86,.894,.93)*(.9+.16*rough),cap);
+        sheen=cap*.094;
       }
       if(mat==5.) {
         float fabric=texture(uNoise,uv*.4).r;
         albedo=mix(albedo,vec3(.907,.918,.907),smoothstep(.33,.6,rough+.29*(fabric-.5)));
       }
       if(mat==1.) {
+        // The seam belongs to the canvas, including on an airborne bag.
+        if(fract(vMat.w)>.25){
+          float seam=abs(vLocal.y+.007*(grain.r-.5));
+          albedo*=.58+.42*smoothstep(.005,.016,seam);
+        }
         float coat=smoothstep(.705,.76,n.y*.54+rough*.74+.18*(broad-.5));
         albedo=mix(albedo,vec3(.87,.899,.91),coat*.94);
       }
       if(vehicle){
+        vec3 grit=texture(uNoise,uv*.74).rgb;
         float wear=texture(uNoise,uv*.39).r;
         float scrape=texture(uNoise,uv*vec2(.21,1.63)).r;
         vec2 rim=vFace.zw-abs(vFace.xy);
@@ -155,20 +203,26 @@ void main(){
         float mud=1.-smoothstep(.21,.93,p.y-.49*wear);
         if(mat==9.){
           albedo=mix(albedo,vec3(.32,.276,.23),mud*(.24+.46*speck));
-          sheen=.083;
-          edge*=.28;
+          float frost=smoothstep(.71,.93,.62*wear+.38*grit.y);
+          albedo=mix(albedo,vec3(.64,.65,.66),frost*mix(.44,.108,mud));
+          sheen=.096;
+          edge=0.;
         }else if(mat==11.){
           float fresnel=pow(1.-clamp(dot(viewDir,n),0.,1.),3.);
           albedo=mix(albedo,vec3(.58,.85,.96),.28+.57*fresnel);
           sheen=.6;
         }else{
-          float chip=smoothstep(.66,.8,scrape+.17*edge);
-          albedo*=.74+.44*wear+.13*grain.r;
+          float fleck=grit.y*.4+grit.r*.6;
+          float chip=smoothstep(.683,.834,scrape*.67+fleck*.33+.29*edge);
+          float runoff=texture(uNoise,uv*vec2(1.81,.16)).r;
+          albedo*=.68+.34*wear+.14*grain.r+.12*fleck+.124*runoff;
+          albedo*=1.-.25*smoothstep(.56,.8,runoff)*smoothstep(.2,.8,1.-abs(n.y));
+          n=normalize(n+.064*(grit-.5));
           albedo=mix(albedo,vec3(.28,.225,.17),mud*(.17+.46*speck));
-          albedo=mix(albedo,vec3(.57,.554,.508),chip*.56);
-          float coat=mat==2.?smoothstep(.64,.8,n.y*.32+rough*.61+.18*(broad-.5)):0.;
+          albedo=mix(albedo,vec3(.599,.571,.493),chip*.69);
+          float coat=mat==2.?smoothstep(.606,.794,n.y*.32+rough*.61+.18*(broad-.5)+.13*(fleck-.5)):0.;
           albedo=mix(albedo,vec3(.83,.88,.94),coat*.86);
-          sheen=(.15+.31*wear+.17*chip)*(1.-.86*coat);
+          sheen=(.103+.235*wear+.24*chip)*(1.-.86*coat);
         }
         if(stage>=3. && mat!=9.){
           float burn=smoothstep(.34,2.81,p.y+rough*.8)*uDamage;
@@ -196,12 +250,21 @@ void main(){
   if(stage<2.) color=albedo*(.6+.5*sun);
   else if(sheen>0.){
     vec3 halfVector=normalize(uSun[2]+viewDir);
-    float gloss=pow(clamp(dot(n,halfVector),0.,1.),mat==11.?74.:24.);
+    float gloss=pow(clamp(dot(n,halfVector),0.,1.),(mat==11. || mat==12.)?74.:24.);
     float grazing=pow(1.-clamp(dot(n,viewDir),0.,1.),3.);
     color+=sheen*(vec3(.94,.82,.62)*gloss*lit+.27*vec3(.54,.72,.95)*grazing*ao);
     color+=edge*vec3(.22,.23,.24)*(.48+.52*lit);
   }
   if(stage>=3.){
+    // Spill from the amber lamps under the roof, clipped to the troop bay.
+    vec3 bay=p-vec3(uAPC.x-2.85,1.805,uAPC.z);
+    if(uDamage==0. && mat!=10. && abs(bay.z)<.92 && bay.y<.09 && bay.y> -1.13 && abs(bay.x)<2.9){
+      vec3 lamp=vec3(max(0.,abs(bay.x)-.48),bay.y,abs(bay.z)-.735);
+      float spill=(1.-smoothstep(.62,.94,abs(bay.z)))*(1.-smoothstep(0.,.09,bay.y));
+      spill*=smoothstep(-1.13,-1.,bay.y)/(1.+dot(lamp,lamp)*4.3);
+      spill*=smoothstep(-1.68,-.46,bay.x);
+      color+=vec3(1.,.452,.144)*spill*(.27+max(0.,n.y))*(.15+albedo*.86);
+    }
     for(int i=0;i<4;i++){
       if(uLights[i].w<=0.) continue;
       vec3 delta=uLights[i].xyz-p;
@@ -317,7 +380,7 @@ float horizon(vec2 dir,float z,float radius){
   return dz*inversesqrt(radius*radius+dz*dz)*(1.-smoothstep(.21,.56,abs(dz)));
 }
 float contact(float z){
-  float pixels=clamp(.087/uMetres,2.,10.);
+  float pixels=clamp(.078/uMetres,2.,12.);
   float sum=0.;
   vec2 dir=vec2(1.,0.);
   for(int i=0;i<4;i++){
@@ -335,8 +398,10 @@ void main(){
   float occ=chapter()>=2.?contact(z)*pixel.a:0.;
   if(chapter()>=7.) {
     // An inclined band of focus. Orthographic depth is linear in metres.
-    float defocus=abs((vUv.y-.477)*1.45-z*.023);
-    float blur=smoothstep(.19,.935,defocus);
+    // Ease out of the miniature focus band as a person fills the frame.
+    float close=1.-smoothstep(4.,11.,uMetres/uPx.y);
+    float defocus=abs((vUv.y-.477)*mix(1.45,.7,close)-z*mix(.023,.077,close));
+    float blur=smoothstep(.19+.067*close,.935,defocus);
     float radius=blur*.0074/uPx.y;
     occ*=1.-.84*blur;
     vec3 blurColor=base, glow=vec3(0.);
@@ -344,7 +409,7 @@ void main(){
     for(int i=1;i<=12;i++) {
       dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
       vec2 offset=dir*sqrt(float(i)/12.)*uPx;
-      vec3 sampleColor=texture(uImage,vUv+offset*(.84+radius)).rgb;
+      vec3 sampleColor=texture(uImage,vUv+offset*(.84+.19*close+radius)).rgb;
       blurColor+=sampleColor;
       glow+=max(vec3(0.),texture(uImage,vUv+offset*(.016/uPx.y)).rgb-1.08);
     }

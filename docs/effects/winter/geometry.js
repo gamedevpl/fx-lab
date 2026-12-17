@@ -98,7 +98,7 @@ export function terrain() {
 }
 
 // Profile is a series of (height, radius) pairs. Flat normals keep the
-// chamfered rims, helmets and stamped steel panels legible from far away.
+// chamfered rims and stamped steel panels legible from far away.
 function lathe(n, profile) {
   const vertices=[], indices=[];
   function point(i,j) {
@@ -118,17 +118,79 @@ function lathe(n, profile) {
 function cylinder(n,r,top=r) {
   return lathe(n,[[-.5,0],[-.5,r],[.5,top],[.5,0]]);
 }
+// Shared rings for smooth surfaces. The section exponent rounds off a
+// rectangle (padded webbing) or keeps it circular (cloth and rubber).
+function mould(n,profile,exponent=1) {
+  const vertices=[], indices=[];
+  const signed=(x,e)=>Math.sign(x)*abs(x)**e;
+  for(let j=0;j<profile.length;j++){
+    const [y,r]=profile[j], [y0,r0]=profile[j-1]||profile[j], [y1,r1]=profile[j+1]||profile[j];
+    for(let i=0;i<n;i++){
+      const s=sin(i*TAU/n), c=cos(i*TAU/n);
+      const x=signed(s,exponent), z=signed(c,exponent);
+      const nx=signed(s,2-exponent), nz=signed(c,2-exponent);
+      const normal=r?norm3(nx*(y1-y0),r0-r1,nz*(y1-y0)):[0,j?1:-1,0];
+      vertices.push(x*r,y,z*r,...normal);
+      if(!j) continue;
+      const a=(j-1)*n+i, b=(j-1)*n+(i+1)%n;
+      if(r0) indices.push(a,b,b+n);
+      if(r) indices.push(a,b+n,a+n);
+    }
+  }
+  return {vertices,indices};
+}
+
+// A drooping fir spray. Each side shoot has a rounded ridge that can
+// catch snow, a ragged tip and a shaded underside. +X points outwards.
+function bough(){
+  const vertices=[], indices=[];
+  function shoot(a,b,span){
+    const base=vertices.length/6;
+    const dx=b[0]-a[0], dz=b[2]-a[2], len=hypot(dx,dz);
+    for(const [t,r] of [[0,.5],[.4,1],[.79,.56],[1,0]]){
+      const x=a[0]+t*dx,y=a[1]+t*(b[1]-a[1])-.074*sin(t*PI),z=a[2]+t*dz;
+      for(let j=0;j<5;j++){
+        const s=sin(j*TAU/5), c=cos(j*TAU/5);
+        const normal=norm3(dz/len*s+.12,c*1.9,-dx/len*s);
+        vertices.push(x+dz/len*s*span*r,y+c*span*1.31*r,z-dx/len*s*span*r,...normal);
+      }
+    }
+    for(let i=0;i<3;i++) for(let j=0;j<5;j++){
+      const p=base+i*5+j,q=base+i*5+(j+1)%5;
+      indices.push(p,p+5,q);
+      if(i<2) indices.push(q,p+5,q+5);
+    }
+  }
+  shoot([-.5,.2,0],[.5,-.13,0],.146);
+  for(const s of [-1,1]) for(let i=0;i<4;i++){
+    const u=i*.17, f=sin(i*51+s*17);
+    shoot([-.447+u,.17-u*.57,0],[-.166+u+.059*f,-.34+.09*f,s*(.42-.33*u+.047*f)],.117-.053*u);
+  }
+  return {vertices,indices};
+}
+
 export function primitives(ground=terrain()) {
   return {
-    ground, box:cylinder(4,Math.SQRT1_2), round:cylinder(16,.5),
+    ground, bough:bough(), box:cylinder(4,Math.SQRT1_2), round:cylinder(16,.5),
     plate:cylinder(8,.54,.42), cone:cylinder(7,.5,.015),
+    pad:mould(12,[[-.5,0],[-.485,.37],[-.38,.49],[.34,.49],[.475,.4],[.5,0]],.54),
+    lens:mould(16,[[-.5,0],[-.38,.33],[0,.5],[.38,.33],[.5,0]]),
+    helmet:mould(20,[[-.5,0],[-.5,.43],[-.465,.5],[-.32,.488],[.05,.45],[.26,.36],[.43,.22],[.5,0]],.91),
+    // The local Y axis follows the limb, with a tucked cuff at the far end.
+    sleeve:mould(10,[[-.5,0],[-.465,.42],[-.29,.49],[-.135,.46],[-.09,.49],[.17,.423],
+      [.23,.455],[.29,.39],[.37,.437],[.47,.36],[.5,0]]),
+    rim:lathe(32,[[-.5,.465],[-.38,.498],[.36,.498],[.5,.461],[.42,.405],[-.41,.4],[-.5,.465]]),
+    nut:cylinder(6,.5),
+    tyre:mould(36,[[-.5,0],[-.5,.36],[-.47,.437],[-.39,.485],[-.29,.5],[.29,.5],
+      [.39,.485],[.47,.437],[.5,.36],[.5,0]]),
     ball:lathe(8,[[-.5,0],[-.34,.4],[0,.52],[.34,.4],[.5,0]]),
   };
 }
 export function batch() {
   const data = {};
   // Optional yaw, local roll and local pitch. Kind 1 receives a snow cap,
-  // 2 is APC paint, 3 emissive, 4 earth, 9 rubber, 10 bare steel, 11 optics.
+  // 2 is APC paint, 3 emissive, 4 earth, 5 canvas, 6 camouflage, 7 flare,
+  // 8 debris, 9 rubber, 10 bare steel, 11 optics, 12 goggles, 13 fir.
   function add(shape,x,y,z,w,h,d,col,ry=0,rz=0,rx=0,kind=0) {
     const a=cos(ry), b=sin(ry), c=cos(rz), s=sin(rz), f=cos(rx), g=sin(rx);
     (data[shape] ??= []).push(
@@ -175,7 +237,10 @@ export function field() {
       if (i%2===0 && (i+36)%9<6) {
         const zz=z+sign*1.27, h=height(x,zz);
         prop("bags",()=>{
-          for(let l=0;l<(i%4?1:2);l++) add("ball",x,h+.07+l*.19,zz,1.18,.36,.57,0x918369,rng()*.16,0,0,1);
+          for(let l=0;l<(i%4?1:2);l++){
+            const yaw=rng()*.16, by=h+.072+l*.213;
+            add("pad",x,by,zz,1.055,.291,.53,0x928263,yaw,.044*sin(i*7),0,1.5);
+          }
         });
       }
     }
@@ -213,18 +278,25 @@ export function field() {
   // Snow-covered firs with broken branch silhouettes.
   function pine(x,z,h) {
     const y=height(x,z);
-    add("round",x,y+h*.34,z,.26,h*.8,.26,wood);
+    add("round",x,y+h*.386,z,.148,h*.91,.148,wood);
+    // Stagger the whorls, breaking up both the outline and the snow line.
+    const seed=sin(x*17+z*28);
     for(let i=0;i<7;i++){
-      const s=h*(.22-.024*i), py=y+h*(.15+.113*i);
-      add("cone",x,py+s*.72,z,1.97*s,1.98*s,1.97*s,0x253d40,i);
+      const radius=h*(.287-.033*i), py=y+h*(.223+.115*i);
       for(let j=0;j<8;j++){
-        const a=j*TAU/8+i*.54, r=s*(.6+rng()*.34);
-        const px=x+cos(a)*r*.78, pz=z-sin(a)*r*.78;
-        add("ball",px,py,pz,r*1.42,.51*s,.74*s,0x2d4645,a,-.4);
-        add("plate",px,py+(.16+rng()*.09)*s,pz,r*(.9+rng()*.34),.21*s,.57*s,snow,a,-.38);
+        const a=j*TAU/8+i*2.39+seed+.24*sin(j*13+i*5);
+        const len=radius*(.81+rng()*.46), tilt=-.21-.48*rng()+i*.042;
+        const roll=rng()-.5, r=.49*len*cos(tilt);
+        const cy=py+h*.034*sin(j*7+i*2)+len*.49*sin(tilt);
+        add("bough",x+cos(a)*r,cy,z-sin(a)*r,len,len*.58,len*.91,
+          j%3===0?0x36554a:0x26433f,a,tilt,roll*.59,13+.44+.37*roll);
       }
     }
-    add("cone",x,y+h*.962,z,h*.125,h*.248,h*.125,snow);
+    for(let j=0;j<9;j++){
+      const a=2.4*j, r=h*(.032-.003*j);
+      add("bough",x+cos(a)*r,y+h*(.878+j*.016),z-sin(a)*r,h*.091,h*.068,h*.067,
+        0x304b42,a,.14+j*.14,0,13.4);
+    }
   }
   for(const p of [[-17,-14,6],[-15,-13,4.2],[-16,11,5.5],[-18,9,7],[14,12,5.2],
     [16,11,4.2],[11,-15,6.2],[11,-17,4.7],[-6,-15,5.8],[-4,-17,7.2],[3,16,5.4],
@@ -308,22 +380,52 @@ export function fittings(add,state) {
   }
   const box=(...args)=>part("box",...args);
   function wheel(x,s){
-    part("round",x,.603,s*1.14,1.16,.5,1.16,0x242729,0,0,PI/2,9);
-    part("round",x,.603,s*1.395,.88,.045,.88,0x454947,0,0,PI/2,9);
-    part("round",x,.603,s*1.43,.67,.074,.67,paint,0,0,PI/2);
-    part("round",x,.603,s*1.48,.29,.12,.29,trim,0,0,PI/2);
-    part("round",x,.603,s*.88,.7,.045,.7,trim,0,0,PI/2);
-    for(let j=0;j<22;j++){
-      const a=j*TAU/22-offset/.61;
-      box(x+.57*cos(a),.603+.57*sin(a),s*1.15,.095,.106,.535,0x353431,.09*(j%2?1:-1),a,0,9);
-      if(j%2===0) box(x+.26*cos(a),.603+.26*sin(a),s*1.488,.053,.054,.04,dark,0,a,0,9);
+    const roll=-offset/.61;
+    function disc(shape,r,z,width,c,kind=2){
+      part(shape,x,.603,s*z,r,width,r,c,0,roll,PI/2,kind);
+    }
+    disc("tyre",1.148,1.14,.531,0x292d30,9);
+    disc("rim",.938,1.376,.043,0x333739,9);
+    disc("rim",.793,1.398,.047,0x454947,9);
+    disc("rim",.722,1.434,.086,plate);
+    disc("round",.658,1.418,.062,trim);
+    disc("round",.465,1.448,.061,paint);
+    disc("round",.294,1.484,.067,trim);
+    disc("round",.236,1.522,.036,paint);
+    disc("round",.706,.88,.064,trim);
+    for(let j=0;j<24;j++){
+      const a=j*TAU/24+roll;
+      // Opposite tread halves leave a V in the snow. The outer shoulders
+      // also support the detached assembly when only one side touches.
+      for(const side of [-1,1]){
+        box(x+.562*cos(a),.603+.562*sin(a),s*1.14+side*.126,
+          .093,.091,.282,0x343737,0,a,.33*side,9);
+      }
+      if(j%2) continue;
+      function stud(dist,z,width,h,c,kind){
+        part("nut",x+dist*cos(a),.603+dist*sin(a),s*z,width,h,width,c,0,a,PI/2,kind);
+      }
+      stud(.266,1.45,.082,.022,dark,9);
+      stud(.185,1.486,.045,.036,0x939181,10);
     }
   }
   function panel(i,s){
     const x=-2.76+i*.81;
     box(x,1.55,1.297*s,.78,.51,.1,i===2?0x349bb0:paint);
     box(x,1.9,1.17*s,.78,.39,.09,i===2?0x42b1be:plate,0,0,-s*.59);
-    for(const p of [-.3,.3]) for(const h of [1.4,1.72]) box(x+p,h,1.36*s,.055,.055,.048,trim,0,0,0,2,x);
+    box(x,1.815,1.316*s,.749,.024,.061,trim);
+    for(const p of [-.304,.304]){
+      for(const h of [1.393,1.723]){
+        part("round",x+p,h,1.351*s,.077,.014,.077,trim,0,0,PI/2,10,x);
+        part("nut",x+p,h,1.37*s,.052,.034,.052,0x747762,0,p,PI/2,10,x);
+      }
+      box(x+p,1.898,1.233*s,.043,.178,.034,trim,0,0,-s*.59,10,x);
+    }
+    if(i===1 || i===5){
+      box(x,1.592,s*1.354,.354,.058,.032,dark);
+      for(const p of [-.138,.138]) box(x+p,1.58,s*1.388,.033,.068,.084,trim);
+      part("round",x,1.56,s*1.42,.031,.298,.031,0x878675,0,PI/2,0,10);
+    }
     if(i===4) for(const q of [-1,1]) box(x+.06,1.545+.091*q,1.354*s,.3,.06,.025,0xe5e3d3,0,-q*.61);
   }
   function turret(){
@@ -331,6 +433,21 @@ export function fittings(add,state) {
     part("plate",.34,2.34,0,1.86,.42,1.72,paint);
     part("round",.19,2.554,0,.91,.044,.91,dark);
     part("round",.19,2.61,0,.81,.083,.81,plate);
+    part("rim",.19,2.638,0,.787,.037,.787,paint);
+    for(let i=0;i<12;i++){
+      const a=i*TAU/12;
+      part("nut",.19+.362*cos(a),2.665,.362*sin(a),.042,.029,.042,trim,a,0,0,10);
+    }
+    for(const s of [-1,1]){
+      const z=s*.762;
+      box(.274,2.347,z,.813,.235,.09,trim,0,0,s*.269);
+      box(.274,2.368,z+s*.038,.741,.181,.078,paint,0,0,s*.269);
+      for(const x of [-.052,.604]) part("nut",x,2.356,z+s*.082,.055,.034,.055,trim,0,0,PI/2,10);
+      // Recessed observation slit and armoured brow.
+      box(.671,2.372,s*.509,.27,.12,.064,dark,s*.78,0,s*.21);
+      box(.69,2.384,s*.53,.218,.065,.028,0x385160,s*.78,0,s*.21,11);
+      box(.667,2.441,s*.51,.277,.025,.136,plate,s*.78);
+    }
     // Hatch hinges, grab handle and a hooded periscope.
     for(const s of [-1,1]){
       box(-.18,2.64,.19*s,.146,.094,.113,trim);
@@ -340,14 +457,18 @@ export function fittings(add,state) {
     box(.14,2.73,0,.043,.039,.278,dark);
     box(.52,2.674,-.44,.44,.32,.366,trim);
     box(.748,2.692,-.44,.05,.15,.273,0x3c7885,0,0,0,11);
+    for(const z of [-.55,-.33]) box(.77,2.695,z,.053,.172,.022,dark,0,0,0,10);
     box(.57,2.843,-.44,.536,.038,.395,plate);
     box(1.15,2.43,0,.61,.32,.36,trim,0,.045);
     const tube=(x,d,len,c)=>part("round",x,2.49+.06*(x-2.05),0,d,len,d,c,0,-PI/2+.06,0,10);
     tube(2.05,.14,1.9,dark);
     tube(1.56,.225,.33,trim);
+    for(let j=0;j<5;j++) tube(1.465+j*.048,.237,.023,0x424846);
     tube(2.77,.172,.078,trim);
     tube(3.04,.198,.33,trim);
     tube(3.209,.125,.02,0x101213);
+    for(const s of [-1,1]) for(let i=0;i<3;i++)
+      box(2.966+i*.069,2.551,s*.095,.038,.074,.012,0x13181a,0,.06,0,10);
   }
   return {part,box,wheel,panel,turret};
 }
@@ -384,6 +505,15 @@ export function carrier(mesh,state) {
       box(-.18,1.235,1.101*s,6.08,1.1,.358,paint);
       box(-.42,1.85,1.002*s,5.5,.22,.21,trim);
       box(-3.2,1.32,1.05*s,.21,1.44,.285,trim);
+      // Recessed tail lamps, rear handholds and the pivots of the gate.
+      box(-3.327,1.364,1.055*s,.041,1.186,.182,paint);
+      box(-3.357,1.633,1.056*s,.033,.246,.136,dark,0,0,0,10);
+      for(const h of [1.58,1.68])
+        part("round",-3.382,h,1.056*s,.086,.036,.086,h<1.6?0x9e1912:0xb95019,0,PI/2,0,3);
+      for(const h of [.913,1.296]) box(-3.386,h,1.055*s,.089,.034,.045,trim,0,0,0,10);
+      part("round",-3.429,1.104,1.055*s,.029,.412,.029,plate,0,0,0,10);
+      part("round",-3.345,.65,.902*s,.167,.285,.167,trim,0,0,PI/2,10);
+      part("nut",-3.345,.65,1.061*s,.115,.05,.115,plate,0,0,PI/2,10);
       box(-3.31,1.33,.921*s,.065,1.29,.062,dark,0,0,0,10);
       box(-3.25,.618,.992*s,.18,.196,.38,dark,0,0,0,10);
       for(let j=0;j<4;j++){
@@ -404,9 +534,24 @@ export function carrier(mesh,state) {
       gate.x+rise*cos(door)-along*sin(door),gate.y+rise*sin(door)+along*cos(door),
       z,w,h,d,c,0,door,0,10);
     rampPart(gate.length/2,0,0,.12,gate.length,1.78,trim);
+    // Stiffeners and a recessed service cover on the outside of the door.
+    rampPart(.843,-.069,0,.029,.824,.872,dark);
+    rampPart(.843,-.081,0,.028,.774,.823,paint);
+    for(const s of [-1,1]){
+      rampPart(.754,-.078,.692*s,.049,1.308,.094,trim);
+      rampPart(.866,-.113,.132*s,.072,.041,.046,trim);
+      for(const h of [.501,1.165]) rampPart(h,-.105,.357*s,.029,.044,.044,plate);
+    }
+    rampPart(.866,-.145,0,.04,.045,.311,plate);
     for(const s of [-1,1]) {
       rampPart(.76,.074,.83*s,.054,1.52,.083,plate);
-      for(let i=0;i<7;i++) rampPart(.12+i*.209,.069,.452*s,.035,.065,.51,dark);
+      rampPart(.76,.064,.117*s,.023,1.51,.031,plate);
+      for(let i=0;i<7;i++){
+        const along=.12+i*.209;
+        rampPart(along,.069,.452*s,.035,.065,.51,dark);
+        rampPart(along,.087,.452*s,.008,.024,.501,0x777b72);
+        rampPart(along,.103,.828*s,.021,.033,.035,trim);
+      }
     }
   }
   if(!cut) box(3.21,1.08,0,.21,.23,2.57,dark);
@@ -438,11 +583,14 @@ export function carrier(mesh,state) {
     box(3.14,1.52,.92*s,.08,.115,.27,0xffd789,0,-.36,0,3);
     box(3.124,1.612,.92*s,.122,.025,.366,trim,0,-.38,0,10);
     for(const d of [-.072,.072]) box(3.191,1.504,.92*s+d,.017,.155,.017,dark,0,-.36,0,10);
-    box(-3.26,1.53,1.1*s,.07,.17,.19,0xa13323);
     if(!cut) part("round",-2.85,3.05,s*.6,.034,2.07,.034,dark,0,.065);
     part("round",-2.8,2.28,s*.6,.13,.51,.13,dark);
     part("round",-1.36,2.09,s*.31,.58,.14,.58,dark);
     part("round",-1.36,2.19,s*.31,.45,.09,.45,paint);
+    part("rim",-1.36,2.214,s*.31,.46,.046,.46,trim);
+    for(const p of [-.072,.072]) box(-1.36+p,2.259,s*.31,.029,.065,.033,dark);
+    box(-1.36,2.296,s*.31,.177,.024,.033,dark);
+    for(let k=0;k<4;k++) box(2.184,2.122,s*(.42+.145*k),.034,.168,.022,dark,0,-.14);
   }
   for(let i=0;i<11;i++) box(-2.63+.073*i,2.06,0,.045,.05,1,dark);
   if(cut) return;

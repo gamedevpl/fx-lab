@@ -1,13 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { cross3 } from "../docs/src/gl-utils.js";
 import { EFFECTS } from "../docs/src/catalog.js";
-import { APC, gate, rampSurface, batch, field, terrain, height, trench } from "../docs/effects/winter/geometry.js";
+import { APC, gate, rampSurface, primitives, batch, field, terrain, height, trench } from "../docs/effects/winter/geometry.js";
 import { HIT, LENGTH, convoy, direct } from "../docs/effects/winter/sequence.js";
 import { barrage, particles } from "../docs/effects/winter/effects.js";
 import { cameraFrame } from "../docs/effects/winter/index.js";
 import { Battle } from "../docs/effects/winter/battle.js";
 import { trace, solidMesh, rigid, advancePiece } from "../docs/effects/winter/solids.js";
-import { length, sub, pose, squad, response } from "../docs/effects/winter/squad.js";
+import { length, sub, pose, drawTrooper, squad, response } from "../docs/effects/winter/squad.js";
 
 test("winter chapters are unique and have two comparison labels", () => {
   const winter = EFFECTS.find(e => e.id === "winter");
@@ -349,6 +350,8 @@ test("tyres rest on the lip and wake when a crater takes the support away",()=>{
   b.hitVehicle();
   const wheel=b.pieces.find(p=>p.type==="wheel");
   assert.ok(wheel.contacts.length>=120);
+  const zTips=wheel.contacts.filter((_,i)=>i%3===2);
+  assert.ok(Math.max(...zTips)-Math.min(...zTips)>.49,"both tread shoulders support a loose wheel");
   const [x,,z]=wheel.center;
   wheel.velocity=[0,-5,0];
   wheel.spin=0;
@@ -361,4 +364,58 @@ test("tyres rest on the lip and wake when a crater takes the support away",()=>{
   const y=wheel.center[1];
   for(let i=0;i<90;i++) advancePiece(wheel,b.floor);
   assert.ok(wheel.center[1]<y-.18);
+});
+
+test("solid detail meshes stay inside their picking bounds with outward unit normals",()=>{
+  for(const [name,shape] of Object.entries(primitives(null))){
+    if(name==="ground") continue;
+    const {vertices:v,indices:f}=shape;
+    for(let i=0;i<v.length;i+=6){
+      for(let k=0;k<3;k++) assert.ok(Math.abs(v[i+k])<=.500001,name);
+      assert.ok(Math.abs(Math.hypot(v[i+3],v[i+4],v[i+5])-1)<1e-6,name);
+    }
+    for(let i=0;i<f.length;i+=3){
+      const [a,b,c]=f.slice(i,i+3).map(k=>k*6);
+      const u=sub(v.slice(b,b+3),v.slice(a,a+3)), w=sub(v.slice(c,c+3),v.slice(a,a+3));
+      const n=cross3(u,w);
+      assert.ok(n.reduce((dot,x,k)=>dot+x*(v[a+3+k]+v[b+3+k]+v[c+3+k]),0)>0,name);
+    }
+  }
+});
+
+test("close view holds the ramp in frame and rejoins the wide shot before impact",()=>{
+  const wide={},close={};
+  for(const t of [5.4,6.55,7.23]){
+    direct(wide,t);
+    direct(close,t,true);
+    assert.ok(close.dist>=3 && close.dist<wide.dist);
+    for(const [w,h] of [[1440,810],[390,844]]){
+      const camera=cameraFrame(close,w,h);
+      const p=[APC[0]+gate.x-1,gate.y,APC[2]];
+      assert.ok(project(camera,p).every(v=>Math.abs(v)<.95));
+    }
+  }
+  direct(wide,9);
+  direct(close,9,true);
+  assert.deepEqual(close,wide);
+  const low=cameraFrame({...play,dist:3,pitch:.24},1200,700);
+  const {point}=trace(low,0,0,700,[],()=>-2.5);
+  assert.ok(Math.abs(point[1]+2.5)<.013);
+});
+
+test("helmet vertices clear the hatch and the fabric stays with the same soldier on release",()=>{
+  const {helmet:{vertices}}=primitives(null);
+  for(let t=4.05;t<8.8;t+=.09){
+    for(const actor of squad(t,convoy(t)).filter(p=>p.aboard)){
+      const joints=pose(actor), gear=batch(), body=batch();
+      drawTrooper(gear,joints,false,0,actor);
+      drawTrooper(body,joints,1,0,null,actor.id);
+      const h=gear.data.helmet;
+      assert.equal(h[15],body.data.helmet[15]);
+      for(let i=0;i<vertices.length;i+=6){
+        const y=h[7]+vertices[i]*h[1]+vertices[i+1]*h[5]+vertices[i+2]*h[9];
+        assert.ok(y<gate.clearance,"helmet crosses roof at "+t);
+      }
+    }
+  }
 });

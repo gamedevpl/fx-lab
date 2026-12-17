@@ -69,7 +69,7 @@ export function scarMap(gl) {
 // A single-channel map keeps the prints in world space. Only upload the
 // small square under each new boot. Reset and shot changes replace the list.
 export function bootMap(gl){
-  const n=1024, scale=n/32, width=16, r=width/2;
+  const n=2048, scale=n/32, width=32, r=width/2;
   const pixels=new Uint8Array(n*n), patch=new Uint8Array(width*width);
   const texture=gl.createTexture(), target=gl.TEXTURE_2D;
   gl.bindTexture(target,texture);
@@ -88,7 +88,9 @@ export function bootMap(gl){
       const a=dx*c-dz*s,b=dx*s+dz*c;
       // Heel and forefoot with a narrow gap under the instep.
       const d=Math.min(((a+.1)/.068)**2+(b/.071)**2,((a-.065)/.114)**2+(b/.086)**2);
-      const value=255*Math.max(0,Math.min(1,1.48-1.08*d));
+      const rib=Math.cos((a-.34*Math.abs(b))*134);
+      const tread=.61+.39*Math.max(0,Math.min(1,1.4*rib+.52));
+      const value=255*tread*Math.max(0,Math.min(1,1.48-1.08*d));
       const k=(top+j)*n+left+i;
       patch[j*width+i]=pixels[k]=Math.max(pixels[k],value);
     }
