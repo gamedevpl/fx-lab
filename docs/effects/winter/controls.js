@@ -4,16 +4,32 @@ import { trace } from "./solids.js";
 
 const speeds=[1,.35,.1];
 const labels={
-  en:["Pan","Follow","Release","Pick a soldier","Speed","Step","Drag to pan","Select a soldier without firing","One simulation tick"],
-  pl:["Przesuń","Śledź","Odłącz","Wskaż żołnierza","Tempo","Krok","Przeciągnij kadr","Wybierz żołnierza bez strzału","Jeden krok symulacji"],
+  en:["Pan","Follow","Release","Pick a soldier","Speed","Step","Drag to pan (or right-drag anytime)","Select a soldier without firing","One simulation tick"],
+  pl:["Przesuń","Śledź","Odłącz","Wskaż żołnierza","Tempo","Krok","Przeciągnij kadr (lub PPM w dowolnym trybie)","Wybierz żołnierza bez strzału","Jeden krok symulacji"],
 };
 
+function panCamera(cam,dx,dz){
+  const cy=Math.cos(cam.yaw), sy=Math.sin(cam.yaw);
+  cam.pan=clamp((cam.pan||0)+dx*cy+dz*sy,-19,19);
+  cam.focusZ=clamp((cam.focusZ||0)-dx*sy+dz*cy,-17,17);
+}
+
 // Camera control belongs to this effect. The shared player still owns
-// pause, orbit, pinch, sound and the comparison divider.
+// pause, default left-drag orbit, pinch, sound and the comparison divider.
 export function fieldControls(){
   let mode="orbit",following=null,speed=0,steps=0,paused=false,manual=false;
   let drag,lang="en",panel,pause,home;
+  function syncCursor(){
+    const c=globalThis.document?.getElementById?.("c");
+    if(!c) return;
+    if(!panel){c.style.cursor="";return;}
+    if(drag?.moved) c.style.cursor=drag.kind==="pan"?"move":"grabbing";
+    else if(mode==="pick") c.style.cursor="crosshair";
+    else if(mode==="pan") c.style.cursor="move";
+    else c.style.cursor="";
+  }
   function refresh(){
+    syncCursor();
     if(!panel) return;
     const [pan,follow,release,pick,rate,step,panTip,followTip,stepTip]=labels[lang];
     const label=(key,name,hint,on)=>{
@@ -50,6 +66,8 @@ export function fieldControls(){
       pause.style.display="";
       panel.remove();
       panel=null;
+      drag=null;
+      syncCursor();
     }
     const card=document.getElementById("card");
     if(!on || panel || !card) return;
@@ -96,19 +114,88 @@ export function fieldControls(){
       if(!ev.repeat || key==="step") command(key);
       return true;
     },
-    down(x,y){
-      if(mode!=="pan") return false;
-      drag={x,y};
+    down(x,y,ev){
+      const btn=ev?.button??0, shift=!!ev?.shiftKey, alt=!!ev?.altKey;
+      let kind=null, fireOnClick=false, cancelOnClick=false, threshold=3;
+      if(btn===2){
+        kind=mode==="pan"?"orbit":"pan";
+        cancelOnClick=true;
+      }else if(btn===1){
+        kind=shift?"pan":"orbit";
+        threshold=2;
+      }else if(btn===0){
+        if(alt){kind="orbit";threshold=2;}
+        else if(shift){kind=mode==="pan"?"orbit":"pan";threshold=2;}
+        else if(mode==="pan"){kind="pan";fireOnClick=true;threshold=6;}
+      }
+      if(!kind) return false;
+      drag={kind,x,y,sx:x,sy:y,px:ev?.clientX,py:ev?.clientY,lx:ev?.clientX,ly:ev?.clientY,
+        moved:false,fireOnClick,cancelOnClick,threshold};
       return true;
     },
-    move(x,y,cam,frame){
-      if(!drag) return;
-      const dx=(drag.x-x)*frame.half[0], dz=(y-drag.y)*frame.half[1]/Math.sin(cam.pitch);
-      cam.pan=clamp((cam.pan||0)+dx*Math.cos(cam.yaw)+dz*Math.sin(cam.yaw),-19,19);
-      cam.focusZ=clamp((cam.focusZ||0)-dx*Math.sin(cam.yaw)+dz*Math.cos(cam.yaw),-17,17);
-      drag={x,y};
+    move(x,y,cam,frame,ev){
+      if(!drag) return false;
+      if(!drag.moved){
+        const d=ev && typeof drag.px==="number"
+          ? Math.hypot(ev.clientX-drag.px,ev.clientY-drag.py)
+          : Math.hypot(x-drag.sx,y-drag.sy)*600;
+        if(d<drag.threshold) return false;
+        drag.moved=true;
+      }
+      manual=true;
+      if(drag.kind==="pan"){
+        if(following!=null){
+          following=null;
+          if(mode==="follow") mode="orbit";
+          refresh();
+        }
+        const dx=(drag.x-x)*frame.half[0], dz=(y-drag.y)*frame.half[1]/Math.sin(cam.pitch);
+        panCamera(cam,dx,dz);
+        drag.x=x;drag.y=y;
+      }else{
+        if(ev && typeof drag.lx==="number"){
+          const dx=ev.clientX-drag.lx, dy=ev.clientY-drag.ly;
+          drag.lx=ev.clientX;drag.ly=ev.clientY;
+          cam.yaw-=dx*.0065;
+          cam.pitch=clamp(cam.pitch+dy*.0055,cam.minPitch??.24,cam.maxPitch??1.39);
+        }else{
+          cam.yaw-=(x-drag.x)*2.4;
+          cam.pitch=clamp(cam.pitch-(y-drag.y)*1.4,cam.minPitch??.24,cam.maxPitch??1.39);
+          drag.x=x;drag.y=y;
+        }
+      }
+      syncCursor();
+      return true;
     },
-    up(){drag=null;},
+    up(cancelled=false){
+      const prev=drag;
+      drag=null;
+      syncCursor();
+      if(!prev || cancelled || prev.moved) return null;
+      if(prev.fireOnClick) return "click";
+      if(prev.cancelOnClick && mode!=="orbit") change("orbit");
+      return null;
+    },
+    wheel(x,y,oldDist,newDist,cam,frame){
+      manual=true;
+      if(following!=null || oldDist<=0 || oldDist===newDist) return;
+      const k=1-newDist/oldDist;
+      panCamera(cam,x*frame.half[0]*k,-y*frame.half[1]*k/Math.sin(cam.pitch));
+    },
+    pinch(x0,y0,x1,y1,oldDist,newDist,cam,oldFrame,newFrame){
+      manual=true;
+      if(following!=null && Math.hypot(x1-x0,y1-y0)>.015){
+        following=null;
+        if(mode==="follow") mode="orbit";
+        refresh();
+      }
+      if(following!=null) return;
+      if(oldDist>0 && oldDist!==newDist){
+        const k=1-newDist/oldDist;
+        panCamera(cam,x0*oldFrame.half[0]*k,-y0*oldFrame.half[1]*k/Math.sin(cam.pitch));
+      }
+      panCamera(cam,(x0-x1)*newFrame.half[0],(y1-y0)*newFrame.half[1]/Math.sin(cam.pitch));
+    },
     pick(battle,cam,frame,x,y,h){
       if(mode!=="pick") return false;
       if(!battle.targets.length) battle.build();

@@ -40,8 +40,8 @@ export const winterLesson = {
     stage: i, compareLeft: i - 1, compareRight: i,
     leftTagEn: layers[i - 1]?.[1] || "Clay", leftTagPl: layers[i - 1]?.[2] || "Bryły",
     rightTagEn: tabEn, rightTagPl: tabPl, autoCollapseCard: i === 7,
-    hintEn: "P pan · F pick a soldier · T slow down · Space pause · . single step · R restart",
-    hintPl: "P przesuwa kadr · F wybiera żołnierza · T zwalnia · Spacja zatrzymuje · Kropka robi krok · R od nowa",
+    hintEn: "Click fire · Drag orbit · Right-drag pan · Wheel zoom · F follow · T speed · R restart",
+    hintPl: "Klik strzał · Przeciągnij obrót · PPM przesuwa · Rolka zoom · F śledź · T tempo · R od nowa",
     action: i >= 3 ? { id: "blast", en: "Hit vehicle", pl: "Traf pojazd" } : null,
   })),
 };

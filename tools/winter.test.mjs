@@ -583,3 +583,91 @@ test("picking without firing tracks a soldier through a fall and single step ign
   c.reset();
   assert.ok(c.automatic && c.rate===1);
 });
+
+test("right-drag pans, middle-drag orbits, clicks still fire in pan mode, and wheel zooms toward the pointer",()=>{
+  const b=scene(), c=fieldControls(), cam={...play,minPitch:.24,maxPitch:1.39};
+  // Right-drag pans directly in default orbit mode without firing.
+  assert.ok(c.down(0,0,{button:2,clientX:400,clientY:300}));
+  assert.equal(c.move(.002,.002,cam,cameraFrame(cam,1200,700),{clientX:401,clientY:301}),false);
+  assert.equal(cam.pan,play.pan);
+  assert.equal(c.move(.2,-.1,cam,cameraFrame(cam,1200,700),{clientX:520,clientY:335}),true);
+  assert.notEqual(cam.pan,play.pan);
+  assert.equal(c.up(),null);
+  assert.equal(c.automatic,false);
+
+  // Middle-drag orbits without firing; Shift + middle-drag pans.
+  const yaw0=cam.yaw, pitch0=cam.pitch;
+  assert.ok(c.down(0,0,{button:1,clientX:400,clientY:300}));
+  assert.equal(c.move(.1,-.1,cam,cameraFrame(cam,1200,700),{clientX:460,clientY:340}),true);
+  assert.ok(cam.yaw<yaw0 && cam.pitch>pitch0);
+  assert.equal(c.up(),null);
+
+  const panBeforeShiftMmb=cam.pan;
+  assert.ok(c.down(0,0,{button:1,shiftKey:true,clientX:400,clientY:300}));
+  assert.equal(c.move(.15,0,cam,cameraFrame(cam,1200,700),{clientX:490,clientY:300}),true);
+  assert.notEqual(cam.pan,panBeforeShiftMmb);
+  assert.equal(c.up(),null);
+
+  // Shift + left-drag pans directly; Alt + left-drag orbits directly without firing.
+  const panBeforeShiftLmb=cam.pan;
+  assert.ok(c.down(0,0,{button:0,shiftKey:true,clientX:400,clientY:300}));
+  assert.equal(c.move(-.15,0,cam,cameraFrame(cam,1200,700),{clientX:310,clientY:300}),true);
+  assert.notEqual(cam.pan,panBeforeShiftLmb);
+  assert.equal(c.up(),null);
+
+  const yawBeforeAlt=cam.yaw;
+  assert.ok(c.down(0,0,{button:0,altKey:true,clientX:400,clientY:300}));
+  assert.equal(c.move(.1,0,cam,cameraFrame(cam,1200,700),{clientX:450,clientY:300}),true);
+  assert.notEqual(cam.yaw,yawBeforeAlt);
+  assert.equal(c.up(),null);
+
+  // In Pan mode: jittery left-click still returns "click" without panning; right-drag orbits; right-click exits Pan.
+  c.command("pan");
+  const panSteady=cam.pan, zSteady=cam.focusZ;
+  assert.ok(c.down(0,0,{button:0,clientX:400,clientY:300}));
+  assert.equal(c.move(.005,.005,cam,cameraFrame(cam,1200,700),{clientX:403,clientY:303}),false);
+  assert.equal(cam.pan,panSteady);
+  assert.equal(cam.focusZ,zSteady);
+  assert.equal(c.up(),"click");
+
+  const yawInPan=cam.yaw;
+  assert.ok(c.down(0,0,{button:2,clientX:400,clientY:300}));
+  assert.equal(c.move(.1,0,cam,cameraFrame(cam,1200,700),{clientX:460,clientY:300}),true);
+  assert.notEqual(cam.yaw,yawInPan);
+  assert.equal(c.up(),null);
+  assert.equal(c.debug().mode,"pan");
+
+  assert.ok(c.down(0,0,{button:2,clientX:400,clientY:300}));
+  assert.equal(c.up(),null);
+  assert.equal(c.debug().mode,"orbit");
+
+  // Wheel zooms toward the world ground point under the cursor.
+  const zoomCam={...play,pan:0,focusZ:0,dist:16};
+  const oldFrame=cameraFrame(zoomCam,1200,700);
+  const groundPoint=(frame,nx,ny)=>{
+    const {basis:m,half,center}=frame;
+    const o=center.map((v,i)=>v+nx*half[0]*m[i]+ny*half[1]*m[3+i]);
+    const t=(o[1]-zoomCam.lookY)/m[7];
+    return [o[0]-m[6]*t,zoomCam.lookY,o[2]-m[8]*t];
+  };
+  const before=groundPoint(oldFrame,.45,.3);
+  zoomCam.dist=8;
+  c.wheel(.45,.3,16,8,zoomCam,oldFrame);
+  const after=groundPoint(cameraFrame(zoomCam,1200,700),.45,.3);
+  assert.ok(length(sub(before,after))<1e-5,"world point under cursor stays fixed during wheel zoom");
+
+  // Right-drag pan releases Follow mode; wheel while following keeps the soldier centered.
+  const guard=b.targets.find(m=>m.type==="soldier" && m.id===0);
+  c.command("follow");
+  assert.ok(c.pick(b,zoomCam,cameraFrame(zoomCam,1200,700),...project(cameraFrame(zoomCam,1200,700),guard.position),700));
+  assert.equal(c.debug().following,0);
+  const followPan=zoomCam.pan, followZ=zoomCam.focusZ;
+  c.wheel(.5,.4,zoomCam.dist,zoomCam.dist*.7,zoomCam,cameraFrame(zoomCam,1200,700));
+  assert.equal(zoomCam.pan,followPan);
+  assert.equal(zoomCam.focusZ,followZ);
+  assert.ok(c.down(0,0,{button:2,clientX:400,clientY:300}));
+  assert.equal(c.move(.2,0,zoomCam,cameraFrame(zoomCam,1200,700),{clientX:520,clientY:300}),true);
+  assert.equal(c.debug().following,null);
+  assert.equal(c.debug().mode,"orbit");
+  c.up();
+});

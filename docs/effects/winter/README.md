@@ -51,9 +51,12 @@ play afterwards. Firing earlier replaces that blast.
 
 | Input | Result |
 | --- | --- |
-| Click or tap | Fire at the surface under the pointer, including loose parts |
-| Drag · wheel or pinch | Orbit · zoom |
-| **P** · **Pan** · **Przesuń** | Drag the view across the terrain. Press again to orbit |
+| Click or tap | Fire at the surface under the pointer, including loose parts (works in both Orbit and Pan modes) |
+| Left-drag · middle-drag · Alt + drag | Orbit the view (middle-drag and Alt + drag never fire on release) |
+| Right-drag · Shift + drag · two-finger drag | Pan directly across the terrain without toggling modes |
+| Wheel · two-finger pinch | Zoom toward the pointer (or around the followed soldier) |
+| Right-click | Cancel **Pan**, **Follow** or soldier picking |
+| **P** · **Pan** · **Przesuń** | Swap left-drag to pan and right-drag to orbit. Press again to restore |
 | **F** · **Follow** · **Śledź** | Click a soldier to follow them through a fall. Picking a target consumes the click without firing |
 | **Esc** | Stop following, picking or panning |
 | **T** · speed button | Cycle through 1×, 0.35× and 0.1× |

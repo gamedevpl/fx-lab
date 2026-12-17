@@ -4,7 +4,7 @@ import { MUSIC_PRESETS } from "../effects/music/presets.js";
 import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=18";
 
 import { oceanLesson } from "../effects/ocean/lesson.js?v=2";
-import { winterLesson } from "../effects/winter/lesson.js";
+import { winterLesson } from "../effects/winter/lesson.js?v=2";
 import { lavaLesson } from "../effects/lava/lesson.js";
 
 export const REPO_TREE_BASE = "https://github.com/gamedevpl/fx-lab/tree/main/";

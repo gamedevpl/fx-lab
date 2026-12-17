@@ -1,4 +1,4 @@
-import { fieldControls } from "./controls.js";
+import { fieldControls } from "./controls.js?v=2";
 import {
   FULL_VS, linkPrograms, makeTex2D, hdrFormat, cameraBasisFromOrbit, mulberry32, lerp,
 } from "../../src/gl-utils.js";
@@ -323,7 +323,7 @@ export function createWinterEffect(gl,{audio}={}) {
     Object.assign(cam,{yaw:.33,pitch:.91,dist:17.65,lookY:.93,pan:-.61,focusZ:-.48});
   }
   return {
-    id:"winter", maxPixels:1450000, disableDblClickReset:true,
+    id:"winter", maxPixels:1450000, disableDblClickReset:true, supportsSecondaryButtons:true,
     defaultCamera:{yaw:.41,pitch:.68,dist:13.6,lookY:1.52,minPitch:.24,maxPitch:1.39,minDist:3,maxDist:32,autoOrbitSpeed:reduced?0:1},
     stepAutoOrbit(cam,dt){
       if(!controls.automatic) return;
@@ -357,9 +357,13 @@ export function createWinterEffect(gl,{audio}={}) {
     onKeyDown(ev){return controls.key(ev);},
     onPause(on){controls.setPaused(on);},
     setLanguage(value){controls.language(value);},
-    onPointerDown(x,y){return controls.down(x,y);},
-    onPointerMove(x,y,w,h,st,cam){controls.move(x,y,cam,cameraFrame(cam,w,h));},
-    onPointerUp(){controls.up();},
+    onPointerDown(x,y,w,h,st,cam,id,ev){return controls.down(x,y,ev);},
+    onPointerMove(x,y,w,h,st,cam,ev){return controls.move(x,y,cam,cameraFrame(cam,w,h),ev);},
+    onPointerUp(id,cancelled){return controls.up(cancelled);},
+    onWheel(x,y,oldDist,newDist,w,h,cam){controls.wheel(x,y,oldDist,newDist,cam,cameraFrame({...cam,dist:oldDist},w,h));},
+    onPinch(x0,y0,x1,y1,oldDist,newDist,w,h,cam){
+      controls.pinch(x0,y0,x1,y1,oldDist,newDist,cam,cameraFrame({...cam,dist:oldDist},w,h),cameraFrame(cam,w,h));
+    },
     setVisible(on){controls.visible(on);held=0;sound.setVisible(on);if(!on) gpu.releaseFrame(true);},
     setActionHeld(id,on){
       if(on) repeated=false;

@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=56";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=57";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=6";
 import { createAudioEngine } from "./audio.js?v=16";
@@ -57,7 +57,7 @@ const LOADERS = {
   terrain: () => import("../effects/terrain/index.js").then(m => m.createTerrainEffect),
   motionblur: () => import("../effects/motionblur/index.js").then(m => m.createMotionblurEffect),
   dof: () => import("../effects/dof/index.js").then(m => m.createDofEffect),
-  winter: () => import("../effects/winter/index.js").then(m => m.createWinterEffect),
+  winter: () => import("../effects/winter/index.js?v=2").then(m => m.createWinterEffect),
   destruction: () => import("../effects/destruction/index.js").then(m => m.createDestructionEffect),
   collisions: () => import("../effects/collisions/index.js").then(m => m.createCollisionsEffect),
   ascii: () => import("../effects/ascii/index.js").then(m => m.createAsciiEffect),
@@ -1288,48 +1288,68 @@ window.addEventListener("keyup", ev => {
 });
 
 let draggingCam = false;
+let camDragActive = false;
 let draggingEffect = false;
-let dragMoved = 0;
+let downX = 0, downY = 0;
 let lastX = 0, lastY = 0;
 const pointers = new Map();
 let pinchDist0 = 0, pinchCamDist0 = 0;
+let pinchMidX = 0, pinchMidY = 0;
 
-function pointerToNdc(ev) {
+function clientToNdc(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   return [
-    ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 2.0 - 1.0,
-    1.0 - ((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2.0,
+    ((clientX - rect.left) / Math.max(1, rect.width)) * 2.0 - 1.0,
+    1.0 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2.0,
   ];
 }
 
+function pointerToNdc(ev) {
+  return clientToNdc(ev.clientX, ev.clientY);
+}
+
+canvas.addEventListener("contextmenu", ev => {
+  if (activeEngine?.supportsSecondaryButtons) ev.preventDefault();
+});
+canvas.addEventListener("auxclick", ev => {
+  if (activeEngine?.supportsSecondaryButtons && ev.button === 1) ev.preventDefault();
+});
+
 canvas.addEventListener("pointerdown", ev => {
   if (!cam) return;
-  if (ev.button !== 0 && ev.pointerType === "mouse") return;
+  if (ev.pointerType === "mouse" && ev.button !== 0) {
+    if (!activeEngine?.supportsSecondaryButtons || (ev.button !== 1 && ev.button !== 2)) return;
+    ev.preventDefault();
+  }
   canvas.setPointerCapture(ev.pointerId);
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (pointers.size === 1 || (activeEngine && activeEngine.supportsMultiTouch)) {
     const [ndcX, ndcY] = pointerToNdc(ev);
     if (activeEngine && typeof activeEngine.onPointerDown === "function"
-        && activeEngine.onPointerDown(ndcX, ndcY, renderW, renderH, currentStep(), cam, ev.pointerId)) {
+        && activeEngine.onPointerDown(ndcX, ndcY, renderW, renderH, currentStep(), cam, ev.pointerId, ev)) {
       draggingEffect = true;
       draggingCam = false;
-      canvas.classList.add("dragging");
+      camDragActive = false;
+      if (!activeEngine.supportsSecondaryButtons) canvas.classList.add("dragging");
       return;
     }
-    if (pointers.size > 1) return;
+    if (pointers.size > 1 || (ev.pointerType === "mouse" && ev.button !== 0)) return;
     draggingEffect = false;
     draggingCam = true;
-    dragMoved = 0;
-    lastX = ev.clientX;
-    lastY = ev.clientY;
-    canvas.classList.add("dragging");
+    camDragActive = false;
+    downX = lastX = ev.clientX;
+    downY = lastY = ev.clientY;
   } else if (pointers.size === 2) {
     if (draggingEffect && activeEngine && typeof activeEngine.onPointerUp === "function") activeEngine.onPointerUp(ev.pointerId, true);
     draggingEffect = false;
     draggingCam = false;
+    camDragActive = false;
+    canvas.classList.remove("dragging");
     const pts = [...pointers.values()];
     pinchDist0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     pinchCamDist0 = cam.dist;
+    pinchMidX = (pts[0].x + pts[1].x) * 0.5;
+    pinchMidY = (pts[0].y + pts[1].y) * 0.5;
   }
 });
 
@@ -1339,42 +1359,62 @@ canvas.addEventListener("pointermove", ev => {
   if (pointers.size === 2 && pinchDist0 > 10) {
     const pts = [...pointers.values()];
     const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const midX = (pts[0].x + pts[1].x) * 0.5, midY = (pts[0].y + pts[1].y) * 0.5;
+    const oldDist = cam.dist;
     cam.dist = clamp(pinchCamDist0 * (pinchDist0 / Math.max(10, d)), cam.minDist, cam.maxDist);
+    if (activeEngine && typeof activeEngine.onPinch === "function") {
+      const [px, py] = clientToNdc(pinchMidX, pinchMidY);
+      const [nx, ny] = clientToNdc(midX, midY);
+      activeEngine.onPinch(px, py, nx, ny, oldDist, cam.dist, renderW, renderH, cam);
+    }
+    pinchMidX = midX;
+    pinchMidY = midY;
     userInteracted = true;
     return;
   }
   if (draggingEffect) {
     const [ndcX, ndcY] = pointerToNdc(ev);
     if (activeEngine && typeof activeEngine.onPointerMove === "function") {
-      activeEngine.onPointerMove(ndcX, ndcY, renderW, renderH, currentStep(), cam);
+      const movedCam = activeEngine.onPointerMove(ndcX, ndcY, renderW, renderH, currentStep(), cam, ev);
+      if (movedCam) {
+        userInteracted = true;
+        canvas.classList.add("dragging");
+      }
       syncStickySplitPos();
       if (currentEffect.id === "fur") audio.playCue({ type: "furPet" });
     }
     return;
   }
   if (!draggingCam) return;
+  if (!camDragActive) {
+    if (Math.hypot(ev.clientX - downX, ev.clientY - downY) < 6) return;
+    camDragActive = true;
+    canvas.classList.add("dragging");
+  }
   const dx = ev.clientX - lastX, dy = ev.clientY - lastY;
   lastX = ev.clientX; lastY = ev.clientY;
-  dragMoved += Math.hypot(dx, dy);
   cam.yaw -= dx * 0.0065;
   cam.pitch = clamp(cam.pitch + dy * 0.0055, cam.minPitch, cam.maxPitch);
   userInteracted = true;
 });
 
 function endCanvasPointer(ev) {
-  const wasClick = draggingCam && dragMoved < 7;
+  const wasClick = draggingCam && !camDragActive && ev.type !== "pointercancel";
   const wasEffect = draggingEffect;
   pointers.delete(ev.pointerId);
   if (pointers.size === 0) {
     draggingCam = false;
+    camDragActive = false;
     draggingEffect = false;
     canvas.classList.remove("dragging");
   }
   if (wasEffect && activeEngine && typeof activeEngine.onPointerUp === "function") {
-    activeEngine.onPointerUp(ev.pointerId, ev.type === "pointercancel");
+    const res = activeEngine.onPointerUp(ev.pointerId, ev.type === "pointercancel", ev);
+    if (res !== "click") return;
+  } else if (!wasClick) {
     return;
   }
-  if (wasClick && activeEngine && typeof activeEngine.onCanvasClick === "function") {
+  if (activeEngine && typeof activeEngine.onCanvasClick === "function") {
     const [ndcX, ndcY] = pointerToNdc(ev);
     activeEngine.onCanvasClick(ndcX, ndcY, renderW, renderH, currentStep(), cam);
     audio.playCanvasClick(currentEffect.id, currentStepIdx, ndcX);
@@ -1389,7 +1429,13 @@ canvas.addEventListener("dblclick", () => {
 canvas.addEventListener("wheel", ev => {
   if (!cam) return;
   ev.preventDefault();
-  cam.dist = clamp(cam.dist * (1 + ev.deltaY * 0.001), cam.minDist, cam.maxDist);
+  const dy = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaMode === 2 ? ev.deltaY * window.innerHeight : ev.deltaY;
+  const oldDist = cam.dist;
+  cam.dist = clamp(cam.dist * Math.exp(clamp(dy, -400, 400) * 0.0012), cam.minDist, cam.maxDist);
+  if (activeEngine && typeof activeEngine.onWheel === "function") {
+    const [ndcX, ndcY] = pointerToNdc(ev);
+    activeEngine.onWheel(ndcX, ndcY, oldDist, cam.dist, renderW, renderH, cam);
+  }
   userInteracted = true;
 }, { passive: false });
 
