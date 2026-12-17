@@ -1,9 +1,9 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=55";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=56";
 import { clamp } from "./gl-utils.js";
-import { getEffectIconSvg } from "./icons.js?v=5";
+import { getEffectIconSvg } from "./icons.js?v=6";
 import { createAudioEngine } from "./audio.js?v=14";
 import { initSiteMenu } from "./site-menu.js";
 
@@ -57,6 +57,7 @@ const LOADERS = {
   terrain: () => import("../effects/terrain/index.js").then(m => m.createTerrainEffect),
   motionblur: () => import("../effects/motionblur/index.js").then(m => m.createMotionblurEffect),
   dof: () => import("../effects/dof/index.js").then(m => m.createDofEffect),
+  winter: () => import("../effects/winter/index.js").then(m => m.createWinterEffect),
   destruction: () => import("../effects/destruction/index.js").then(m => m.createDestructionEffect),
   collisions: () => import("../effects/collisions/index.js").then(m => m.createCollisionsEffect),
   ascii: () => import("../effects/ascii/index.js").then(m => m.createAsciiEffect),
@@ -947,7 +948,12 @@ function updateCard() {
   $("prev").setAttribute("aria-label", u.prev);
   $("next").setAttribute("aria-label", u.next);
   $("pauseBtn").textContent = paused ? u.resume : u.pause;
-  $("resetBtn").textContent = u.resetCam;
+  const winter = currentEffect.id === "winter";
+  const restart = lang === "pl" ? "Od nowa" : "Restart";
+  const compact = window.matchMedia("(max-width: 480px)").matches;
+  $("resetBtn").textContent = winter ? (compact ? "↻" : restart) : u.resetCam;
+  setTip("resetBtn", (winter ? restart : u.resetCam) + " (R)");
+  $("resetBtn").style.display = winter ? "inline-block" : "";
   updateRendererControl(ready && !!activeEngine.getRendererInfo && activeEngine.showRenderer !== false);
   if (ready) activeEngine.setLanguage?.(lang);
 
@@ -1021,7 +1027,9 @@ function updateCard() {
   const isShadergraph = currentEffect.id === "shadergraph";
   const isCompositor = currentEffect.id === "compositor";
   const isTexgraph = currentEffect.id === "texgraph";
-  $("hintLine").textContent = currentEffect.id === "lava"
+  $("hintLine").textContent = currentEffect.id === "winter"
+    ? (lang === "pl" ? st.hintPl : st.hintEn)
+    : currentEffect.id === "lava"
     ? (lang === "pl" ? "Przeciągnij narzędzie · T termowizja · S porównanie · R od nowa" : "Drag a tool · T thermal · S split · R restart")
     : currentEffect.id === "ocean"
     ? (lang === "pl" ? st.hintPl || "Przeciągnij, by obrócić · V zmienia widok · F rozglądanie" : st.hintEn || "Drag to orbit · V changes view · F looks around")

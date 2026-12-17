@@ -1,0 +1,230 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EFFECTS } from "../docs/src/catalog.js";
+import { APC, batch, field, terrain, height, trench } from "../docs/effects/winter/geometry.js";
+import { HIT, LENGTH, convoy, direct } from "../docs/effects/winter/sequence.js";
+import { barrage, particles } from "../docs/effects/winter/effects.js";
+import { cameraFrame } from "../docs/effects/winter/index.js";
+import { Battle } from "../docs/effects/winter/battle.js";
+import { trace, solidMesh, rigid } from "../docs/effects/winter/solids.js";
+import { length, sub, pose, squad } from "../docs/effects/winter/squad.js";
+
+test("winter chapters are unique and have two comparison labels", () => {
+  const winter = EFFECTS.find(e => e.id === "winter");
+  assert.equal(winter.steps.length, 8);
+  assert.equal(winter.defaultStep, 7);
+  for (const [i, step] of winter.steps.entries()) {
+    assert.equal(step.compareLeft, i - 1);
+    assert.equal(step.compareRight, i);
+    for(const lang of ["En","Pl"]) assert.ok(step["leftTag"+lang] && step["rightTag"+lang]);
+    assert.equal(EFFECTS.flatMap(e => e.steps).filter(x => x.id === step.id).length, 1);
+  }
+});
+
+test("braking precedes unloading and a hit stops the vehicle until the cut", () => {
+  assert.ok(convoy(0).x < convoy(2).x);
+  assert.equal(convoy(5).x, APC[0]);
+  assert.equal(convoy(3).ramp, 0);
+  assert.equal(convoy(5).ramp, 1);
+  assert.equal(convoy(20, 2).x, convoy(2).x);
+  assert.equal(barrage(HIT-.01, [], convoy(HIT-.01)).some(b => b.vehicle), false);
+  assert.equal(barrage(LENGTH-.01, [], convoy(LENGTH-.01)).some(b => b.vehicle), true);
+  assert.ok(height(3,trench(3)) < -1);
+});
+
+const play={yaw:.33,pitch:.91,dist:17.65,lookY:.93,pan:-.61,focusZ:-.48};
+const view=cameraFrame(play,1200,700);
+function project({basis,half,center},p){
+  return [0,1].map(k=>p.reduce((sum,v,i)=>sum+(v-center[i])*basis[k*3+i],0)/half[k]);
+}
+function scene(){
+  const battle=new Battle(terrain(),field().props);
+  battle.reset(8.45,false);
+  battle.build();
+  return battle;
+}
+const middle=box=>box.upper.map((v,k)=>(v+box.lower[k])/2);
+
+test("clicks on the projected roof follow the moving vehicle on desktop and mobile", () => {
+  const b=scene();
+  for(const [w,h] of [[1440,840],[390,844]]) for(const time of [1,5,8,11]) {
+    const cam={};
+    b.reset(time,false);
+    const {state}=b.build();
+    direct(cam,time);
+    const camera=cameraFrame(cam,w,h,state.offset);
+    const p=[state.x,1.9,APC[2]];
+    const {target}=trace(camera,...project(camera,p),h,b.targets,b.floor);
+    assert.equal(target?.type,"vehicle");
+  }
+});
+
+test("repeated hits remove the cupola, both sides of the hull and the collision target",()=>{
+  for(const dt of [0,.16,.68]){
+    const b=scene(), pos=project(view,[APC[0],2,APC[2]]);
+    b.click(view,...pos,700);
+    assert.equal(b.lastHit.type,"vehicle");
+    assert.equal(b.lost.size,2);
+    assert.ok(b.pieces.some(p=>p.type==="turret"));
+    for(let i=0;i<6 && b.sections.size<8;i++){
+      b.advance(dt);
+      b.build();
+      b.click(view,...pos,700);
+    }
+    assert.equal(b.sections.size,8);
+    assert.equal(b.lost.size,8);
+    assert.equal(b.panels.size,14);
+    b.advance(28);
+    assert.ok(!b.build().events.some(e=>e.vehicle));
+    assert.ok(!b.targets.some(p=>p.type==="vehicle"));
+    b.reset(8.45,false);
+    b.build();
+    assert.equal(b.sections.size,0);
+    assert.equal(b.pieces.length,0);
+    assert.ok(b.targets.some(p=>p.type==="vehicle"));
+  }
+});
+
+test("IK maintains two leg lengths and plants the supporting foot during a stride",()=>{
+  for(let t=0;t<3;t+=.05){
+    const actor=squad(t,convoy(t),()=>0).find(a=>a.id===2);
+    const j=pose(actor);
+    for(const k of [3,9]) for(const i of [k,k+1]){
+      assert.ok(Math.abs(length(sub(j[i],j[i+1]))-.445)<.001);
+    }
+    assert.ok(Math.abs(Math.min(j[5][1],j[11][1])-.103)<1e-5);
+  }
+});
+
+test("direct hits transfer the walking pose to physics, shed gear and never respawn a removed soldier",()=>{
+  const b=scene(), target=()=>b.targets.find(p=>p.type==="soldier" && p.id===0);
+  const original=target().position.slice();
+  b.click(view,...project(view,original),700);
+  assert.equal(b.lastHit.type,"soldier");
+  assert.deepEqual(b.bodies.get(0).joints[1],original);
+  assert.ok(b.flinches.size>0);
+  b.advance(2.9);
+  b.build();
+  assert.ok(target().fallen);
+  assert.ok(length(sub(target().position,original))>1);
+  const [x,y,z]=target().position;
+  assert.ok(y>=b.floor(x,z) && y-b.floor(x,z)<.8);
+  b.click(view,...project(view,target().position),700);
+  assert.equal(b.bodies.get(0).damage,2);
+  assert.ok(b.pieces.some(p=>p.type==="kit"));
+  b.advance(.17);
+  b.build();
+  b.click(view,...project(view,target().position),700);
+  b.advance(25);
+  b.build();
+  assert.ok(b.removed.has(0));
+  assert.equal(target(),undefined);
+  assert.equal(b.hit,Infinity);
+});
+
+test("a fallen fir remains pickable and can be reduced to splinters and then cleared",()=>{
+  const b=scene();
+  const fir=b.props.find(p=>p.type==="fir" && Math.abs(p.box.lower[0]+11.8)<.4 && p.box.lower[2]>2);
+  b.click(view,...project(view,middle(fir.box)),700);
+  assert.equal(b.lastHit.type,"fir");
+  b.advance(2);
+  b.build();
+  const log=b.pieces.find(p=>p.hinge && p.data===fir.data);
+  assert.ok(log.angle>1.45);
+  const row=solidMesh(log).round;
+  const trunk=[row[3],row[7],row[11]];
+  b.click(view,...project(view,trunk),700);
+  assert.ok(!b.pieces.includes(log));
+  const branch=b.pieces.find(p=>p.type==="shard");
+  assert.ok(branch);
+  b.fire({type:"shard",piece:branch},branch.center);
+  assert.ok(!b.pieces.includes(branch));
+  const chip=b.pieces.find(p=>p.type==="chip");
+  assert.ok(chip);
+  b.fire({type:"chip",piece:chip},chip.center);
+  assert.ok(!b.pieces.includes(chip));
+});
+
+test("bursts open local gaps in timber, sandbags, fences, shelters, crates and obstacles",()=>{
+  const b=scene();
+  for(const type of ["floor","wall","bags","wire","shelter","crate","barrier","tree","brush"]){
+    b.reset(8.45,false);
+    const prop=b.props.find(p=>p.type===type && Math.abs(p.box.lower[0])<11);
+    const point=middle(prop.box), [x,,z]=point, before=b.ground.sample(x,z);
+    b.fire(prop,point);
+    b.advance(.36);
+    b.build();
+    assert.ok(b.broken.has(prop.id),type);
+    assert.ok(!b.targets.includes(prop),type);
+    assert.ok(b.pieces.length>0,type);
+    assert.ok(b.broken.size<b.props.length/3);
+    if(type==="floor"){
+      assert.ok(b.ground.sample(x,z)<before-.2);
+      assert.equal(b.floor(x,z),b.ground.sample(x,z));
+      b.reset(8.45,false);
+      assert.equal(b.ground.sample(x,z),before);
+      assert.equal(b.floor(x,z),-1.29);
+    }
+  }
+});
+
+test("the entire camera path produces finite geometry, lights and particles", () => {
+  const b=scene();
+  b.reset(0);
+  for(let t=0;t<LENGTH;t+=.25) {
+    const cam={};
+    direct(cam,t);
+    const {mesh,state,lookouts,events}=b.build();
+    const fx=particles(mesh,events,t,cameraFrame(cam,1280,720),state,lookouts,b.marks);
+    assert.equal(fx.stream.length%10,0);
+    for(const a of Object.values(mesh.data)) assert.ok(a.length%16===0 && a.every(Number.isFinite));
+    for(const a of [fx.stream,fx.lightData,fx.markData,fx.cloudData]) assert.ok(a.every(Number.isFinite));
+    if(t>HIT) assert.ok(b.bodies.size>0 && b.lost.size>=2);
+    b.advance(.25);
+  }
+  assert.equal(b.time,0);
+  assert.equal(b.bodies.size,0);
+});
+
+test("an airborne wheel can knock down a soldier and a plank can break a fence without an explosion",()=>{
+  const b=scene();
+  b.takeover=b.time;
+  function projectile(type,x,y,z){
+    const group=batch();
+    group.add("box",x,y,z,.47,.23,.47,0x444444);
+    return rigid(type,group.data,[x,y,z],[6,0,0],[0,0,1],1,.2);
+  }
+  const [x,y,z]=b.targets.find(p=>p.type==="soldier" && p.id===1).position;
+  const wheel=projectile("wheel",x-1.6,y,z);
+  const wire=b.props.find(p=>p.type==="wire" && Math.abs(p.box.lower[0])<.1);
+  const plank=projectile("frame",1,.98,wire.data.box[11]+1.6);
+  plank.velocity=[0,0,-6];
+  b.pieces.push(wheel,plank);
+  b.advance(.45);
+  assert.ok(wheel.spent && plank.spent);
+  assert.ok(b.bodies.has(1));
+  assert.ok(b.broken.has(wire.id));
+  assert.equal(b.manual.length,0);
+  assert.equal(b.hit,Infinity);
+});
+
+test("repeated impacts dig through the bank without a reset or unbounded debris growth",()=>{
+  const b=scene();
+  const floor=b.floor(0,4);
+  for(let i=0;i<5;i++){
+    b.fire(null,[0,b.floor(0,4),4]);
+    b.advance(.08);
+  }
+  assert.ok(b.floor(0,4)<floor-1.5);
+  for(let i=0;i<70;i++){
+    const x=(i*17%23)-11,z=i%3===0?trench(x):i%2===0?5.5:-8;
+    b.fire(null,[x,b.floor(x,z),z]);
+    b.advance(.045);
+  }
+  assert.ok(b.pieces.length<=640 && b.manual.length<=6);
+  assert.ok(b.broken.size>120);
+  const {mesh}=b.build();
+  for(const a of Object.values(mesh.data)) assert.ok(a.every(Number.isFinite));
+  b.reset(8.45,false);
+  assert.equal(b.floor(0,4),floor);
+});

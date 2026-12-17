@@ -1,0 +1,381 @@
+import { mulberry32, norm3, smoothstep } from "../../src/gl-utils.js";
+import { batch, carrier, APC, axles } from "./geometry.js";
+import { convoy, HIT, LENGTH } from "./sequence.js";
+import { strikes, barrage } from "./effects.js";
+import { squad, pose, drawTrooper, release, kick, fall, STEP, sub, length } from "./squad.js";
+import { bounds, distanceToBox, trace, append, breakProp, rigid, solidMesh, fling, advancePiece, fracture } from "./solids.js";
+
+const {abs,min,max,hypot}=Math;
+const resistance={floor:1.04,wall:1.46,bags:2.16,barrier:2.07,crate:2.36,shelter:1.52,
+  wire:2.65,tree:1.38,fir:1.26,brush:2.52,scree:.78};
+
+function hullBox(x){
+  return {lower:[x-3.18,.19,APC[2]-1.42],upper:[x+3.19,2.13,APC[2]+1.42]};
+}
+function radial(pos,point,id) {
+  const x=pos[0]-point[0],z=pos[2]-point[2];
+  return hypot(x,z)<.28?[Math.cos(id*2.39),0,Math.sin(id*2.39)]:norm3(x,0,z);
+}
+
+// Scheduled hits and pointer hits enter through the same impulse path.
+// Jumping to a shot runs the same fixed steps as playing through the opening.
+export class Battle {
+  constructor(ground,props) {
+    this.ground=ground;
+    this.props=props;
+    for(const prop of props) prop.box=bounds(prop.data);
+    this.fragile=props.filter(p=>["wire","wall","crate","bags","brush"].includes(p.type));
+    this.boards=new Map(props.filter(p=>p.type==="floor").map(p=>[Math.round(p.data.box[3]*2),p]));
+    this.reset();
+  }
+  reset(time=.59,script=true){
+    this.ground.reset();
+    this.time=0; this.tick=0; this.next=0; this.hit=Infinity;
+    this.script=script;
+    this.takeover=Infinity;
+    this.sections=new Set(); this.collapse=Infinity; this.serial=0;
+    this.removed=new Set();
+    this.manual=[]; this.pieces=[]; this.marks=[];
+    this.bodies=new Map(); this.flinches=new Map();
+    this.lost=new Set(); this.panels=new Set(); this.broken=new Set();
+    this.intact=null; this.targets=[]; this.lastHit=null; this.recoil=null; this.strain=0;
+    this.advance(time);
+  }
+  get interactive(){return this.takeover!==Infinity;}
+  state(t=this.time){
+    const state=convoy(t,this.hit);
+    state.sections=this.sections;
+    state.collapse=t-this.collapse;
+    state.lost=this.lost; state.panels=this.panels;
+    const r=this.recoil;
+    if(r){
+      const dt=max(0,t-r.start), pulse=r.force*Math.exp(-dt*3.8)*Math.sin(dt*16);
+      state.jolt=pulse*.22;
+      state.tilt=pulse*.14*r.side;
+    }
+    return state;
+  }
+  floor=(x,z)=>{
+    const y=this.ground.sample(x,z);
+    if(y>=-1.29) return y;
+    const board=this.boards.get(Math.round(x*2));
+    return board && !this.broken.has(board.id) && abs(z-board.data.box[11])<.82?-1.29:y;
+  };
+
+  eject(type,center,dir,force,draw,radius){
+    const group=batch();
+    draw(group.add);
+    this.pieces.push(rigid(type,group.data,center,[dir[0]*force,force*1.35,dir[2]*force],
+      [dir[2],.54,-dir[0]],force*1.85,radius));
+  }
+  damageHull(point,t,destroy) {
+    const {x}=this.state(t);
+    const first=this.hit===Infinity;
+    if(destroy && first){
+      this.hit=t;
+      const pos=[x+.33,2.34,APC[2]];
+      this.eject("turret",pos,[.64,0,.81],4.7,add=>{
+        add("plate",...pos,1.86,.42,1.72,0x44483a);
+        add("round",x+.2,2.58,APC[2],.79,.15,.79,0x555940);
+        add("round",x+1.96,2.44,APC[2],.16,2.54,.16,0x272a29,0,-Math.PI/2);
+      },.36);
+    }
+    // After the turret, tear out the nearest two bays per direct hit.
+    // The remaining shell is also the collision proxy for the ragdolls.
+    const cuts=[];
+    if(!first && destroy && this.sections.size<8){
+      const bays=[];
+      for(let i=0;i<8;i++){
+        if(this.sections.has(i)) continue;
+        const s=i%2?1:-1, px=x+axles[i>>1];
+        bays.push({i,s,px,dist:hypot(px-point[0],APC[2]+s*.85-point[2])});
+      }
+      bays.sort((a,b)=>a.dist-b.dist);
+      for(const {i,s,px} of bays.slice(0,2)){
+        this.sections.add(i);
+        cuts.push(i);
+        for(let j=0;j<5;j++){
+          const p=[px+.47*Math.sin(i+j),.68+j*.27,APC[2]+s*(.64+.41*Math.cos(i*3+j))];
+          const dir=radial(p,point,i+j);
+          this.eject("frame",p,dir,2.4+.68*j,add=>{
+            add("box",...p,j===0?1.32:.78,.11,j%2 ? .28:.65,j%2?0x393631:0x232123,i,j*.47);
+            add("box",p[0],p[1]+.076,p[2],.067,.18,.56,0x514539,i,j*.47);
+          },.14);
+        }
+      }
+      if(this.sections.size===8) this.collapse=t;
+    }
+    const parts=[];
+    for(const s of [-1,1]){
+      for(const wx of axles){
+        const id=wx+":"+s, p=[x+wx,.62,APC[2]+1.26*s];
+        const section=2*axles.indexOf(wx)+(s>0?1:0);
+        if(!this.lost.has(id) && (first || cuts.includes(section))) parts.push({id,p,s});
+      }
+    }
+    parts.sort((a,b)=>length(sub(a.p,point))-length(sub(b.p,point)));
+    if(destroy) for(const {id,p,s} of parts.slice(0,2)){
+      this.lost.add(id);
+      this.eject("wheel",p,[p[0]<x?-.47:.59,0,s],3.7+.23*this.lost.size,add=>{
+        add("round",...p,1.18,.51,1.18,0x202426,0,0,Math.PI/2);
+        add("round",...p,.65,.56,.65,0x59604a,0,0,Math.PI/2);
+      },.394);
+    }
+    const side=point[2]<APC[2]?-1:1;
+    const order=[0,1,2,3,4,5,6].sort((a,b)=>abs(x-2.76+a*.81-point[0])-abs(x-2.76+b*.81-point[0]));
+    let count=cuts.length?Infinity:first&&destroy?3:1;
+    for(const s of [side,-side]) for(const i of order){
+      const id=i+":"+s;
+      if(this.panels.has(id)) continue;
+      if(cuts.length && !cuts.includes(2*Math.floor((.24+i*.81)/1.5)+(s>0?1:0))) continue;
+      this.panels.add(id);
+      const p=[x-2.76+i*.81,1.61,APC[2]+s*1.36];
+      this.eject("armour",p,[i*.21-.56,0,s],2.65+i*.23,add=>add("box",...p,.8,.69,.083,0x45473c),.127);
+      if(!--count) return;
+    }
+  }
+  knockDown(id,joints,axis,speed){
+    const body=release(joints);
+    this.bodies.set(id,body);
+    const gun=joints[8].slice();
+    this.eject("rifle",gun,axis,speed,add=>{
+      add("box",...gun,.89,.081,.069,0x2b2c26);
+      add("box",gun[0]-.24,gun[1],gun[2],.45,.142,.094,0x393a2a);
+    },.065);
+    return body;
+  }
+  // Sample heavy projectiles and the falling trunk at 90 Hz. Transfers
+  // momentum directly, without spawning another explosion at each contact.
+  contacts(t,state){
+    let people;
+    const touch=(p,q,r,axis,speed)=>{
+      people??=squad(t,state,this.floor);
+      let hit=false;
+      for(const actor of people){
+        const {id,x,z}=actor;
+        if(this.bodies.has(id) || this.removed.has(id) || abs(x-q[0])>r+.6 || abs(z-q[2])>r+.6) continue;
+        const joints=pose(actor,this.flinches.get(id),t);
+        if(!joints.some(j=>length(sub(j,q))<r+.17)) continue;
+        const body=this.knockDown(id,joints,axis,2.4);
+        kick(body,axis[0],axis[2],min(1.05,speed*.128),axis[2]*2.6);
+        hit=true;
+      }
+      for(const prop of this.fragile){
+        if(this.broken.has(prop.id) || q[0]<prop.box.lower[0]-r || q[0]>prop.box.upper[0]+r) continue;
+        if(distanceToBox(q,prop.box)>r) continue;
+        this.broken.add(prop.id);
+        breakProp(prop,q,.54,Math.round(t*153),this.pieces,this.floor);
+        hit=true;
+      }
+      if(hit && !p.hinge){
+        p.velocity[0]*=.51;
+        p.velocity[1]=max(.51,abs(p.velocity[1])*.32);
+        p.velocity[2]*=.51;
+        p.spin*=-.47;
+        p.spent=true;
+      }
+    };
+    for(const p of this.pieces){
+      if(p.awake<=0 || p.spent) continue;
+      if(p.hinge){
+        if(p.angle<.58 || p.spin<.63) continue;
+        const dir=[-p.axis[2],0,p.axis[0]];
+        for(const f of [.32,.58,.82]){
+          const len=p.height*f, d=len*Math.sin(p.angle);
+          touch(p,[p.center[0]+dir[0]*d,p.center[1]+len*Math.cos(p.angle),p.center[2]+dir[2]*d],
+            p.type==="fir" ? .46:.23,dir,len*p.spin);
+        }
+      }else if(p.grade===2 && p.awake<3.41 && p.center[1]<3.2){
+        const [vx,,vz]=p.velocity, speed=length(p.velocity);
+        if(speed<3.82) continue;
+        touch(p,p.center,p.type==="wheel" ? .5:p.type==="turret" ? .69:.29,norm3(vx,0,vz),speed);
+      }
+    }
+  }
+  strike(point,t,size,target=null,manual=false,vehicle=false){
+    const seed=17+Math.floor(t*937)+7919*(++this.serial);
+    const state=this.state(t), rng=mulberry32(seed);
+    const existing=this.pieces;
+    this.pieces=[];
+    const direct=target?.type==="vehicle" && this.sections.size<8;
+    const range=distanceToBox(point,hullBox(state.x));
+    const before=this.hit;
+    if(this.sections.size<8 && (vehicle || direct || range<3.1*size)) {
+      this.recoil={force:direct?1.18:max(.21,1-range/3.5),side:point[2]<APC[2]?1:-1,start:t};
+      if(manual && range<1.6*size) this.strain+=max(.25,1.22-range/(1.6*size));
+      if(vehicle || direct || (manual && range<1.45*size))
+        this.damageHull(point,t,vehicle||direct||this.strain>=1||before!==Infinity);
+    }
+    const destroyed=before===Infinity && this.hit!==Infinity;
+    const origin=destroyed?[state.x,1.37,APC[2]]:point;
+    const radius=destroyed?4.7:(manual?3.34:2.13)*size;
+    const power=destroyed?1.24:size;
+    const people=squad(t,state,this.floor);
+    const struck=[];
+    // Include fallen characters even if the original walking path has ended.
+    const all=new Map(people.map(person=>[person.id,person]));
+    for(const id of this.bodies.keys()) if(!all.has(id)) all.set(id,null);
+    for(const [id,person] of all){
+      if(this.removed.has(id)) continue;
+      let body=this.bodies.get(id);
+      const joints=body?.joints || pose(person,this.flinches.get(id),t);
+      const dist=body?min(...joints.map(j=>length(sub(j,origin)))):length(sub(joints[0],origin));
+      const aimed=target?.type==="soldier" && target.id===id;
+      const axis=radial(joints[0],origin,id+1.34);
+      // The bank absorbs much of the shock below ground level.
+      const shelter=joints[0][1]<-.14 && origin[1]>.6 ? .58:1;
+      const reach=radius*shelter;
+      if(aimed || dist<reach){
+        struck.push(id);
+        if(body && (aimed || dist<reach*.64)){
+          // A second impact strips equipment. At the final stage the
+          // silhouette breaks up into cloth and equipment, with no respawn.
+          body.damage++;
+          const gone=body.damage>=3;
+          const gear=gone?[0,1,3,4,5,6,7,9,10,11,12,13]:[1,2,8,14];
+          for(const j of gear){
+            const pos=joints[j].slice(), dir=radial(pos,origin,j+id);
+            this.eject("kit",pos,dir,1.56+2.6*rng(),add=>{
+              if(j===2) add("plate",...pos,.38,.21,.38,0x83775b);
+              else if(j===1 && !gone) add("box",...pos,.32,.49,.42,0x5c5138);
+              else add("plate",...pos,.137+rng()*.16,.07,.14+rng()*.18,j%2?0x4b412e:0x75664c);
+            },.08);
+          }
+          if(gone){
+            this.removed.add(id);
+            this.bodies.delete(id);
+            continue;
+          }
+        }
+        if(!body) body=this.knockDown(id,joints,axis,3.8+rng());
+        kick(body,axis[0],axis[2],aimed?1.32:1.31-.82*dist/reach,7*(rng()-.5));
+      }else if(!body && dist<reach*1.87){
+        this.flinches.set(id,{start:t,force:1-.63*smoothstep(reach,reach*1.87,dist),axis});
+      }
+    }
+    const survivors=[];
+    for(const piece of existing){
+      const aim=target?.piece===piece;
+      const dist=piece.hinge?distanceToBox(origin,bounds(solidMesh(piece))):length(sub(piece.center,origin));
+      if(aim || dist<(piece.hinge?1.36:piece.grade ? .97:1.55)*power){
+        fracture(piece,origin,seed+Math.floor(rng()*65536),this.pieces);
+        continue;
+      }
+      if(!piece.hinge && dist<3.32*power) fling(piece,radial(piece.center,origin,piece.angle),2.65);
+      survivors.push(piece);
+    }
+    this.pieces=survivors.concat(this.pieces);
+    for(const prop of this.props){
+      if(this.broken.has(prop.id)) continue;
+      if(prop!==target && distanceToBox(origin,prop.box)>resistance[prop.type]*power) continue;
+      this.broken.add(prop.id);
+      breakProp(prop,origin,power,seed,this.pieces,this.floor);
+    }
+    // Debris can settle and be launched again. Bound the total cost even
+    // when the user repeatedly hits the same patch of snow.
+    this.limitDebris();
+    if(!manual && !vehicle) this.ground.excavate(point[0],point[2],size*1.36,.27*size);
+    if(manual){
+      const [x,y,z]=point;
+      const deep=target?.type==="floor" || target?.type==="wall";
+      const depth=direct ? .18:deep ? .95:target?.type==="soldier" ? .32:.65;
+      const r=direct?1.64:deep?1.94:1.55*size;
+      this.ground.excavate(x,z,r,depth*max(.35,1-.225*abs(y-this.floor(x,z))));
+      this.marks.push([x,z,r,1]);
+      if(this.marks.length>12) this.marks.shift();
+      this.manual.push({x,y:y+.075,z,size:destroyed ? .48:size,start:t-.043,seed:rng()*4637|0,
+        manual:true,wood:target?.type==="fir" || target?.type==="tree"});
+      if(this.manual.length>6) this.manual.shift();
+      this.lastHit={type:target?.type||"ground",id:target?.id,point,struck};
+    }
+  }
+  limitDebris(){
+    if(this.pieces.length>640){
+      // Recycle fine dust first. A large fallen trunk must stay targetable.
+      this.pieces.sort((a,b)=>(a.hinge?3:a.grade)-(b.hinge?3:b.grade));
+      this.pieces.splice(0,this.pieces.length-640);
+    }
+  }
+  fire(target,point) {
+    const t=this.time;
+    if(!this.interactive) this.takeover=t;
+    const size=target?.type==="soldier" ? .68:target?.type==="vehicle"?1.13:.94;
+    this.strike(point,t,size,target,true);
+    // Two pointer events may arrive between frames, including while paused.
+    this.targets=[];
+  }
+  click(camera,x,y,h) {
+    if(!this.targets.length) this.build();
+    const {target,point}=trace(camera,x,y,h,this.targets,this.floor);
+    this.fire(target,point);
+  }
+  hitVehicle(){
+    const remaining=[5,2,4,3,7,0,1,6].find(i=>!this.sections.has(i));
+    const x=this.state().x;
+    if(remaining==null) this.fire(null,[x,this.floor(x,APC[2]),APC[2]]);
+    else this.fire({type:"vehicle"},[x+axles[remaining>>1],1.53,APC[2]+(remaining%2 ? .68:-.68)]);
+  }
+  advance(dt){
+    if(!this.interactive && this.time+dt>=LENGTH){
+      this.reset(Math.round(((this.time+dt)%LENGTH)*1e9)/1e9,this.script);
+      return;
+    }
+    this.time+=dt;
+    while(this.tick*STEP<this.time-1e-8){
+      const t=this.tick*STEP;
+      if(this.script && !this.interactive){
+        while(this.next<strikes.length && strikes[this.next][0]<=t){
+          const [,x,z,size]=strikes[this.next++];
+          this.strike([x,.16,z],t,size);
+        }
+        if(t>=HIT && this.hit===Infinity) this.strike([APC[0],2.1,APC[2]],t,1,null,false,true);
+      }
+      const state=this.state(t);
+      for(const body of this.bodies.values()) fall(body,this.floor,state);
+      for(const piece of this.pieces) advancePiece(piece,this.floor);
+      if(this.pieces.length) this.contacts(t,state);
+      this.tick++;
+    }
+    this.limitDebris();
+    this.manual=this.manual.filter(e=>this.time-e.start<8);
+  }
+  build(){
+    const t=this.time, state=this.state(), mesh=batch(), lookouts=[];
+    // Keep undamaged scenery in a static GPU stream. Only a change to
+    // the set of intact props requires rebuilding it and its shadow map.
+    if(!this.intact || this.intact.length!==this.props.length-this.broken.size){
+      this.intact=this.props.filter(p=>!this.broken.has(p.id));
+      const scenery=batch();
+      for(const prop of this.intact) append(scenery,prop.data);
+      this.scenery=scenery.data;
+    }
+    const models=[];
+    const truck=batch();
+    carrier(truck,state);
+    if(this.sections.size<8) models.push({type:"vehicle",data:truck.data});
+    for(const person of squad(t,state,this.floor)){
+      if(this.removed.has(person.id) || this.bodies.has(person.id)) continue;
+      const group=batch(), reaction=this.flinches.get(person.id);
+      const j=pose(person,reaction,t);
+      const muzzle=drawTrooper(group,j);
+      if(person.id<2 && (!reaction || t-reaction.start>1.3)) lookouts[person.id]=muzzle;
+      models.push({type:"soldier",id:person.id,data:group.data,position:j[1]});
+    }
+    for(const [id,body] of this.bodies){
+      const group=batch();
+      drawTrooper(group,body.joints,body.damage);
+      models.push({type:"soldier",id,data:group.data,position:body.joints[1],fallen:true});
+    }
+    for(const piece of this.pieces) models.push({type:piece.type,piece,data:solidMesh(piece)});
+    this.targets=this.intact.concat(models);
+    for(const model of models) append(mesh,model.data);
+    const events=barrage(t,this.manual,state,this.script?this.takeover:-1);
+    return {mesh,state,lookouts,events,scenery:this.scenery};
+  }
+  debug(){
+    return {time:this.time,manual:this.interactive,hit:this.lastHit,vehicle:this.hit<Infinity,
+      sections:this.sections.size,removed:[...this.removed],fallen:[...this.bodies.keys()],broken:[...this.broken].map(i=>this.props[i].type),
+      wheels:this.lost.size,panels:this.panels.size,pieces:this.pieces.length,
+      holes:this.ground.revision,soldiers:this.targets.filter(m=>m.type==="soldier").map(m=>({id:m.id,position:m.position,fallen:!!m.fallen}))};
+  }
+}
