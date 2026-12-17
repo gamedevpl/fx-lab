@@ -291,69 +291,168 @@ export function fall(body,floor,state) {
   }
 }
 
-const cloth=0x897957, boots=0x302d28, pack=0x64583d, tape=0x367dbd, dark=0x252928;
-export function drawTrooper(mesh,j,down=false,flinch=0,actor=null) {
+const cloth=0x938360, boots=0x38342e, pack=0x6a6447, tape=0x328dcc, dark=0x252928;
+const web=0x4f4b39, flap=0x857a55, hardware=0x464c48;
+const camouflage=id=>6+(id*.618)%1;
+
+export function looseKit(add,joint,pos,id) {
+  const fabric=camouflage(id);
+  if(joint===2){
+    add("helmet",...pos,.362,.184,.343,cloth,0,0,0,fabric);
+    add("round",pos[0],pos[1]-.053,pos[2],.368,.027,.349,tape);
+  }else add("pad",...pos,.244,.501,.412,pack,0,0,0,fabric);
+}
+
+export function drawTrooper(mesh,j,down=false,flinch=0,actor=null,id=actor?.id||0) {
   const {add,beam}=mesh;
   const up=unit(sub(j[1],j[0])), forward=unit(cross3(up,sub(j[12],j[6]))), right=cross3(forward,up);
   const local=(origin,u,v,w)=>plus(plus(plus(origin,forward,u),up,v),right,w);
   const chest=(...args)=>local(j[1],...args);
-  // The shoulder frame carries the vest and equipment even as the body rolls.
-  function part(shape,pos,w,h,d,c,kind=0) {
+  // Keep the print fixed to the garment, including when a body rolls.
+  const fabric=camouflage(id);
+  function part(shape,pos,w,h,d,c,kind=0,x=forward,y=up,z=right) {
     (mesh.data[shape]??=[]).push(
-      ...forward.map(a=>a*w),pos[0], ...up.map(a=>a*h),pos[1], ...right.map(a=>a*d),pos[2],
+      x[0]*w,x[1]*w,x[2]*w,pos[0], y[0]*h,y[1]*h,y[2]*h,pos[1], z[0]*d,z[1]*d,z[2]*d,pos[2],
       (c>>16)/255,((c>>8)&255)/255,(c&255)/255,kind);
   }
+  // Refer twist to the shoulders. A vertical leg has no world-space
+  // azimuth, so deriving its roll from the gait would spin the print.
+  function sleeve(a,b,w,d){
+    const delta=sub(b,a), y=unit(delta);
+    let tangent=cross3(y,right);
+    if(length(tangent)<.05) tangent=cross3(y,up);
+    const x=unit(tangent);
+    part("sleeve",midpoint(a,b),w,length(delta),d,cloth,fabric,x,y,cross3(x,y));
+  }
+  function band(a,b,t,len,width,color){
+    const axis=sub(b,a);
+    beam(plus(a,axis,t-len),plus(a,axis,t+len),width,width,color,0,"round");
+  }
   for(const k of [3,9]){
-    beam(j[k],j[k+1],.205,.185,cloth,6,"plate");
-    beam(j[k+1],j[k+2],.161,.164,pack,6,"plate");
-    add("ball",...j[k+1],.19,.175,.174,0x423e31);
-    part("plate",plus(j[k+1],forward,.074),.088,.158,.15,0x5d5a44);
+    const [hip,knee,ankle,shoulder,elbow,hand]=j.slice(k,k+6);
+    const side=k===3?-1:1;
+    sleeve(hip,knee,.239,.216);
+    sleeve(knee,ankle,.193,.182);
+    part("pad",plus(midpoint(hip,knee),right,.089*side),.133,.152,.057,pack,fabric);
+    band(hip,knee,.826,.047,.192,web);
+    band(knee,ankle,.142,.043,.194,web);
+    part("pad",knee,.178,.182,.171,web);
+    part("pad",plus(knee,forward,.068),.094,.171,.16,0x6e6c57);
+    part("pad",plus(knee,forward,.108),.026,.108,.122,0x505045);
+    for(const dy of [-.022,.022]) part("pad",local(knee,.121,dy,0),.009,.013,.087,0x686955);
+    const cuff=plus(ankle,sub(knee,ankle),.31);
+    beam(ankle,cuff,.167,.177,boots,0,"pad");
+    band(ankle,knee,.27,.043,.168,web);
     if(actor){
-      const [x,y,z]=j[k+2], dx=cos(actor.dir),dz=-sin(actor.dir);
+      const [x,y,z]=ankle, dx=cos(actor.dir),dz=-sin(actor.dir);
       const slope=actor.floor(x+.115*dx,z+.115*dz)-actor.floor(x-.115*dx,z-.115*dz);
       const angle=Math.atan(max(-.59,min(.59,slope/.23)));
-      add("ball",x+.05*dx,y-.009+.05*sin(angle),z+.05*dz,.32,.172,.177,boots,actor.dir,angle);
-    }else part("ball",plus(j[k+2],forward,.055),.32,.169,.171,boots);
-    beam(j[k+3],j[k+4],.16,.155,cloth,6,"plate");
-    part("ball",j[k+3],.17,.169,.177,cloth,6);
-    beam(j[k+4],j[k+5],.134,.129,cloth,6,"plate");
-    beam(midpoint(j[k+3],j[k+4]),plus(j[k+3],sub(j[k+4],j[k+3]),.29),.17,.17,tape,0,"round");
-    add("ball",...j[k+5],.115,.115,.122,boots);
+      // Sole and toe box rotate about the ankle as the foot meets the ramp.
+      function boot(u,v,w,h,d,c){
+        const dist=u*cos(angle)-v*sin(angle);
+        add("pad",x+dist*dx,y+v*cos(angle)+u*sin(angle),z+dist*dz,w,h,d,c,actor.dir,angle);
+      }
+      boot(.054,-.08,.322,.047,.171,0x222522);
+      boot(.052,-.015,.307,.126,.159,boots);
+      boot(.029,.031,.147,.079,.152,web);
+      for(const u of [.062,.089]) boot(u,.061,.014,.017,.106,0x69604a);
+    }else part("pad",plus(ankle,forward,.055),.32,.169,.171,boots);
+    sleeve(shoulder,elbow,.187,.178);
+    part("pad",shoulder,.18,.173,.169,cloth,fabric);
+    part("pad",elbow,.15,.157,.153,pack,fabric);
+    sleeve(elbow,hand,.166,.151);
+    band(shoulder,elbow,.38,.102,.189,tape);
+    band(elbow,hand,.832,.079,.14,web);
+    part("pad",hand,.123,.119,.114,boots);
+    part("pad",plus(hand,right,side*.048),.104,.077,.034,web);
+    part("pad",plus(hand,up,.048),.083,.053,.08,boots);
   }
-  part("ball",j[0],.334,.285,.421,pack,6);
-  part("ball",midpoint(j[0],j[1]),.41,.671,.475,cloth,6);
-  part("plate",chest(.021,-.233,0),.442,.38,.50,0x665c3e,6);
+  part("pad",j[0],.321,.26,.408,pack,fabric);
+  part("pad",midpoint(j[0],j[1]),.369,.641,.441,cloth,fabric);
+  part("pad",chest(.016,-.233,0),.391,.388,.47,pack,fabric);
+  part("pad",chest(0,-.441,0),.398,.081,.464,web);
+  part("box",chest(.197,-.44,0),.025,.066,.094,hardware);
   if(down<2){
-    part("ball",chest(-.263,-.17,0),.31,.53,.416,pack,6);
-    part("box",chest(-.317,-.13,0),.129,.218,.348,0x74623e,6);
-    part("box",chest(-.293,-.26,0),.191,.035,.398,boots);
-    part("box",chest(-.264,.147,-.137),.018,.33,.016,boots);
-  }
-  for(const z of [-.133,0,.133]) part("box",chest(.234,-.265,z),.076,.164,.109,pack,6);
-  for(const z of [-.15,.15]) part("box",chest(.177,-.108,z),.067,.212,.061,0x564f37);
-  part("ball",chest(.019,.01,0),.34,.173,.361,pack);
-  part("ball",j[2],.271,.31,.277,0xb48461);
-  if(down<2){
-    part("ball",local(j[2],-.025,.083,0),.371,.265,.356,cloth,6);
-    part("round",local(j[2],-.021,.051,0),.377,.036,.364,tape);
-    part("plate",local(j[2],-.017,.074,0),.391,.041,.378,cloth,6);
+    part("pad",chest(-.255,-.17,0),.244,.501,.412,pack,fabric);
+    part("pad",chest(-.354,-.209,0),.091,.262,.312,flap,fabric);
+    part("pad",chest(-.29,.013,0),.228,.134,.411,pack,fabric);
     for(const s of [-1,1]){
-      part("box",local(j[2],-.036,-.013,.142*s),.097,.127,.056,0x434639);
-      part("box",chest(.179,-.014,.141*s),.043,.18,.07,0x52462f);
+      part("pad",chest(-.281,-.219,.201*s),.16,.258,.081,web);
+      part("pad",chest(-.28,-.132,.212*s),.176,.062,.088,flap);
+      part("box",chest(-.399,-.14,.093*s),.02,.37,.036,web);
+      part("box",chest(-.413,-.118,.093*s),.018,.044,.052,hardware);
     }
+    part("box",chest(-.285,-.224,0),.223,.041,.461,web);
+    part("round",chest(-.264,.113,-.137),.026,.16,.026,dark);
+    part("round",chest(-.264,.236,-.137),.011,.22,.011,boots);
   }
-  part("box",local(j[2],.132,.008,0),.069,.082,.231,0x1b2428);
-  part("box",local(j[2],.169,.018,0),.016,.031,.18,0x466573);
+  for(const z of [-.126,0,.126]){
+    part("pad",chest(.229,-.277,z),.087,.173,.115,web);
+    part("pad",chest(.237,-.226,z),.091,.077,.12,flap,fabric);
+    part("box",chest(.274,-.269,z),.021,.067,.028,pack);
+  }
+  for(const z of [-.147,.147]){
+    part("pad",chest(.106,-.044,z),.167,.191,.076,web);
+    part("pad",chest(.196,-.132,z),.056,.173,.084,flap);
+    part("box",chest(.227,-.102,z),.025,.041,.063,hardware);
+  }
+  part("pad",chest(.014,.007,0),.302,.152,.323,web);
+
+  // Counter the forward lean at the neck. During a flinch the chin
+  // tucks back down. Released bodies inherit the shoulder frame.
+  const level=actor?(.68-.35*flinch)*Math.atan2(-forward[1],up[1]):0;
+  const levelled=plus(forward.map(a=>a*cos(level)),up,sin(level));
+  const vertical=cross3(right,levelled);
+  const glance=actor ? .092*sin(actor.phase*.39+id)*(1-flinch) : 0;
+  const gaze=plus(levelled.map(a=>a*cos(glance)),right,sin(glance));
+  const ear=cross3(gaze,vertical);
+  const headPoint=(u,v,w)=>plus(plus(plus(j[2],gaze,u),vertical,v),ear,w);
+  function head(shape,u,v,w,a,b,c,color,kind=0){
+    part(shape,headPoint(u,v,w),a,b,c,color,kind,gaze,vertical,ear);
+  }
+  head("pad",0,-.006,0,.268,.319,.254,0x4f4938);
+  head("pad",.062,-.037,0,.184,.174,.216,0xad7550);
+  head("pad",.069,-.095,0,.212,.111,.218,id%3===0?0x494d3f:0x655b46,fabric);
+  head("pad",.14,-.066,0,.089,.092,.146,web);
+  head("pad",.011,-.145,0,.291,.077,.282,pack,fabric);
+  if(down<2){
+    head("helmet",-.012,.119,0,.362,.184,.343,cloth,fabric);
+    head("round",-.012,.032,0,.359,.027,.342,web);
+    head("round",-.012,.066,0,.368,.027,.349,tape);
+    head("pad",.16,.083,0,.034,.077,.092,web);
+    head("box",.176,.084,0,.019,.04,.055,hardware);
+    for(const s of [-1,1]){
+      head("pad",-.032,-.018,.138*s,.117,.141,.06,dark);
+      head("pad",-.036,-.02,.155*s,.093,.113,.055,pack);
+      head("pad",.01,.026,.162*s,.17,.029,.024,web);
+      head("box",.071,-.001,.118*s,.121,.043,.025,dark);
+    }
+    beam(headPoint(-.015,-.033,.143),headPoint(.171,-.084,.086),.012,.013,dark);
+    head("pad",.171,-.084,.086,.043,.028,.027,dark);
+  }
+  head("pad",.124,-.006,0,.089,.097,.257,0x151d21);
+  for(const s of [-1,1]) head("lens",.151,-.003,.052*s,.057,.076,.133,0x44738a,12);
   if(down) return null;
   const brace=smoothstep(.06,.68,flinch);
   const stock=chest(.022,-.051,.105), grip=j[14];
   const low=plus(plus(grip,forward,.174),up,-.135);
   const guard=j[8].map((v,k)=>lerp(v,low[k],brace));
-  const tip=plus(guard,unit(plus(forward,up,-brace*.75)),.373);
-  beam(stock,grip,.099,.085,dark);
-  beam(grip,tip,.052,.059,dark,0,"round");
-  beam(grip,guard,.111,.087,dark);
-  beam(grip,plus(grip,up,-.183),.083,.07,boots);
-  part("box",plus(grip,up,.085),.15,.066,.073,dark);
+  const axis=unit(plus(forward,up,-brace*.75));
+  const barrel=t=>plus(guard,axis,t);
+  const tip=barrel(.373);
+  beam(stock,grip,.096,.076,dark);
+  beam(plus(grip,up,.034),plus(guard,up,.034),.094,.074,hardware);
+  beam(grip,guard,.085,.071,dark);
+  beam(grip,plus(grip,up,-.142),.065,.054,boots);
+  const mag=plus(grip,forward,.099);
+  beam(mag,plus(plus(mag,up,-.186),forward,.044),.086,.055,dark);
+  part("box",plus(grip,up,.086),.16,.043,.061,dark);
+  part("pad",plus(grip,up,.126),.082,.071,.061,hardware);
+  beam(guard,tip,.037,.037,dark,0,"round");
+  beam(guard,barrel(.145),.076,.071,web,0,"pad");
+  for(const t of [.038,.068,.098,.128]) beam(barrel(t),barrel(t+.011),.081,.077,dark);
+  beam(barrel(.14),plus(barrel(.14),up,.078),.026,.026,dark);
+  beam(barrel(.306),tip,.054,.054,hardware,0,"round");
+  beam(tip,barrel(.376),.032,.032,0x0d1010,0,"round");
   return tip;
 }

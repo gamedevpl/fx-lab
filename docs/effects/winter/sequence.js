@@ -29,9 +29,18 @@ const shots=[
   [20.2,1.1,.66,12.2,1.48,.5,0],
   [23.9,1.31,1.05,31,1.35,0,0],
 ];
-export function direct(cam,t) {
-  const b=shots.findIndex(s=>s[0]>t);
-  const a=b<0?shots.at(-1):shots[Math.max(0,b-1)], next=shots[b]||a;
+// An optional closer view joins the normal path before the hull is hit.
+const closeShots=[
+  ...shots.slice(0,3),
+  [5.4,-1.44,.32,4.08,1.12,-4.38,1.05],
+  [6.55,-1.27,.28,3.05,1.12,-6.12,.94],
+  [7.23,-1.81,.37,4.27,1.24,-5.75,1.1],
+  ...shots.slice(5),
+];
+export function direct(cam,t,close=false) {
+  const path=close?closeShots:shots;
+  const b=path.findIndex(s=>s[0]>t);
+  const a=b<0?path.at(-1):path[Math.max(0,b-1)], next=path[b]||a;
   const u=next===a?0:smoothstep(a[0],next[0],t);
   const [,yaw,pitch,dist,lookY,pan,focusZ]=a.map((v,i)=>lerp(v,next[i],u));
   Object.assign(cam,{yaw,pitch,dist,lookY,pan,focusZ});

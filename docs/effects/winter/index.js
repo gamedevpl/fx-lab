@@ -91,7 +91,7 @@ function renderer(gl,ground,fixed) {
   };
   gl.activeTexture(gl.TEXTURE0);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
-  const scars=scarMap(gl), boots=bootMap(gl), noise=noiseMap(gl), volume=turbulence(gl), shadowSize=1536;
+  const scars=scarMap(gl), boots=bootMap(gl), noise=noiseMap(gl), volume=turbulence(gl), shadowSize=2048;
   function target(w,h,depthOnly) {
     const fbo=gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
@@ -256,6 +256,9 @@ function renderer(gl,ground,fixed) {
     gl.uniform1i(scene.uScars,2);
     gl.uniform1i(scene.uNoise,0);
     gl.uniform1i(scene.uShadow,1);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_3D,volume);
+    gl.uniform1i(scene.uVolume,3);
     draw(world); draw(moving);
     gl.disable(gl.CULL_FACE);
     if(st.stage>=3 || battle.interactive) {
@@ -266,8 +269,6 @@ function renderer(gl,ground,fixed) {
       gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE_MINUS_SRC_ALPHA);
       view(clouds,camera);
       gl.uniform3fv(clouds.uSplit,battle.interactive && st.stage<3?[0,5,5]:compare);
-      gl.activeTexture(gl.TEXTURE3);
-      gl.bindTexture(gl.TEXTURE_3D,volume);
       gl.uniform1i(clouds.uVolume,3);
       gl.uniform1i(clouds.uNoise,0);
       gl.uniform1f(clouds.uTime,time);
@@ -275,11 +276,11 @@ function renderer(gl,ground,fixed) {
       gl.bindBuffer(gl.ARRAY_BUFFER,puffData);
       gl.bufferData(gl.ARRAY_BUFFER,stream,gl.STREAM_DRAW);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,stream.length/10);
-      gl.bindTexture(gl.TEXTURE_3D,null);
       gl.disable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(true);
     }
+    gl.bindTexture(gl.TEXTURE_3D,null);
     gl.bindVertexArray(null);
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -301,7 +302,12 @@ export function createWinterEffect(gl,{audio}={}) {
   const ground=terrain(), {fixed,props}=field();
   const battle=new Battle(ground,props), gpu=renderer(gl,ground,fixed);
   const reduced=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  let stage=7, freePlay=false, held=0, repeated=false;
+  let stage=7, freePlay=false, close=false, held=0, repeated=false;
+  function restart(cam){
+    if(freePlay) return playground(cam);
+    battle.reset(close?5.4:.59,stage>=3);
+    if(close) direct(cam,battle.time,true);
+  }
   function playground(cam) {
     battle.reset(8.45,false);
     battle.takeover=battle.time;
@@ -309,8 +315,8 @@ export function createWinterEffect(gl,{audio}={}) {
   }
   return {
     id:"winter", maxPixels:1450000, disableDblClickReset:true,
-    defaultCamera:{yaw:.41,pitch:.68,dist:13.6,lookY:1.52,minPitch:.45,maxPitch:1.39,minDist:6,maxDist:32,autoOrbitSpeed:reduced?0:1},
-    stepAutoOrbit(cam,dt){if(!battle.interactive) direct(cam,(battle.time+dt)%LENGTH);},
+    defaultCamera:{yaw:.41,pitch:.68,dist:13.6,lookY:1.52,minPitch:.24,maxPitch:1.39,minDist:3,maxDist:32,autoOrbitSpeed:reduced?0:1},
+    stepAutoOrbit(cam,dt){if(!battle.interactive) direct(cam,(battle.time+dt)%LENGTH,close);},
     getTechBadge(){return "WebGL2 · RTS VFX";},
     getDebugState(){return {...battle.debug(),audio:sound.debug()};},
     enterStep(i){
@@ -321,11 +327,12 @@ export function createWinterEffect(gl,{audio}={}) {
       }
       stage=i;
     },
-    onReset(cam){sound.reset();repeated=false;held=0;if(freePlay) playground(cam); else battle.reset(.59,stage>=3);},
-    getUrlParams(){return freePlay?{shot:"play"}:{};},
+    onReset(cam){sound.reset();repeated=false;held=0;restart(cam);},
+    getUrlParams(){return freePlay?{shot:"play"}:close?{shot:"detail"}:{};},
     applyUrlParams(params,cam){
       freePlay=params.get("shot")==="play";
-      if(freePlay) return playground(cam);
+      close=params.get("shot")==="detail";
+      if(freePlay || close) return restart(cam);
       const start={ramp:4.02,react:7.08,hit:HIT-.84,wreck:17.3}[params.get("shot")];
       if(typeof start==="number"){
         battle.reset(start,stage>=3);

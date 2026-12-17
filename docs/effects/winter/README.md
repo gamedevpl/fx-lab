@@ -26,10 +26,14 @@ point to orbit the debris or compare two layers of the same frame.
    Two files of passengers duck through the hatch. Look at the left side of
    the ramp when a shell hits nearby. The nearest troops cover their heads
    and check their stride. The lookout stops firing until he recovers.
-5. [Start just before the near miss](https://gamedevpl.github.io/fx-lab/winter/?shot=react).
+5. [Get closer to the unloading squad](https://gamedevpl.github.io/fx-lab/winter/?shot=detail).
+   Pause as the first soldier turns. Orbit the ramp to see the light on the
+   goggles, the boot soles meeting the slope and the print wrapping around
+   each sleeve. Press **R** to replay the close approach.
+6. [Start just before the near miss](https://gamedevpl.github.io/fx-lab/winter/?shot=react).
    Pause and orbit to compare the poses. Follow a row of footprints and click
    it. The crater erases the prints inside its rim.
-6. Open the [impact shot](https://gamedevpl.github.io/fx-lab/winter/?shot=hit).
+7. Open the [impact shot](https://gamedevpl.github.io/fx-lab/winter/?shot=hit).
    Press **Space** just after the flash. Select **Smoke**, press **S** and
    drag the divider across the plume. Both sides share one simulation.
 
@@ -95,6 +99,19 @@ camera, braking and ramp. [Scars](scars.js) bakes the initial field markings
 and updates a separate footprint map at boot contact.
 [Effects](effects.js) evaluates bursts and sorts the particles. [Shaders](shaders.js)
 and the [WebGL2 renderer](index.js) share one camera and clock across both halves.
+
+## Close views
+
+The wheel or pinch gesture reaches a three-metre vertical field on a landscape
+screen. The focus band widens at this scale. The standard camera route keeps
+its wide shots. Add `?shot=detail` for the closer pass between the ramp opening
+and the near miss. It rejoins the usual camera path at 8.93 seconds.
+
+The helmet, sleeves and tyres use smooth rings. Camouflage samples the same
+3D texture as smoke in the local coordinates of each garment. Metal panels
+use a separate wear pattern. The tread angle and spacing follow the wheels.
+Firs use tapered sprays with snow on upward-facing surfaces. Their branches
+move with the trunk and determine where debris appears after a second hit.
 
 ## Rendering layers
 
