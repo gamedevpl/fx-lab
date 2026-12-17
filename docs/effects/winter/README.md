@@ -66,7 +66,14 @@ play afterwards. Firing earlier replaces that blast.
 
 ## Sound
 
-The [Web Audio mix](audio.js) uses the camera to place sounds in stereo.
+The [Web Audio mix](audio.js) puts a virtual listener behind the camera’s
+focus plane. Orbit during a blast and its tail moves with the view. Zoom out
+and distant impacts sound quieter and darker, with a larger proportion of
+reflected sound. Two filtered echoes stand in for the surroundings. The
+first arrival is delayed by distance, capped at 85 ms. Wind stays in stereo
+as you turn. Try **F** on a soldier near the ramp, then pull back with the
+wheel to hear how the footsteps recede.
+
 Listen for the diesel slowing down, the ramp opening and boots crunching in
 snow. Gun reports follow muzzle flashes. The engine cuts out when the carrier
 blows up. Heavy parts make a sound when they land, even outside the frame.

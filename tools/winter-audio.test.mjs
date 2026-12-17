@@ -79,10 +79,14 @@ test("seeking to the wreck skips past hits and pause, mute and scene exit retire
   t.after(()=>delete globalThis.document);
   t.mock.method(globalThis,"fetch",async()=>new Response(new Uint8Array([0])));
   let sources=0;
-  const param=()=>({setTargetAtTime(){}});
-  const node=()=>({gain:param(),pan:param(),playbackRate:param(),connect(dest){return dest;},
-    start(){sources++;},stop(){sources--;}});
-  const context={currentTime:1,createBufferSource:node,createGain:node,createStereoPanner:node,decodeAudioData:async()=>({})};
+  const params=[],pans=[],filters=[],delays=[],starts=[];
+  const param=()=>({setTargetAtTime(v){this.value=v;}});
+  const node=()=>({gain:param(),pan:param(),playbackRate:param(),frequency:param(),Q:param(),delayTime:param(),
+    connect(dest){return dest;}, disconnect(){this.disconnected=true;},
+    start(time){starts.push(time);sources++;},stop(){sources--;}});
+  const record=arr=>()=>{const n=node();arr.push(n);return n;};
+  const context={currentTime:1,sampleRate:48000,createBufferSource:node,createGain:record(params),
+    createStereoPanner:record(pans),createBiquadFilter:record(filters),createDelay:record(delays),decodeAudioData:async()=>({})};
   const prefs={unlocked:true,soundEnabled:true,paused:false};
   let notify;
   const audio=createWinterAudio({
@@ -100,10 +104,19 @@ test("seeking to the wreck skips past hits and pause, mute and scene exit retire
   assert.equal(sources,2);
   prefs.paused=true;notify();frame();
   assert.equal(sources,0);
+  assert.ok(delays.length===2 && delays.every(n=>n.disconnected));
   prefs.paused=false;notify();frame();
   assert.equal(sources,2);
-  audio.impact(scene.lastImpact);
+  audio.impact({...scene.lastImpact,material:"ground",destroyed:false,point:[4,0,1]});
   assert.ok(sources>2);
+  assert.ok(starts.at(-1)>context.currentTime);
+  const oldPan=pans.at(-1).pan.value, oldHz=filters.at(-1).frequency.value;
+  const level=params.at(-2).gain.value;
+  assert.ok(oldPan>0 && oldHz>0 && level>0);
+  audio.frame(cameraFrame({...camera,yaw:Math.PI,dist:32},1200,700),scene.time,scene.state(),[],[],7,true);
+  assert.ok(pans.at(-1).pan.value<0 && filters.at(-1).frequency.value<oldHz);
+  assert.ok(params.at(-2).gain.value<level);
+  assert.ok(starts.every(Number.isFinite));
   prefs.soundEnabled=false;notify();
   assert.equal(sources,0);
   prefs.soundEnabled=true;notify();frame();
@@ -114,4 +127,17 @@ test("seeking to the wreck skips past hits and pause, mute and scene exit retire
   audio.setVisible(false);
   assert.equal(sources,0);
   assert.equal(notify,null);
+});
+
+test("distance changes level, brightness, reflection balance and arrival even on the centre line",()=>{
+  const front=cameraFrame({...camera,pitch:0,dist:4},1280,720);
+  const near=position(front,[0,1,0]),far=position(front,[0,1,-11]);
+  assert.equal(near.pan,far.pan);
+  assert.ok(near.gain>3*far.gain && near.cutoff>3*far.cutoff);
+  assert.ok(near.send<far.send && near.delay<far.delay);
+  assert.ok(Math.abs((far.delay-near.delay)*343-11)<1e-6);
+  assert.ok(position(front,[0,1,-125]).delay<=.085);
+  assert.ok(position(front,[0,14,0]).gain<near.gain);
+  assert.ok(position(front,[-3,1,0]).pan<-.8);
+  assert.deepEqual(position(front,null),position(view,null));
 });
