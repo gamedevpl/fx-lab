@@ -2,6 +2,7 @@ import {
   FULL_VS, linkPrograms, makeTex2D, hdrFormat, cameraBasisFromOrbit, mulberry32, lerp,
 } from "../../src/gl-utils.js";
 import { primitives, field, APC, terrain } from "./geometry.js";
+import { createWinterAudio } from "./audio.js";
 import { Battle } from "./battle.js";
 import { scarMap } from "./scars.js";
 import { direct, HIT, LENGTH } from "./sequence.js";
@@ -187,9 +188,9 @@ function renderer(gl,ground,fixed) {
       }
     }
   }
-  function render(w,h,st,split,cam,battle){
+  function render(w,h,st,split,cam,battle,sound){
     if(w!==frame?.w || h!==frame?.h) {releaseFrame();frame=target(w,h,false);}
-    const {mesh,state,lookouts,events,scenery}=battle.build();
+    const {mesh,state,lookouts,walkers,events,scenery}=battle.build();
     if(revision!==ground.revision || scenery!==lastScenery){
       if(revision!==ground.revision){
         gl.bindBuffer(gl.ARRAY_BUFFER,geometry.ground.verts);
@@ -207,6 +208,7 @@ function renderer(gl,ground,fixed) {
       }
     }
     const camera=cameraFrame(cam,w,h,state.offset), time=battle.time;
+    sound.frame(camera,time,state,lookouts,walkers,st.stage,battle.script && !battle.interactive);
     const fx=particles(mesh,events,time,camera,state,lookouts,battle.marks);
     const {stream,lightData,markData,cloudData,damaged}=fx;
     upload(moving,mesh.data,gl.STREAM_DRAW);
@@ -288,18 +290,12 @@ function renderer(gl,ground,fixed) {
   return {render,releaseFrame};
 }
 
-export function createWinterEffect(gl) {
+export function createWinterEffect(gl,{audio}={}) {
+  const sound=createWinterAudio(audio);
   const ground=terrain(), {fixed,props}=field();
   const battle=new Battle(ground,props), gpu=renderer(gl,ground,fixed);
   const reduced=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  let stage=7, freePlay=false, held=0;
-  function reportBlast(){
-    const type=battle.lastHit?.type;
-    const metal=["wheel","vehicle","turret","armour","frame","barrier"].includes(type);
-    const wood=["fir","tree","wall","floor","crate"].includes(type);
-    const detail={type:"blast",stage:metal?3:wood?6:7,power:metal?1.12:wood ? .88:.75};
-    window.dispatchEvent(new CustomEvent("fxlab:sfx",{detail}));
-  }
+  let stage=7, freePlay=false, held=0, repeated=false;
   function playground(cam) {
     battle.reset(8.45,false);
     battle.takeover=battle.time;
@@ -310,13 +306,16 @@ export function createWinterEffect(gl) {
     defaultCamera:{yaw:.41,pitch:.68,dist:13.6,lookY:1.52,minPitch:.45,maxPitch:1.39,minDist:6,maxDist:32,autoOrbitSpeed:reduced?0:1},
     stepAutoOrbit(cam,dt){if(!battle.interactive) direct(cam,(battle.time+dt)%LENGTH);},
     getTechBadge(){return "WebGL2 · RTS VFX";},
-    getDebugState(){return battle.debug();},
+    getDebugState(){return {...battle.debug(),audio:sound.debug()};},
     enterStep(i){
       held=0;
-      if(!battle.interactive && (stage>=3)!==(i>=3)) battle.reset(battle.time,i>=3);
+      if(!battle.interactive && (stage>=3)!==(i>=3)){
+        sound.reset();
+        battle.reset(battle.time,i>=3);
+      }
       stage=i;
     },
-    onReset(cam){held=0;if(freePlay) playground(cam); else battle.reset(.59,stage>=3);},
+    onReset(cam){sound.reset();repeated=false;held=0;if(freePlay) playground(cam); else battle.reset(.59,stage>=3);},
     getUrlParams(){return freePlay?{shot:"play"}:{};},
     applyUrlParams(params,cam){
       freePlay=params.get("shot")==="play";
@@ -327,27 +326,40 @@ export function createWinterEffect(gl) {
         direct(cam,start);
       }
     },
-    setVisible(on){held=0;if(!on) gpu.releaseFrame(true);},
-    setActionHeld(id,on){held=id==="blast"&&on ? .42:0;},
+    setVisible(on){held=0;sound.setVisible(on);if(!on) gpu.releaseFrame(true);},
+    setActionHeld(id,on){
+      if(on) repeated=false;
+      held=id==="blast" && on ? .42:0;
+    },
     onCanvasClick(x,y,w,h,st,cam){
       battle.click(cameraFrame(cam,w,h,battle.state().offset),x,y,h);
-      reportBlast();
+      sound.impact(battle.lastImpact);
     },
-    triggerAction(){battle.hitVehicle();reportBlast();},
+    triggerAction(){
+      // Releasing a held button also sends a click.
+      if(!repeated){
+        battle.hitVehicle();
+        sound.impact(battle.lastImpact);
+      }
+      repeated=false;
+    },
     update(dt,paused){
       if(paused) return;
       if(held>0 && battle.sections.size<8){
         held-=dt;
         if(held<=0){
           battle.hitVehicle();
-          reportBlast();
+          sound.impact(battle.lastImpact);
           held=.36;
+          repeated=true;
         }
       }
-      const serial=battle.serial, prevTime=battle.time;
-      battle.advance(dt);
-      if(battle.serial>serial || (battle.time<prevTime && battle.serial>0)) reportBlast();
+      const serial=battle.serial, before=battle.time;
+      battle.advance(dt,sound.landing);
+      const wrapped=battle.time<before;
+      if(wrapped) sound.reset();
+      if((battle.serial>serial || wrapped) && battle.lastImpact) sound.impact(battle.lastImpact);
     },
-    render(w,h,st,split,cam){gpu.render(w,h,st,split,cam,battle);},
+    render(w,h,st,split,cam){gpu.render(w,h,st,split,cam,battle,sound);},
   };
 }

@@ -4,7 +4,7 @@
 import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=56";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=6";
-import { createAudioEngine } from "./audio.js?v=15";
+import { createAudioEngine } from "./audio.js?v=16";
 import { initSiteMenu } from "./site-menu.js";
 
 const canvas = document.getElementById("c");
@@ -359,6 +359,16 @@ function setMenuOpen(open, restoreFocus = false) {
   siteMenu?.setOpen(open, restoreFocus);
 }
 
+function toggleSceneSound() {
+  const st = audio.getState();
+  if (st.soundEnabled && !st.unlocked) {
+    audio.unlock();
+    audio.playUi("click");
+  } else {
+    audio.toggleSound();
+  }
+}
+
 function ensureAudioControls() {
   let grp = $("fxAudioGrp");
   if (!grp) {
@@ -373,15 +383,7 @@ function ensureAudioControls() {
     sBtn.id = "audioBtn";
     sBtn.type = "button";
     sBtn.className = "fx-audio-btn";
-    sBtn.addEventListener("click", () => {
-      const st = audio.getState();
-      if (st.soundEnabled && !st.unlocked) {
-        audio.unlock();
-        audio.playUi("click");
-      } else {
-        audio.toggleSound();
-      }
-    });
+    sBtn.addEventListener("click", toggleSceneSound);
 
     const mBtn = document.createElement("button");
     mBtn.id = "musicBtn";
@@ -419,7 +421,7 @@ function updateAudioControls() {
   mBtn.innerHTML = mOn ? SVG_MUSIC_ON : SVG_MUSIC_OFF;
   mBtn.setAttribute("aria-pressed", String(mOn));
   const mTitle = audio.isLessonMode()
-    ? (lang === "pl" ? "Muzyka w tle wyłączona w Audio/Music Lab" : "Lab background music muted in Audio/Music Lab")
+    ? (lang === "pl" ? "Muzyka w tle wyłączona w tej scenie" : "Lab background music muted in this scene")
     : (mOn ? u.musicOn : u.musicOff);
   mBtn.title = mTitle;
   mBtn.setAttribute("aria-label", mTitle);
@@ -1258,7 +1260,7 @@ window.addEventListener("keydown", ev => {
     return;
   }
   if (ev.key === "e" || ev.key === "E") { ev.preventDefault(); setCatalogOpen(!catalogOpen); return; }
-  if (ev.key === "m" || ev.key === "M") { ev.preventDefault(); audio.toggleSound(); return; }
+  if (ev.key === "m" || ev.key === "M") { ev.preventDefault(); if (!ev.repeat) toggleSceneSound(); return; }
   if (ev.key === "b" || ev.key === "B") { ev.preventDefault(); audio.toggleMusic(); return; }
   if (catalogOpen) return;
   if (ev.key === "ArrowRight") { ev.preventDefault(); selectStep(currentStepIdx + 1); }

@@ -129,9 +129,11 @@ export function advancePiece(p,floor) {
     p.spin+=STEP*(1.9+3.1*sin(p.angle));
     p.angle+=STEP*p.spin;
     if(p.angle>1.514){
+      const speed=p.spin*p.height;
       p.angle=1.514;
       p.spin*=-.18;
       if(abs(p.spin)<.25) p.awake=0;
+      return speed;
     }
     return;
   }
@@ -143,6 +145,7 @@ export function advancePiece(p,floor) {
   if(q[1]>ground+2.6) return;
   const y=ground+clearance(p);
   if(q[1]<y) {
+    const speed=-v[1];
     q[1]=y;
     v[1]=max(0,-v[1]*.27);
     v[0]*=.877; v[2]*=.877;
@@ -157,6 +160,7 @@ export function advancePiece(p,floor) {
       p.spin+=Math.max(-.36,Math.min(.36,9*(behind-ahead)));
     }
     if(length(v)<.085 && abs(p.spin)<.09) p.awake=0;
+    return speed;
   }
 }
 export function fling(piece,axis,force) {
@@ -179,6 +183,7 @@ export function fracture(p,point,seed,pieces) {
     const piece=rigid(grade?"shard":"chip",mesh.data,q,[dir[0]*v,1.58+rng()*4.21,dir[2]*v],
       [rng()-.5,rng()-.5,rng()-.5],4+rng()*12,.044);
     piece.grade=grade;
+    piece.material=p.material||p.type;
     pieces.push(piece);
   }
   if(p.hinge){
@@ -228,6 +233,7 @@ export function breakProp(prop,point,size,seed,pieces,floor){
     const speed=(1.68+rng()*3.92)*size;
     const piece=rigid("debris",{[key]:row},center,[dir[0]*speed,1.8+rng()*4.6,dir[2]*speed],
       [rng()-.5,rng()-.5,rng()-.5],rng()*9+2,radius);
+    piece.material=prop.type;
     pieces.push(piece);
   }
   if(prop.type==="crate" || prop.type==="shelter"){

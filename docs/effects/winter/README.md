@@ -19,6 +19,24 @@ Jump to the [ramp](http://localhost:3000/winter/?shot=ramp),
 - Drag to orbit and scroll or pinch to zoom. **Space** pauses motion while
   keeping the camera and picking active. **R** or **Restart** restores the
   opening state of the selected mode. **S** toggles the comparison.
+- Use **M** or the speaker to hear the scene without firing. A first tap on
+  the field also enables sound when the speaker is armed. Use **M** again to
+  mute. The clean view (`hud=0`) and `mute=1` start silent.
+
+## Sound
+
+The [Web Audio mix](audio.js) uses the current camera to place sounds in stereo.
+Listen for the diesel slowing down, the ramp opening, then boots on snow. The
+gun reports follow the flashes. When the carrier blows up, the engine stops,
+the wreck catches fire and heavy parts hit the ground as they land.
+
+In free play, hit the snow, a tree and the hull. The blast changes with the
+material. Detached parts keep their material when they break up. Pause, reset
+or leave the scene to stop the sound. Both sides of a comparison share one mix.
+
+The [13 effects](../../audio-pack-eleven/winter/manifest.json) are bundled
+locally under the [audio pack terms](../../audio-pack-eleven/LICENSE).
+Playback needs no API key. The lab soundtrack stays off in this scene.
 
 ## Simulation
 
@@ -60,4 +78,4 @@ and the [WebGL2 renderer](index.js) share one camera and clock across both halve
 | Snowfall | Falling flakes with wind and distance-dependent softness |
 | Tilt-shift | Linear depth and screen position drive an inclined focus band, with highlight glow and a vignette |
 
-Run `node --test tools/winter.test.mjs` from the repository root.
+Run `node --test tools/winter*.test.mjs` from the repository root.

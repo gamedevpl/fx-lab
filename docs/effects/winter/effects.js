@@ -24,6 +24,12 @@ export function barrage(time,manual,state,until=Infinity) {
   for(const event of manual) events.push({...event,age:time-event.start});
   return events;
 }
+// The muzzle flashes and their reports share one clock.
+export function firingCycle(time,lookout) {
+  if(lookout===undefined) return {phase:(time+.07)%2.87,spacing:.205};
+  return {phase:(time+1.6*lookout+.89)%3.75,spacing:.176};
+}
+
 // kind: 0 luminous halo, 1 hot billows, 2 powder snow, 3 sparks, 4 snowflakes.
 // The final value controls at which chapter a billboard becomes visible.
 export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
@@ -112,10 +118,11 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
   }
   for(const event of events) burst(event);
 
-  const muzzle=[state.x+3.28,2.56,APC[2]], shot=(time+.07)%2.87;
+  const muzzle=[state.x+3.28,2.56,APC[2]];
+  const {phase:shot,spacing}=firingCycle(time);
   const damaged=state.age>=0?1:0;
   if(shot<.76 && damaged<.15){
-    const f=shot%.205;
+    const f=shot%spacing;
     puff(...muzzle,.86,0,exp(-f*22),1,0,0,3);
     lights.push([...muzzle,exp(-f*26)*1.95]);
     const d=f*56;
@@ -130,11 +137,11 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
   // Brief bursts along the trench. Small ice puffs read differently from
   // the sustained column of soot above the hull.
   lookouts.forEach((start,i)=>{
-    const phase=(time+1.6*i+.89)%3.75;
+    const {phase,spacing}=firingCycle(time,i);
     if(phase>1.92) return;
     const end=[start[0]+5.5,.15,start[2]-(i ? .92:.43)];
     for(let j=0;j<4;j++){
-      const dt=phase-j*.176;
+      const dt=phase-j*spacing;
       if(dt<0) break;
       const along=f=>start.map((v,k)=>v+(end[k]-v)*f);
       if(dt<.15){

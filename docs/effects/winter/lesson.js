@@ -33,15 +33,15 @@ export const winterLesson = {
   summaryEn: "Orbit a miniature battlefield and trigger an impact. Build the blast from a flash, flying fragments and drifting smoke.",
   summaryPl: "Obróć zimową makietę i wywołaj eksplozję. Zobacz, jak błysk, odłamki i unoszący się dym składają się na wybuch.",
   tags: ["RTS", "Tilt-shift", "Particles", "WebGL2"],
-  defaultStep: 7, defaultSplit: false,
+  defaultStep: 7, defaultSplit: false, isAudioLesson: true,
   videoUrl: "https://www.youtube.com/@gamedev_pl", videoLabelKey: "channelLink",
   steps: layers.map(([id, tabEn, tabPl, en, pl, noteEn, notePl], i) => ({
     id: "winter-" + id, era: ["3D", "UV", "PCF", "LIGHT", "VFX", "FBM", "WIND", "DOF"][i], tabEn, tabPl, en, pl, noteEn, notePl,
     stage: i, compareLeft: i - 1, compareRight: i,
     leftTagEn: layers[i - 1]?.[1] || "Clay", leftTagPl: layers[i - 1]?.[2] || "Bryły",
     rightTagEn: tabEn, rightTagPl: tabPl, autoCollapseCard: i === 7,
-    hintEn: "Click to detonate · Drag to orbit · Scroll to zoom · R to restart",
-    hintPl: "Kliknij, by strzelić · Przeciągnij, by obrócić · Rolka zbliża · R od nowa",
+    hintEn: "Click to detonate · Drag to orbit · Scroll to zoom · M sound · R restart",
+    hintPl: "Kliknij, by strzelić · Przeciągnij, by obrócić · Rolka zbliża · M dźwięk · R od nowa",
     action: i >= 3 ? { id: "blast", en: "Hit vehicle", pl: "Traf pojazd" } : null,
   })),
 };

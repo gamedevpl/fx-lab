@@ -38,7 +38,7 @@ export class Battle {
     this.manual=[]; this.pieces=[]; this.marks=[];
     this.bodies=new Map(); this.flinches=new Map();
     this.lost=new Set(); this.panels=new Set(); this.broken=new Set();
-    this.intact=null; this.targets=[]; this.lastHit=null; this.recoil=null; this.strain=0;
+    this.intact=null; this.targets=[]; this.lastHit=null; this.lastImpact=null; this.recoil=null; this.strain=0;
     this.advance(time);
   }
   get interactive(){return this.takeover!==Infinity;}
@@ -208,6 +208,8 @@ export class Battle {
     }
     const destroyed=before===Infinity && this.hit!==Infinity;
     const origin=destroyed?[state.x,1.37,APC[2]]:point;
+    const material=target?.piece?.material || target?.type || "ground";
+    this.lastImpact={point:origin,material,destroyed,size,serial:this.serial};
     const radius=destroyed?4.7:(manual?3.34:2.13)*size;
     const power=destroyed?1.24:size;
     const people=squad(t,state,this.floor);
@@ -315,7 +317,7 @@ export class Battle {
     if(remaining==null) this.fire(null,[x,this.floor(x,APC[2]),APC[2]]);
     else this.fire({type:"vehicle"},[x+axles[remaining>>1],1.53,APC[2]+(remaining%2 ? .68:-.68)]);
   }
-  advance(dt){
+  advance(dt,onLanding){
     if(!this.interactive && this.time+dt>=LENGTH){
       this.reset(Math.round(((this.time+dt)%LENGTH)*1e9)/1e9,this.script);
       return;
@@ -332,7 +334,10 @@ export class Battle {
       }
       const state=this.state(t);
       for(const body of this.bodies.values()) fall(body,this.floor,state);
-      for(const piece of this.pieces) advancePiece(piece,this.floor);
+      for(const piece of this.pieces){
+        const speed=advancePiece(piece,this.floor);
+        if(speed>4 && (piece.hinge || piece.grade===2)) onLanding?.(piece,speed);
+      }
       if(this.pieces.length) this.contacts(t,state);
       this.tick++;
     }
@@ -349,12 +354,13 @@ export class Battle {
       for(const prop of this.intact) append(scenery,prop.data);
       this.scenery=scenery.data;
     }
-    const models=[];
+    const models=[], walkers=[];
     const truck=batch();
     carrier(truck,state);
     if(this.sections.size<8) models.push({type:"vehicle",data:truck.data});
     for(const person of squad(t,state,this.floor)){
       if(this.removed.has(person.id) || this.bodies.has(person.id)) continue;
+      if(person.pace>.3) walkers.push(person);
       const group=batch(), reaction=this.flinches.get(person.id);
       const j=pose(person,reaction,t);
       const muzzle=drawTrooper(group,j);
@@ -370,7 +376,7 @@ export class Battle {
     this.targets=this.intact.concat(models);
     for(const model of models) append(mesh,model.data);
     const events=barrage(t,this.manual,state,this.script?this.takeover:-1);
-    return {mesh,state,lookouts,events,scenery:this.scenery};
+    return {mesh,state,lookouts,walkers,events,scenery:this.scenery};
   }
   debug(){
     return {time:this.time,manual:this.interactive,hit:this.lastHit,vehicle:this.hit<Infinity,
