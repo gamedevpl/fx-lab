@@ -20,6 +20,7 @@ layout(location=4) in vec4 axisZ;
 layout(location=5) in vec4 material;
 out vec3 vWorld;
 out vec3 vNormal;
+out vec4 vFace;
 flat out vec4 vMat;
 ${view}
 void main() {
@@ -27,6 +28,10 @@ void main() {
   vWorld=vec3(axisX.w,axisY.w,axisZ.w)+m*point;
   vec3 len2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
   vNormal=normalize(m*(normal/max(len2,vec3(1e-8))));
+  // Face coordinates and half-extents in metres, independent of world pose.
+  vec3 size=sqrt(len2), q=point*size, a=abs(normal);
+  vFace=a.y>max(a.x,a.z)?vec4(q.xz,size.xz*.5):
+        a.z>a.x?vec4(q.xy,size.xy*.5):vec4(q.zy,size.zy*.5);
   vMat=material;
   gl_Position=project(vWorld);
 }`;
@@ -40,11 +45,13 @@ precision highp float;
 precision highp sampler2DShadow;
 in vec3 vWorld;
 in vec3 vNormal;
+in vec4 vFace;
+uniform mat3 uBasis;
 flat in vec4 vMat;
 out vec4 outColor;
 uniform mat3 uSun;
 uniform sampler2DShadow uShadow;
-uniform sampler2D uNoise,uScars;
+uniform sampler2D uNoise,uScars,uBoots;
 uniform vec4 uLights[4],uMarks[16],uPlumes[4];
 uniform vec3 uAPC;
 uniform float uDamage;
@@ -63,16 +70,18 @@ float visibility(vec3 p, vec3 n) {
 void main(){
   float stage=chapter();
   vec3 p=vWorld, n=normalize(vNormal), albedo=vMat.rgb;
-  float mat=vMat.w;
+  float mat=floor(vMat.w);
   if((mat==7. && stage<3.) || (mat==8. && stage<4.)) discard;
   vec2 uv=p.xz+vec2(.31,.52)*p.y;
-  if(mat==2.) uv-=uAPC.xz;
+  bool vehicle=mat==2. || mat==9. || mat==10. || mat==11.;
+  if(vehicle) uv=vFace.xy+fract(vMat.w)*vec2(8.7,4.2);
   vec3 grain=texture(uNoise,uv*.088).rgb;
   float broad=texture(uNoise,uv*.021).r;
   float speck=texture(uNoise,uv*.29).g;
   float rough=.64*grain.r+.23*speck+.13*broad;
   vec3 emit=vec3(0.);
-  float ao=1.;
+  float ao=1., sheen=0., edge=0.;
+  vec3 viewDir=uBasis[2];
   if(mat==4.){
     if(stage>=1.){
       // Ploughed furrows, coarse patches of exposed earth and herringbone treads.
@@ -84,16 +93,34 @@ void main(){
       float scar=1.-texture(uScars,p.xz/48.+.5+vec2(crust-.5,grain.r-.5)*.0046).r;
       float dist=abs(abs(p.z-uAPC.z)-1.14);
       float track=(1.-smoothstep(.2,.34,dist+grain.g*.047))*(1.-smoothstep(2.06,2.4,p.x-uAPC.x));
-      float lug=smoothstep(.06,.46,cos(p.x*24.+5.*dist));
+      // Compressed snow between the tyre lugs, with a raised, broken shoulder.
+      float tread=cos(p.x*24.+6.*dist+grain.b*.34);
+      float lug=smoothstep(-.05,.5,tread);
+      float ridge=1.-smoothstep(.012,.085,abs(dist-.274+.058*(grain.r-.5)));
+      float side=sign(p.z-uAPC.z)*sign(abs(p.z-uAPC.z)-1.14);
+      float slope=track*(.19*sin(p.x*24.+6.*dist)+.28*side*ridge);
+      n=normalize(n+vec3(slope,0.,slope*side*.73)+vec3(.09,0.,-.13)*(crust-.5));
+      sheen=.054+.19*track*(.56+.44*lug);
       albedo=vec3(.923,.91,.918)*(.949+.198*(rough-.5)+.074*fur+.108*(speck-.5));
       albedo*=1.-.29*scuff;
       albedo=mix(albedo,mix(vec3(.25,.218,.2),vec3(.6,.541,.494),rough),dirt*.95);
-      albedo*=1.-track*(.08+.16*lug+.18*rough+.11*crust);
+      albedo*=1.-track*(.08+.22*lug+.14*rough+.08*crust);
+      albedo+=vec3(.07,.08,.11)*ridge*track;
+      albedo-=vec3(.055,.027,0.)*(.6+.4*rough)*(1.-dirt);
+      float sole=texture(uBoots,p.xz/32.+.5).r;
+      albedo*=1.-sole*(.18+.19*crust)*(1.-dirt);
       albedo*=1.-.69*scar;
       ao*=.97+.03*n.y;
       ao*=.56+.44*smoothstep(-1.5,-.05,p.y);
       vec2 b=max(abs(p.xz-uAPC.xz)-vec2(2.84,1.08),vec2(0));
       ao*=1.-.7*uAPC.y*exp(-dot(b,b)*2.);
+      if(stage>=3. && uDamage==0.){
+        // Paired dipped beams catch the snow just beyond the nose.
+        float x=p.x-uAPC.x-3.18;
+        float z=abs(p.z-uAPC.z)-.92;
+        float beam=exp(-.51*(x-1.6)*(x-1.6)-z*z/(.08+.07*x*x));
+        emit+=vec3(.18,.105,.032)*beam*smoothstep(.04,.69,x);
+      }
       if(stage>=3.) for(int i=0;i<16;i++){
         vec4 m=uMarks[i];
         if(m.w==0.) continue;
@@ -106,7 +133,7 @@ void main(){
     if(stage>=1.){
       albedo*=.74+.53*rough;
       if(mat==6.) {
-        vec2 st=vec2(dot(p,vec3(.53,.07,.29)),dot(p,vec3(.29,.57,-.18)));
+        vec2 st=vFace.xy*.65+vFace.zw*4.2;
         float camo=texture(uNoise,st).r;
         albedo*=.77+.47*smoothstep(.43,.58,camo);
       }
@@ -114,24 +141,42 @@ void main(){
         float fabric=texture(uNoise,uv*.4).r;
         albedo=mix(albedo,vec3(.907,.918,.907),smoothstep(.33,.6,rough+.29*(fabric-.5)));
       }
-      if(mat==1. || mat==2.) {
-        float coat=smoothstep(.705,.76,n.y*(mat==1.?.54:.32)+rough*.74+.18*(broad-.5));
-        if(mat==2.){
-          float wear=texture(uNoise,uv*.3).r;
-          vec2 chipUV=vec2(uv.x+.41*uv.y,uv.y*3.47);
-          float scrape=texture(uNoise,chipUV*.31).r;
-          float mud=1.-smoothstep(.42,.93,p.y-.65*wear);
-          albedo*=.74+.44*wear+.13*grain.r;
-          albedo=mix(albedo,vec3(.29,.239,.181),mud*(.19+.44*speck));
-          albedo=mix(albedo,vec3(.44,.425,.36),smoothstep(.746,.79,scrape)*.61);
-          albedo=mix(albedo,vec3(.69,.694,.57),smoothstep(.76,.88,wear)*.65);
-        }
+      if(mat==1.) {
+        float coat=smoothstep(.705,.76,n.y*.54+rough*.74+.18*(broad-.5));
         albedo=mix(albedo,vec3(.87,.899,.91),coat*.94);
       }
-      if(mat==2. && stage>=3.){
-        float burn=smoothstep(.34,2.81,p.y+rough*.8)*uDamage;
-        albedo=mix(albedo,vec3(.106,.098,.098),burn);
-        emit+=vec3(2.,.35,.03)*burn*smoothstep(.606,.807,rough)*max(n.y,0.);
+      if(vehicle){
+        float wear=texture(uNoise,uv*.39).r;
+        float scrape=texture(uNoise,uv*vec2(.21,1.63)).r;
+        vec2 rim=vFace.zw-abs(vFace.xy);
+        float bevel=min(rim.x,rim.y);
+        float exposed=smoothstep(.017,.062,min(vFace.z,vFace.w));
+        edge=exposed*(1.-smoothstep(.002,.021,bevel))*(.33+.67*wear);
+        float mud=1.-smoothstep(.21,.93,p.y-.49*wear);
+        if(mat==9.){
+          albedo=mix(albedo,vec3(.32,.276,.23),mud*(.24+.46*speck));
+          sheen=.083;
+          edge*=.28;
+        }else if(mat==11.){
+          float fresnel=pow(1.-clamp(dot(viewDir,n),0.,1.),3.);
+          albedo=mix(albedo,vec3(.58,.85,.96),.28+.57*fresnel);
+          sheen=.6;
+        }else{
+          float chip=smoothstep(.66,.8,scrape+.17*edge);
+          albedo*=.74+.44*wear+.13*grain.r;
+          albedo=mix(albedo,vec3(.28,.225,.17),mud*(.17+.46*speck));
+          albedo=mix(albedo,vec3(.57,.554,.508),chip*.56);
+          float coat=mat==2.?smoothstep(.64,.8,n.y*.32+rough*.61+.18*(broad-.5)):0.;
+          albedo=mix(albedo,vec3(.83,.88,.94),coat*.86);
+          sheen=(.15+.31*wear+.17*chip)*(1.-.86*coat);
+        }
+        if(stage>=3. && mat!=9.){
+          float burn=smoothstep(.34,2.81,p.y+rough*.8)*uDamage;
+          albedo=mix(albedo,vec3(.12,.111,.108),burn);
+          float hot=1.-smoothstep(.57,2.38,distance(p.xz,uAPC.xz));
+          emit+=vec3(1.45,.25,.02)*hot*burn*smoothstep(.596,.78,rough)*max(n.y,0.);
+          sheen*=1.-burn*.81;
+        }
       }
       if(mat==3. && stage>=3.) emit=albedo*1.38*(1.-uDamage);
       if(mat==7.) emit=albedo*2.28;
@@ -149,13 +194,22 @@ void main(){
   vec3 ambient=mix(vec3(.34,.36,.41),vec3(.621,.688,.808),n.y*.5+.5);
   vec3 color=albedo*(ambient*ao+vec3(.76,.618,.404)*sun*lit);
   if(stage<2.) color=albedo*(.6+.5*sun);
+  else if(sheen>0.){
+    vec3 halfVector=normalize(uSun[2]+viewDir);
+    float gloss=pow(clamp(dot(n,halfVector),0.,1.),mat==11.?74.:24.);
+    float grazing=pow(1.-clamp(dot(n,viewDir),0.,1.),3.);
+    color+=sheen*(vec3(.94,.82,.62)*gloss*lit+.27*vec3(.54,.72,.95)*grazing*ao);
+    color+=edge*vec3(.22,.23,.24)*(.48+.52*lit);
+  }
   if(stage>=3.){
     for(int i=0;i<4;i++){
       if(uLights[i].w<=0.) continue;
       vec3 delta=uLights[i].xyz-p;
       float d2=dot(delta,delta);
       float att=uLights[i].w/(1.+.21*d2);
-      color+=att*vec3(1.,.345,.068)*(.35+.65*max(dot(delta/sqrt(max(d2,1e-6)),n),0.))*(albedo+.43);
+      vec3 L=delta*inversesqrt(max(d2,1e-6));
+      float glint=sheen*pow(max(dot(reflect(-L,n),viewDir),0.),12.);
+      color+=att*vec3(1.,.345,.068)*((.35+.65*max(dot(L,n),0.))*(albedo+.43)+glint);
     }
   }
   outColor=vec4(color+emit,1.);
@@ -251,17 +305,40 @@ export const POST_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
-uniform sampler2D uImage,uDepth;
+uniform sampler2D uImage;
+uniform highp sampler2D uDepth;
+uniform float uMetres;
 uniform vec2 uPx;
 ${split}
+// Opposing depth samples cancel on a sloping plane. Short-range concavity
+// darkens the seams under armour and boots without a halo across distant edges.
+float horizon(vec2 dir,float z,float radius){
+  float dz=(.5-texture(uDepth,vUv+dir*uPx).r)*240.-z;
+  return dz*inversesqrt(radius*radius+dz*dz)*(1.-smoothstep(.21,.56,abs(dz)));
+}
+float contact(float z){
+  float pixels=clamp(.087/uMetres,2.,10.);
+  float sum=0.;
+  vec2 dir=vec2(1.,0.);
+  for(int i=0;i<4;i++){
+    vec2 d=round(dir*pixels*(i%2==0?.66:1.39));
+    float r=length(d)*uMetres;
+    sum+=max(0.,horizon(d,z,r)+horizon(-d,z,r)-.065);
+    dir=mat2(.707107,.707107,-.707107,.707107)*dir;
+  }
+  return min(.31,sum*.113);
+}
 void main(){
-  vec3 base=texture(uImage,vUv).rgb;
+  vec4 pixel=texture(uImage,vUv);
+  vec3 base=pixel.rgb;
+  float z=(.5-texture(uDepth,vUv).r)*240.;
+  float occ=chapter()>=2.?contact(z)*pixel.a:0.;
   if(chapter()>=7.) {
     // An inclined band of focus. Orthographic depth is linear in metres.
-    float z=(.5-texture(uDepth,vUv).r)*240.;
     float defocus=abs((vUv.y-.477)*1.45-z*.023);
     float blur=smoothstep(.19,.935,defocus);
     float radius=blur*.0074/uPx.y;
+    occ*=1.-.84*blur;
     vec3 blurColor=base, glow=vec3(0.);
     vec2 dir=vec2(1.,0.);
     for(int i=1;i<=12;i++) {
@@ -276,6 +353,7 @@ void main(){
     base=(base-.42)*1.092+.417;
     base*=1.-.43*vignette;
   }
+  base*=1.-occ;
   // Shoulder preserves the amber rim around even the brightest part of a flash.
   vec3 high=max(vec3(0.),base-.85);
   outColor=vec4(min(base,vec3(.85))+.15*(1.-exp(-high/.23)),1.);

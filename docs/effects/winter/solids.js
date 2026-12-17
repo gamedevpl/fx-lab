@@ -79,9 +79,35 @@ function rotate(p,k,c,s) {
   // Rodrigues rotation about the object's own centre.
   return plus(plus(p.map(v=>v*c),cross3(k,p),s),k,dot(p,k)*(1-c));
 }
+// Sample the ends of the lugs and the turret's projecting parts. A wheel
+// crossing a trench lip can rest on a tread while its centre is over air.
+function contacts(type,data,origin){
+  const points=[];
+  function tip(row,i,x,y,z){
+    points.push(...[0,1,2].map(k=>row[i+3+4*k]-origin[k]
+      +x*row[i+k]+y*row[i+4+k]+z*row[i+8+k]));
+  }
+  if(type==="wheel" && data.box){
+    for(let i=0;i<data.box.length;i+=16){
+      if(Math.abs(data.box[i+10])<.4) continue;
+      for(const s of [-.49,.49]) tip(data.box,i,.5,0,s);
+    }
+  }
+  if(type==="turret" && data.round && data.plate){
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      for(const h of [-.5,.5]) tip(data.plate,0,.49*cos(a),h,.49*sin(a));
+    }
+    for(let i=0;i<data.round.length;i+=16){
+      for(const h of [-.5,.5]) tip(data.round,i,0,h,0);
+    }
+    for(let i=0;i<data.box.length;i+=16) tip(data.box,i,0,.5,0);
+  }
+  return points.length?points:null;
+}
 export function rigid(type,data,center,velocity,axis,spin,radius) {
   return {type,data,center,origin:center.slice(),velocity,axis:norm3(...axis),
-    spin,radius,angle:0,awake:3.5,
+    spin,radius,angle:0,awake:3.5,contacts:contacts(type,data,center),
     grade:["wheel","turret","armour","frame"].includes(type)?2:1};
 }
 // Deposit small fragments quickly. Long pieces instead use their rotated
@@ -99,6 +125,22 @@ function clearance(p) {
     }
   }
   return max(.025,extent*.89);
+}
+function supportHeight(p,floor,ground,save=false){
+  if(!p.contacts) return ground+clearance(p);
+  const c=cos(p.angle),s=sin(p.angle),v=p.contacts;
+  const X=rotate([1,0,0],p.axis,c,s),Y=rotate([0,1,0],p.axis,c,s),Z=rotate([0,0,1],p.axis,c,s);
+  let y=-Infinity;
+  for(let i=0;i<v.length;i+=3){
+    const x=p.center[0]+X[0]*v[i]+Y[0]*v[i+1]+Z[0]*v[i+2];
+    const z=p.center[2]+X[2]*v[i]+Y[2]*v[i+1]+Z[2]*v[i+2];
+    const surface=floor(x,z);
+    const h=surface-X[1]*v[i]-Y[1]*v[i+1]-Z[1]*v[i+2];
+    if(h<=y) continue;
+    y=h;
+    if(save) p.contact=[x,surface,z];
+  }
+  return y;
 }
 export function solidMesh(piece) {
   if(piece.cached) return piece.cached;
@@ -142,20 +184,21 @@ export function advancePiece(p,floor) {
   for(let k=0;k<3;k++) q[k]+=v[k]*STEP;
   p.angle+=p.spin*STEP;
   const ground=floor(q[0],q[2]);
-  if(q[1]>ground+2.6) return;
-  const y=ground+clearance(p);
+  if(q[1]>ground+2.6 && !p.contacts) return;
+  const y=supportHeight(p,floor,ground,v[1]<-4);
   if(q[1]<y) {
     const speed=-v[1];
     q[1]=y;
-    v[1]=max(0,-v[1]*.27);
-    v[0]*=.877; v[2]*=.877;
+    const rubber=p.type==="wheel",drag=rubber?.939:.877;
+    v[1]=max(0,-v[1]*(rubber?.39:.27));
+    v[0]*=drag; v[2]*=drag;
     p.spin*=.84;
     if(p.type!=="chip" && v[1]<.28){
       // Gravity seeks a low-energy orientation around the spin axis.
       p.angle+=.018;
-      const ahead=clearance(p);
+      const ahead=supportHeight(p,floor,ground);
       p.angle-=.036;
-      const behind=clearance(p);
+      const behind=supportHeight(p,floor,ground);
       p.angle+=.018;
       p.spin+=Math.max(-.36,Math.min(.36,9*(behind-ahead)));
     }

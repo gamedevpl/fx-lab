@@ -4,7 +4,7 @@ import {
 import { primitives, field, APC, terrain } from "./geometry.js";
 import { createWinterAudio } from "./audio.js";
 import { Battle } from "./battle.js";
-import { scarMap } from "./scars.js";
+import { scarMap, bootMap } from "./scars.js";
 import { direct, HIT, LENGTH } from "./sequence.js";
 import { particles } from "./effects.js";
 import { MESH_VS, FIELD_FS, DEPTH_FS, PUFF_VS, PUFF_FS, POST_FS } from "./shaders.js";
@@ -91,7 +91,7 @@ function renderer(gl,ground,fixed) {
   };
   gl.activeTexture(gl.TEXTURE0);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
-  const scars=scarMap(gl), noise=noiseMap(gl), volume=turbulence(gl), shadowSize=1536;
+  const scars=scarMap(gl), boots=bootMap(gl), noise=noiseMap(gl), volume=turbulence(gl), shadowSize=1536;
   function target(w,h,depthOnly) {
     const fbo=gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
@@ -250,6 +250,9 @@ function renderer(gl,ground,fixed) {
     gl.uniform4fv(scene.uPlumes,cloudData);
     gl.uniform1f(scene.uDamage,damaged);
     bind(0,noise); bind(1,sunMap.depth); bind(2,scars);
+    gl.activeTexture(gl.TEXTURE4);
+    boots(battle.footsteps);
+    gl.uniform1i(scene.uBoots,4);
     gl.uniform1i(scene.uScars,2);
     gl.uniform1i(scene.uNoise,0);
     gl.uniform1i(scene.uShadow,1);
@@ -259,7 +262,8 @@ function renderer(gl,ground,fixed) {
       gl.depthMask(false);
       gl.enable(gl.BLEND);
       gl.blendEquation(gl.FUNC_ADD);
-      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+      // Keep the remaining solid surface coverage for contact shadows.
+      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ONE_MINUS_SRC_ALPHA);
       view(clouds,camera);
       gl.uniform3fv(clouds.uSplit,battle.interactive && st.stage<3?[0,5,5]:compare);
       gl.activeTexture(gl.TEXTURE3);
@@ -273,6 +277,7 @@ function renderer(gl,ground,fixed) {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,stream.length/10);
       gl.bindTexture(gl.TEXTURE_3D,null);
       gl.disable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(true);
     }
     gl.bindVertexArray(null);
@@ -283,9 +288,10 @@ function renderer(gl,ground,fixed) {
     gl.uniform1i(post.uImage,0);
     gl.uniform1i(post.uDepth,1);
     gl.uniform2f(post.uPx,1/w,1/h);
+    gl.uniform1f(post.uMetres,2*camera.half[1]/h);
     gl.uniform3fv(post.uSplit,compare);
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-    bind(2,null); bind(1,null); bind(0,null);
+    bind(4,null); bind(2,null); bind(1,null); bind(0,null);
   }
   return {render,releaseFrame};
 }
@@ -320,7 +326,7 @@ export function createWinterEffect(gl,{audio}={}) {
     applyUrlParams(params,cam){
       freePlay=params.get("shot")==="play";
       if(freePlay) return playground(cam);
-      const start={ramp:5.7,hit:HIT-.84,wreck:17.3}[params.get("shot")];
+      const start={ramp:4.02,react:7.08,hit:HIT-.84,wreck:17.3}[params.get("shot")];
       if(typeof start==="number"){
         battle.reset(start,stage>=3);
         direct(cam,start);
