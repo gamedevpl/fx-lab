@@ -22,7 +22,14 @@ point to orbit the debris or compare two layers of the same frame.
    Listen for the change in material.
 3. Restart, aim beside a moving soldier and watch the recovery step. Compare
    it with a direct hit. A loose wheel can also knock someone off balance.
-4. Open the [impact shot](https://gamedevpl.github.io/fx-lab/winter/?shot=hit).
+4. [Watch the ramp open](https://gamedevpl.github.io/fx-lab/winter/?shot=ramp).
+   Two files of passengers duck through the hatch. Look at the left side of
+   the ramp when a shell hits nearby. The nearest troops cover their heads
+   and check their stride. The lookout stops firing until he recovers.
+5. [Start just before the near miss](https://gamedevpl.github.io/fx-lab/winter/?shot=react).
+   Pause and orbit to compare the poses. Follow a row of footprints and click
+   it. The crater erases the prints inside its rim.
+6. Open the [impact shot](https://gamedevpl.github.io/fx-lab/winter/?shot=hit).
    Press **Space** just after the flash. Select **Smoke**, press **S** and
    drag the divider across the plume. Both sides share one simulation.
 
@@ -58,25 +65,34 @@ API key. The lab soundtrack stays off in this scene.
 [Battle](battle.js) advances at 90 Hz. Manual shots and the timed sequence use
 the same impulse and contact code. The first hit on the carrier ejects the
 turret, wheels and armour. Further hits tear out the nearest surviving bays.
-The hull disappears from both drawing and picking when all eight bays are gone.
+The turret, wheels and side plates transfer their mounted geometry to the
+physics simulation, down to hatch handles, tyre lugs and bolts. The hull
+disappears from both drawing and picking when all eight bays are gone.
 
 [Squad](squad.js) uses two-link IK to plant boots on uneven ground and guide
-hands. A nearby burst can trigger a crouch and recovery step. A stronger one
-hands the current pose to a 15-joint Verlet solver. The arms reach for the ground
-before landing. Further hits strip equipment and eventually break the figure
-into stylised fragments. This is a custom approximation of active ragdolls.
+hands. All seven passengers ride inside the carrier. They sample the deck,
+sloped ramp and terrain under each boot. Gravity controls the drop into a
+trench. A near miss delays the stride, shifts weight onto a supporting leg
+and brings one hand to the helmet. Reaction timing depends on distance and
+the individual. A strong blast transfers the pose and forward momentum to a
+15-joint Verlet solver. The arms reach for the ground before landing. Further
+hits strip equipment and eventually break the figure into stylised fragments.
+This is a custom approximation of active ragdolls.
 
 [Solids](solids.js) tests a world-space ray against oriented instance bounds and
 the terrain. Trees pivot, then split into logs and branches on another impact.
 Heavy airborne parts and falling trunks can knock down characters or break light
-cover. Timber, wire, canvas and steel split into smaller pieces. Contacts use
-simplified shapes. The simulation recycles fine debris first at 640 pieces
-and keeps six manual particle bursts at once.
+cover. Tyre lugs and turret extremities sample the terrain as the part rotates.
+The contact point throws up powder on a hard landing. Another crater can
+dislodge a resting part. Timber, wire, canvas and steel split into smaller pieces.
+Contacts use simplified shapes. The simulation recycles fine debris first at
+640 pieces and keeps six manual particle bursts at once.
 
 [Geometry](geometry.js) builds the instanced field, props and carrier. Shots
 deform the height grid and update surface normals. The feet, ragdolls and
 projectiles sample the same triangles. [Sequence](sequence.js) controls the
-camera, braking and ramp. [Scars](scars.js) bakes the initial field markings.
+camera, braking and ramp. [Scars](scars.js) bakes the initial field markings
+and updates a separate footprint map at boot contact.
 [Effects](effects.js) evaluates bursts and sorts the particles. [Shaders](shaders.js)
 and the [WebGL2 renderer](index.js) share one camera and clock across both halves.
 
@@ -85,9 +101,9 @@ and the [WebGL2 renderer](index.js) share one camera and clock across both halve
 | Chapter | What the comparison adds |
 | --- | --- |
 | Terrain | An orthographic view of procedural terrain and instanced props |
-| Tracks | A world-space scar mask, tyre tracks, dirt and weathered paint |
-| Shadows | A cached sun depth map for intact scenery plus moving geometry, sampled with PCF |
-| Flash | Brief point lights, tracers, scorch marks and a burning wreck |
+| Tracks | Tyre impressions, boot prints and weathering mapped in each armour plate’s own coordinates |
+| Shadows | A cached sun depth map for intact scenery plus moving geometry, sampled with PCF, and short-range contact shadows from screen depth |
+| Flash | Headlights on the snow, brief point lights, tracers, scorch marks and a burning wreck |
 | Debris | Ballistic fragments and sparks |
 | Smoke | Seven samples through each hot billow using 3D noise, with powder sprites and approximate plume shadows |
 | Snowfall | Falling flakes with wind and distance-dependent softness |
@@ -115,6 +131,7 @@ node --test tools/winter*.test.mjs
 | --- | --- |
 | [Carrier arriving](https://gamedevpl.github.io/fx-lab/winter/) | Default |
 | [Ramp and dismount](https://gamedevpl.github.io/fx-lab/winter/?shot=ramp) | `shot=ramp` |
+| [Near miss during dismount](https://gamedevpl.github.io/fx-lab/winter/?shot=react) | `shot=react` |
 | [Just before impact](https://gamedevpl.github.io/fx-lab/winter/?shot=hit) | `shot=hit` |
 | [Burning wreck](https://gamedevpl.github.io/fx-lab/winter/?shot=wreck) | `shot=wreck` |
 | [Free play](https://gamedevpl.github.io/fx-lab/winter/?shot=play) | `shot=play` |

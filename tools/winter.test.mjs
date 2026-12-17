@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EFFECTS } from "../docs/src/catalog.js";
-import { APC, batch, field, terrain, height, trench } from "../docs/effects/winter/geometry.js";
+import { APC, gate, rampSurface, batch, field, terrain, height, trench } from "../docs/effects/winter/geometry.js";
 import { HIT, LENGTH, convoy, direct } from "../docs/effects/winter/sequence.js";
 import { barrage, particles } from "../docs/effects/winter/effects.js";
 import { cameraFrame } from "../docs/effects/winter/index.js";
 import { Battle } from "../docs/effects/winter/battle.js";
-import { trace, solidMesh, rigid } from "../docs/effects/winter/solids.js";
-import { length, sub, pose, squad } from "../docs/effects/winter/squad.js";
+import { trace, solidMesh, rigid, advancePiece } from "../docs/effects/winter/solids.js";
+import { length, sub, pose, squad, response } from "../docs/effects/winter/squad.js";
 
 test("winter chapters are unique and have two comparison labels", () => {
   const winter = EFFECTS.find(e => e.id === "winter");
@@ -83,6 +83,47 @@ test("repeated hits remove the cupola, both sides of the hull and the collision 
     assert.equal(b.pieces.length,0);
     assert.ok(b.targets.some(p=>p.type==="vehicle"));
   }
+});
+
+test("ejected parts retain their mounted meshes and material coordinates",()=>{
+  const b=scene();
+  const rows=data=>Object.entries(data).flatMap(([shape,list])=>{
+    const result=[];
+    for(let i=0;i<list.length;i+=16) result.push([shape,...list.slice(i,i+16)].join(","));
+    return result;
+  });
+  const loose=new Set(["wheel","turret","armour"]);
+  for(let i=0;i<5;i++){
+    const truck=b.targets.find(m=>m.type==="vehicle");
+    const mounted=new Set(rows(truck.data));
+    const prior=new Set(b.pieces);
+    b.hitVehicle();
+    const parts=b.pieces.filter(p=>loose.has(p.type) && !prior.has(p));
+    if(i===0) assert.deepEqual(new Set(parts.map(p=>p.type)),loose);
+    for(const p of parts){
+      const instances=rows(p.data);
+      assert.ok(instances.length>=({wheel:37,turret:17,armour:6})[p.type],p.type);
+      for(const row of instances) assert.ok(mounted.has(row),p.type+" lost its pre-impact pose");
+    }
+    b.advance(.37);
+    b.build();
+  }
+});
+
+test("boot prints follow grounded feet, survive seeks and clear under new craters",()=>{
+  const b=scene();
+  const prints=b.footsteps.slice();
+  assert.ok(prints.length>35);
+  b.reset(0,false);
+  assert.equal(b.footsteps.length,0);
+  for(let i=0;i<507;i++) b.advance(1/60);
+  assert.deepEqual(b.footsteps,prints);
+  const {x,z}=prints[0];
+  b.fire(null,[x,b.floor(x,z),z]);
+  assert.ok(b.footsteps.length>0 && b.footsteps.length<prints.length);
+  assert.ok(b.footsteps.every(p=>Math.hypot(p.x-x,p.z-z)>1.4));
+  b.reset(8.45,false);
+  assert.deepEqual(b.footsteps,prints);
 });
 
 test("IK maintains two leg lengths and plants the supporting foot during a stride",()=>{
@@ -227,4 +268,97 @@ test("repeated impacts dig through the bank without a reset or unbounded debris 
   for(const a of Object.values(mesh.data)) assert.ok(a.every(Number.isFinite));
   b.reset(8.45,false);
   assert.equal(b.floor(0,4),floor);
+});
+
+test("all seven passengers move from the cabin across the hinged ramp before turning",()=>{
+  const b=scene(), visited=new Map(), prev=new Map();
+  b.reset(3.95,false);
+  for(let i=0;i<620;i++){
+    const t=b.time, state=b.state();
+    const troops=squad(t,state,b.floor).filter(a=>a.id>=5);
+    assert.equal(troops.length,7);
+    for(const a of troops){
+      const j=pose(a), id=a.id;
+      if(a.aboard) assert.ok(j[2][1]+.214<gate.clearance,"helmet intersects roof");
+      if(a.onRamp){
+        assert.equal(state.ramp,1);
+        assert.ok(Math.abs(a.z-APC[2])<.52);
+        const support=[j[5],j[11]].map(([x,y,z])=>y-.103-rampSurface(state,x,z,b.floor(x,z)));
+        assert.ok(Math.min(...support)>-.001 && Math.min(...support)<.01,"floating boot");
+      }
+      const stages=visited.get(id)||new Set();
+      stages.add(a.aboard?"bay":a.onRamp?"ramp":"snow");
+      visited.set(id,stages);
+      if(prev.has(id) && (a.aboard || a.onRamp)) assert.ok(length(sub(j[1],prev.get(id)))<.10);
+      prev.set(id,j[1]);
+    }
+    b.advance(1/90);
+  }
+  for(const path of visited.values()) assert.deepEqual([...path],["bay","ramp","snow"]);
+});
+
+test("a hit during unloading releases the passengers in place and stops the queue",()=>{
+  const b=scene();
+  b.reset(5.58,false);
+  b.build();
+  const inside=b.targets.filter(m=>m.type==="soldier" && m.id>=5);
+  assert.equal(inside.length,7);
+  b.hitVehicle();
+  for(const actor of inside) assert.deepEqual(b.bodies.get(actor.id).joints[1],actor.position);
+  b.advance(4);
+  b.build();
+  assert.ok(b.targets.filter(m=>m.type==="soldier" && m.id>=5).every(m=>m.fallen));
+});
+
+test("a near miss interrupts fire, brings the hand up, checks a stride and allows recovery",()=>{
+  const b=scene();
+  b.reset(7.46,false);
+  const position=t=>squad(t,b.state(t),b.floor);
+  assert.ok(b.build().lookouts[0]);
+  b.strike([-3.47,.16,-2.72],b.time,.79);
+  const reaction=b.flinches.get(0);
+  assert.ok(reaction && !b.bodies.has(0));
+  assert.equal(response(reaction,b.time),0);
+  b.advance(.44);
+  assert.equal(b.build().lookouts[0],undefined);
+  const actor=position(b.time).find(a=>a.id===0);
+  const crouch=pose(actor,reaction,b.time);
+  assert.ok(crouch[2][1]<pose(actor)[2][1]-.16);
+  assert.ok(length(sub(crouch[8],crouch[2]))<.22);
+  assert.ok(b.delays.get(5)>.12);
+  b.advance(2);
+  assert.ok(b.build().lookouts[0]);
+  assert.ok(!b.flinches.has(0));
+});
+
+test("runners drop into the trench under gravity, then flex at landing",()=>{
+  const b=scene();
+  b.reset(9.2,false);
+  let falling=false,absorbed=false;
+  for(let i=0;i<260;i++){
+    const person=squad(b.time,b.state(),b.floor).find(a=>a.id===5);
+    falling ||= person.drop>.4;
+    absorbed ||= falling && person.land>.55;
+    b.advance(1/90);
+  }
+  assert.ok(falling && absorbed);
+});
+
+test("tyres rest on the lip and wake when a crater takes the support away",()=>{
+  const b=scene();
+  b.hitVehicle();
+  const wheel=b.pieces.find(p=>p.type==="wheel");
+  assert.ok(wheel.contacts.length>=120);
+  const [x,,z]=wheel.center;
+  wheel.velocity=[0,-5,0];
+  wheel.spin=0;
+  wheel.center[1]=.42;
+  advancePiece(wheel,(a,c)=>Math.abs(c-z)>.19?0:-1);
+  assert.ok(wheel.center[1]>.5);
+  wheel.awake=0;
+  b.excavate(x,z,1.37,.91);
+  assert.ok(wheel.awake>0);
+  const y=wheel.center[1];
+  for(let i=0;i<90;i++) advancePiece(wheel,b.floor);
+  assert.ok(wheel.center[1]<y-.18);
 });

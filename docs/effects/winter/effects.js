@@ -7,6 +7,7 @@ const tau=2*PI;
 // A split or a change of chapter therefore shows exactly the same instant.
 export const strikes = [
   [0,-1.5,-1.8,.96],[2.67,-6.65,-2.5,.87],[6.36,6.9,5.9,.75],
+  [7.46,-3.47,-2.72,.79],
   [9.6,4.35,-1.7,.67],[14.72,2,-9,1.08],[18.68,7.36,5.9,.89],[21.21,-8.2,-2.56,.86],
 ];
 export function barrage(time,manual,state,until=Infinity) {
@@ -63,12 +64,16 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
       const px=x+vx*t, py=y+t*(up-4.91*t), pz=z+vz*t;
       if(py>0) mesh.add("box",px,py,pz,s,s*.66,s*1.72,0x423930,spin*t,a+t*8,t*13,8);
       if(i<12 && t<1.86){
-        for(let l=0;l<23;l++){
-          const dt=l*.0175, u=t-dt;
+        // Wind pulls the trail away from the core. Larger chunks carry
+        // a denser trail than the light splinters.
+        const mass=min(1,s/k*5),duration=.19+.26*mass;
+        for(let l=0;l<18;l++){
+          const dt=l*duration/18, u=t-dt;
           if(u<0) break;
-          const swirl=sin(l*2.43+i)*dt*.21;
-          puff(x+vx*u+swirl,y+u*(up-4.91*u)+swirl,z+vz*u-swirl,k*(.12+l*.012),2,
-            .71*(1-dt*2.48)*(1-smoothstep(.56,1.84,t)),.52+.32*sin(i*7),a+l*1.72+u,seed+i+l,5);
+          const swirl=sin(l*2.43+i)*dt*.34;
+          const radius=k*(.066+.062*mass+dt*.54)*(1+.23*sin(i*4.6+l*3.1));
+          puff(x+vx*u+swirl+dt*.43,y+u*(up-4.91*u)+swirl,z+vz*u-swirl,radius,2,
+            (.29+.44*mass)*(1-dt/duration)*(1-smoothstep(.52,1.73,t)),.48+.38*sin(i*7),a+l*1.72+u,seed+i+l,5);
         }
       }
     }
@@ -116,7 +121,16 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
       }
     }
   }
-  for(const event of events) burst(event);
+  for(const event of events){
+    if(!event.landing){burst(event);continue;}
+    // A landing displaces snow without adding another flash or shell crater.
+    const {x,y,z,age:t,size:k,seed}=event;
+    for(let i=0;i<9;i++){
+      const a=i*2.4+seed, d=k*(.14+(.8+.34*cos(a*3.1))*t);
+      puff(x+cos(a)*d,y+.075+k*t*(1.12-.98*t),z+sin(a)*d,
+        k*(.17+.54*t),2,.72*(1-smoothstep(.04,.64,t)),.94,a+t,seed+i,5);
+    }
+  }
 
   const muzzle=[state.x+3.28,2.56,APC[2]];
   const {phase:shot,spacing}=firingCycle(time);

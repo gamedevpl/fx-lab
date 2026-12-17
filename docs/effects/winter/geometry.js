@@ -6,6 +6,17 @@ const { sin, cos, abs, hypot, exp, PI } = Math;
 const TAU = 2 * PI;
 
 export const APC = [-0.95, 0, 1.05];
+// Hinge at the rear edge of the deck. Both the mesh and the gait use
+// the upper face of the lowered ramp, measured along the road.
+export const gate={x:-3.32,y:.65,angle:2.026,length:1.52,deck:.712,clearance:1.94};
+export function rampSurface(state,x,z,ground){
+  const along=state.x+gate.x-x, side=Math.abs(z-APC[2]);
+  if(side>.91 || along< -4.87 || state.sections?.size) return ground;
+  if(along<=0) return gate.deck;
+  const angle=gate.angle*state.ramp;
+  if(angle<=Math.PI/2 || along>gate.length*sin(angle)-.06*cos(angle)) return ground;
+  return Math.max(ground,gate.y+(.06+along*cos(angle))/sin(angle));
+}
 export const craters = [
   [4.6,-1.7,1.52], [-6.6,-2.5,1.5], [7,5.9,1.25], [-2.7,7,1.6],
   [2,-9,2.1], [-9,6,1], [10,-1,1.15], [-3,-11,1.4], [11,10,2.2],
@@ -117,7 +128,7 @@ export function primitives(ground=terrain()) {
 export function batch() {
   const data = {};
   // Optional yaw, local roll and local pitch. Kind 1 receives a snow cap,
-  // 2 is the APC paint, 3 is emissive and 4 is used for the earth.
+  // 2 is APC paint, 3 emissive, 4 earth, 9 rubber, 10 bare steel, 11 optics.
   function add(shape,x,y,z,w,h,d,col,ry=0,rz=0,rx=0,kind=0) {
     const a=cos(ry), b=sin(ry), c=cos(rz), s=sin(rz), f=cos(rx), g=sin(rx);
     (data[shape] ??= []).push(
@@ -272,30 +283,81 @@ export const axles=[-2.26,-.77,.76,2.18];
 export function bay(x,z) {
   return Math.max(0,Math.min(3,Math.floor((x+3)/1.5)))*2+(z<0?0:1);
 }
-// An eight-wheel carrier. Local +X is the nose, +Z the near side.
-export function carrier(mesh,state) {
-  const {age,ramp,offset}=state;
+// The same assemblies are rendered on the carrier and released as rigid bodies.
+const paint=0x657051, trim=0x444c3c, dark=0x1b2428, plate=0x88906c;
+export function fittings(add,state) {
+  const {age,offset,sections}=state;
   const damage=smoothstep(.03,.31,age);
   const bounce=(age>0 ? .27*exp(-age*4)*sin(age*18):0)+(state.jolt||0);
-  const tilt=state.tilt||0, sections=state.sections;
-  const cut=sections?.size||0;
-  if(cut===8) return;
-  const paint=0x657051, trim=0x444c3c, dark=0x1b2428, plate=0x88906c;
-  function part(shape,x,y,z,w,h,d,c,ry=0,rz=0,rx=0,kind=2) {
-    if(cut){
-      if(sections.has(bay(x,z))) return;
-      // The unbolted halves drop on their suspension and the torn ends sag.
-      const ax=bay(x,z)>>1;
+  const tilt=state.tilt||0;
+  function part(shape,x,y,z,w,h,d,c,ry=0,rz=0,rx=0,kind=2,bayX=x) {
+    if(sections?.size){
+      const section=bay(bayX,z);
+      if(sections.has(section)) return;
+      const ax=section>>1;
       const sag=state.lost.has(axles[ax]+":"+(z<0?-1:1)) ? .27:.055;
       y-=sag+.09*sin(ax*13+z);
       rz+=.08*sin(ax*6.8+z*2);
       rx+=.074*cos(ax*11);
       if(kind===2) c=y>1.3?0x383432:0x282728;
     }
-    if (kind===3 && age>=0) c=0x302a22;
-    mesh.add(shape,x+state.x,y+bounce-.16*damage+z*tilt,z+APC[2],w,h,d,c,ry,rz+damage*.028,rx-tilt,kind);
+    if(kind===3 && age>=0) c=0x302a22;
+    // The fractional part seeds the finish in object space, even after ejection.
+    const seed=kind===9 ? .5 : .5+.4*sin(17*x+13*z+5*w);
+    add(shape,x+state.x,y+bounce-.16*damage+z*tilt,z+APC[2],w,h,d,c,ry,rz+damage*.028,rx-tilt,kind+seed);
   }
   const box=(...args)=>part("box",...args);
+  function wheel(x,s){
+    part("round",x,.603,s*1.14,1.16,.5,1.16,0x242729,0,0,PI/2,9);
+    part("round",x,.603,s*1.395,.88,.045,.88,0x454947,0,0,PI/2,9);
+    part("round",x,.603,s*1.43,.67,.074,.67,paint,0,0,PI/2);
+    part("round",x,.603,s*1.48,.29,.12,.29,trim,0,0,PI/2);
+    part("round",x,.603,s*.88,.7,.045,.7,trim,0,0,PI/2);
+    for(let j=0;j<22;j++){
+      const a=j*TAU/22-offset/.61;
+      box(x+.57*cos(a),.603+.57*sin(a),s*1.15,.095,.106,.535,0x353431,.09*(j%2?1:-1),a,0,9);
+      if(j%2===0) box(x+.26*cos(a),.603+.26*sin(a),s*1.488,.053,.054,.04,dark,0,a,0,9);
+    }
+  }
+  function panel(i,s){
+    const x=-2.76+i*.81;
+    box(x,1.55,1.297*s,.78,.51,.1,i===2?0x349bb0:paint);
+    box(x,1.9,1.17*s,.78,.39,.09,i===2?0x42b1be:plate,0,0,-s*.59);
+    for(const p of [-.3,.3]) for(const h of [1.4,1.72]) box(x+p,h,1.36*s,.055,.055,.048,trim,0,0,0,2,x);
+    if(i===4) for(const q of [-1,1]) box(x+.06,1.545+.091*q,1.354*s,.3,.06,.025,0xe5e3d3,0,-q*.61);
+  }
+  function turret(){
+    part("round",.33,2.13,0,1.69,.2,1.69,dark);
+    part("plate",.34,2.34,0,1.86,.42,1.72,paint);
+    part("round",.19,2.554,0,.91,.044,.91,dark);
+    part("round",.19,2.61,0,.81,.083,.81,plate);
+    // Hatch hinges, grab handle and a hooded periscope.
+    for(const s of [-1,1]){
+      box(-.18,2.64,.19*s,.146,.094,.113,trim);
+      box(.14,2.692,.121*s,.034,.084,.034,dark);
+      for(let j=0;j<3;j++) box(.26+j*.155,2.39,.83*s,.084,.095,.075,trim,0,0,s*.25);
+    }
+    box(.14,2.73,0,.043,.039,.278,dark);
+    box(.52,2.674,-.44,.44,.32,.366,trim);
+    box(.748,2.692,-.44,.05,.15,.273,0x3c7885,0,0,0,11);
+    box(.57,2.843,-.44,.536,.038,.395,plate);
+    box(1.15,2.43,0,.61,.32,.36,trim,0,.045);
+    const tube=(x,d,len,c)=>part("round",x,2.49+.06*(x-2.05),0,d,len,d,c,0,-PI/2+.06,0,10);
+    tube(2.05,.14,1.9,dark);
+    tube(1.56,.225,.33,trim);
+    tube(2.77,.172,.078,trim);
+    tube(3.04,.198,.33,trim);
+    tube(3.209,.125,.02,0x101213);
+  }
+  return {part,box,wheel,panel,turret};
+}
+
+// An eight-wheel carrier. Local +X is the nose, +Z the near side.
+export function carrier(mesh,state) {
+  const {age,ramp,sections}=state;
+  const cut=sections?.size||0;
+  if(cut===8) return;
+  const {part,box,wheel,panel,turret}=fittings(mesh.add,state);
   if(cut){
     // Torn deck, a hollow troop compartment, broken ribs and exposed gearbox.
     for(let i=0;i<4;i++) for(const s of [-1,1]){
@@ -312,17 +374,40 @@ export function carrier(mesh,state) {
       if(i===3) for(let j=0;j<5;j++) box(x-.54+j*.25,1.31,s*.47,.21,.53,.73,dark);
     }
   }else{
-    box(-.12,.86,0,5.97,.65,2.1,trim);
-    box(-.18,1.43,0,6.08,.72,2.56,paint);
-    box(-.42,1.83,0,5.5,.4,2.21,paint);
+    // Hollow troop bay, two side sponsons and a solid front bulkhead.
+    box(-.12,.555,0,5.97,.27,2.1,trim);
+    box(-.86,gate.deck-.06,0,4.87,.12,1.85,0x353934,0,0,0,10);
+    box(2.19,1.215,0,1.35,1.13,2.54,paint);
+    box(-.445,1.985,0,5.59,.09,2.22,paint);
+    box(1.94,1.824,0,.79,.34,2.22,paint);
+    for(const s of [-1,1]){
+      box(-.18,1.235,1.101*s,6.08,1.1,.358,paint);
+      box(-.42,1.85,1.002*s,5.5,.22,.21,trim);
+      box(-3.2,1.32,1.05*s,.21,1.44,.285,trim);
+      box(-3.31,1.33,.921*s,.065,1.29,.062,dark,0,0,0,10);
+      box(-3.25,.618,.992*s,.18,.196,.38,dark,0,0,0,10);
+      for(let j=0;j<4;j++){
+        const x=-2.89+1.12*j;
+        box(x,1.29,.894*s,.06,1.21,.06,0x494941,0,0,0,10);
+        box(x,1.808,.85*s,.28,.05,.058,0xff963d,0,0,0,3);
+      }
+    }
+    box(-3.17,1.997,0,.21,.115,1.93,trim);
+    box(-3.275,1.928,0,.047,.045,1.817,dark,0,0,0,10);
     box(2.65,1.56,0,1.37,.34,2.5,plate,0,-.55);
     box(2.93,1.05,0,.7,.41,2.33,trim,0,.5);
   }
   if(!cut || (!sections.has(0) && !sections.has(1))){
-    box(-3.24,1.27,0,.12,1.47,1.81,0x15181c);
-    const door=ramp*1.98;
-    box(-3.32-.76*sin(door),.65+.76*cos(door),0,.12,1.52,1.78,trim,0,door);
-    for(let i=0;i<6;i++) box(-3.25-(.15+i*.23)*sin(door),.65+(.15+i*.23)*cos(door),0,.16,.053,1.64,dark,0,door);
+    const door=ramp*gate.angle;
+    // The inside stays dry. The cleats turn with the ramp around its hinge.
+    const rampPart=(along,rise,z,w,h,d,c)=>box(
+      gate.x+rise*cos(door)-along*sin(door),gate.y+rise*sin(door)+along*cos(door),
+      z,w,h,d,c,0,door,0,10);
+    rampPart(gate.length/2,0,0,.12,gate.length,1.78,trim);
+    for(const s of [-1,1]) {
+      rampPart(.76,.074,.83*s,.054,1.52,.083,plate);
+      for(let i=0;i<7;i++) rampPart(.12+i*.209,.069,.452*s,.035,.065,.51,dark);
+    }
   }
   if(!cut) box(3.21,1.08,0,.21,.23,2.57,dark);
   for(const s of [-1,1]){
@@ -331,15 +416,7 @@ export function carrier(mesh,state) {
         part("round",x,.65,s*1.14,.42,.49,.42,0x35312d,0,0,PI/2);
         continue;
       }
-      part("round",x,.603,s*1.14,1.16,.5,1.16,0x1c2021,0,0,PI/2);
-      part("round",x,.603,s*1.395,.88,.045,.88,0x343936,0,0,PI/2);
-      part("round",x,.603,s*1.43,.67,.074,.67,paint,0,0,PI/2);
-      part("round",x,.603,s*1.48,.29,.12,.29,trim,0,0,PI/2);
-      for(let j=0;j<22;j++){
-        const a=j*TAU/22-offset/.61;
-        box(x+.57*cos(a),.603+.57*sin(a),s*1.15,.095,.106,.535,0x30302b,.09*(j%2?1:-1),a);
-        if(j%2===0) box(x+.26*cos(a),.603+.26*sin(a),s*1.488,.053,.054,.04,dark);
-      }
+      wheel(x,s);
     }
     if(!cut) box(-.09,1.225,s*1.29,6.26,.105,.36,trim);
     for(let i=0;i<7;i++){
@@ -348,9 +425,7 @@ export function carrier(mesh,state) {
         box(x,1.53,1.284*s,.78,.51,.07,0x262528);
         continue;
       }
-      box(x,1.55,1.297*s,.78,.51,.1,i===2?0x349bb0:paint);
-      box(x,1.9,1.17*s,.78,.39,.09,i===2?0x42b1be:plate,0,0,-s*.59);
-      for(const p of [-.3,.3]) for (const h of [1.4,1.72]) box(x+p,h,1.36*s,.055,.055,.048,trim);
+      panel(i,s);
     }
     for(let i=0;i<3;i++){
       box(-2.63+i*.7,2.15,s*.85,.65,.38,.46,trim);
@@ -358,9 +433,11 @@ export function carrier(mesh,state) {
       box(-2.63+i*.7,2.2,s*.85,.08,.42,.49,dark);
     }
     box(1.86,2.08,.64*s,.57,.21,.58,trim,0,-.14);
-    box(2.15,2.11,.64*s,.065,.132,.52,0x182b33,0,-.14);
+    box(2.15,2.11,.64*s,.065,.132,.52,0x182b33,0,-.14,0,11);
     box(3,1.5,.92*s,.23,.22,.38,trim,0,-.38);
     box(3.14,1.52,.92*s,.08,.115,.27,0xffd789,0,-.36,0,3);
+    box(3.124,1.612,.92*s,.122,.025,.366,trim,0,-.38,0,10);
+    for(const d of [-.072,.072]) box(3.191,1.504,.92*s+d,.017,.155,.017,dark,0,-.36,0,10);
     box(-3.26,1.53,1.1*s,.07,.17,.19,0xa13323);
     if(!cut) part("round",-2.85,3.05,s*.6,.034,2.07,.034,dark,0,.065);
     part("round",-2.8,2.28,s*.6,.13,.51,.13,dark);
@@ -376,15 +453,7 @@ export function carrier(mesh,state) {
       box(.3+.81*cos(a),2.13+.14*sin(i),.66*sin(a),.12,.28+.28*abs(cos(i)),.31,dark,a,sin(a*6),cos(i));
     }
   } else {
-    // Raised cupola, optical block and barrel.
-    part("round",.33,2.13,0,1.69,.2,1.69,dark);
-    part("plate",.34,2.34,0,1.86,.42,1.72,paint);
-    part("round",.19,2.58,0,.81,.11,.81,plate);
-    box(.46,2.68,-.43,.39,.35,.37,trim);
-    box(.65,2.71,-.43,.08,.17,.28,0x468d9b);
-    box(1.15,2.43,0,.61,.32,.36,trim,0,.045);
-    part("round",2.05,2.49,0,.14,1.9,.14,dark,0,-PI/2+.06);
-    part("round",3.04,2.55,0,.19,.33,.19,trim,0,-PI/2+.06);
+    turret();
   }
   // Tie-down rails, grab handles, stowage straps and towing brackets.
   for(const s of [-1,1]){
@@ -399,6 +468,4 @@ export function carrier(mesh,state) {
     for(const x of [-.67,.88]) box(x,2.085,1.04*s,.042,.14,.042,dark);
     box(1.84,1.38,1.37*s,.86,.065,.03,trim);
   }
-  // White identification chevrons.
-  for(const s of [-1,1]) for(const q of [-1,1]) box(.54,1.545+.091*q,1.354*s,.3,.06,.025,0xe5e3d3,0,-q*.61);
 }

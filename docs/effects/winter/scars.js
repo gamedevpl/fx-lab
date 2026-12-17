@@ -65,3 +65,45 @@ export function scarMap(gl) {
   gl.generateMipmap(gl.TEXTURE_2D);
   return tex;
 }
+
+// A single-channel map keeps the prints in world space. Only upload the
+// small square under each new boot. Reset and shot changes replace the list.
+export function bootMap(gl){
+  const n=1024, scale=n/32, width=16, r=width/2;
+  const pixels=new Uint8Array(n*n), patch=new Uint8Array(width*width);
+  const texture=gl.createTexture(), target=gl.TEXTURE_2D;
+  gl.bindTexture(target,texture);
+  gl.texImage2D(target,0,gl.R8,n,n,0,gl.RED,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(target,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(target,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  let current,count=0;
+  function stamp({x,z,dir},upload){
+    const c=Math.cos(dir),s=Math.sin(dir);
+    const u=n/2+scale*(x+.055*c),v=n/2+scale*(z-.055*s);
+    const left=Math.round(u)-r, top=Math.round(v)-r;
+    if(left<0 || top<0 || left+width>n || top+width>n) return;
+    for(let j=0;j<width;j++) for(let i=0;i<width;i++){
+      const dx=(left+i+.5-u)/scale,dz=(top+j+.5-v)/scale;
+      const a=dx*c-dz*s,b=dx*s+dz*c;
+      // Heel and forefoot with a narrow gap under the instep.
+      const d=Math.min(((a+.1)/.068)**2+(b/.071)**2,((a-.065)/.114)**2+(b/.086)**2);
+      const value=255*Math.max(0,Math.min(1,1.48-1.08*d));
+      const k=(top+j)*n+left+i;
+      patch[j*width+i]=pixels[k]=Math.max(pixels[k],value);
+    }
+    if(upload) gl.texSubImage2D(target,0,left,top,width,width,gl.RED,gl.UNSIGNED_BYTE,patch);
+  }
+  return function bind(steps){
+    gl.bindTexture(target,texture);
+    if(steps!==current){
+      // A seek or a new crater can invalidate many marks in one frame.
+      pixels.fill(0);
+      for(const step of steps) stamp(step,false);
+      gl.texSubImage2D(target,0,0,0,n,n,gl.RED,gl.UNSIGNED_BYTE,pixels);
+      count=steps.length;
+      current=steps;
+    }
+    while(count<steps.length) stamp(steps[count++],true);
+  };
+}
