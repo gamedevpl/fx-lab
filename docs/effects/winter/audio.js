@@ -7,14 +7,20 @@ export const clips=["shell","hull","metal","timber","snow","diesel","wind","fire
 const metal=new Set(["vehicle","turret","armour","frame","wheel","suspension","metal","rifle","barrier","wire"]);
 const wood=new Set(["tree","fir","floor","wall","crate","shelter","brush"]);
 
-// Orthographic camera. Wider shots pull the listener back with the lens.
+// An orthographic projection has no eye position. Put the listener just
+// behind the focal plane, along its normal, and back away on zoom-out.
 export function position(view,point) {
-  if(!view || !point) return {pan:0,gain:1};
+  if(!view || !point) return {pan:0,gain:1,distance:0,cutoff:20000,send:0,delay:0};
   const {basis,center,half}=view;
-  const dx=point[0]-center[0], dz=point[2]-center[2];
-  const pan=clamp((basis[0]*dx+basis[2]*dz)/half[0],-1,1)*.86;
-  const gain=Math.min(1.15,10/Math.hypot(5,half[1],dx,dz));
-  return {pan,gain};
+  const x=point[0]-center[0], y=point[1]-center[1], z=point[2]-center[2];
+  const eye=.42+.85*half[1];
+  const lateral=x*basis[0]+y*basis[1]+z*basis[2];
+  const distance=Math.hypot(x-eye*basis[6],y-eye*basis[7],z-eye*basis[8]);
+  const pan=clamp(1.34*lateral/Math.hypot(1.5,distance),-.94,.94);
+  const gain=1.18/(1+(distance/4.15)**2)**.64;
+  const cutoff=1050+17500/(1+(distance/4.7)**2.4);
+  const send=.045+.34*smoothstep(1.4,15,distance);
+  return {pan,gain,distance,cutoff,send,delay:Math.min(.085,distance/343)};
 }
 
 export function impactLayers({material,destroyed,size,serial}) {
@@ -38,6 +44,24 @@ export function createWinterAudio(host) {
   const samples=new Map(), pending=new Map(), active=new Set(), beds=new Map();
   const feet=new Map(), played={};
 
+  // One pair of short, dark returns for the field. No feedback loop.
+  let reflections;
+  function returns(){
+    if(reflections) return reflections.input;
+    const input=ctx.createBiquadFilter(), nodes=[input];
+    input.type="lowpass";
+    input.frequency.value=2650;
+    input.Q.value=-3;
+    for(const [seconds,pan] of [[.031,-.83],[.071,.79]]){
+      const delay=ctx.createDelay(.1), side=ctx.createStereoPanner();
+      delay.delayTime.value=seconds;
+      side.pan.value=pan;
+      input.connect(delay).connect(side).connect(host.getLessonBus());
+      nodes.push(delay,side);
+    }
+    reflections={input,nodes};
+    return input;
+  }
   function reset(){
     epoch++;
     previous=undefined;
@@ -45,10 +69,13 @@ export function createWinterAudio(host) {
     feet.clear();
     beds.clear();
     for(const voice of active) stop(voice);
+    for(const node of reflections?.nodes||[]) node.disconnect();
+    reflections=null;
   }
   function stop(voice){
     const t=ctx.currentTime;
     voice.gain.gain.setTargetAtTime(0,t,.008);
+    voice.send?.gain.setTargetAtTime(0,t,.008);
     voice.source.stop(t+.04);
     active.delete(voice);
   }
@@ -90,26 +117,50 @@ export function createWinterAudio(host) {
     document.addEventListener("visibilitychange",sync);
     sync();
   }
+  // Follow camera moves even during the tail of an impact. Transients
+  // stay at their emission point while continuous engines move with the hull.
+  function place(voice,initial=false){
+    const {gain,stereo,tone,send,point,level}=voice;
+    const pos=position(view,point), t=ctx.currentTime;
+    function set(param,value){
+      if(initial) param.value=value;
+      else param.setTargetAtTime(value,t,.032);
+    }
+    const amplitude=level*pos.gain;
+    set(gain.gain,amplitude);
+    set(stereo.pan,pos.pan);
+    if(tone){
+      set(tone.frequency,Math.min(ctx.sampleRate*.46,pos.cutoff));
+      set(send.gain,amplitude*pos.send);
+    }
+    return pos.delay;
+  }
   function start(name,point,level,rate=1,loop=false){
     const buffer=samples.get(name);
     if(!buffer || active.size>=32) return;
     const source=ctx.createBufferSource(), gain=ctx.createGain(), stereo=ctx.createStereoPanner();
-    const pos=position(view,point);
     source.buffer=buffer;
     source.loop=loop;
     source.playbackRate.value=rate;
-    stereo.pan.value=pos.pan;
-    gain.gain.value=loop?0:level*pos.gain;
-    source.connect(stereo).connect(gain).connect(host.getLessonBus());
-    const voice={source,gain,stereo};
+    const voice={source,gain,stereo,point:point?.slice(),level:loop?0:level};
+    if(point){
+      // A point source has one position. Leave the wind in native stereo.
+      const tone=voice.tone=ctx.createBiquadFilter(), send=voice.send=ctx.createGain();
+      tone.type="lowpass";
+      tone.channelCount=1;
+      tone.channelCountMode="explicit";
+      tone.Q.value=-3;
+      source.connect(tone).connect(stereo);
+      tone.connect(send).connect(returns());
+    }else source.connect(stereo);
+    stereo.connect(gain).connect(host.getLessonBus());
+    const delay=place(voice,true);
     active.add(voice);
     source.onended=()=>{
       active.delete(voice);
-      source.disconnect();
-      stereo.disconnect();
-      gain.disconnect();
+      for(const node of [source,voice.tone,voice.send,stereo,gain]) node?.disconnect();
     };
-    source.start();
+    source.start(ctx.currentTime+(loop?0:delay));
     played[name]=(played[name]||0)+1;
     return voice;
   }
@@ -125,10 +176,10 @@ export function createWinterAudio(host) {
       if(!voice) return;
       beds.set(name,voice);
     }
-    const pos=position(view,point), t=ctx.currentTime;
-    voice.gain.gain.setTargetAtTime(level*pos.gain,t,.07);
-    voice.stereo.pan.setTargetAtTime(pos.pan,t,.04);
-    voice.source.playbackRate.setTargetAtTime(rate,t,.06);
+    voice.point=point;
+    voice.level=level;
+    place(voice);
+    voice.source.playbackRate.setTargetAtTime(rate,ctx.currentTime,.06);
   }
   function impact(hit){
     if(!enabled || ctx.currentTime-lastBlast<.055) return;
@@ -153,22 +204,31 @@ export function createWinterAudio(host) {
   function frame(camera,time,state,lookouts,walkers,stage,scripted,events=[]){
     view=camera;
     if(!enabled) return;
+    for(const voice of active) if(!voice.source.loop) place(voice);
     const dt=time-(previous??time);
     previous=time;
     const hull=[state.x,1,APC[2]], moving=1-smoothstep(.5,4.3,time);
     bed("wind",null,.09);
-    bed("diesel",hull,state.age<0 ? .086+.15*moving : 0,.74+.38*moving);
+    bed("diesel",[state.x+.95,1.12,APC[2]],state.age<0 ? .086+.15*moving : 0,.74+.38*moving);
     bed("fire",hull,state.age>=0 ? .29*(1-smoothstep(0,3.6,state.collapse)) : 0);
     if(dt<=0 || dt>.1) return;
     const crossed=t=>time-dt<t && time>=t;
     if(state.age<0 && crossed(4)) start("ramp",[state.x-3,1,APC[2]],.34,.62);
+    let nearest;
     for(const actor of walkers){
       const step=Math.floor(actor.phase/Math.PI);
       const last=feet.get(actor.id);
       feet.set(actor.id,step);
-      if(last===undefined || step===last || time-lastBoot<.13) continue;
+      if(last===undefined || step===last || time-lastBoot<.09 || actor.aboard || actor.drop>.09) continue;
+      const point=[actor.x,actor.base,actor.z];
+      const distance=position(view,point).distance;
+      if(distance>9 || (nearest && distance>=nearest.distance)) continue;
+      nearest={actor,step,point,distance};
+    }
+    if(nearest){
+      const {actor,step,point}=nearest;
       lastBoot=time;
-      start("boot",[actor.x,0,actor.z],.18*actor.pace,.88+.05*((actor.id+step)%6));
+      start("boot",point,.22*actor.pace,.88+.05*((actor.id+step)%6));
     }
     if(stage<3) return;
     if(scripted){
