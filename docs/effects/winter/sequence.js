@@ -45,3 +45,14 @@ export function direct(cam,t,close=false) {
   const [,yaw,pitch,dist,lookY,pan,focusZ]=a.map((v,i)=>lerp(v,next[i],u));
   Object.assign(cam,{yaw,pitch,dist,lookY,pan,focusZ});
 }
+
+// Keep the impact in shot, then push in on the pair at the ramp.
+export const aidHit=8.45;
+export function aidCamera(cam,time){
+  const u=smoothstep(aidHit+.35,aidHit+1.93,time);
+  const out=smoothstep(12.14,15.4,time);
+  const frame=(wide,close,end)=>lerp(lerp(wide,close,u),end,out);
+  Object.assign(cam,{yaw:frame(-1.06,-2.16,-1.18),pitch:frame(.81,.43,.83),
+    dist:frame(9.9,3.55,14.4),pan:frame(-6.48,-5.99,-4.4),
+    lookY:frame(.79,.86,1.07),focusZ:frame(.34,1.35,.86)});
+}

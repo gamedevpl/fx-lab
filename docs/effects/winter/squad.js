@@ -20,7 +20,7 @@ export function squad(t,state,floor=height) {
   add(0,-1.7,-3.94,t*1.8,.12,1);
   add(1,2.32,-3.87,t*1.9,.52,1);
   for(let i=0;i<3;i++){
-    const run=t-(state.delays?.get(i+2)||0);
+    const run=(t-(state.delays?.get(i+2)||0))*(1+.061*sin(i*7.31));
     const x=-6.25+1.91*i+1.79*run, z=3.45+.46*sin(i*7+x*.63);
     if(x<32) add(2+i,x,z,run*7.64+i*3,-.25*cos(i*7+x*.63),0,floor(x,z),.94);
   }
@@ -61,6 +61,16 @@ export function squad(t,state,floor=height) {
     const pace=min(1,velocity/1.82)*(1-slow);
     people.push({id:i+5,x,z,phase,dir,kneel:lane>0?slow:0,base:surface(x,z),pace,
       floor:surface,aboard:travel<0,onRamp:travel>=0 && travel<edge,duck,stride:lerp(.28,.402,smoothstep(edge-.28,edge+.28,travel))});
+  }
+  // A live order supersedes the scripted route, including for a runner
+  // whose original track has since left the scene.
+  if(state.orders) for(const unit of state.orders.values()){
+    const existing=people.find(p=>p.id===unit.id);
+    const actor=existing||{};
+    const {id,x,z,dir,kneel,phase,pace,stumble,aid,reach,scan,mode}=unit;
+    Object.assign(actor,{id,x,z,dir,kneel,phase,pace,stumble,aid,reach,scan,mode,
+      base:floor(x,z),floor,aboard:false,onRamp:false,duck:0,stride:.39});
+    if(!existing) people.push(actor);
   }
   // A falling character can be above the sampled terrain for several ticks.
   if(state.support) for(const actor of people){
@@ -115,7 +125,7 @@ export function response(reaction,t){
   return reaction.force*smoothstep(0,.14,age)*(1-smoothstep(reaction.hold,reaction.hold+.83,age));
 }
 export function pose(actor,reaction=null,t=0) {
-  const {x,z,base,phase,dir,pace,floor,duck=0}=actor;
+  const {x,z,base,phase,dir,pace,floor,duck=0,stumble=0,aid=0}=actor;
   const age=reaction?t-reaction.start:99;
   // A glancing impact bends the spine away from the impulse, plants a
   // recovery foot and draws both hands in before the gait resumes.
@@ -125,7 +135,7 @@ export function pose(actor,reaction=null,t=0) {
   const catchStep=flinch*smoothstep(.07,.31,age);
   const stagger=sin(PI*smoothstep(.06,.31,age))*flinch;
   const airborne=smoothstep(.05,.46,actor.drop||0);
-  const kneel=max(actor.kneel,flinch*.63,(actor.land||0)*.62,airborne*.32);
+  const kneel=max(actor.kneel,stumble,flinch*.63,(actor.land||0)*.62,airborne*.32);
   const run=pace*(1-kneel);
   const push=reaction?.axis||[0,0,0];
   const turn=flinch*.47*(push[2]*cos(dir)+push[0]*sin(dir));
@@ -134,14 +144,14 @@ export function pose(actor,reaction=null,t=0) {
   const away=push[0]*side[0]+push[2]*side[2];
   const feet=[];
   let waist=lerp(lerp(.884,.539,kneel)+.039*run*cos(phase*2),.461+.022*run*cos(phase*2),duck)+.012*sin(phase*.45);
-  waist-=flinch*lerp(.058,.17,actor.kneel);
+  waist-=stumble*.192+aid*.172+flinch*lerp(.058,.17,actor.kneel);
   for(const s of [-1,1]){
     const f=(phase/(2*PI)+(s===1 ? .5:0))%1;
     // Match stance velocity to forward travel to reduce foot sliding.
     const step=actor.stride??.392;
     const stride=step*(f<.5?1-4*f:-1+2*smoothstep(.5,1,f));
     const lift=f<.5?0:sin(2*PI*(f-.5))**1.25;
-    const footX=lerp(stride*run+s*.105*(1-run),s>0 ? .37:-.46,kneel);
+    const footX=-.12*stumble+lerp(stride*run+s*.105*(1-run),s>0 ? .37:-.46,kneel);
     const stepping=s===(away<0?-1:1);
     const foot=plus(p(footX,0,.136*s),push,catchStep*(stepping?.34:.045));
     // Shorten the stride into a rising bank and tuck both knees in flight.
@@ -159,8 +169,8 @@ export function pose(actor,reaction=null,t=0) {
     waist=min(waist,foot[1]-base+Math.sqrt(max(.15,.88**2-span**2)));
     feet.push(foot);
   }
-  const lean=lerp(.075+.122*run+.251*flinch+.021*cos(phase*.5)*(1-run),.59,duck);
-  const sway=.036*sin(phase)*run+.018*sin(phase*.66)*(1-run);
+  const lean=.82*stumble+.65*aid+lerp(.075+.122*run+.251*flinch+.021*cos(phase*.5)*(1-run),.59,duck);
+  const sway=.089*sin(phase)*run+.023*sin(phase*.66)*(1-run)+.129*stumble;
   const pelvis=plus(p(0,waist,0),push,.14*recoil+.165*catchStep);
   const torso=unit(plus([lean*fwd[0]+side[0]*sway,.52,lean*fwd[2]+side[2]*sway],push,.35*recoil-.056*catchStep));
   const chest=plus(pelvis,torso,.525), neck=plus(chest,torso,.178);
@@ -176,6 +186,16 @@ export function pose(actor,reaction=null,t=0) {
     const protect=s<0 ? plus(plus(j[2],side,-.16),torso,.035)
       : plus(plus(plus(chest,torso,-.25),fwd,.208),side,.19);
     const wrist=grip.map((v,k)=>lerp(v,protect[k],brace));
+    // The nearest hand checks the fall. During assistance it reaches
+    // towards the other soldier's actual shoulder, within arm's length.
+    if(s<0 && (stumble>0 || aid>0)){
+      const plant=p(.68,0,-.24);
+      plant[1]=max(base-.12,floor(plant[0],plant[2]))+.057;
+      const goal=aid>stumble && actor.reach?actor.reach:plant;
+      const delta=sub(goal,shoulder);
+      const touch=plus(shoulder,delta,min(1,.575/max(.001,length(delta))));
+      for(let k=0;k<3;k++) wrist[k]=lerp(wrist[k],touch[k],max(stumble,aid));
+    }
     const elbow=solveJoint(shoulder,wrist,plus([0,-1,0],side,s*.48),.301,.28);
     j.push(hip,knee,ankle,shoulder,elbow,wrist);
   }
@@ -303,7 +323,7 @@ export function looseKit(add,joint,pos,id) {
   }else add("pad",...pos,.244,.501,.412,pack,0,0,0,fabric);
 }
 
-export function drawTrooper(mesh,j,down=false,flinch=0,actor=null,id=actor?.id||0) {
+export function drawTrooper(mesh,j,down=false,flinch=0,actor=null,id=actor?.id||0,sling=null) {
   const {add,beam}=mesh;
   const up=unit(sub(j[1],j[0])), forward=unit(cross3(up,sub(j[12],j[6]))), right=cross3(forward,up);
   const local=(origin,u,v,w)=>plus(plus(plus(origin,forward,u),up,v),right,w);
@@ -403,7 +423,7 @@ export function drawTrooper(mesh,j,down=false,flinch=0,actor=null,id=actor?.id||
   const level=actor?(.68-.35*flinch)*Math.atan2(-forward[1],up[1]):0;
   const levelled=plus(forward.map(a=>a*cos(level)),up,sin(level));
   const vertical=cross3(right,levelled);
-  const glance=actor ? .092*sin(actor.phase*.39+id)*(1-flinch) : 0;
+  const glance=actor ? ((actor.scan||0)+.147*sin(actor.phase*.39+id))*(1-flinch) : 0;
   const gaze=plus(levelled.map(a=>a*cos(glance)),right,sin(glance));
   const ear=cross3(gaze,vertical);
   const headPoint=(u,v,w)=>plus(plus(plus(j[2],gaze,u),vertical,v),ear,w);
@@ -432,12 +452,17 @@ export function drawTrooper(mesh,j,down=false,flinch=0,actor=null,id=actor?.id||
   }
   head("pad",.124,-.006,0,.089,.097,.257,0x151d21);
   for(const s of [-1,1]) head("lens",.151,-.003,.052*s,.057,.076,.133,0x44738a,12);
-  if(down) return null;
-  const brace=smoothstep(.06,.68,flinch);
-  const stock=chest(.022,-.051,.105), grip=j[14];
-  const low=plus(plus(grip,forward,.174),up,-.135);
-  const guard=j[8].map((v,k)=>lerp(v,low[k],brace));
-  const axis=unit(plus(forward,up,-brace*.75));
+  if(down && sling==null) return null;
+  // A glancing impact leaves the rifle on the sling. Guide it back to
+  // the hands as the kneeling pose takes over from the fallen rig.
+  const brace=max(smoothstep(.06,.68,flinch),actor?.stumble||0,actor?.aid||0);
+  const hang=(a,b)=>a.map((v,k)=>lerp(v,b[k],sling||0));
+  const stock=hang(chest(.022,-.051,.105),chest(.029,.053,.249));
+  const grip=hang(j[14],chest(.124,-.194,.289));
+  const aid=actor?.aid||0;
+  const low=plus(plus(plus(grip,forward,.174),up,-.135),right,.21*aid);
+  const guard=hang(j[8].map((v,k)=>lerp(v,low[k],brace)),chest(.187,-.394,.31));
+  const axis=unit(hang(plus(plus(forward,up,-brace*.75),right,.87*aid),plus(forward.map(a=>a*.3),up,-.95)));
   const barrel=t=>plus(guard,axis,t);
   const tip=barrel(.373);
   beam(stock,grip,.096,.076,dark);

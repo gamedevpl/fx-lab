@@ -1,5 +1,6 @@
 import { mulberry32, smoothstep } from "../../src/gl-utils.js";
 import { APC } from "./geometry.js";
+import { convoy } from "./sequence.js";
 
 const { sin, cos, exp, PI, max, min } = Math;
 const tau=2*PI;
@@ -19,8 +20,6 @@ export function barrage(time,manual,state,until=Infinity) {
   }
   if(state.age>=0 && !(state.collapse>3.6)){
     events.push({x:state.x+.1,y:2.13,z:APC[2],size:1.04,age:state.age,seed:313,vehicle:true,fade:1-smoothstep(0,3.6,state.collapse??-1)});
-    const age=state.age-.51;
-    if(age>0 && age<6) events.push({x:state.x-1.42,y:1.88,z:APC[2]-.51,size:.67,age,seed:562});
   }
   for(const event of manual) events.push({...event,age:time-event.start});
   return events;
@@ -43,6 +42,9 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
     const depth=x*basis[6]+y*basis[7]+z*basis[8];
     sprites.push([x,y,z,r,kind,opacity,heat,angle,seed,stage,depth]);
   }
+  // Common crosswind integrated over a particle's lifetime. Using birth
+  // time keeps every streak continuous when changing speed or pausing.
+  const wind=t=>.88*t+.42*(cos((time-t)*1.21)-cos(time*1.21));
   function burst({x,y,z,age:t,size:k,seed,vehicle,fade=1,manual,wood}){
     if(manual && t>3.45) return;
     if(manual) t*=1.24;
@@ -93,13 +95,13 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
     // Rolling fireball: fast lateral expansion, slower convection and cooling.
     for(let i=0;i<(manual?15:28);i++){
       const a=tau*random(), band=i%3, delay=.026*band+random()*.12;
-      const u=max(0,t-delay), grow=1-exp(-4.7*u), drift=u**1.37*.49;
+      const u=max(0,t-delay), grow=1-exp(-4.7*u), drift=wind(u)*min(1.46,u*.61);
       const radius=k*(.51+random()*.65+u*.33)*grow;
       const ring=(.22+random()*.63+band*.49)*grow*k;
       const py=y+k*((.22+random()*1.14)*grow+u*(1.71-.44*band+random()*.91));
       const heat=1-smoothstep(.18+random()*.4,1.04+random()*.89,u);
       const alpha=manual ? .83*(1-smoothstep(.46,2.76,u)):.97*(1-smoothstep(1.7+random()*1.14,4.7+random()*2.6,u))*fade;
-      puff(x+cos(a)*ring+drift,py,z+sin(a)*ring+u*.14,radius,1,alpha,heat,a+.39*u,seed+i*3,5);
+      puff(x+cos(a)*ring+drift,py,z+sin(a)*ring+drift*.29,radius,1,alpha,heat,a+.39*u,seed+i*3,5);
     }
     for(let i=0;i<26;i++){
       const a=tau*i/26, r=k*(.6+(2.6+random()*1.5)*(1-exp(-1.68*t)));
@@ -116,12 +118,48 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
       // Persistent smaller flames and smoke after the main charge has cooled.
       for(let j=0;j<20;j++){
         const f=(t*.35+j/20)%1;
-        puff(x+f*f*1.6+.44*sin(17*j),y+6.6*f,z+.47*cos(9*j),.6+1.24*f,1,
+        puff(x+f*wind(f/.35)+.44*sin(17*j),y+6.6*f,z+.47*cos(9*j)+.31*f*wind(f/.35),.6+1.24*f,1,
           (1-f*f)*.9*fade,1-smoothstep(.04,.31,f),f+j,j,5);
       }
     }
   }
   for(const event of events){
+    if(event.tips){
+      for(const [i,tip] of event.tips.entries()){
+        const u=event.age-(i%4)*.061;
+        if(u<=0) continue;
+        const x=tip[0]+.5*wind(u)+u*.31*cos(i), z=tip[2]+.22*wind(u)+u*.27*sin(i);
+        const y=tip[1]-3.46*u*u;
+        if(y<-.1) continue;
+        puff(x,y,z,.095+u*.31,2,.75*event.size*(1-smoothstep(.35,1.08,u)),1,i+u,event.seed+i,5);
+        for(let j=0;j<3;j++)
+          puff(x+sin(i+j)*u*.36,y-u*.26*j,z+cos(7*i+j)*u*.42,.056-j*.01,4,
+            1-smoothstep(.46,1.23,u),1,0,0,6);
+      }
+      continue;
+    }
+    if(event.breath){
+      for(let j=0;j<4;j++){
+        const u=event.age-.052*j;
+        if(u<0) continue;
+        const d=.27*(1-exp(-4.1*u));
+        puff(event.x+event.dx*d+wind(u)*u*.46,event.y+.29*u,event.z+event.dz*d+.16*u,
+          (.048+.21*u)*event.size,2,.48*(1-smoothstep(.06,.63,u)),.98,j+u,event.seed+j,6);
+      }
+      continue;
+    }
+    if(event.spark){
+      const {x,y,z,velocity:v,age:u}=event;
+      puff(x,y,z,.295,0,.62*exp(-23*u),1,0,0,4);
+      for(let j=0;j<6;j++){
+        const tip=t=>[x+t*(v[0]+sin(j*3.1)),y+t*(v[1]+1.6*cos(j*2.7))-4.9*t*t,z+t*(v[2]+sin(j*5))];
+        const q=tip(u);
+        if(q[1]<0) continue;
+        puff(...q,.036,3,1-smoothstep(.06,.31,u),1,0,0,4);
+        if(u<.19) mesh.beam(tip(max(0,u-.024)),q,.011,.012,0xffbb4e,8);
+      }
+      continue;
+    }
     if(!event.landing){burst(event);continue;}
     // A landing displaces snow without adding another flash or shell crater.
     const {x,y,z,age:t,size:k,seed}=event;
@@ -172,6 +210,26 @@ export function particles(mesh,events,time,camera,state,lookouts=[],scars=[]) {
       }
     }
   });
+  if(!damaged){
+    // Each exhaust puff starts at the tailpipe position at emission.
+    for(let i=0;i<17;i++){
+      const u=(time*1.04+i/17)%1, age=u/1.04;
+      const {offset}=convoy(max(0,time-age));
+      const x=APC[0]+offset-3.24-.94*u+.26*wind(age);
+      puff(x,.85+.55*u*u,APC[2]+1.21+.18*wind(age)+.089*sin(i),.092+u*.38,2,
+        .42*(1-u)*(.79+.21*sin(time*31)),.35+.46*u,i,i*91,5);
+    }
+  }else if(damaged && state.collapse<2.8){
+    // Buoyant sparks lose their initial velocity to the same wind as soot.
+    for(let i=0;i<38;i++){
+      const t=(state.age+i*.83)%2.23;
+      if(t>state.age) continue;
+      const x=state.x+.16+.65*sin(i*41)+wind(t)*t*.65;
+      const y=2.12+t*(2.5+.96*sin(i*29))-.22*t*t;
+      puff(x,y,APC[2]+.56*cos(i*8)+wind(t)*.43,.021+.015*sin(i*7),3,
+        (1-smoothstep(1.13,2.2,t))*(1-smoothstep(0,2.8,state.collapse)),1,0,0,4);
+    }
+  }
   // Wheel spray stops when the carrier brakes.
   if(time<5.4 && !damaged){
     for(let i=0;i<36;i++){

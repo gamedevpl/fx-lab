@@ -1,9 +1,11 @@
 import { mulberry32, norm3, smoothstep } from "../../src/gl-utils.js";
-import { batch, carrier, fittings, APC, axles } from "./geometry.js";
+import { batch, carrier, fittings, APC, axles, bay, trench } from "./geometry.js";
 import { convoy, HIT, LENGTH } from "./sequence.js";
 import { strikes, barrage } from "./effects.js";
 import { squad, stepSupport, pose, response, drawTrooper, looseKit, release, kick, fall, STEP, sub, length } from "./squad.js";
-import { bounds, distanceToBox, trace, append, breakProp, rigid, solidMesh, fling, advancePiece, fracture } from "./solids.js";
+import { bounds, distanceToBox, trace, append, breakProp, rigid, solidMesh, fling, advancePiece, fracture, ricochet } from "./solids.js";
+
+import { coverProps, order, assignBuddy, recover, stepOrders } from "./tactics.js";
 
 const {abs,min,max,hypot}=Math;
 const resistance={floor:1.04,wall:1.46,bags:2.16,barrier:2.07,crate:2.36,shelter:1.52,
@@ -23,6 +25,7 @@ export class Battle {
   constructor(ground,props) {
     this.ground=ground;
     this.props=props;
+    this.cover=coverProps(props);
     for(const prop of props) prop.box=bounds(prop.data);
     this.fragile=props.filter(p=>["wire","wall","crate","bags","brush"].includes(p.type));
     this.boards=new Map(props.filter(p=>p.type==="floor").map(p=>[Math.round(p.data.box[3]*2),p]));
@@ -35,6 +38,10 @@ export class Battle {
     this.takeover=Infinity;
     this.sections=new Set(); this.collapse=Infinity; this.serial=0;
     this.removed=new Set();
+    this.orders=new Map();
+    this.shed=new Map();
+    this.dents=new Set(); this.pending=[]; this.effects=[];
+    this.stats={ricochets:0,caveIns:0,secondary:0,powder:0};
     this.manual=[]; this.pieces=[]; this.marks=[]; this.landings=[];
     this.footsteps=[]; this.strides=new Map(); this.support=new Map();
     this.bodies=new Map(); this.flinches=new Map(); this.delays=new Map();
@@ -46,6 +53,8 @@ export class Battle {
   state(t=this.time){
     const state=convoy(t,this.hit);
     state.sections=this.sections;
+    state.dents=this.dents;
+    state.orders=this.orders;
     state.delays=this.delays;
     state.support=this.support;
     state.collapse=t-this.collapse;
@@ -79,6 +88,9 @@ export class Battle {
     const first=this.hit===Infinity;
     if(destroy && first){
       this.hit=t;
+      for(const [delay,dx,dz,size] of [[.51,-1.42,-.51,.67],[1.61,1.94,.76,.44]]){
+        this.pending.push({at:t+delay,dx,dz,size});
+      }
       const pos=[x+.33,2.34,APC[2]];
       this.eject("turret",pos,[.64,0,.81],4.7,detach(parts=>parts.turret()),.36);
     }
@@ -118,6 +130,7 @@ export class Battle {
     parts.sort((a,b)=>length(sub(a.p,point))-length(sub(b.p,point)));
     if(destroy) for(const {id,p,s,wx} of parts.slice(0,2)){
       this.lost.add(id);
+      this.eject("suspension",[x+wx,.76,APC[2]+s],[-.62,0,s],2.96,detach(parts=>parts.suspension(wx,s)),.22);
       this.eject("wheel",p,[p[0]<x?-.47:.59,0,s],3.7+.23*this.lost.size,detach(parts=>parts.wheel(wx,s)),.394);
     }
     const side=point[2]<APC[2]?-1:1;
@@ -133,11 +146,113 @@ export class Battle {
       if(!--count) return;
     }
   }
-  knockDown(actor,joints,axis,speed){
+  dent(point,state,radius){
+    for(let i=0;i<7;i++) for(const s of [-1,1]){
+      const key=i+":"+s, x=-2.76+i*.81;
+      if(this.panels.has(key) || this.sections.has(bay(x,s))) continue;
+      if(hypot(point[0]-state.x-x,point[2]-APC[2]-1.34*s)<radius) this.dents.add(key);
+    }
+  }
+  effect(event,start,duration){
+    this.effects.push({...event,start,duration,seed:(start*1793+this.tick+this.effects.length)|0});
+    if(this.effects.length>96) this.effects.shift();
+  }
+  // Blast fronts hit branches later than the initial flash. Geometry
+  // stores the points on the actual sprays, including off-centre crowns.
+  shake(point,t,power){
+    for(const prop of this.cover){
+      if(prop.type!=="fir" || this.broken.has(prop.id) || this.shed.has(prop.id)) continue;
+      const branches=prop.data.bough;
+      const d=hypot(branches[3]-point[0],branches[11]-point[2]);
+      if(d>power*8.3) continue;
+      if(this.pending.some(job=>job.fir===prop)) continue;
+      this.pending.push({at:t+d/18,fir:prop});
+      const tips=[];
+      for(let i=32;i<branches.length;i+=16*5){
+        tips.push([branches[i+3]+branches[i]*.32,branches[i+7]+branches[i+1]*.32,branches[i+11]+branches[i+2]*.32]);
+      }
+      this.effect({tips,size:max(.28,1-d/(power*9.1))},t+d/18,1.46);
+    }
+  }
+  // Delayed effects only fire while their source still exists.
+  propagate(t,state){
+    if(!this.pending.length) return;
+    for(let i=this.pending.length-1;i>=0;i--){
+      const job=this.pending[i];
+      if(t<job.at) continue;
+      this.pending.splice(i,1);
+      const {wall,fir,dx,dz,size}=job;
+      if(fir){
+        this.stats.powder++;
+        if(this.broken.has(fir.id)) continue;
+        // Flag the exposed sprays without changing the reset geometry.
+        const bough=fir.data.bough.slice();
+        for(let k=15;k<bough.length;k+=16){
+          if((k+fir.id)%3!==0) bough[k]++;
+        }
+        this.shed.set(fir.id,{...fir.data,bough});
+        this.intact=null;
+      }else if(wall){
+        if(this.broken.has(wall.id)) continue;
+        const [x,,z]=wall.box.lower.map((v,k)=>(v+wall.box.upper[k])*.5);
+        const point=[x,-.45,z];
+        this.broken.add(wall.id);
+        const first=this.pieces.length;
+        breakProp(wall,point,.42,this.tick,this.pieces,this.floor);
+        for(let k=first;k<this.pieces.length;k++){
+          const plank=this.pieces[k];
+          plank.velocity=[plank.velocity[0]*.37,.31,job.inward*(.62+.17*(k%5))];
+          plank.spin*=.29;
+        }
+        this.excavate(x,z,.73,.47);
+        this.effect({landing:true,x,y:0,z,size:.94,timber:true},t,.64);
+        this.stats.caveIns++;
+      }else if(!state.sections.has(bay(dx,dz))){
+        const point=[state.x+dx,1.77,APC[2]+dz];
+        this.stats.secondary++;
+        this.effect({secondary:true,x:point[0],y:point[1],z:point[2],size},t,4.7);
+        this.recoil={force:.55,side:Math.sign(dz),start:t};
+        this.dent(point,state,2.4);
+        this.shake(point,t,size);
+        for(const piece of this.pieces){
+          if(!piece.hinge && length(sub(piece.center,point))<3.7*size)
+            fling(piece,radial(piece.center,point,piece.angle),3.7*size);
+        }
+        for(const actor of squad(t,state,this.floor)){
+          if(this.bodies.has(actor.id) || this.removed.has(actor.id) || actor.aboard) continue;
+          const d=hypot(actor.x-point[0],actor.z-point[2]);
+          if(d>8.5*size || response(this.flinches.get(actor.id),t)>.37) continue;
+          this.flinches.set(actor.id,{start:t+.033*d,force:.34+size*.46,axis:radial([actor.x,0,actor.z],point,actor.id),
+            hold:.21,brake:true});
+          if(!this.orders.has(actor.id)) order(this,actor,point,t,.56);
+        }
+        this.fragments(point,size);
+      }
+    }
+  }
+  fragments(point,size){
+    const rng=mulberry32(391+this.tick);
+    for(let i=0;i<11;i++){
+      const a=i*2.4+rng(),v=(5.5+7*rng())*size;
+      const m=batch();
+      m.add("box",...point,.037,.053,.138,0x514b44,a,rng(),rng(),10);
+      const p=rigid("splinter",m.data,point,[v*Math.cos(a),1.4+rng()*4,v*Math.sin(a)],
+        [rng(),rng(),rng()],18,.033);
+      p.material="metal";
+      this.pieces.push(p);
+    }
+  }
+  knockDown(actor,joints,axis,speed,glancing=false){
     const {id,pace,dir}=actor;
     const body=release(joints,[pace*1.83*Math.cos(dir),0,-pace*1.83*Math.sin(dir)]);
     this.flinches.delete(id);
+    body.since=this.tick*STEP;
+    this.orders.delete(id);
     this.bodies.set(id,body);
+    if(glancing){
+      body.slung=true;
+      return body;
+    }
     const gun=joints[8].slice();
     this.eject("rifle",gun,axis,speed,add=>{
       add("box",...gun,.89,.081,.069,0x2b2c26);
@@ -222,6 +337,9 @@ export class Battle {
     this.lastImpact={point:origin,material,destroyed,size,serial:this.serial};
     const radius=destroyed?4.7:(manual?3.34:2.13)*size;
     const power=destroyed?1.24:size;
+    this.shake(point,t,power);
+    if(range<3.8*power) this.dent(point,state,3.65*power);
+    if(range<6 && !vehicle) this.fragments([point[0],max(.21,point[1]+.31),point[2]],size);
     const people=squad(t,state,this.floor);
     const struck=[];
     // Include fallen characters even if the original walking path has ended.
@@ -259,13 +377,23 @@ export class Battle {
             continue;
           }
         }
-        if(!body) body=this.knockDown(person,joints,axis,3.8+rng());
+        if(!body){
+          const glancing=!aimed && !person.aboard && !person.onRamp && dist>reach*.72;
+          body=this.knockDown(person,joints,axis,3.8+rng(),glancing);
+          if(glancing){body.recover=true;body.threat=origin;}
+        }else{
+          body.recover=false;
+          body.rise=null;
+        }
         if(person?.aboard) kick(body,-1,.17*axis[2],.59,1.1);
         else kick(body,axis[0],axis[2],aimed?1.32:1.31-.82*dist/reach,7*(rng()-.5));
       }else if(!body){
         const range=radius*3.25+1.45;
         if(dist>=range) continue;
         const force=(.24+.76*(1-smoothstep(reach,range,dist)))*(.74+.26*shelter);
+        if((manual || vehicle || t>=6) && (id>=2 || manual || destroyed) && force>.265){
+          order(this,person,origin,t,force);
+        }
         const current=this.flinches.get(id);
         // Keep the stronger reaction during overlapping blasts.
         if(current && response(current,t)>.12){
@@ -293,7 +421,19 @@ export class Battle {
       if(this.broken.has(prop.id)) continue;
       if(prop!==target && distanceToBox(origin,prop.box)>resistance[prop.type]*power) continue;
       this.broken.add(prop.id);
-      breakProp(prop,origin,power,seed,this.pieces,this.floor);
+      const data=this.shed.get(prop.id);
+      breakProp(data?{...prop,data}:prop,origin,power,seed,this.pieces,this.floor);
+    }
+    // Undermining a bank leaves a short unsupported length of timber.
+    if(manual && (target?.type==="wall" || target?.type==="floor" || target?.type==="bags")){
+      for(const wall of this.cover){
+        if(wall.type!=="wall" || this.broken.has(wall.id)) continue;
+        const d=distanceToBox(origin,wall.box);
+        if(d>2.66*power || this.pending.some(job=>job.wall===wall)) continue;
+        const x=wall.box.lower[0],z=wall.box.lower[2];
+        const inward=z>trench(x)?-1:1;
+        this.pending.push({wall,inward,at:t+.16+.16*d+.04*(wall.id%3)});
+      }
     }
     // Debris can settle and be launched again. Bound the total cost even
     // when the user repeatedly hits the same patch of snow.
@@ -342,10 +482,17 @@ export class Battle {
   // Advance vertical motion even when jumping to a shot. The half-stride
   // used by the boot sounds also selects which sole touches the snow.
   advanceSquad(t,state){
-    for(const actor of squad(t,state,this.floor)){
+    const people=squad(t,state,this.floor);
+    for(const actor of people){
       const {id,pace,phase,dir}=actor;
       if(this.removed.has(id) || this.bodies.has(id) || actor.aboard) continue;
       stepSupport(actor,t,this.support);
+      // Emit once per exhale in world space. Runners exhale more vapour.
+      if((this.tick+id*57)%138===0 && !actor.onRamp){
+        const head=pose(actor,this.flinches.get(id),t)[2];
+        const dx=Math.cos(dir),dz=-Math.sin(dir);
+        this.effect({breath:true,x:head[0]+.16*dx,y:head[1]-.052,z:head[2]+.16*dz,dx,dz,size:.76+actor.pace*.3},t,.83);
+      }
       if(pace<=.3 || actor.onRamp || actor.drop>.035 || this.tick%3!==0) continue;
       const stride=Math.floor(phase/Math.PI);
       if(this.strides.get(id)===stride) continue;
@@ -356,6 +503,10 @@ export class Battle {
       const snow=this.ground.sample(x,z);
       if(snow<-.28 || Math.abs(y-.103-snow)>.035) continue;
       this.footsteps.push({x,z,dir});
+    }
+    if(this.orders.size){
+      if(this.tick%6===0) assignBuddy(this,t);
+      stepOrders(this,state,t,people);
     }
   }
   advance(dt,onLanding){
@@ -382,9 +533,20 @@ export class Battle {
         }
       }
       const state=this.state(t);
-      for(const body of this.bodies.values()) fall(body,this.floor,state);
+      this.propagate(t,state);
+      for(const [id,body] of this.bodies){
+        fall(body,this.floor,state);
+        recover(this,id,body,t);
+      }
       for(const piece of this.pieces){
         const speed=advancePiece(piece,this.floor);
+        if(piece.awake>0 && piece.center[1]<2.1 && abs(piece.center[0]-state.x)<3.22){
+          const hit=ricochet(piece,state);
+          if(hit){
+            this.stats.ricochets++;
+            this.effect(hit,t,.34);
+          }
+        }
         if(speed>4 && (piece.hinge || piece.grade===2)){
           onLanding?.(piece,speed);
           const [x,,z]=piece.contact||piece.center;
@@ -400,17 +562,18 @@ export class Battle {
       this.tick++;
     }
     this.limitDebris();
+    this.effects=this.effects.filter(e=>this.time-e.start<e.duration);
     this.manual=this.manual.filter(e=>this.time-e.start<8);
     this.landings=this.landings.filter(e=>this.time-e.start<.64);
   }
   build(){
     const t=this.time, state=this.state(), mesh=batch(), lookouts=[];
     // Keep undamaged scenery in a static GPU stream. Only a change to
-    // the set of intact props requires rebuilding it and its shadow map.
+    // the set of props or their snow cover invalidates this stream.
     if(!this.intact || this.intact.length!==this.props.length-this.broken.size){
       this.intact=this.props.filter(p=>!this.broken.has(p.id));
       const scenery=batch();
-      for(const prop of this.intact) append(scenery,prop.data);
+      for(const prop of this.intact) append(scenery,this.shed.get(prop.id)||prop.data);
       this.scenery=scenery.data;
     }
     const models=[], walkers=[];
@@ -424,12 +587,17 @@ export class Battle {
       const j=pose(person,reaction,t);
       const flinch=response(reaction,t);
       const muzzle=drawTrooper(group,j,false,flinch,person);
-      if(person.id<2 && flinch<.05) lookouts[person.id]=muzzle;
+      if(person.id<2 && flinch<.05 && (!person.mode || person.mode==="cover")) lookouts[person.id]=muzzle;
       models.push({type:"soldier",id:person.id,data:group.data,position:j[1]});
     }
     for(const [id,body] of this.bodies){
       const group=batch();
-      drawTrooper(group,body.joints,body.damage,0,null,id);
+      let sling=null;
+      if(body.slung && body.damage===1){
+        const hung=smoothstep(0,.29,t-body.since);
+        sling=body.rise ? 1-smoothstep(.34,.99,t-body.rise.start) : hung;
+      }
+      drawTrooper(group,body.joints,body.damage,0,null,id,sling);
       models.push({type:"soldier",id,data:group.data,position:body.joints[1],fallen:true});
     }
     for(const piece of this.pieces) models.push({type:piece.type,piece,data:solidMesh(piece)});
@@ -437,12 +605,15 @@ export class Battle {
     for(const model of models) append(mesh,model.data);
     const events=barrage(t,this.manual,state,this.script?this.takeover:-1);
     for(const hit of this.landings) events.push({...hit,age:t-hit.start});
+    for(const effect of this.effects) if(t>=effect.start) events.push({...effect,age:t-effect.start});
     return {mesh,state,lookouts,walkers,events,scenery:this.scenery};
   }
   debug(){
-    return {time:this.time,manual:this.interactive,hit:this.lastHit,vehicle:this.hit<Infinity,
+    return {...this.stats,dents:this.dents.size,time:this.time,manual:this.interactive,hit:this.lastHit,vehicle:this.hit<Infinity,
       sections:this.sections.size,removed:[...this.removed],fallen:[...this.bodies.keys()],broken:[...this.broken].map(i=>this.props[i].type),
       wheels:this.lost.size,panels:this.panels.size,pieces:this.pieces.length,
+      orders:[...this.orders.values()].map(({id,mode,goal,turns,buddy})=>({id,mode,goal,turns,buddy})),
+      recovering:[...this.bodies].filter(([,body])=>body.recover).map(([id])=>id),
       holes:this.ground.revision,soldiers:this.targets.filter(m=>m.type==="soldier").map(m=>({id:m.id,position:m.position,fallen:!!m.fallen}))};
   }
 }
