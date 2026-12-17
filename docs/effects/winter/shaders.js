@@ -173,9 +173,10 @@ void main(){
         emit=vec3(.18,.28,.34)*(.09+.45*sky+line*.39);
         sheen=.76;
       }
-      if(mat==13.){
+      if(mat==13. || mat==14.){
         float dust=texture(uNoise,uv*.44).r;
         float cap=smoothstep(.51,.762,n.y*.49+.63*rough+.49*(dust-.5)+.48*(fract(vMat.w)-.5));
+        if(mat==14.) cap*=.12+.32*dust;
         albedo=mix(albedo*(.62+.69*dust),vec3(.86,.894,.93)*(.9+.16*rough),cap);
         sheen=cap*.094;
       }

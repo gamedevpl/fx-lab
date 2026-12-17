@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { cross3 } from "../docs/src/gl-utils.js";
 import { EFFECTS } from "../docs/src/catalog.js";
 import { APC, gate, rampSurface, primitives, batch, field, terrain, height, trench } from "../docs/effects/winter/geometry.js";
-import { HIT, LENGTH, convoy, direct } from "../docs/effects/winter/sequence.js";
+import { HIT, LENGTH, convoy, direct, aidCamera, aidHit } from "../docs/effects/winter/sequence.js";
 import { barrage, particles } from "../docs/effects/winter/effects.js";
 import { cameraFrame } from "../docs/effects/winter/index.js";
+import { fieldControls } from "../docs/effects/winter/controls.js";
 import { Battle } from "../docs/effects/winter/battle.js";
-import { trace, solidMesh, rigid, advancePiece } from "../docs/effects/winter/solids.js";
-import { length, sub, pose, drawTrooper, squad, response } from "../docs/effects/winter/squad.js";
+import { trace, solidMesh, rigid, advancePiece, ricochet } from "../docs/effects/winter/solids.js";
+import { length, sub, pose, drawTrooper, squad, response, STEP } from "../docs/effects/winter/squad.js";
 
 test("winter chapters are unique and have two comparison labels", () => {
   const winter = EFFECTS.find(e => e.id === "winter");
@@ -418,4 +419,167 @@ test("helmet vertices clear the hatch and the fabric stays with the same soldier
       }
     }
   }
+});
+
+test("a near miss triggers a stumble, a return, hand contact and a continuous recovery",()=>{
+  const b=scene(), cam={};
+  assert.equal(b.time,aidHit);
+  b.fire(null,[-7.75,0,-1.47]);
+  assert.ok(b.bodies.get(9).recover);
+  const kit=()=>{
+    b.build();
+    return b.targets.find(m=>m.id===9 && m.type==="soldier").data;
+  };
+  const mounted=kit();
+  b.advance(.28);
+  assert.equal(kit().round.length,mounted.round.length,"the rifle stays with its wearer");
+  assert.equal(b.orders.get(8).mode,"stumble");
+  b.advance(.85);
+  assert.equal(b.orders.get(8).mode,"return");
+  b.advance(1.34);
+  assert.equal(b.orders.get(8).mode,"assist");
+  assert.equal(b.orders.get(8).buddy,9);
+  aidCamera(cam,b.time);
+  for(const [w,h] of [[1440,810],[390,844]]){
+    const frame=cameraFrame(cam,w,h);
+    const chest=b.bodies.get(9).joints[1];
+    assert.ok(project(frame,chest).every(v=>Math.abs(v)<.8));
+  }
+  for(let i=0;i<36;i++){
+    const actor=squad(b.time,b.state(),b.floor).find(a=>a.id===8);
+    const wrist=pose(actor,b.flinches.get(8),b.time)[8], body=b.bodies.get(9);
+    assert.ok(length(sub(wrist,body.joints[body.hand]))<.15);
+    b.advance(STEP);
+  }
+  let previous=b.bodies.get(9).joints[1].slice();
+  for(let i=0;i<110;i++){
+    b.advance(STEP);
+    const current=b.bodies.get(9)?.joints[1] || pose(squad(b.time,b.state(),b.floor).find(a=>a.id===9))[1];
+    assert.ok(length(sub(current,previous))<.12,"no teleport from the ground to standing");
+    previous=current.slice();
+  }
+  assert.ok(b.orders.has(9) && !b.bodies.has(9));
+  assert.equal(kit().round.length,mounted.round.length,"no equipment appears on standing");
+  assert.equal(b.orders.get(8).mode,"retreat");
+  b.advance(3.1);
+  const old=b.orders.get(8);
+  assert.equal(old.mode,"cover");
+  b.fire(null,[old.x,0,old.z+4.4]);
+  b.advance(1.4);
+  const changed=b.orders.get(8);
+  assert.ok(changed.turns>old.turns);
+  assert.notDeepEqual(changed.goal,old.goal);
+});
+
+test("a second impact interrupts aid and prevents the injured soldier from standing",()=>{
+  const b=scene();
+  b.fire(null,[-7.75,0,-1.47]);
+  b.advance(2.6);
+  assert.equal(b.orders.get(8).buddy,9);
+  b.fire({type:"soldier",id:9},b.bodies.get(9).joints[1].slice());
+  b.advance(4);
+  assert.equal(b.bodies.get(9).damage,2);
+  assert.ok(!b.orders.has(9));
+  assert.ok(![...b.orders.values()].some(u=>u.buddy===9));
+});
+
+test("a hull strike buckles surviving plates, ejects suspension and ignites surviving bays",()=>{
+  const b=scene();
+  b.hitVehicle();
+  b.build();
+  assert.equal(b.pieces.filter(p=>p.type==="suspension").length,2);
+  assert.ok(b.targets.find(m=>m.type==="vehicle").data.buckle.length>=16);
+  b.advance(.48);
+  assert.equal(b.stats.secondary,0);
+  b.advance(.05);
+  assert.equal(b.stats.secondary,1);
+  b.advance(1.12);
+  assert.equal(b.stats.secondary,2);
+  assert.equal(b.build().events.filter(e=>e.secondary).length,2);
+  b.reset(8.45,false);
+  for(let i=0;i<5;i++) b.hitVehicle();
+  b.advance(2);
+  assert.equal(b.sections.size,8);
+  assert.equal(b.stats.secondary,0);
+});
+
+test("fragments ricochet from the outer hull but pass through a missing bay",()=>{
+  const b=scene();
+  const shard=()=>({center:[APC[0],1.2,APC[2]+1.36],velocity:[0,0,-5],spin:2});
+  const first=shard();
+  assert.ok(ricochet(first,b.state()).spark);
+  assert.ok(first.velocity[2]>0 && first.velocity[2]<5);
+  assert.equal(ricochet(first,b.state()),undefined);
+  b.sections.add(5);
+  const next=shard();
+  assert.equal(ricochet(next,b.state()),undefined);
+  assert.equal(next.velocity[2],-5);
+});
+
+test("unsupported lining falls later and a reset cancels any pending collapse",()=>{
+  const b=scene();
+  const wall=b.props.find(p=>p.type==="wall" && Math.abs(p.box.lower[0]-5)<.51);
+  b.fire(wall,middle(wall.box));
+  const open=b.broken.size;
+  b.advance(.14);
+  assert.equal(b.stats.caveIns,0);
+  b.advance(.74);
+  assert.ok(b.stats.caveIns>0 && b.broken.size>open);
+  assert.ok(b.build().events.some(e=>e.timber));
+  b.reset(8.45,false);
+  b.fire(wall,middle(wall.box));
+  b.reset(0,false);
+  b.advance(1);
+  assert.equal(b.stats.caveIns,0);
+  assert.equal(b.broken.size,0);
+});
+
+test("a pressure wave strips snow once per tree, leaves breath visible and resets cleanly",()=>{
+  const b=scene();
+  b.fire(null,[-7.02,0,4.27]);
+  assert.equal(b.shed.size,0);
+  b.advance(.37);
+  const after=b.build();
+  assert.ok(after.events.some(e=>e.tips?.length));
+  assert.ok(after.events.some(e=>e.breath));
+  assert.ok(b.shed.size>0);
+  const exposed=row=>row.some((v,i)=>i%16===15 && Math.floor(v)===14);
+  assert.ok(exposed(after.scenery.bough));
+  const powder=b.stats.powder;
+  b.fire(null,[-7.02,0,4.27]);
+  b.advance(.65);
+  assert.equal(b.stats.powder,powder);
+  b.reset(8.45,false);
+  assert.ok(!exposed(b.build().scenery.bough));
+});
+
+test("picking without firing tracks a soldier through a fall and single step ignores slow motion",()=>{
+  const b=scene(), c=fieldControls(), cam={...play};
+  const guard=()=>b.targets.find(m=>m.type==="soldier" && m.id===0);
+  c.command("follow");
+  assert.ok(c.pick(b,cam,view,...project(view,guard().position),700));
+  assert.equal(c.debug().following,0);
+  assert.equal(b.interactive,false);
+  b.fire(guard(),guard().position.slice());
+  b.advance(.48);
+  b.build();
+  c.track(cam,b.targets,b.state().offset);
+  assert.deepEqual([cam.pan,cam.lookY,cam.focusZ],guard().position);
+  c.command("pan");
+  assert.equal(c.debug().following,null);
+  assert.ok(c.down(0,0));
+  const x=cam.pan;
+  c.move(.3,.1,cam,view);
+  assert.notEqual(cam.pan,x);
+  c.up();
+  c.command("speed");
+  assert.equal(c.elapsed(1,false),.35);
+  c.command("speed");
+  assert.equal(c.elapsed(1,false),.1);
+  assert.equal(c.elapsed(1,true),0);
+  c.command("step");
+  assert.equal(c.elapsed(1,true),STEP);
+  assert.equal(c.elapsed(1,true),0);
+  c.reset();
+  assert.ok(c.automatic && c.rate===1);
 });

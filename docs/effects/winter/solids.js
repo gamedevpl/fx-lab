@@ -1,5 +1,5 @@
 import { mulberry32, norm3, cross3 } from "../../src/gl-utils.js";
-import { batch } from "./geometry.js";
+import { batch, APC, bay } from "./geometry.js";
 import { STEP, sub, plus, length } from "./squad.js";
 
 const {abs,min,max,cos,sin,hypot}=Math;
@@ -302,4 +302,27 @@ export function breakProp(prop,point,size,seed,pieces,floor){
       launch(key,row.slice(i,i+16),center,prop.type==="bags" ? .19:.084);
     }
   }
+}
+
+// Sweep inward crossings against the surviving hull. A fragment already
+// inside can leave normally. Open bays no longer reflect projectiles.
+export function ricochet(piece,state){
+  if(piece.hinge || state.sections.size===8 || piece.grade===2 || piece.bounces>=2) return;
+  const p=piece.center, v=piece.velocity, d=[p[0]-state.x,p[1]-1.16,p[2]-APC[2]];
+  const extent=[3.19,.89,1.38];
+  if(d.some((x,k)=>abs(x)>extent[k])) return;
+  let axis=-1,time=-1,side=0;
+  for(let k=0;k<3;k++){
+    const from=d[k]-STEP*v[k], sign=Math.sign(from);
+    if(abs(from)<=extent[k] || sign*v[k]>=-1.6) continue;
+    const enter=(sign*extent[k]-from)/(STEP*v[k]);
+    if(enter>time){axis=k;side=sign;time=enter;}
+  }
+  if(axis<0 || state.sections.has(bay(d[0],d[2]))) return;
+  if(axis===0 && side<0 && state.ramp>.65 && abs(d[2])<.9 && d[1]>-.43) return;
+  p[axis]+=side*(extent[axis]+.013)-d[axis];
+  for(let k=0;k<3;k++) v[k]*=k===axis?-.63:.8;
+  piece.spin*=-.71;
+  piece.bounces=(piece.bounces||0)+1;
+  return {x:p[0],y:p[1],z:p[2],velocity:v.slice(),spark:true};
 }

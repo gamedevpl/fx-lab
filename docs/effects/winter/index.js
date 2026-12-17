@@ -1,3 +1,4 @@
+import { fieldControls } from "./controls.js";
 import {
   FULL_VS, linkPrograms, makeTex2D, hdrFormat, cameraBasisFromOrbit, mulberry32, lerp,
 } from "../../src/gl-utils.js";
@@ -5,7 +6,7 @@ import { primitives, field, APC, terrain } from "./geometry.js";
 import { createWinterAudio } from "./audio.js";
 import { Battle } from "./battle.js";
 import { scarMap, bootMap } from "./scars.js";
-import { direct, HIT, LENGTH } from "./sequence.js";
+import { direct, aidCamera, aidHit, HIT, LENGTH } from "./sequence.js";
 import { particles } from "./effects.js";
 import { MESH_VS, FIELD_FS, DEPTH_FS, PUFF_VS, PUFF_FS, POST_FS } from "./shaders.js";
 
@@ -73,7 +74,7 @@ function turbulence(gl){
   return tex;
 }
 
-function renderer(gl,ground,fixed) {
+function renderer(gl,ground,fixed,controls) {
   let revision=-1, lastScenery;
   const hdr=hdrFormat(gl);
   const programs=linkPrograms(gl,[[MESH_VS,DEPTH_FS],[MESH_VS,FIELD_FS],[PUFF_VS,PUFF_FS],[FULL_VS,POST_FS]]);
@@ -207,8 +208,9 @@ function renderer(gl,ground,fixed) {
         staticMap=null;
       }
     }
+    controls.track(cam,battle.targets,state.offset);
     const camera=cameraFrame(cam,w,h,state.offset), time=battle.time;
-    sound.frame(camera,time,state,lookouts,walkers,st.stage,battle.script && !battle.interactive);
+    sound.frame(camera,time,state,lookouts,walkers,st.stage,battle.script && !battle.interactive,events);
     const fx=particles(mesh,events,time,camera,state,lookouts,battle.marks);
     const {stream,lightData,markData,cloudData,damaged}=fx;
     upload(moving,mesh.data,gl.STREAM_DRAW);
@@ -298,13 +300,20 @@ function renderer(gl,ground,fixed) {
 }
 
 export function createWinterEffect(gl,{audio}={}) {
-  const sound=createWinterAudio(audio);
+  const sound=createWinterAudio(audio), controls=fieldControls();
   const ground=terrain(), {fixed,props}=field();
-  const battle=new Battle(ground,props), gpu=renderer(gl,ground,fixed);
+  const battle=new Battle(ground,props), gpu=renderer(gl,ground,fixed,controls);
   const reduced=globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  let stage=7, freePlay=false, close=false, held=0, repeated=false;
+  let stage=7, freePlay=false, close=false, aid=false, held=0, repeated=false;
+  let aidTake=false;
   function restart(cam){
+    aidTake=aid;
     if(freePlay) return playground(cam);
+    if(aid){
+      battle.reset(aidHit-.6,false);
+      aidCamera(cam,battle.time);
+      return;
+    }
     battle.reset(close?5.4:.59,stage>=3);
     if(close) direct(cam,battle.time,true);
   }
@@ -316,51 +325,69 @@ export function createWinterEffect(gl,{audio}={}) {
   return {
     id:"winter", maxPixels:1450000, disableDblClickReset:true,
     defaultCamera:{yaw:.41,pitch:.68,dist:13.6,lookY:1.52,minPitch:.24,maxPitch:1.39,minDist:3,maxDist:32,autoOrbitSpeed:reduced?0:1},
-    stepAutoOrbit(cam,dt){if(!battle.interactive) direct(cam,(battle.time+dt)%LENGTH,close);},
+    stepAutoOrbit(cam,dt){
+      if(!controls.automatic) return;
+      const t=battle.time+dt*controls.rate;
+      if(aid && aidTake) aidCamera(cam,t);
+      else if(!battle.interactive) direct(cam,t%LENGTH,close);
+    },
     getTechBadge(){return "WebGL2 · RTS VFX";},
-    getDebugState(){return {...battle.debug(),audio:sound.debug()};},
+    getDebugState(){return {...battle.debug(),audio:sound.debug(),camera:controls.debug()};},
     enterStep(i){
       held=0;
-      if(!battle.interactive && (stage>=3)!==(i>=3)){
+      if(!aid && !battle.interactive && (stage>=3)!==(i>=3)){
         sound.reset();
         battle.reset(battle.time,i>=3);
       }
       stage=i;
     },
-    onReset(cam){sound.reset();repeated=false;held=0;restart(cam);},
-    getUrlParams(){return freePlay?{shot:"play"}:close?{shot:"detail"}:{};},
+    onReset(cam){controls.reset();sound.reset();repeated=false;held=0;restart(cam);},
+    getUrlParams(){return freePlay?{shot:"play"}:close?{shot:"detail"}:aid?{shot:"aid"}:{};},
     applyUrlParams(params,cam){
       freePlay=params.get("shot")==="play";
       close=params.get("shot")==="detail";
-      if(freePlay || close) return restart(cam);
+      aid=params.get("shot")==="aid";
+      if(freePlay || close || aid) return restart(cam);
       const start={ramp:4.02,react:7.08,hit:HIT-.84,wreck:17.3}[params.get("shot")];
       if(typeof start==="number"){
         battle.reset(start,stage>=3);
         direct(cam,start);
       }
     },
-    setVisible(on){held=0;sound.setVisible(on);if(!on) gpu.releaseFrame(true);},
+    onKeyDown(ev){return controls.key(ev);},
+    onPause(on){controls.setPaused(on);},
+    setLanguage(value){controls.language(value);},
+    onPointerDown(x,y){return controls.down(x,y);},
+    onPointerMove(x,y,w,h,st,cam){controls.move(x,y,cam,cameraFrame(cam,w,h));},
+    onPointerUp(){controls.up();},
+    setVisible(on){controls.visible(on);held=0;sound.setVisible(on);if(!on) gpu.releaseFrame(true);},
     setActionHeld(id,on){
       if(on) repeated=false;
       held=id==="blast" && on ? .42:0;
     },
     onCanvasClick(x,y,w,h,st,cam){
-      battle.click(cameraFrame(cam,w,h,battle.state().offset),x,y,h);
+      const frame=cameraFrame(cam,w,h,battle.state().offset);
+      if(controls.pick(battle,cam,frame,x,y,h)) return;
+      aidTake=false;
+      battle.click(frame,x,y,h);
       sound.impact(battle.lastImpact);
     },
     triggerAction(){
       // Releasing a held button also sends a click.
       if(!repeated){
+        aidTake=false;
         battle.hitVehicle();
         sound.impact(battle.lastImpact);
       }
       repeated=false;
     },
     update(dt,paused){
-      if(paused) return;
-      if(held>0 && battle.sections.size<8){
+      dt=controls.elapsed(dt,paused);
+      if(dt<=0) return;
+      if(!paused && held>0 && battle.sections.size<8){
         held-=dt;
         if(held<=0){
+          aidTake=false;
           battle.hitVehicle();
           sound.impact(battle.lastImpact);
           held=.36;
@@ -368,6 +395,11 @@ export function createWinterEffect(gl,{audio}={}) {
         }
       }
       const serial=battle.serial, before=battle.time;
+      if(aid && !battle.interactive && before<aidHit && before+dt>=aidHit){
+        battle.advance(aidHit-before,sound.landing);
+        dt-=aidHit-before;
+        if(stage>=3) battle.fire(null,[-7.75,0,-1.47]);
+      }
       battle.advance(dt,sound.landing);
       const wrapped=battle.time<before;
       if(wrapped) sound.reset();

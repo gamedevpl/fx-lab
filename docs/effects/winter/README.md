@@ -33,13 +33,19 @@ point to orbit the debris or compare two layers of the same frame.
 6. [Start just before the near miss](https://gamedevpl.github.io/fx-lab/winter/?shot=react).
    Pause and orbit to compare the poses. Follow a row of footprints and click
    it. The crater erases the prints inside its rim.
-7. Open the [impact shot](https://gamedevpl.github.io/fx-lab/winter/?shot=hit).
+7. [Watch the rescue at the ramp](https://gamedevpl.github.io/fx-lab/winter/?shot=aid).
+   After the blast, watch a squadmate turn back, kneel and reach for the
+   fallen soldier. Slow down with **T**. Pause around 11 seconds and use
+   **.** to inspect the grip. Restart to try a second impact during the rescue.
+8. Open the [impact shot](https://gamedevpl.github.io/fx-lab/winter/?shot=hit).
    Press **Space** just after the flash. Select **Smoke**, press **S** and
    drag the divider across the plume. Both sides share one simulation.
 
-The camera sequence loops until you fire. Your first shot stops the automatic
+The default camera sequence loops until you fire. Your first shot stops the automatic
 strikes and camera path. The simulation keeps running and damage persists until
 you restart. Free play starts at the open ramp and waits for your first shot.
+The rescue shot sets up a single blast at 8.45 seconds and stays in free
+play afterwards. Firing earlier replaces that blast.
 
 ## Controls
 
@@ -47,6 +53,11 @@ you restart. Free play starts at the open ramp and waits for your first shot.
 | --- | --- |
 | Click or tap | Fire at the surface under the pointer, including loose parts |
 | Drag · wheel or pinch | Orbit · zoom |
+| **P** · **Pan** · **Przesuń** | Drag the view across the terrain. Press again to orbit |
+| **F** · **Follow** · **Śledź** | Click a soldier to follow them through a fall. Picking a target consumes the click without firing |
+| **Esc** | Stop following, picking or panning |
+| **T** · speed button | Cycle through 1×, 0.35× and 0.1× |
+| **.** · **Step** · **Krok** | Pause and advance the simulation by 1/90 second at any playback speed |
 | **Hit vehicle** · **Traf pojazd** | Target the remaining hull. Available from **Flash** onwards |
 | **Space** | Pause or resume. Orbit and aiming still work while paused |
 | **←** / **→** · **S** | Change rendering layer · toggle comparison |
@@ -59,6 +70,8 @@ The [Web Audio mix](audio.js) uses the camera to place sounds in stereo.
 Listen for the diesel slowing down, the ramp opening and boots crunching in
 snow. Gun reports follow muzzle flashes. The engine cuts out when the carrier
 blows up. Heavy parts make a sound when they land, even outside the frame.
+Ricochets, collapsing boards and secondary blasts trigger the metal, timber
+and shell samples at their world positions.
 
 The [13 bundled effects](../../audio-pack-eleven/winter/manifest.json) use
 the [audio pack terms](../../audio-pack-eleven/LICENSE). Playback needs no
@@ -72,6 +85,9 @@ turret, wheels and armour. Further hits tear out the nearest surviving bays.
 The turret, wheels and side plates transfer their mounted geometry to the
 physics simulation, down to hatch handles, tyre lugs and bolts. The hull
 disappears from both drawing and picking when all eight bays are gone.
+Nearby hits buckle plates and rock the chassis. Suspension arms can break
+free with the wheels. Two delayed blasts can throw loose debris again.
+Removing a bay early cancels its secondary blast.
 
 [Squad](squad.js) uses two-link IK to plant boots on uneven ground and guide
 hands. All seven passengers ride inside the carrier. They sample the deck,
@@ -81,14 +97,28 @@ and brings one hand to the helmet. Reaction timing depends on distance and
 the individual. A strong blast transfers the pose and forward momentum to a
 15-joint Verlet solver. The arms reach for the ground before landing. Further
 hits strip equipment and eventually break the figure into stylised fragments.
-This is a custom approximation of active ragdolls.
+This is a custom approximation of active ragdolls, built without Euphoria.
+
+[Tactics](tactics.js) takes over from the dismount path once the soldier has
+cleared the ramp and a blast comes close. Each soldier searches a 25 × 25
+grid at 46 cm intervals for a reachable position. The search considers banks,
+cover between the soldier and the blast, the wreck, fallen trees and other
+soldiers’ destinations. A new blast can force a change of route. This is a
+local search, so a trapped soldier can stay in place.
+
+A glancing blast can knock someone down temporarily. One nearby squadmate
+can return, reach for the casualty and stay through the first part of the
+rise. The hand targets follow the two skeletons. The fallen soldier blends
+back to a kneeling pose before moving again. A direct hit interrupts recovery.
 
 [Solids](solids.js) tests a world-space ray against oriented instance bounds and
 the terrain. Trees pivot, then split into logs and branches on another impact.
 Heavy airborne parts and falling trunks can knock down characters or break light
 cover. Tyre lugs and turret extremities sample the terrain as the part rotates.
 The contact point throws up powder on a hard landing. Another crater can
-dislodge a resting part. Timber, wire, canvas and steel split into smaller pieces.
+dislodge a resting part. Small fragments reflect off surviving bays and pass
+through holes. A hit on the trench can undermine adjacent boards, which slip
+inwards after a short delay. Timber, wire, canvas and steel split into smaller pieces.
 Contacts use simplified shapes. The simulation recycles fine debris first at
 640 pieces and keeps six manual particle bursts at once.
 
@@ -112,6 +142,9 @@ The helmet, sleeves and tyres use smooth rings. Camouflage samples the same
 use a separate wear pattern. The tread angle and spacing follow the wheels.
 Firs use tapered sprays with snow on upward-facing surfaces. Their branches
 move with the trunk and determine where debris appears after a second hit.
+A passing shock wave shakes powder off the branches and exposes needles until
+restart. Look for individual breaths, exhaust from the moving tailpipe,
+smoke drifting downwind and embers rising from the wreck.
 
 ## Rendering layers
 
@@ -148,6 +181,8 @@ node --test tools/winter*.test.mjs
 | --- | --- |
 | [Carrier arriving](https://gamedevpl.github.io/fx-lab/winter/) | Default |
 | [Ramp and dismount](https://gamedevpl.github.io/fx-lab/winter/?shot=ramp) | `shot=ramp` |
+| [Close dismount](https://gamedevpl.github.io/fx-lab/winter/?shot=detail) | `shot=detail` |
+| [Rescue at the ramp](https://gamedevpl.github.io/fx-lab/winter/?shot=aid) | `shot=aid` |
 | [Near miss during dismount](https://gamedevpl.github.io/fx-lab/winter/?shot=react) | `shot=react` |
 | [Just before impact](https://gamedevpl.github.io/fx-lab/winter/?shot=hit) | `shot=hit` |
 | [Burning wreck](https://gamedevpl.github.io/fx-lab/winter/?shot=wreck) | `shot=wreck` |

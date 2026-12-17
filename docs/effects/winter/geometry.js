@@ -169,9 +169,27 @@ function bough(){
   return {vertices,indices};
 }
 
+// Buckle the exposed face of a retained plate between its four fasteners.
+// The back and edges remain rigid. Fracture reuses this very same mesh.
+function buckle(){
+  const vertices=[],indices=[];
+  const surface=(x,y)=>.012-.313*Math.exp(-32*((x+.086)**2+(y-.043)**2))
+    +.227*sin(18*x+5*y)*Math.exp(-16*(y-.55*x)**2)*(1-4*x*x);
+  for(let j=0;j<=10;j++) for(let i=0;i<=14;i++){
+    const x=i/14-.5,y=j/10-.5;
+    vertices.push(x,y,surface(x,y),...norm3(surface(x-.01,y)-surface(x+.01,y),
+      surface(x,y-.01)-surface(x,y+.01),.02));
+    if(i<14 && j<10){
+      const k=j*15+i;
+      indices.push(k,k+1,k+15,k+15,k+1,k+16);
+    }
+  }
+  return {vertices,indices};
+}
+
 export function primitives(ground=terrain()) {
   return {
-    ground, bough:bough(), box:cylinder(4,Math.SQRT1_2), round:cylinder(16,.5),
+    ground, buckle:buckle(), bough:bough(), box:cylinder(4,Math.SQRT1_2), round:cylinder(16,.5),
     plate:cylinder(8,.54,.42), cone:cylinder(7,.5,.015),
     pad:mould(12,[[-.5,0],[-.485,.37],[-.38,.49],[.34,.49],[.475,.4],[.5,0]],.54),
     lens:mould(16,[[-.5,0],[-.38,.33],[0,.5],[.38,.33],[.5,0]]),
@@ -411,7 +429,14 @@ export function fittings(add,state) {
   }
   function panel(i,s){
     const x=-2.76+i*.81;
-    box(x,1.55,1.297*s,.78,.51,.1,i===2?0x349bb0:paint);
+    const bent=state.dents?.has(i+":"+s);
+    const color=i===2?0x349bb0:paint;
+    if(bent){
+      box(x,1.55,1.285*s,.78,.51,.051,trim);
+      part("buckle",x,1.55,s*1.345,.775,.50,.153,color,s<0?PI:0);
+      for(const sign of [-1,1]) box(x+.37*sign,1.55,1.323*s,.032,.5,.051,trim);
+      box(x-.094,1.56,1.333*s,.191,.021,.022,dark,0,s*.38,0,10,x);
+    }else box(x,1.55,1.297*s,.78,.51,.1,color);
     box(x,1.9,1.17*s,.78,.39,.09,i===2?0x42b1be:plate,0,0,-s*.59);
     box(x,1.815,1.316*s,.749,.024,.061,trim);
     for(const p of [-.304,.304]){
@@ -427,6 +452,15 @@ export function fittings(add,state) {
       part("round",x,1.56,s*1.42,.031,.298,.031,0x878675,0,PI/2,0,10);
     }
     if(i===4) for(const q of [-1,1]) box(x+.06,1.545+.091*q,1.354*s,.3,.06,.025,0xe5e3d3,0,-q*.61);
+  }
+  function suspension(x,s){
+    // Hinged wishbones and a damper go with the wheel when it tears loose.
+    for(const dir of [-1,1]){
+      box(x+.201*dir,.617,.986*s,.471,.071,.084,trim,0,-dir*.31,0,10,x);
+      part("round",x+.387*dir,.545,s*.997,.129,.15,.129,dark,0,0,PI/2,10,x);
+    }
+    part("round",x,.899,s*1.033,.099,.6,.099,plate,0,.19,0,10);
+    for(let i=0;i<6;i++) part("round",x-.011*i,.861+i*.048,s*1.033,.177,.024,.177,trim,0,.19,0,10,x);
   }
   function turret(){
     part("round",.33,2.13,0,1.69,.2,1.69,dark);
@@ -470,7 +504,7 @@ export function fittings(add,state) {
     for(const s of [-1,1]) for(let i=0;i<3;i++)
       box(2.966+i*.069,2.551,s*.095,.038,.074,.012,0x13181a,0,.06,0,10);
   }
-  return {part,box,wheel,panel,turret};
+  return {part,box,wheel,panel,turret,suspension};
 }
 
 // An eight-wheel carrier. Local +X is the nose, +Z the near side.
@@ -478,7 +512,7 @@ export function carrier(mesh,state) {
   const {age,ramp,sections}=state;
   const cut=sections?.size||0;
   if(cut===8) return;
-  const {part,box,wheel,panel,turret}=fittings(mesh.add,state);
+  const {part,box,wheel,panel,turret,suspension}=fittings(mesh.add,state);
   if(cut){
     // Torn deck, a hollow troop compartment, broken ribs and exposed gearbox.
     for(let i=0;i<4;i++) for(const s of [-1,1]){
@@ -522,6 +556,8 @@ export function carrier(mesh,state) {
         box(x,1.808,.85*s,.28,.05,.058,0xff963d,0,0,0,3);
       }
     }
+    part("round",-3.14,.86,1.21,.153,.29,.153,0x353433,0,PI/2,0,10);
+    part("round",-3.297,.86,1.21,.108,.031,.108,0x141619,0,PI/2,0,10);
     box(-3.17,1.997,0,.21,.115,1.93,trim);
     box(-3.275,1.928,0,.047,.045,1.817,dark,0,0,0,10);
     box(2.65,1.56,0,1.37,.34,2.5,plate,0,-.55);
@@ -561,6 +597,7 @@ export function carrier(mesh,state) {
         part("round",x,.65,s*1.14,.42,.49,.42,0x35312d,0,0,PI/2);
         continue;
       }
+      suspension(x,s);
       wheel(x,s);
     }
     if(!cut) box(-.09,1.225,s*1.29,6.26,.105,.36,trim);

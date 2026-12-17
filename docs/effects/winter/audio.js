@@ -4,7 +4,7 @@ import { firingCycle, strikes } from "./effects.js";
 import { HIT } from "./sequence.js";
 
 export const clips=["shell","hull","metal","timber","snow","diesel","wind","fire","ramp","boot","cannon","rifle","incoming"];
-const metal=new Set(["vehicle","turret","armour","frame","wheel","rifle","barrier","wire"]);
+const metal=new Set(["vehicle","turret","armour","frame","wheel","suspension","metal","rifle","barrier","wire"]);
 const wood=new Set(["tree","fir","floor","wall","crate","shelter","brush"]);
 
 // Orthographic camera. Wider shots pull the listener back with the lens.
@@ -150,7 +150,7 @@ export function createWinterAudio(host) {
     const level=Math.min(.23,speed*.022);
     start(piece.hinge?"timber":"metal",piece.center,level,.63+speed*.029);
   }
-  function frame(camera,time,state,lookouts,walkers,stage,scripted){
+  function frame(camera,time,state,lookouts,walkers,stage,scripted,events=[]){
     view=camera;
     if(!enabled) return;
     const dt=time-(previous??time);
@@ -177,7 +177,17 @@ export function createWinterAudio(host) {
         if(size>.86 && crossed(t-.5)) start("incoming",[x,0,z],.048,.61+.22*size);
       }
     }
-    if(state.age>=.51 && state.age-dt<.51) start("shell",[state.x-1.42,1.88,APC[2]-.51],.26,1.23);
+    let debrisSound=false;
+    for(const ev of events){
+      // Battle steps cover [previous, time), including the first tick.
+      if(ev.age<=0 || ev.age>dt+1e-8) continue;
+      const point=[ev.x,ev.y,ev.z];
+      if(ev.secondary) start("shell",point,.39*ev.size,1.23);
+      if(stage>=4 && !debrisSound && (ev.spark || ev.timber)){
+        start(ev.spark?"metal":"timber",point,ev.spark ? .069 : .14,ev.spark ? 1.52 : .81);
+        debrisSound=true;
+      }
+    }
     if(state.age<0 && fired(time,dt)){
       const muzzle=[state.x+3.28,2.56,APC[2]], pitch=1.09+.05*Math.sin(23*time);
       start("cannon",muzzle,.2,pitch);
