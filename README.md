@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**47 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
+**48 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-47%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-48%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -20,6 +20,22 @@
 *Every effect runs live in your browser: orbit the camera, scrub through 5–28 eras or styles, drag a real-time before/after split divider, and poke the physics.*
 
 </div>
+
+---
+
+## Winter Front
+
+[Follow the carrier into an ambush](https://gamedevpl.github.io/fx-lab/winter/) or
+[try free play](https://gamedevpl.github.io/fx-lab/winter/?shot=play).
+Press **M** for sound. Hit the carrier once to knock the turret loose,
+then hold **Hit vehicle** to break up the hull. Pause with **Space** and
+orbit the flying pieces. [See the eight rendering layers and how the simulation works.](./docs/effects/winter/)
+
+<p align="center">
+  <a href="https://gamedevpl.github.io/fx-lab/winter/?shot=play"><img src="./media/winter/before.jpg" width="32%" alt="Carrier on a snowy road"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/winter/?shot=hit"><img src="./media/winter/hit.jpg" width="32%" alt="Wheels and turret separating on the first hit"></a>
+  <a href="./docs/effects/winter/"><img src="./media/winter/wreck.jpg" width="32%" alt="Debris after five hits"></a>
+</p>
 
 ---
 
@@ -296,7 +312,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
   </tr>
 </table>
 
-### Physics, Animation, Post-FX, Audio & Node Editors (14)
+### Physics, Animation, Post-FX, Audio & Node Editors (15)
 
 <table>
   <tr>
@@ -392,7 +408,15 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <sub>Hear a solo voice grow into a stadium choir and explore the cathedral from different camera angles.</sub><br>
       <sub><a href="./docs/effects/citadel/">Code &amp; notes</a></sub>
     </td>
-    <td align="center" width="33%" valign="middle">
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/winter/"><img src="./docs/thumbs/winter.jpg" width="260" alt="Armoured carrier passing a blast on a snow-covered road"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/winter/">Winter Front</a></b> · 8 layers<br>
+      <sub>Tear apart the carrier, break the trench walls and hear the debris land in stereo.</sub><br>
+      <sub><a href="https://gamedevpl.github.io/fx-lab/winter/?shot=play">Free play</a> · <a href="./docs/effects/winter/">Code &amp; notes</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="3">
       <sub><b>Visual Node Graph Suite:</b> Shared zero-dependency graph studio (<code>docs/src/node-graph/</code>) with live GPU node thumbnails, Undo/Redo, Auto-Layout, GLSL code viewer, PBR PNG export, and URL sharing.</sub>
     </td>
   </tr>
@@ -421,12 +445,12 @@ No `npm install`, no bundler — just serve `docs/`:
 python3 -m http.server 8080 --directory docs
 ```
 
-Then open <http://localhost:8080/>.
+Then open <http://localhost:8080/> or jump to [Winter Front free play](http://localhost:8080/winter/?shot=play).
 
 Start with [Ocean · SOTA](http://localhost:8080/ocean/), the [WebGL2 storm](http://localhost:8080/ocean/?renderer=webgl2) or the [WebGPU camera flight](http://localhost:8080/ocean/?view=film&weather=sunset). In WebGPU, select **Interactions** to [make waves beside the buoy](http://localhost:8080/ocean/?view=overhead&tool=push&weather=sunset). Press the surface and drag or release it. **F** cycles through Camera, Push and Lift. Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
 
 <details>
-<summary><b>Project layout</b> (all 47 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (all 48 self-contained effect modules)</summary>
 
 ```text
 docs/

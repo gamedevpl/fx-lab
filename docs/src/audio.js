@@ -289,7 +289,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
 
     // Warm stereo ping-pong ambience delay send (studio depth with tiny CPU cost)
     delaySend = ctx.createGain();
-    delaySend.gain.value = 0.28;
+    delaySend.gain.value = lessonMode ? 0 : 0.28;
     delayL = ctx.createDelay(1.0);
     delayR = ctx.createDelay(1.0);
     delayL.delayTime.value = 0.23;
@@ -321,6 +321,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
 
     const wantUi = lessonMode ? 0.0001 : 0.52;
     uiGain.gain.setTargetAtTime(wantUi, now, 0.04);
+    delaySend.gain.setTargetAtTime(lessonMode ? 0 : 0.28, now, 0.04);
 
     const wantAmb = (!lessonMode && soundEnabled && !paused && !tabHidden) ? 0.55 : 0.0001;
     ambMasterGain.gain.setTargetAtTime(wantAmb, now, 0.10);
@@ -482,6 +483,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       case "action": {
         const id = String(arg1 || "");
         const active = !!arg2;
+        if (curFxId === "winter") break; // The impact already includes the attack.
         if (id === "pillar" || id === "blast") {
           playCue({ type: "shellLaunch" });
         } else if (id === "push") {
@@ -817,6 +819,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       case "water":       playCue({ type: "waterSplash" }); break;
       case "dof":         playCue({ type: "lensFocus" }); break;
       case "motionblur":  playCue({ type: "speedBurst" }); break;
+      case "winter": break; // Spatial impact from the scene.
       case "destruction": /* handled directly by shared.js fireShell/applyBlast! */ break;
       case "lightning":   /* the lab dispatches fxlab:sfx forceLightning itself */ break;
       case "animation":   playCue({ type: "ragdollShove" }); break;
@@ -1056,7 +1059,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     if (musicTimer || !ctx) return;
     nextNoteTime = ctx.currentTime + 0.12;
     musicTimer = setInterval(() => {
-      if (!ctx || !unlocked || !soundEnabled || !musicEnabled || paused || tabHidden || ctx.state !== "running") {
+      if (!ctx || !unlocked || lessonMode || !soundEnabled || !musicEnabled || paused || tabHidden || ctx.state !== "running") {
         if (ctx) nextNoteTime = ctx.currentTime + 0.12;
         return;
       }
@@ -1078,7 +1081,9 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       applyBusGains();
     });
     // Unlock seamlessly on first user interaction anywhere in FX Lab
-    const onFirstGesture = () => {
+    const onFirstGesture = ev => {
+      // The speaker and M handle unlock themselves. Do not toggle twice.
+      if (ev.target?.closest?.("#audioBtn") || ev.key?.toLowerCase() === "m") return;
       if (soundEnabled && !unlocked) unlock();
       window.removeEventListener("pointerdown", onFirstGesture, true);
       window.removeEventListener("keydown", onFirstGesture, true);
@@ -1103,7 +1108,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       curCategory = category || "rendering";
       curStepIdx = stepIdx;
       strobeActive = false;
-      if (changed && unlocked) rebuildSceneAmbience();
+      if (changed && unlocked && !lessonMode) rebuildSceneAmbience();
     },
     setStep(stepIdx) {
       curStepIdx = stepIdx;
@@ -1118,10 +1123,9 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       const next = !!active;
       if (lessonMode === next) return;
       lessonMode = next;
-      if (lessonMode && activeAmb) {
-        try { activeAmb.stop(); } catch {}
-        activeAmb = null;
-      } else if (!lessonMode && unlocked) {
+      if (lessonMode) {
+        stopAmbience();
+      } else if (unlocked) {
         rebuildSceneAmbience();
       }
       applyBusGains();

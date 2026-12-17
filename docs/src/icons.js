@@ -2,6 +2,7 @@
 // Uses integer pixel coords + shape-rendering="crispEdges" so icons stay razor-sharp at 16px and 48px.
 
 const ICONS = {
+  winter: `<path fill="#adcde6" d="M0 9h3V8h5v1h4v3H0zM1 1h1v1H1zM10 4h1v1h-1zM3 5h1v1H3z"/><path fill="#677587" d="M4 3h1V1h4v1h1v2H8v2H4z"/><path fill="#ff8035" d="M3 6h2V4h1v1h2V3h1v5H8v1H4V8H3z"/><path fill="#ffeb9c" d="M5 7h1V6h1v1h1v2H5z"/><path fill="#455268" d="M3 9h6v1H3zM0 11h4v1H0z"/>`,
   lava: `<path fill="#131126" d="M0 0h12v12H0z"/><path fill="#fd6223" d="M0 9h4V8h4v1h4v3H0zM2 5h1v2H2z"/><path fill="#ffe080" d="M1 3h7v2H1zM1 9h2v1H1zm6 1h4v1H7z"/><path fill="#ab7490" d="M1 4h7v1H7v1H3V5H1zM8 3h2V2h2v2H8z"/>`,
   // Floating pixel watchtower island (red roof, stone tower, green turf, cyan waterfall)
   splats:

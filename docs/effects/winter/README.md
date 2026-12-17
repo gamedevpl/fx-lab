@@ -1,0 +1,123 @@
+# Winter Front
+
+[**Play in your browser**](https://gamedevpl.github.io/fx-lab/winter/?shot=play) ·
+[**Zagraj po polsku**](https://gamedevpl.github.io/fx-lab/winter/?shot=play&lang=pl) ·
+[Watch the 24-second camera sequence](https://gamedevpl.github.io/fx-lab/winter/)
+
+A WebGL2 miniature battlefield with eight rendering layers. Follow one shell
+from the flash on the snow to the moment a loose wheel lands. Pause at any
+point to orbit the debris or compare two layers of the same frame.
+
+| Before | First hit | Five hits |
+| --- | --- | --- |
+| ![An intact carrier with its ramp open](../../../media/winter/before.jpg) | ![The turret and two wheels fly clear of the burning hull](../../../media/winter/hit.jpg) | ![Hull fragments scatter around the crater](../../../media/winter/wreck.jpg) |
+
+## Try it
+
+1. Open **Play in your browser** and press **M** or tap the speaker. Click
+   **Hit vehicle** once. Watch the turret and wheels separate, then hold
+   the button to tear the hull apart. Release it to stop firing.
+2. Press **R**. Hit a fir beside the road. Wait for it to fall and hit the
+   trunk again. Try the timber lining of the trench and the steel obstacles.
+   Listen for the change in material.
+3. Restart, aim beside a moving soldier and watch the recovery step. Compare
+   it with a direct hit. A loose wheel can also knock someone off balance.
+4. Open the [impact shot](https://gamedevpl.github.io/fx-lab/winter/?shot=hit).
+   Press **Space** just after the flash. Select **Smoke**, press **S** and
+   drag the divider across the plume. Both sides share one simulation.
+
+The camera sequence loops until you fire. Your first shot stops the automatic
+strikes and camera path. The simulation keeps running and damage persists until
+you restart. Free play starts at the open ramp and waits for your first shot.
+
+## Controls
+
+| Input | Result |
+| --- | --- |
+| Click or tap | Fire at the surface under the pointer, including loose parts |
+| Drag · wheel or pinch | Orbit · zoom |
+| **Hit vehicle** · **Traf pojazd** | Target the remaining hull. Available from **Flash** onwards |
+| **Space** | Pause or resume. Orbit and aiming still work while paused |
+| **←** / **→** · **S** | Change rendering layer · toggle comparison |
+| **M** · speaker | Enable or mute the scene without firing |
+| **R** · **Restart** | Restore the field and the camera |
+
+## Sound
+
+The [Web Audio mix](audio.js) uses the camera to place sounds in stereo.
+Listen for the diesel slowing down, the ramp opening and boots crunching in
+snow. Gun reports follow muzzle flashes. The engine cuts out when the carrier
+blows up. Heavy parts make a sound when they land, even outside the frame.
+
+The [13 bundled effects](../../audio-pack-eleven/winter/manifest.json) use
+the [audio pack terms](../../audio-pack-eleven/LICENSE). Playback needs no
+API key. The lab soundtrack stays off in this scene.
+
+## Simulation
+
+[Battle](battle.js) advances at 90 Hz. Manual shots and the timed sequence use
+the same impulse and contact code. The first hit on the carrier ejects the
+turret, wheels and armour. Further hits tear out the nearest surviving bays.
+The hull disappears from both drawing and picking when all eight bays are gone.
+
+[Squad](squad.js) uses two-link IK to plant boots on uneven ground and guide
+hands. A nearby burst can trigger a crouch and recovery step. A stronger one
+hands the current pose to a 15-joint Verlet solver. The arms reach for the ground
+before landing. Further hits strip equipment and eventually break the figure
+into stylised fragments. This is a custom approximation of active ragdolls.
+
+[Solids](solids.js) tests a world-space ray against oriented instance bounds and
+the terrain. Trees pivot, then split into logs and branches on another impact.
+Heavy airborne parts and falling trunks can knock down characters or break light
+cover. Timber, wire, canvas and steel split into smaller pieces. Contacts use
+simplified shapes. The simulation recycles fine debris first at 640 pieces
+and keeps six manual particle bursts at once.
+
+[Geometry](geometry.js) builds the instanced field, props and carrier. Shots
+deform the height grid and update surface normals. The feet, ragdolls and
+projectiles sample the same triangles. [Sequence](sequence.js) controls the
+camera, braking and ramp. [Scars](scars.js) bakes the initial field markings.
+[Effects](effects.js) evaluates bursts and sorts the particles. [Shaders](shaders.js)
+and the [WebGL2 renderer](index.js) share one camera and clock across both halves.
+
+## Rendering layers
+
+| Chapter | What the comparison adds |
+| --- | --- |
+| Terrain | An orthographic view of procedural terrain and instanced props |
+| Tracks | A world-space scar mask, tyre tracks, dirt and weathered paint |
+| Shadows | A cached sun depth map for intact scenery plus moving geometry, sampled with PCF |
+| Flash | Brief point lights, tracers, scorch marks and a burning wreck |
+| Debris | Ballistic fragments and sparks |
+| Smoke | Seven samples through each hot billow using 3D noise, with powder sprites and approximate plume shadows |
+| Snowfall | Falling flakes with wind and distance-dependent softness |
+| Tilt-shift | Linear depth and screen position drive an inclined focus band, with highlight glow and a vignette |
+
+## Run locally
+
+From the repository root, serve the static files with Python 3.
+
+```sh
+python3 -m http.server 8080 --directory docs
+```
+
+Open [localhost:8080/winter/](http://localhost:8080/winter/) in a browser
+with WebGL2. There is no build step. Use a recent Node.js release to run
+the simulation, camera, sample integrity and audio tests.
+
+```sh
+node --test tools/winter*.test.mjs
+```
+
+## Link to a shot
+
+| Start | URL parameter |
+| --- | --- |
+| [Carrier arriving](https://gamedevpl.github.io/fx-lab/winter/) | Default |
+| [Ramp and dismount](https://gamedevpl.github.io/fx-lab/winter/?shot=ramp) | `shot=ramp` |
+| [Just before impact](https://gamedevpl.github.io/fx-lab/winter/?shot=hit) | `shot=hit` |
+| [Burning wreck](https://gamedevpl.github.io/fx-lab/winter/?shot=wreck) | `shot=wreck` |
+| [Free play](https://gamedevpl.github.io/fx-lab/winter/?shot=play) | `shot=play` |
+
+Add `lang=pl` for Polish, `split=1` for comparison or `hud=0` for a clean
+view. Both `hud=0` and `mute=1` start silent. Press **M** to listen.

@@ -4,6 +4,7 @@ import { MUSIC_PRESETS } from "../effects/music/presets.js";
 import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=18";
 
 import { oceanLesson } from "../effects/ocean/lesson.js?v=2";
+import { winterLesson } from "../effects/winter/lesson.js";
 import { lavaLesson } from "../effects/lava/lesson.js";
 
 export const REPO_TREE_BASE = "https://github.com/gamedevpl/fx-lab/tree/main/";
@@ -6219,6 +6220,7 @@ export const EFFECTS = [
       action: { id: "play", en: "Play / Pause", pl: "Graj / Pauza", toggle: true },
     })),
   },
+  winterLesson,
   lavaLesson,
   {
     id: "volcano",
@@ -6614,7 +6616,7 @@ const EFFECT_ORDER = [
   // Lighting & Materials
   "shadows", "gi", "reflections", "glass", "fog", "neon", "materials", "skin", "tonemapping",
   // Physics & Motion
-  "cloth", "fur", "grass", "animation", "destruction", "collisions",
+  "cloth", "fur", "grass", "animation", "destruction", "winter", "collisions",
   // Geometry & Space
   "terrain",
   // Rendering & Shaders
