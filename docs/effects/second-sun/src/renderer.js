@@ -390,7 +390,7 @@ export class SliceRenderer {
       const ldx = tr.fallDirX * cy + tr.fallDirZ * sy;
       const ldz = -tr.fallDirX * sy + tr.fallDirZ * cy;
       gl.uniform4f(uTreeP, st.calmSway, st.whipAmt, st.fallAngle, tr.breakH);
-      gl.uniform4f(uTreeD, ldx, ldz, tr.scale, tr.phase);
+      gl.uniform4f(uTreeD, ldx, ldz, st.progress, tr.phase);
       gl.uniform1i(uLoose,this.assets.bullet.numParts+this.contacts.offsets[tr.idx]);
       gl.uniform1f(uAfterSnap, tr.survive ? 0 : t-tr.hitT-tr.snapDelay);
       gl.uniform4f(uFlex, st.curvature, st.branchKick, st.shear, st.crush);

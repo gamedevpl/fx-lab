@@ -40,22 +40,32 @@ function boards(face,box,x,part,loose) {
   const count = Math.ceil(2*x/0.32);
   for (let i=0;i<count;i++) {
     const id = (i+0.5)/count;
-    // Release alternate strips. The rafters retain their baked trajectories.
-    const index = i%2 ? loose.push({part,local:[x*(2*id-1),0,0],length:Math.abs(box[2])*2})-1 : -1;
+    // Long boards fracture across a shared, chipped seam. Some strips
+    // retain a nailed section while the free end separates and spins.
     const a = part*13.4 + id*40.3;
-    for (let offset=0;offset<box.length;offset+=4*stride) {
-      const rows = [];
-      for (let j=offset;j<offset+4*stride;j+=stride) {
-        const row = Array.from(box.subarray(j,j+stride));
-        const side = Math.sign(row[0]);
-        row[0] = x*(2*id-1) + side*(x/count-0.0005);
-        row[1] += 0.008*Math.cos(a);
-        row[2] += 0.064*Math.sin(a+side+row[2]);
-        row[6] += id*2.9;
-        row[10] = index<0 ? 1+id : 2+index+id;
-        rows.push(row);
+    const half = Math.abs(box[2]);
+    const split = Math.sin(a*3.1)>.05;
+    const cut = split ? half*.48*Math.sin(a) : half;
+    for (const [lo,hi] of split ? [[-half,cut],[cut,half]] : [[-half,half]]) {
+      const centre = [x*(2*id-1),0,(lo+hi)/2];
+      const index = (lo===cut || (i+part)%3!==0)
+        ? loose.push({part,local:centre,length:hi-lo})-1 : -1;
+      for (let offset=0;offset<box.length;offset+=4*stride) {
+        const rows = [];
+        for (let j=offset;j<offset+4*stride;j+=stride) {
+          const row = Array.from(box.subarray(j,j+stride));
+          const side = Math.sign(row[0]);
+          row[0] = centre[0] + side*(x/count-0.0005);
+          row[1] += 0.008*Math.cos(a);
+          const end = row[2]<0 ? lo : hi;
+          row[2] = end + (end===cut && split ? .157 : .056)*Math.sin(a+side+row[1]*7+end);
+          row[7] *= (hi-lo)/(2*half);
+          row[6] += id*2.9;
+          row[10] = index<0 ? 1+id : 2+index+id;
+          rows.push(row);
+        }
+        face(rows);
       }
-      face(rows);
     }
   }
 }
@@ -115,7 +125,7 @@ export function refineSpruce(vertices,indices,loose=[]) {
       face([point(0,-1),point(0,1),point(1,1),point(1,-1)]);
     }
   }
-  addWhorls(face,vertices);
+  addWhorls(face,vertices,loose);
   const [v,i] = finish();
   const data = new Float32Array(vertices.length+v.length);
   const elements = new Uint32Array(indices.length+i.length);

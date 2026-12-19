@@ -33,7 +33,7 @@ function tube(face,from,to,base,tip,extra,sides=5) {
 
 // Read one centreline from each pair of crossed boughs. Small pendulous
 // shoots leave the main limb at different angles and curl up at the tips.
-export function addWhorls(face,v) {
+export function addWhorls(face,v,loose) {
   const rng = random(v.length);
   const crown = random(1307+v.length);
   const mean = (a,b) => [0,1,2].map(j=>(v[a+j]+v[b+j])*0.5);
@@ -85,8 +85,13 @@ export function addWhorls(face,v) {
       const p = add(start,[0,1,0],level-h);
       const q = add(p,[Math.cos(a),-lean,Math.sin(a)],length*.54);
       const top = add(q,[Math.cos(a),h*.46-.27,Math.sin(a)],length*.46);
-      tube(face,p,q,.0036,.0019,[1,level,.24,upper],4);
-      tube(face,q,top,.0019,.0006,[1,level,.72,upper],4);
+      // Detach the complete fork with all of its needles as one contact body.
+      const shed = upper && level<.93 && Math.sin(i*2.34)>.48 &&
+        !loose.some(b=>b.limb && Math.floor(b.h*13)===Math.floor(level*13));
+      const tag = shed ? 4+loose.push({h:level,local:mix(p,top,.5),
+        length,angle:Math.PI*.5-a,limb:true})-1 : upper;
+      tube(face,p,q,.0036,.0019,[1,level,.24,tag],5);
+      tube(face,q,top,.0019,.0006,[1,level,.72,tag],5);
       const count = high ? 7 : 5;
       for (let j=0;j<count;j++) {
         const t = (j+.5*crown())/count;
@@ -100,7 +105,7 @@ export function addWhorls(face,v) {
           const c = add(base,[Math.cos(dir)*u,y,Math.sin(dir)*u],l);
           const n = norm(cross(side,[Math.cos(dir),-curl+u*.44,Math.sin(dir)]));
           return [-1,1].map(s=>[...add(c,side,s*l*(.18+.1*u)),...n,
-            (s+1)*.5,1-u,2,level,t+u*(1-t),upper]);
+            (s+1)*.5,1-u,2,level,t+u*(1-t),tag]);
         };
         const root = shoot(0), joint = shoot(.57), tip = shoot(1);
         face([root[0],root[1],joint[1],joint[0]]);

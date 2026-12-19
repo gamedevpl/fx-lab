@@ -11,7 +11,7 @@ const cameras = ["ground", "overlook", "film", "free"];
 // Scene seconds, independent of the edit clock. Each cue frames the pass in use.
 const cues = [
   ["ground", 1.65], ["film", 13.22], ["film", 5.87],
-  ["film", 8.53], ["film", 3.25],
+  ["film", 8.30], ["film", 3.25],
 ];
 const techniques = ["PCF", "80³", "3D", "GPU", "HDR", "WebGL2"];
 const moves = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"]);
@@ -22,11 +22,11 @@ export async function createSecondSunEffect(gl, options) {
     throw new Error("Second Sun requires WebGL2 with EXT_color_buffer_float");
   }
   gl.getExtension("OES_texture_float_linear");
-  const useWebGPU = options.params?.get("thermal") === "webgpu";
+  const useWebGPU = options.params?.get("thermal") !== "cpu";
   const assets = await loadAllAssets(gl, onProgress, useWebGPU);
   const renderer = new SliceRenderer(gl, assets);
   const camera = new CameraController();
-  const sound = new SpatialAudioEngine();
+  const sound = new SpatialAudioEngine(renderer.contacts.marks);
   let time = 0, speed = 1, step = -1, scale = 0, scrubbing = false;
   let visible = false, frameMs = 16.67, lastFrame = 0, cameraDt = 0, activating = true;
   const pointers = new Map();
@@ -173,7 +173,7 @@ export async function createSecondSunEffect(gl, options) {
     },
     getUrlParams() {
       const result = {};
-      if (useWebGPU) result.thermal = "webgpu";
+      if (!useWebGPU) result.thermal = "cpu";
       if (camera.mode !== "ground") result.cam = camera.mode;
       if (camera.mode === "free") {
         result.pose = [...camera.freePos, camera.freeYaw, camera.freePitch, camera.fovDeg]

@@ -1,6 +1,6 @@
 // Local yard volume. Cache time slices so that the shutter, split and reverse
 // scrubbing see the same history. One voxel row is one WebGPU copy alignment.
-import { buildHeroTrees } from "./scene.js";
+import { buildHeroTrees, treeContactTime } from "./scene.js";
 import { smoothstep, terrainH } from "./terrain.js";
 
 const width = 64, height = 24, depth = 32, frames = 48;
@@ -20,7 +20,7 @@ function forcing() {
       const d = tree.height*(.052+f*(1-tree.breakH));
       const x = tree.x + tree.fallDirX*d, z = tree.z + tree.fallDirZ*d;
       impacts.push({i,x,y:terrainH(x,z)+.47,z,
-        time:tree.hitT+tree.snapDelay+tree.fallDuration-.09*(1-f)});
+        time:treeContactTime(tree,f)});
     }
   }
   for (let frame = 0; frame < frames; frame++) {
@@ -37,7 +37,7 @@ function forcing() {
     };
     inject(0,-17.2,25.9,-39.4,roof*0.85);
     inject(1,-11.2,25.8,-40.4,roof*1.05);
-    inject(2,-13,23.5,-35.1,roof*smoothstep(6.1,7.3,t));
+    inject(2,-13.7+1.6*roof,24.95,-35.7,roof*.68*smoothstep(5.25,7.5,t));
     inject(3,-15.3,22.3,-38.8,coals);
     inject(4,-9.6,21.5,-32.8,coals*0.72);
     inject(5,-20.3,21.9,-49,coals*0.43);

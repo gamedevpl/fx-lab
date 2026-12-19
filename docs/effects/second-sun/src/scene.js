@@ -3,6 +3,7 @@
 // 6 creosote utility poles + 18 snapping catenary power wires, BTR-80 APC driving & skid,
 // 60 Hz Bullet rigid-body pose evaluator, and physical lighting/exposure state.
 
+import { plumeAge } from "./plume-motion.js";
 import {
   WORLD, terrainH, terrainNormal, roadCenterX, roadTangent,
   surfaceInfo, waveArrivalTime, CABIN_POS, clamp, smoothstep, mix, noise2, fbm2,
@@ -401,23 +402,52 @@ export function evalHeroTreeState(tree, t) {
   // High stiffness below the first whorls. Keep the centre of mass
   // on one accelerating arc as the stored bend unloads at the break.
   const peak = 0.31 + 0.09/tree.stiffness;
-  const lag = 0.16*Math.sin(Math.PI*u**1.7)/tree.stiffness;
+  const lag = 0.295*Math.sin(Math.PI*u**1.55)/tree.stiffness;
   const curvature = tree.survive
     ? load * (0.13 + 0.58*Math.exp(-recoil*2.7) + 0.26*wave)
     : peak*load*(1-release) - lag + 0.046*wave*(1-u);
   const strike = tree.survive ? 0 : Math.sin(Math.max(0,landed-0.012)*(13+2*tree.stiffness))*Math.exp(-landed*4.4);
-  const branchKick = whipAmt + 0.42*wave + 0.78*strike;
-  const snowStrip = smoothstep(-0.012, 0.44, dt);
+  const arc = tree.survive ? 0 : Math.sin(Math.PI*u);
+  const branchKick = whipAmt + 0.42*wave + 0.86*strike - 0.32*arc;
+  const gustLoss = smoothstep(-0.012, 0.44, dt);
+  const snowStrip = tree.survive ? gustLoss : 0.31*gustLoss +
+    0.48*smoothstep(0.13,0.87,u) + 0.21*smoothstep(0.88,1.04,rel/tree.fallDuration);
   const snapped = !tree.survive && rel > 0;
   const shear = snapped ? smoothstep(0,0.27,u) : 0;
-  const crush = snapped ? smoothstep(0.87,1,u)*(1-0.18*strike) : 0;
+  const crush = snapped ? smoothstep(0.78,1,u)*(1-0.24*strike) : 0;
   const rebound = Math.abs(Math.sin(landed*(10+2*tree.stiffness))) * Math.exp(-landed*5.2);
   // Compensate for the relaxing arc at the hinge. Otherwise the top
   // would reverse direction halfway through a fall, then catch up.
   const roll = (1.522-0.5*peak)*u*(0.50+0.50*u) + 0.5*(peak*release+lag);
-  const fallAngle = snapped ? roll - rebound*0.042 : 0;
+  const fallAngle = snapped ? roll - rebound*0.069 : 0;
   return {calmSway, whipAmt, snowStrip, fallAngle, snapped: Number(snapped),
-    curvature, branchKick, shear, crush};
+    curvature, branchKick, shear, crush, progress:tree.survive ? 0 : u};
+}
+
+// Shaft centreline and tangent shared by released wood, powder and audio.
+// Match the hinge in MESH_DEFORM_GLSL before high-frequency twig flutter.
+export function branchPoint(tree, h, local, t) {
+  const {fallAngle,curvature,shear,branchKick} = evalHeroTreeState(tree,t);
+  const f = tree.fallDirX, g = tree.fallDirZ, size = tree.height;
+  const stem = Math.max(0,h-tree.breakH), s = stem/(1-tree.breakH);
+  const bend = curvature*s*s, tilt = fallAngle+bend/3;
+  const chord = stem*(1-bend*bend*2/45);
+  const drop = smoothstep(.69,1.51,fallAngle);
+  const c = Math.cos(tree.yaw), a = Math.sin(tree.yaw);
+  const x = c*local[0]+a*local[2], z = c*local[2]-a*local[0];
+  const along = x*f+z*g, dy = local[1]-h;
+  const ca = Math.cos(fallAngle+bend), sa = Math.sin(fallAngle+bend);
+  const lateral = .026*Math.sin(tree.phase*3)*shear+.036*s*s*branchKick*Math.sin(tree.phase);
+  const forward = chord*Math.sin(tilt)+shear*.052+along*(ca-1)+dy*sa;
+  const wx = tree.x+size*(x+f*forward-g*lateral);
+  const wz = tree.z+size*(z+g*forward+f*lateral);
+  const slope = (terrainH(wx,wz)-terrainH(tree.x,tree.z))*smoothstep(.38,1.48,fallAngle);
+  const y = mix(tree.breakH,.032,drop)+chord*Math.cos(tilt)-.023*shear*(1-drop);
+  return [wx,tree.y+size*(y+dy*ca-along*sa)+slope,wz];
+}
+
+export function treeContactTime(tree,fraction) {
+  return tree.hitT+tree.snapDelay+tree.fallDuration*(0.89+0.11*fraction);
 }
 
 // =============================================================================
@@ -776,10 +806,10 @@ export function getWorldState(t) {
   const fireballGlow = smoothstep(0.09, 0.57, dt) *
     (1 - 0.68 * smoothstep(1.6, 6.8, dt)) * (1 - smoothstep(6.8, 12.6, dt));
   const whiteCore = smoothstep(0.0, 0.10, dt) * (1 - smoothstep(0.95, 4.65, dt));
-  const underglow = smoothstep(0.62, 2.8, dt) * (1 - smoothstep(5.5, 11.6, dt));
+  const underglow = smoothstep(0.62, 2.8, dt) * (1 - smoothstep(3.24, 8.86, plumeAge(dt)));
 
   // Rising fireball / mushroom incandescent core altitude
-  const riseU = clamp(dt / 13.7, 0.0, 1.0);
+  const riseU = clamp(plumeAge(dt) / 13.7, 0.0, 1.0);
   const fireballHeight = 28.0 + 305.0 * Math.pow(riseU, 0.72);
   const blastCenter = [WORLD.BLAST_X, blastY + fireballHeight, WORLD.BLAST_Z];
 

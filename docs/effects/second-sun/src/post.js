@@ -153,7 +153,7 @@ void main() {
     layer *= 1.0-smoothstep(25.0,42.0,abs(p.y+39.0));
     float flow = sampleAt.y*5.2-uTime*4.2 + sin(p.x*3.4+uTime*2.4);
     vec2 warp = sin(p*6.4 + flow) + 0.46*sin(p.yx*14.1+flow*2.11);
-    uv += warp*vec2(0.00068,0.0012)*uShimmer*layer*smoothstep(4.0,22.0,travel);
+    uv += warp*vec2(0.00083,0.00155)*uShimmer*layer*smoothstep(4.0,22.0,travel);
   }
   // Fade the pressure distortion through the optical centre.
   vec3 hdr;

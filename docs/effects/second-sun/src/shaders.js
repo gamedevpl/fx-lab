@@ -61,7 +61,7 @@ uniform float uTime;
 uniform float uAfterSnap;
 uniform vec4 uFlex; // curvature, branch impulse, fracture opening, ground compression
 uniform vec4 uTreeParams;  // x=calmSway, y=whipAmt, z=fallAngle, w=breakH
-uniform vec4 uTreeDir;     // xy=fallDir(xz), z=scale, w=phase
+uniform vec4 uTreeDir;     // xy=fallDir(xz), z=fall progress, w=phase
 // APC wheel uniforms (with independent torsion-bar suspension drop per wheel!)
 uniform float uApcWheelAngle;
 uniform vec3 uApcWheels[8];
@@ -145,13 +145,22 @@ void deformVertex(
     float impact = smoothstep(0.86,1.50,fallAng);
     float recoil = sin(phase+uTime*12.7) * (0.0015*impact+0.019*abs(uFlex.y));
     float wind = uFlex.y*flex*(0.74+0.26*sin(phase-uTime*16.0));
+    // Whorls unload at different angles, then rake backwards on contact.
+    float fall = uTreeDir.z;
+    float wave = smoothstep(0.08,0.57,fall)*(1.0-smoothstep(0.66,1.0,fall));
+    float load = limb*wave*(0.038+0.027*sin(phase-6.1*fall))*flex;
+    lp.xz -= fDir*load*ca;
+    lp.y += load*sa;
+    lp.xz += across*limb*(0.029*wave*sin(phase+fall*8.4)+0.011*recoil);
     lp.y += flex*flex*(recoil - impact*0.014*limb);
     lp.xz += fDir*(wind*0.083) + across*(flex*flutter*(0.0025+0.026*whipAmt));
     lp.y += wind*(0.031+0.033*cos(phase+uTime*12.0));
     if (isUpper > 0.5) {
       float under = max(0.0,0.014-lp.y);
-      lp.xz += across*under*uFlex.w*0.62*sign(dot(inPos.xz,across));
-      lp.y += under*min(1.0,uFlex.w)*0.95;
+      float sweep = smoothstep(0.68,0.9,fall);
+      lp.xz += across*under*sweep*0.76*sign(dot(inPos.xz,across));
+      lp.xz -= fDir*under*0.29*uFlex.w;
+      lp.y += under*sweep*0.97;
     }
 
     vec4 wp = uModel * vec4(lp, 1.0);
@@ -225,10 +234,10 @@ void deformVertex(
     } else if (inExtra.x == 4.0 && inExtra.z > 1.0) {
       float lane = fract(inExtra.z);
       float seed = sin(inExtra.y*13.4+lane*40.3);
-      float age = max(0.0,uTime-7.88-0.065*seed);
-      float give = smoothstep(0.0,0.42,age);
+      float age = max(0.0,uTime-7.90-0.112*seed-0.051*sin(inExtra.y*4.62));
+      float give = smoothstep(0.0,0.37,age);
       float bow = sin(age*12.0+seed)*exp(-1.32*age);
-      float tilt = (0.32*bow+0.125*seed)*give;
+      float tilt = (0.43*bow+0.19*seed)*give;
       mat2 hinge = mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt));
       lp.xz = hinge*lp.xz;
       ln.xz = hinge*ln.xz;
@@ -661,9 +670,12 @@ void main() {
   // A thin, wet crust appears in the light before the powder moves.
   float mottling = smoothstep(-0.19,0.2,0.6*(sn1.g-0.5)+0.4*(sn2.r-0.5)+grain);
   float exposed = flashVisibility(vWorldPos) * (1.0-rockBlend) * (1.0-river);
-  float thaw = uHeat.x * exposed * (0.50+0.50*mottling) * (1.0-0.68*swept);
+  float thaw = uHeat.x * exposed * (0.55+0.45*mottling) * (1.0-0.68*swept);
+  // Clumps in the lee of the vehicle keep their diffuse blue-white crust.
+  float melt = smoothstep(0.36,0.83,thaw+0.18*(sn1.r-0.5));
+  albedo *= mix(vec3(1.0),vec3(0.66,0.71,0.79),melt);
   albedo *= mix(vec3(1),vec3(0.54,0.60,0.66),thaw);
-  rough = mix(rough,0.37,thaw*(0.62+0.38*rut));
+  rough = mix(rough,0.26,thaw*(0.72+0.28*rut));
 
   // Snow darkens as the front strips away the surface.
   if (swept > 0.005) {
@@ -711,6 +723,7 @@ void main() {
   vec3 T = normalize(cross(vec3(0.0, 0.0, 1.0), N));
   vec3 B = cross(N, T);
   vec3 finalN = normalize(T * snowN.x + B * snowN.z + N * snowN.y);
+  finalN = normalize(mix(finalN,N,0.38*melt));
 
   // Contact ambient occlusion under BTR-80 hull & 8 tires + inside road ruts (grounds heavy armor firmly in snow!)
   float ao = (1.0 - rut * 0.22) * (1.0 - shade * 0.6);
@@ -730,7 +743,7 @@ void main() {
 
   vec3 color = evalPBR(vWorldPos, finalN, V, albedo, rough, metal, ao, 0.0);
   float sheen = pow(max(0.0,dot(reflect(-V,finalN),normalize(uBlastCenter-vWorldPos))),12.0);
-  color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.034+0.74*sheen);
+  color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.012+0.48*sheen*(0.43+0.96*mottling));
   // As the source lifts, a widening pool of reflected light recedes
   // across the snow. Terrain facing away and dust in contact stay dark.
   vec3 fromSnow = uBlastCenter - vWorldPos;
@@ -868,7 +881,8 @@ void main() {
     float pocket = 0.5 + 0.22*sin(vRest.x*3.1+vRest.y*4.4)
                          + 0.28*sin(vRest.z*5.7-vRest.x*2.7+vRest.y*1.9);
     float cover = smoothstep(0.06,0.87,pocket + 0.27*N.y);
-    float snowAmt = snowMask * (0.32+0.68*cover) * (1.0 - uSnowStrip*(1.0-0.044*cover))
+    float strip = smoothstep(0.04+0.49*pocket,0.48+0.52*pocket,uSnowStrip);
+    float snowAmt = snowMask * (0.32+0.68*cover) * (1.0 - strip*(1.0-0.044*cover))
                   * smoothstep(-0.68,0.51,N.y+0.34);
     vec3 needleCol = sa.rgb * vec3(0.68, 0.85, 0.72) + vec3(0.009,0.021,0.015);
     float dry = warmth * (0.16 + 0.72*facing) * smoothstep(0.05,0.88,vExtra.z + sn.r*0.22);
@@ -1007,8 +1021,9 @@ void main() {
     // burn pattern on the tumbling boards by working in rest space.
     vec3 eave = vRest.xyz-vec3(-12.2,25.9,-39.2);
     float ridge = length(eave*vec3(0.38,0.9,0.62)) + 0.62*(grain-0.5);
-    float spread = smoothstep(4.72,7.94,uTime);
-    float burn = spread*(1.0-smoothstep(0.35,1.4,ridge-1.6*spread));
+    float spread = smoothstep(3.95,7.75,uTime);
+    float seams = texture(uBarkNormRough,vRest.xz*0.4+vRest.y*0.09).b;
+    float burn = spread*(1.0-smoothstep(0.30,1.43,ridge-1.6*spread+0.69*(seams-0.5)));
     float charred = max(burn,smoothstep(0.26,0.87,hot+(grain-0.5)*0.53));
     albedo *= mix(vec3(1.0),vec3(0.28,0.19,0.14),charred);
     rough = mix(rough,0.93,charred);

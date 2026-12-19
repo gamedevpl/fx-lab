@@ -13,7 +13,7 @@ const rays = [[-4,14],[1,8],[3,19],[7,12]];
 export function heatPulse(t) {
   const age = t - WORLD.DET_TIME;
   return [smoothstep(0.06, 1.65, age),
-    smoothstep(0.18, 0.9, age) * (1 - smoothstep(2.4, 5.3, age))];
+    smoothstep(0.18, 0.9, age) * (1 - smoothstep(4.05, 5.86, age))];
 }
 
 export function blockers() {

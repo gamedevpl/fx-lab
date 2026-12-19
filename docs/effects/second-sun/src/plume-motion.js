@@ -60,6 +60,16 @@ export function plumeBlend(track, progress) {
   return {frames, weights, transform, shape};
 }
 
+// The cloud keeps rising through the slow foreground shot. Use scene time
+// in all lenses so a pause, a cut or a reverse seek cannot change the shape.
+export function plumeAge(dt) {
+  const ease = x => {
+    const t = Math.min(1,Math.max(0,x));
+    return t*t*(3-2*t);
+  };
+  return dt + 1.86*ease((dt-3.85)/3.45)*(1-ease((dt-7.3)/6.35));
+}
+
 export function plumeProgress(dt) {
   const age = Math.max(0, Math.min(1, dt/13.7));
   return age+0.97*age*(1-age);

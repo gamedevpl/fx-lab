@@ -1,3 +1,4 @@
+import { LocationAudio } from "./location-audio.js";
 import { filmPose } from "./film.js";
 import { smoothstep, WORLD } from "./terrain.js";
 
@@ -19,13 +20,13 @@ function headroom(ctx) {
   return {input,output:shaper};
 }
 
-function makeNoiseBuffer(ctx, seconds = 4.0) {
+function makeNoiseBuffer(ctx, random, seconds = 4.0) {
   const len = Math.floor(ctx.sampleRate * seconds);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const d = buf.getChannelData(0);
   let last = 0;
   for (let i = 0; i < len; i++) {
-    const w = Math.random() * 2.0 - 1.0;
+    const w = random() * 2.0 - 1.0;
     last = (last + 0.05 * w) / 1.05;
     d[i] = w * 0.55 + last * 1.4;
   }
@@ -33,7 +34,8 @@ function makeNoiseBuffer(ctx, seconds = 4.0) {
 }
 
 export class SpatialAudioEngine {
-  constructor() {
+  constructor(marks=[]) {
+    this.marks=marks;
     this.ctx = null;
     this.enabled = false;
     this.muted = false;
@@ -67,7 +69,12 @@ export class SpatialAudioEngine {
     this.streamDest = !output && ctx.createMediaStreamDestination ? ctx.createMediaStreamDestination() : null;
     if (this.streamDest) limited.output.connect(this.streamDest);
 
-    const noiseBuf = makeNoiseBuffer(ctx, 5.0);
+    let seed = 4983;
+    this.random = () => {
+      seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+      return seed/4294967296;
+    };
+    const noiseBuf = makeNoiseBuffer(ctx, this.random, 5.0);
 
     // 1) Continuous Arctic Wind + Shockwave Roar Bed
     const windSrc = ctx.createBufferSource();
@@ -142,6 +149,7 @@ export class SpatialAudioEngine {
     firePanner.connect(master);
     fireSrc.start();
 
+    this.location = new LocationAudio(ctx,master,this.marks);
     this.nodes = {
       master, noiseBuf, loops: [windSrc, rumSrc, apcOsc, fireSrc],
       windLPF, windGain,
@@ -156,9 +164,11 @@ export class SpatialAudioEngine {
   release() {
     if (!this.nodes) return;
     this._stopBursts();
+    this.location.dispose();
     for (const loop of this.nodes.loops) loop.stop();
     this.nodes.master.disconnect();
     this.nodes = null;
+    this.location = null;
     this.ctx = null;
     this.enabled = false;
     this.muted = false;
@@ -233,7 +243,8 @@ export class SpatialAudioEngine {
       g.connect(p);
       p.connect(this.nodes.master);
       this._track(src);
-      src.start(now, Math.random() * 1.5, durScaled + 0.05);
+      src.start(now, this.random() * 1.5);
+      src.stop(now + durScaled + .05);
     }
   }
 
@@ -258,6 +269,7 @@ export class SpatialAudioEngine {
     if (t < this.lastT) this.resetEvents(t);
     if (!playing || this.muted) {
       this._stopBursts();
+      this.location.pause();
       this.nodes.windGain.gain.setTargetAtTime(0.0, now, 0.05);
       this.nodes.rumGain.gain.setTargetAtTime(0.0, now, 0.05);
       this.nodes.apcGain.gain.setTargetAtTime(0.0, now, 0.05);
@@ -274,9 +286,11 @@ export class SpatialAudioEngine {
     // 1) Continuous Arctic Wind -> Deafening Blast Roar -> Eerie Hollow Aftermath Wind
     const blastRoar = dtWave >= 0 ? Math.exp(-Math.max(0, dtWave) * 0.65) * smoothstep(0.0, 0.045, dtWave) : 0.0;
     const calmWind = 0.065 + 0.025 * Math.sin(t * 0.9);
-    const before = 1 - smoothstep(WORLD.DET_TIME, WORLD.DET_TIME + 0.22, t);
-    const waitHush = dtWave >= 0 ? 1 : before;
-    this.nodes.windGain.gain.setTargetAtTime(calmWind * waitHush + blastRoar * 0.85, now, 0.04);
+    // Only the distant source waits for the front. Local engines, surface
+    // sounds and the wind keep their own positions during the flash.
+    this.location.update(t,speed,apcState,dtWave);
+    const air = this.location.clips.wind ? .12 : .73;
+    this.nodes.windGain.gain.setTargetAtTime(calmWind*air + blastRoar*.85, now, .04);
     this.nodes.windLPF.frequency.setTargetAtTime((310 + blastRoar * 1850) * Math.max(0.35, speed), now, 0.05);
 
     const postThunder = dtWave > 0.0 ? Math.exp(-dtWave * 0.22) * 0.95 : 0.0;
@@ -287,20 +301,29 @@ export class SpatialAudioEngine {
     const apcAlive = t < apcState.hitT + 0.25 ? 1.0 : 0.0;
     this.nodes.apcPanner.setPosition(apcState.pos[0], apcState.pos[1] + 1.5, apcState.pos[2]);
     this.nodes.apcOsc.frequency.setTargetAtTime((48 + Math.sin(t * 3.1) * 3.0) * Math.max(0.35, speed), now, 0.05);
-    this.nodes.apcGain.gain.setTargetAtTime(apcAlive * before * 0.14, now, 0.06);
+    this.nodes.apcGain.gain.setTargetAtTime(apcAlive * (this.location.motor ? 0 : .092), now, 0.06);
 
     // 4) Aftermath Cabin Hearth & Rubble Fire Crackle
-    const fireLvl = waitHush * smoothstep(9.5, 11.8, t) * 0.18;
+    const fireLvl = this.location.eaves ? 0 : smoothstep(9.5, 11.8, t) * 0.18;
     this.nodes.fireGain.gain.setTargetAtTime(fireLvl, now, 0.1);
 
     // Discrete Spatialized Acoustic Events (fired cleanly when simTime crosses trigger!)
-    const fireOnce = (id, trigT, fn) => {
-      trigT = Math.max(trigT, camWaveT + (id === "shock" ? 0 : 0.025));
+    const fireOnce = (id, trigT, fn, local=false) => {
+      if (!local && id!=="shock") trigT = Math.max(trigT, camWaveT+0.025);
       if (t >= trigT && this.lastT < trigT && !this.firedEvents.has(id)) {
         this.firedEvents.add(id);
         fn();
       }
     };
+
+    const play = cue => {
+      const source = this.location.oneShot(cue,speed);
+      if (source) this._track(source);
+    };
+    fireOnce("eave",4.03,()=>play({name:"timber",rate:.88,offset:.46,
+      gain:.087,pos:[-10,25,-35.6]}),true);
+    fireOnce("roof",7.09,()=>play({name:"metal",rate:1.13,offset:.12,
+      gain:.079,pos:[-12,25,-36]}),true);
 
     fireOnce("glass", 7.85, () => {
       this._triggerSpatialBurst([-13.8, 23.0, -35.5], 2600, 5200, 0.65, 0.45, "glass", speed);
@@ -318,13 +341,18 @@ export class SpatialAudioEngine {
       this._triggerSpatialBurst(cam.pos, 95, 22, 2.4, 0.95, "sub", speed);
       this._triggerSpatialBurst([cam.pos[0], cam.pos[1], cam.pos[2] - 12], 3200, 140, 2.8, 0.92, "noise", speed);
     });
-    // Foreground pine trunks cracking & crashing into snow at t = 8.35s & 8.95s!
-    fireOnce("tree1", 8.35, () => {
-      this._triggerSpatialBurst([9.0, 26.0, -12.0], 950, 120, 1.1, 0.58, "noise", speed);
-    });
-    fireOnce("tree2", 8.95, () => {
-      this._triggerSpatialBurst([-11.0, 24.0, -18.0], 520, 80, 0.95, 0.48, "noise", speed);
-    });
+    for (const cue of this.location.cues) {
+      // The grove can reach the ground before the front passes a free camera.
+      // Skip distant snaps to keep the near field distinct and limit voices.
+      if (cue.time<=this.lastT || cue.time>t) continue;
+      if (cam.mode==="film" && cue.time<filmImpact) continue;
+      const [x,y,z] = cue.pos;
+      if (Math.hypot(x-cam.pos[0],y-cam.pos[1],z-cam.pos[2])>54) continue;
+      fireOnce(cue.id,cue.time,()=>{
+        if (this.location.clips[cue.name]) play(cue);
+        else this._triggerSpatialBurst(cue.pos,950,110,.48,cue.gain*.48,"noise",speed);
+      },true);
+    }
 
     this.lastT = t;
   }

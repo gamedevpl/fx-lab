@@ -4,7 +4,7 @@ import { sampleWakeGLSL } from "./wake.js";
 // accumulates several subpixel samples over a finite shutter interval.
 
 import { plumeFlowGLSL } from "./flow.js";
-import { plumeBlend, plumeProgress } from "./plume-motion.js";
+import { plumeAge, plumeBlend, plumeProgress } from "./plume-motion.js";
 import { compileProgram } from "./shaders.js";
 
 const FULLSCREEN_VS = /* glsl */ `#version 300 es
@@ -111,7 +111,7 @@ void main() {
       // Brooding dark arctic storm clouds outside + blazing molten copper-gold ring lip around the parted crater!
       float lightFall = exp(-rBlast * 0.00135);
       float rimGlow   = exp(-pow(abs(rBlast - punchR * 1.06) / 110.0, 2.0)) * smoothstep(1.8, 6.2, dt);
-      float underLit  = (uFlash1 * 2.8 + uFlash2 * 2.4) * (0.25 + 1.65 * lightFall) + uFireGlow * (0.12 * lightFall + rimGlow * 2.3);
+      float underLit  = (uFlash1 * 2.8 + uFlash2 * 2.4) * (0.25 + 1.65 * lightFall) + uFireGlow * (0.12 * lightFall + rimGlow * 1.4);
 
       vec2 turn = rel / max(length(rel), 1.0);
       float ripples = fbmCloud(adv * 19.0 + turn * (cFine * 6.1 - uTime * 0.08));
@@ -129,7 +129,7 @@ void main() {
       float wall = rBlast + 138.0 * (boil - 0.5) - punchR;
       float litLip = exp(-abs(wall) * 0.014) * lift;
       vec3 reflected = mix(vec3(0.27,0.27,0.36),vec3(1.0,0.32,0.095),0.56+0.38*rim);
-      float dusk = smoothstep(7.5, 13.7, dt);
+      float dusk = smoothstep(4.4, 10.1, dt);
       cloudCol += litLip * reflected * (0.025 + 1.56 * boil * boil) * (1.0-0.67*dusk);
       cloudCov = max(cloudCov, smoothstep(-125.0, -18.0, wall) * lift);
       sky += vec3(0.008,0.018,0.045) * (1.0 - partHole) * lift;
@@ -165,6 +165,7 @@ uniform float uNumKf;
 uniform ivec4 uFrames;
 uniform vec4 uWeights;
 uniform vec4 uRegister[4];
+uniform float uPlumeAge;
 uniform vec2 uPlumeSize;
 uniform vec2 uIncandescence; // white interior, rolling underside
 uniform vec3 uVolMin;        // World-space AABB min of mushroom volume
@@ -304,13 +305,16 @@ vec3 plumeCoordinates(vec2 axis, float y, float dt) {
   float mid = 0.94 * uPlumeSize.y;
   vec2 q = vec2(r - radius, (y - mid) * 0.75);
   float cap = smoothstep(0.14, 0.46, y);
-  float spin = 1.08 * phase + 0.23 * smoothstep(0.6, 5.2, dt);
-  float angle = spin * cap * (1.0 - 0.18*smoothstep(0.12,0.27,length(q)));
+  float spin = 1.72 * phase + 0.49 * smoothstep(0.6, 5.2, dt);
+  // Confine circulation to a tube. Turning the whole axis through half
+  // a revolution pinches many probes onto one radius above the crown.
+  float tube = (1.0-smoothstep(0.04,0.265,length(q)))*smoothstep(0.0,0.125,r);
+  float angle = (0.23*phase + spin*0.36*tube)*cap;
   float c = cos(angle), s = sin(angle);
   vec2 back = mat2(c, s, -s, c) * q;
   float width = 1.0 / (0.91 + 1.74 * uPlumeSize.x) - 0.05 * base;
   float advect = (back.x - q.x) * smoothstep(0.0, 0.17, r);
-  vec2 xz = axis * width + axis / max(0.01, r) * advect;
+  vec2 xz = axis * width + axis / max(0.01, r) * max(-r*0.29,advect);
   // Follow the measured lift even in the fast first few frames.
   float rise = -0.47 * (uPlumeSize.y - 0.13) - 0.0065 * dt;
   return vec3(xz.x, y * 0.75 + back.y - q.y + rise, xz.y) * 7.5;
@@ -325,7 +329,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   // Lift the crown clear of the stem as it expands. Keep the dust on the ground.
   float late = smoothstep(4.0, 13.7, dt);
   float top = smoothstep(0.13, 0.49, uvw.y);
-  uvw.y *= 1.0 + top * (0.105 * smoothstep(1.5,3.8,dt) - late * 0.18);
+  uvw.y *= 1.0 + top * (0.085 * smoothstep(1.5,3.8,dt) - 0.083*smoothstep(3.2,9.0,dt) - late*0.045);
   float age = smoothstep(0.65, 5.2, dt);
   float foot = 1.0 - smoothstep(0.11, 0.30, uvw.y);
   if (foot > 0.0) {
@@ -340,13 +344,22 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float shoulder = exp(-lift*lift*32.0) * smoothstep(0.08,0.28,uvw.y);
   float flare = smoothstep(0.18, 0.76, length(axis) / uPlumeSize.x);
   float sweep = shoulder * crown * flare;
-  uvw.y += crown * smoothstep(0.20,0.45,uvw.y) * lift * 0.21 + 0.031*sweep;
-  uvw.xz -= axis * (0.13*sweep);
+  // Lobes rise at unequal rates. Pull the inner contour up and turn the
+  // outer shoulder down through the same coordinates as the hot interior.
+  float relativeR = length(axis)/max(0.055,uPlumeSize.x);
+  float rim = smoothstep(0.71,1.56,relativeR);
+  float bulge = noise3(vec3(axis*8.6,uvw.y*2.7-dt*0.26))-0.5;
+  float rollZone = crown*smoothstep(0.17,0.44,uvw.y);
+  uvw.y += rollZone*(0.036*(rim-0.53)+0.075*bulge-0.045*axis.x);
+  uvw.xz += axis*rollZone*(0.027+0.098*bulge);
+  uvw.x -= 0.019*rollZone;
+  uvw.y += crown * smoothstep(0.20,0.45,uvw.y) * lift * 0.055 + 0.017*sweep;
+  uvw.xz -= axis * (0.076*sweep);
   uvw.x += 0.019*shoulder * age * (0.5-smoothstep(-0.15,0.1,axis.y));
   float seedHeat = 1.0 - smoothstep(0.70, 1.88, dt);
   float cap = smoothstep(0.19, 0.48, uvw.y) * age;
   vec4 flow = readFlow(uvw,dt);
-  vec3 carry = flow.xyz*(0.012+0.021*age);
+  vec3 carry = flow.xyz*(0.012+0.031*age);
   uvw -= carry;
   vec3 flowCoord = plumeCoordinates(axis-carry.xz,uvw.y,dt);
   vec3 curl = vec3(noise3(flowCoord), noise3(flowCoord + 9.4), noise3(flowCoord - 7.1)) - 0.5;
@@ -357,7 +370,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   billows += eddies * 0.40 + (noise3(folds * 5.2 + eddies) - 0.5) * 0.18;
   uvw.y += (billows + swirl) * (0.023 + foot * 0.036);
   uvw.xz += vec2(billows - swirl, billows + swirl) * (0.022 + 0.022 * foot);
-  uvw.xz -= axis * ((0.066 + 0.105 * late) * cap + 0.19 * (1.0 - age) + 0.12 * foot * age);
+  uvw.xz -= axis * ((0.048 + 0.095 * late) * cap + 0.19 * (1.0 - age) + 0.12 * foot * age);
   uvw.x -= 0.042 * cap * dt / 13.7;
   uvw.y *= 1.13 + 0.09 * (1.0 - age);
   uvw += (curl + swirl * 0.38) * vec3(0.083, 0.117, 0.086) * (0.32 + age * 0.68);
@@ -370,7 +383,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   // Keep the sparse high-frequency detail. Carry dense wisps across
   // gaps between source poses and let the rim shade the interior.
   float entrained = smoothstep(0.06,0.68,flow.a);
-  float dens = field.x + (1.0-field.x)*entrained*(0.19+0.13*age);
+  float dens = field.x + (1.0-field.x)*entrained*(0.19+0.29*age);
   float heat = field.y*(1.0-0.16*entrained*smoothstep(0.48,1.0,uvw.y));
   if (dens < 0.012) return vec2(0.0);
 
@@ -380,7 +393,9 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float detail = noise3(adv) * 0.48 + 0.31 * noise3(adv * 2.53 - dt * 0.20)
                + 0.21 * noise3(adv * 6.7 + curl * 3.0);
   float filaments = 1.0 - abs(2.0 * detail - 1.0);
-  vec3 convection = flowCoord*18.6 + curl*4.8 + swirl*1.65 + billows*1.6;
+  // Keep a finer scale attached to the rising core through the turn.
+  vec3 coreCoord = vec3(axis.x,uvw.y*0.75-uPlumeSize.y*0.48,axis.y)*7.5;
+  vec3 convection = mix(flowCoord,coreCoord,0.32*age)*18.6 + curl*4.8 + swirl*1.65 + billows*1.6;
   float roll = cellular(convection);
   float foam = cellular(convection*2.7 + 3.2*roll + eddies*1.8);
   float fleck = cellular(convection*6.37 + foam*2.75);
@@ -410,7 +425,9 @@ vec2 sampleColumn(vec3 wp, float dt) {
   // registered atlas space, so light rolls with the lobes as the plume lifts.
   float belly = uvw.y - crownY * 0.81 + 0.073*swirl + 0.094*(folded-0.5);
   float arch = belly + 0.049*billows + 0.026*(crease-0.5);
-  float band = 1.0 - smoothstep(0.015,0.128,abs(arch));
+  float closing = smoothstep(3.1,7.6,dt);
+  float band = 1.0 - smoothstep(0.011,0.13-0.071*closing,abs(arch));
+  band *= 1.0-closing*smoothstep(0.5,1.37,relativeR+0.52*swirl);
   float soot = smoothstep(-0.04,0.118,arch);
   float cavities = smoothstep(0.37,0.67,lobe + 0.19*(detail-0.5));
   float edge = smoothstep(0.008,0.26,dens);
@@ -422,7 +439,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float rollLight = uIncandescence.y * (band * (0.82*shell + 0.05) +
                     heat * (0.32 - 0.29*soot)) * (1.0-0.77*foot) * (1.0-0.67*unlit);
   float cracks = vein * age * (1.0-0.80*foot) * (0.37+0.87*band) *
-                 (1.0 - smoothstep(2.2,9.0,dt));
+                 (1.0 - smoothstep(2.2,7.6,dt));
   // The outside cools first. Light survives in recesses under the curl.
   float crust = smoothstep(1.48,5.6,dt) * (0.38 + 0.55*soot);
   float cool = smoothstep(3.25,8.35,dt);
@@ -443,7 +460,7 @@ float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
   float flow = noise3(vec3(dir*4.4, dt*0.047));
   float fingers = noise3(vec3(dir*8.6, 4.9 + 0.16*r/max(20.0,span)));
   float tongues = smoothstep(0.34,0.73,0.33*flow+0.67*fingers);
-  float ridge = span * (1.02 + 0.28*(flow-0.5)) - 46.0*shelter;
+  float ridge = span * (0.95 + 0.47*(flow-0.5)) - 46.0*shelter;
   ridge += (24.0*dir.y*dir.y + 71.0*(tongues-0.42)) * smoothstep(0.65,5.0,dt);
   ridge = min(307.0,ridge);
   float floorSpread = 1.0 - smoothstep(0.0,52.0,h);
@@ -464,13 +481,16 @@ float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
   float body = 0.46*roll + 0.25*fold + 0.15*grain + 0.14*vein;
   float lip = edge - 74.0*curl - 66.0*(body-0.38);
   float front = 1.0 - smoothstep(-16.0, 25.0, lip);
-  float rise = 0.38 + 0.17*lift + 0.10*shelter;
+  float rise = 0.39 + 0.18*lift + 0.10*shelter;
+  float channel = noise3(vec3(dir*2.9+0.013*delta,0.017*h-0.17*dt));
+  float draw = smoothstep(0.0,0.43,span/300.0) * (1.0-smoothstep(0.34,1.02,r/span));
   float lobedEdge = smoothstep(-113.0,-22.0,edge) * (1.0-smoothstep(-15.0,35.0,edge));
   float advancing = smoothstep(0.0,0.52,tongues + 0.20*curl) * lobedEdge;
-  rise *= 0.52 + 0.65*advancing + 0.31*core;
+  rise *= 0.63 + 0.39*advancing + 0.31*core + 0.58*(channel-0.43);
   float cap = (6.0 + 51.0*core + 24.0*flow + 88.0*curl + 91.0*(body-0.36)) * rise;
   cap += (7.0+14.0*advancing) * smoothstep(0.41,0.74,fold) * (0.33 + flow);
-  cap += (18.0*advancing + 14.0*core) * lift;
+  cap += (10.0*advancing + 14.0*core) * lift;
+  cap += draw*(19.0 + 51.0*smoothstep(0.3,0.76,channel+curl));
   float lobes = 1.0 - smoothstep(-12.0, 9.0, h - cap + 0.39*max(lip,0.0) - 17.0*(vein-0.40));
   float wisps = (1.0 - smoothstep(-10.0,56.0,lip)) * (1.0 - smoothstep(0.0,22.0+curl*18.0,h));
   float detail = noise3(q*0.22 + 2.5*fold + 2.6*curl + 1.8*vein) - 0.5;
@@ -480,13 +500,15 @@ float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
                smoothstep(0.20,0.73,grain + 0.5*curl);
   // Ragged streamers pull out of the settling dust into the stem. They
   // cross the lower boundary of the baked volume without following its warp.
-  float feedRadius = 32.0 + 43.0*(1.0-smoothstep(0.0,122.0,h));
+  float feedRadius = 35.0 + (70.0+62.0*(channel-0.5))*(1.0-smoothstep(0.0,144.0,h));
   float root = 1.0 - smoothstep(feedRadius*0.35, feedRadius*1.28,
                    r + 23.0*curl + 24.0*(grain-0.45));
   float filament = noise3(vec3(delta*0.069 + 1.8*curl, h*0.029-dt*0.65)) + 0.33*detail;
   root *= (0.16 + 0.63*smoothstep(0.16,0.82,filament+0.29*curl)) *
           smoothstep(1.7,4.6,dt) * (1.0-smoothstep(79.0,149.0,h));
-  return (root + shaped*(0.47 + 0.87*advancing + 0.33*core) + 0.011*wisps + 0.033*veil) * smoothstep(-8.0,0.0,h) *
+  float strand = draw*smoothstep(0.35,0.85,filament+0.42*curl) *
+                 (1.0-smoothstep(24.0,95.0,h-40.0*(channel-0.5)));
+  return (root + strand*0.11 + shaped*(0.54 + 0.54*advancing + 0.33*core) + 0.018*wisps + 0.058*veil) * smoothstep(-8.0,0.0,h) *
          (1.0-smoothstep(91.0,123.0,r-span)) *
          (1.0-smoothstep(122.0,167.0,h)) * (1.0-smoothstep(315.0,375.0,r));
 }
@@ -639,12 +661,12 @@ float bankDensity(vec3 p, float age, float punch) {
   vec2 rel = p.xz - uBlastCenter.xz;
   float r = length(rel);
   if (r > 367.0) return 0.0;
-  vec2 drift = rel * (0.0076 - 0.0026*punch) + vec2(0.025,-0.015)*age;
+  vec2 drift = rel * (0.0076 - 0.0026*punch) + vec2(0.066,-0.037)*age;
   float fold = fbm3(vec3(drift, 11.4)) - 0.5;
   float fine = noise3(vec3(drift*5.7, p.y*0.05 + fold*2.7)) - 0.5;
-  float edge = r + fold*205.0 + fine*51.0;
+  float edge = r + fold*245.0 + fine*63.0;
   float inner = smoothstep(32.0, 100.0, edge - 223.0*punch);
-  float thickness = p.y - 351.0 - 20.0*punch - fold*49.0 - 14.0*fine;
+  float thickness = p.y - 342.0 - 35.0*punch - fold*64.0 - 16.0*fine;
   float layer = (1.0 - smoothstep(1.5, 23.0, abs(thickness))) *
                 (1.0 - smoothstep(48.0,60.0,abs(p.y-361.0)));
   return layer * inner * (1.0-smoothstep(266.0,367.0,r)) *
@@ -784,6 +806,7 @@ void main() {
   // B) Sparse plume with condensation and a foreground cloud bank
   // =========================================================================
   if (T > 0.02) {
+    dt = uPlumeAge;
     float growth = ignitionScale(dt);
     vec3 lo = mix(ignitionOrigin(), uVolMin, growth);
     vec3 hi = mix(ignitionOrigin(), uVolMax, growth);
@@ -810,7 +833,7 @@ void main() {
                        condensation);
       vec3 mistCol = mix(vec3(0.39,0.42,0.48), vec3(2.62,2.14,1.63), uIncandescence.x);
 
-      float punch = smoothstep(4.3,11.8,dt);
+      float punch = smoothstep(4.3,10.6,dt);
       float bank = smoothstep(1.8,4.4,dt) * (1.0-smoothstep(8.7,13.4,dt));
       vec3 bankCol = vec3(0.11,0.14,0.17) + vec3(3.2,1.39,0.51)*uFireGlow;
 
@@ -818,7 +841,7 @@ void main() {
         if (i >= nSteps || T < 0.015) break;
         vec3 p = uCamPos + rd * tCur;
         if (bank > 0.0 && abs(p.y-361.0) < 61.0) {
-          float opacity = 1.0 - exp(-stepLen * 0.012 * bank * bankDensity(p,dt,punch));
+          float opacity = 1.0 - exp(-stepLen * 0.023 * bank * bankDensity(p,dt,punch));
           accumLight += T * opacity * bankCol;
           T *= 1.0-opacity;
         }
@@ -1157,7 +1180,9 @@ export class VolumetricSystem {
     gl.uniform1i(gl.getUniformLocation(this.rayProg,"uTransport"),brickmap.flow.backend==="WebGPU");
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uPoolDims"), brickmap.poolDims);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uNumKf"), brickmap.numKf);
-    const blend = plumeBlend(brickmap.motion, plumeProgress(ws.t-2.8));
+    const age = plumeAge(ws.t-2.8);
+    gl.uniform1f(gl.getUniformLocation(this.rayProg,"uPlumeAge"), age);
+    const blend = plumeBlend(brickmap.motion, plumeProgress(age));
     gl.uniform4iv(gl.getUniformLocation(this.rayProg, "uFrames"), blend.frames);
     gl.uniform4fv(gl.getUniformLocation(this.rayProg, "uWeights"), blend.weights);
     gl.uniform2f(gl.getUniformLocation(this.rayProg, "uPlumeSize"), blend.shape[0], blend.shape[1]);

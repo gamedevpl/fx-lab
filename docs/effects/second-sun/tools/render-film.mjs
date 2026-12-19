@@ -35,7 +35,7 @@ try {
     if (m.type() === 'error') errors.push(m.text());
   });
   const requireGPU = process.argv.includes('--require-gpu');
-  await page.goto(origin + '/capture.html?paused=1&hud=0&scale=1' + (requireGPU ? '&thermal=webgpu' : ''));
+  await page.goto(origin + '/capture.html?paused=1&hud=0&scale=1');
   await page.waitForFunction(() => window.__slice?.ready);
   const paths = await page.evaluate(() => {
     const {flowBackend, wakeBackend, thermalBackend} = window.__slice;

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const root = fileURLToPath(new URL('../', import.meta.url));
+const root = fileURLToPath(new URL('../../../', import.meta.url));
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
   headless: true,
@@ -27,11 +27,17 @@ try {
   page.on('console', m => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.route(origin+'/audio.html',route=>route.fulfill({
+  const lab=origin+'/effects/second-sun';
+  await page.route(lab+'/audio.html',route=>route.fulfill({
     contentType:'text/html',body:'<!doctype html>'
   }));
-  await page.goto(origin+'/audio.html');
+  await page.goto(lab+'/audio.html');
   const metrics = await page.evaluate(async requireGPU => {
+    const { bakeHeat } = await import('./src/thermal.js');
+    const [print,reference] = await Promise.all([bakeHeat(),bakeHeat(null)]);
+    const heatDiff = print.data.reduce((d,v,j)=>Math.max(d,Math.abs(v-reference.data[j])),0);
+    if ((requireGPU && print.backend!=='WebGPU') || heatDiff>1)
+      throw Error(JSON.stringify({thermal:print.backend,heatDiff}));
     const { bakeWake } = await import('./src/wake.js');
     const { SpatialAudioEngine } = await import('./src/audio.js');
     const { getApcState } = await import('./src/scene.js');
@@ -46,9 +52,15 @@ try {
     const ctx = new OfflineAudioContext(2,48000*8,48000);
     const engine = new SpatialAudioEngine();
     engine.init(ctx,ctx.destination);
+    await engine.location.ready;
+    if (Object.keys(engine.location.clips).length!==6) throw Error('Missing location sounds');
+    const {CameraController} = await import('./src/camera.js');
+    const cam = new CameraController(null);
+    cam.setMode('film');
     const drive = sec => {
       const lens = filmPose(sec);
-      const cam = {pos:lens.position,mode:'film',getForward:()=>[0,0,-1]};
+      cam.lens = lens;
+      cam.update(lens.t,1/60,16/9);
       engine.update(lens.t,true,1,cam,getApcState(lens.t));
       return [...engine.firedEvents];
     };
@@ -57,29 +69,63 @@ try {
     drive(0);
     const checkpoints = stamps.map(sec=>ctx.suspend(sec).then(()=>{
       const triggered = drive(sec);
-      if (triggered.length && !first) first = [sec,triggered];
+      if (triggered.includes('shock') && !first) first = [sec,triggered];
       return ctx.resume();
     }));
     const result = await ctx.startRendering();
     await Promise.all(checkpoints);
     const peak = (lo,hi) => Math.max(...[0,1].map(ch=>result.getChannelData(ch)
       .subarray(lo*48000,hi*48000).reduce((a,b)=>Math.max(a,Math.abs(b)),0)));
-    const quiet = peak(1.7,6.23), blast = peak(6.245,7.95);
+    const rms=(a,b,ch=0)=>{
+      const x=result.getChannelData(ch).subarray(a*48000,b*48000);
+      return Math.sqrt(x.reduce((s,v)=>s+v*v,0)/x.length);
+    };
+    const road=rms(.86,1.9), valley=rms(2.4,4.1), back=rms(4.95,5.84);
+    const stereo = rms(.86,1.9,1);
+    const events=[...engine.firedEvents];
+    const blast = peak(6.245,7.95);
     const replay = drive(.01);
     engine.release();
-    if (!(quiet<.0001 && blast>.05 && blast<.94) || first?.[0]!==6.24 ||
-        first[1][0]!=='shock' || replay.length)
-      throw Error(JSON.stringify({quiet,blast,first,replay}));
-    return {quiet,blast,first,replay,backend:wake.backend,avgByteDiff};
+    if (!(road>.004 && back>.003 && valley>0 && valley<road*.65 &&
+          stereo>road && blast>.05 && blast<.94) || first?.[0]!==6.24 ||
+        !events.includes('spruce-2-snap') || !events.includes('eave') || replay.length)
+      throw Error(JSON.stringify({road,valley,back,stereo,blast,first,events,replay}));
+    // Freeze the source, turn the listener through it, and then pause.
+    // The energy should move to the opposite ear without a 2D pan command.
+    const turn = new OfflineAudioContext(2,48000*3,48000);
+    const moving = new SpatialAudioEngine();
+    moving.init(turn,turn.destination);
+    await moving.location.ready;
+    const vehicle=getApcState(3.2);
+    const [x,y,z]=vehicle.pos;
+    const look=(side,play)=>moving.update(3.2,play,1,{
+      pos:[x,y+1.4,z+12],mode:'free',getForward:()=>[side*Math.sqrt(.75),0,-.5]
+    },vehicle);
+    moving.resetEvents(3.2);
+    look(-1,true);
+    const change=turn.suspend(1.1).then(()=>{look(1,true);return turn.resume()});
+    const stop=turn.suspend(2.2).then(()=>{look(1,false);return turn.resume()});
+    const rotated=await turn.startRendering();
+    await Promise.all([change,stop]);
+    moving.release();
+    const power=(ch,a,b)=>rotated.getChannelData(ch)
+      .subarray(a*48000,b*48000).reduce((sum,v)=>sum+v*v,0);
+    const right=power(1,.2,1)/power(0,.2,1);
+    const left=power(0,1.3,2.1)/power(1,1.3,2.1);
+    const paused=power(0,2.8,3)+power(1,2.8,3);
+    if (!(right>1.08 && left>1.08 && paused<.0001))
+      throw Error(JSON.stringify({right,left,paused}));
+    return {road,valley,back,stereo,blast,first,replay,right,left,paused,
+      backend:wake.backend,avgByteDiff,thermal:print.backend,heatDiff};
   },process.argv.includes('--require-gpu'));
   // Render the same view with and without the compute device. The cold
   // open is a control for jitter. Only the later sky should change.
   await page.setViewportSize({width:640,height:360});
   async function capture() {
-    await page.goto(origin+'/capture.html?paused=1&hud=0&scale=1');
+    await page.goto(lab+'/capture.html?paused=1&hud=0&scale=1');
     await page.waitForFunction(()=>window.__slice?.ready);
     return page.evaluate(()=>{
-      const {flowBackend, wakeBackend, filmSample} = window.__slice;
+      const {flowBackend, wakeBackend, thermalBackend, filmSample} = window.__slice;
       const gl = document.getElementById('glCanvas').getContext('webgl2');
       function sky(t) {
         filmSample(t);
@@ -88,7 +134,7 @@ try {
         if (gl.getError() || gl.isContextLost()) throw Error('Failed to sample sky');
         return Array.from(data.filter((_,i)=>i%16===1));
       }
-      return {flowBackend,wakeBackend,opening:sky(.05),cloud:sky(11.9)};
+      return {flowBackend,wakeBackend,thermalBackend,opening:sky(.05),cloud:sky(11.9)};
     });
   }
   const live = await capture();
@@ -99,7 +145,7 @@ try {
   const gpu = live.flowBackend==='WebGPU';
   const stats = {flow:live.flowBackend,fallback:fallback.flowBackend,control,plume};
   if ((process.argv.includes('--require-gpu') && !gpu) ||
-      fallback.flowBackend!=='WebGL2' || fallback.wakeBackend!=='CPU' ||
+      fallback.flowBackend!=='WebGL2' || fallback.wakeBackend!=='CPU' || fallback.thermalBackend!=='CPU' ||
       (gpu && plume<=control+50) || Math.max(...fallback.cloud)<40)
     throw Error(JSON.stringify(stats));
   console.log(stats);

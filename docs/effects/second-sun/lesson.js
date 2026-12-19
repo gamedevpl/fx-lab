@@ -4,8 +4,8 @@ const layers = [
     "Follow the carrier. Its shadow moves, but the snow it shielded during the flash stays pale.",
     "Śledź transporter. Jego cień się przesuwa, a śnieg osłonięty w chwili błysku pozostaje jaśniejszy."],
   ["plume", "3D", "Plume", "Chmura", "Inside the fireball", "Wewnątrz kuli ognia",
-    "The top darkens first. Scrub from 11 to 15 s and watch the bright folds underneath roll into shadow.",
-    "Wierzchołek ciemnieje pierwszy. Przesuń czas od 11 do 15 s i zobacz, jak zanika żar w fałdach pod koroną."],
+    "The top darkens first. Scrub from 6 to 10 s and watch the bright folds underneath roll into shadow.",
+    "Wierzchołek ciemnieje pierwszy. Przesuń czas od 6 do 10 s i zobacz, jak zanika żar w fałdach pod koroną."],
   ["front", "VFX", "Snow front", "Fala śniegu", "A wall of powder", "Ściana śniegu",
     "From above, watch the pale dome flatten and open up. The snow races through the trees while dust gathers around the column.",
     "Spójrz z góry. Jasna kopuła spłaszcza się i rozstępuje. Śnieg przemyka między drzewami, a pył kłębi się u podstawy słupa."],
@@ -16,8 +16,8 @@ const layers = [
     "Compare a fixed exposure with the moving iris, glow and lens distortion. Replay to catch the bright flash.",
     "Porównaj stałą ekspozycję z pracą przysłony, poświatą i zniekształceniem obrazu. Powtórz ujęcie, żeby zobaczyć mocny błysk."],
   ["final", "FX", "Second Sun", "Drugie słońce", "Second Sun", "Drugie słońce",
-    "A flash lights the valley. The snow reaches the road seconds later. In Film, listen for the roof to break after the silence. Pause and drag to explore. Split reveals the underlying scene.",
-    "Błysk rozświetla dolinę. Po kilku sekundach śnieg dociera do drogi. W trybie Film włącz dźwięk i posłuchaj, kiedy po ciszy pęka dach. Zatrzymaj czas i przeciągnij kamerę. Podział odsłania bazową scenę."],
+    "A flash lights the valley. The snow reaches the road seconds later. Listen for the carrier on the right and the roof breaking on the left. Pause and drag to explore. Split reveals the underlying scene.",
+    "Błysk rozświetla dolinę. Po kilku sekundach śnieg dociera do drogi. Posłuchaj silnika po prawej i trzasku dachu po lewej. Zatrzymaj czas i przeciągnij kamerę. Podział odsłania bazową scenę."],
 ];
 
 export const secondSunLesson = {

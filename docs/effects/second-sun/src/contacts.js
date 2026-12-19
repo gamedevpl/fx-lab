@@ -2,7 +2,7 @@
 // bodies. Solve two end points per strip and project back to a rigid length.
 // The animation clock only reads the results, including during reverse seeks.
 import { terrainH, CABIN_POS, BARN_POS, clamp, smoothstep } from "./terrain.js";
-import { getApcState } from "./scene.js";
+import { getApcState, branchPoint, treeContactTime } from "./scene.js";
 
 const start = 7, hz = 40, frames = 281;
 function boardPoint(b,part,t,x,z) {
@@ -16,34 +16,33 @@ function boardPoint(b,part,t,x,z) {
 
 function releaseBoards(bullet,boards) {
   return boards.map(({part,local,length,rail},i) => {
-    const t = rail ? 8.14+.09*Math.sin(part*44) : 8.19+0.32*(0.5+0.5*Math.sin(i*81));
+    const t = rail ? 8.15+.16*Math.sin(part*44) : 7.955+.44*(.5+.5*Math.sin(i*81+part));
     const ends = [-1,1].map(side => {
       const z = local[2]+side*length/2;
       const p = boardPoint(bullet,part,t,local[0],z);
       const old = boardPoint(bullet,part,t-2/bullet.fps,local[0],z);
       const v = p.map((a,j)=>clamp((a-old[j])*bullet.fps/2,-13,15));
       if (rail) return point(p,v[0]+side*2.7*Math.cos(part),v[1]+side*3.2,v[2]+3);
-      return point(p,v[0]+side*1.6*Math.cos(i),v[1]+1.7,v[2]+2.4);
+      return point(p,v[0]+side*3.2*Math.cos(i),v[1]+1.7+side*2.7*Math.sin(part+i),v[2]+2.4);
     });
     return {t,ends,local,length,r:0.105,scale:1,angle:0};
   });
 }
 
-function releaseSpray(tree,{h,local,length,angle},j) {
+function releaseSpray(tree,{h,local,length,angle,limb},j) {
   const s = tree.height, phase = tree.phase+j*4;
-  const yaw = tree.yaw, c = Math.cos(yaw), a = Math.sin(yaw);
-  const drift = s*0.48*(h-tree.breakH)**2;
-  const x = tree.x+s*(c*local[0]+a*local[2])+tree.fallDirX*drift;
-  const y = tree.y+s*local[1];
-  const z = tree.z+s*(c*local[2]-a*local[0])+tree.fallDirZ*drift;
+  const fraction = limb ? .48+.38*(.5+.5*Math.sin(phase)) : .08+.41*(.5+.5*Math.cos(phase));
+  const t = tree.hitT+tree.snapDelay+fraction*tree.fallDuration;
   const ends = [-1,1].map(side => {
-    const span = length*s*side/2;
-    return point([x+span*Math.sin(angle+yaw),y,z+span*Math.cos(angle+yaw)],
-      4*tree.fallDirX+2.7*Math.sin(phase)+1.2*side,side+Math.cos(phase)*2,
-      3+tree.fallDirZ*3+Math.sin(phase*3)*2+side*Math.cos(phase));
+    const span = length*side/2;
+    const pos = [local[0]+span*Math.sin(angle),local[1],local[2]+span*Math.cos(angle)];
+    const p = branchPoint(tree,h,pos,t);
+    const prev = branchPoint(tree,h,pos,t-1/hz);
+    const v = p.map((a,i)=>clamp((a-prev[i])*hz,-15,15));
+    return point(p,v[0]+1.5*tree.fallDirX+side*Math.cos(phase),
+      v[1]+1.75+side*1.6,v[2]+2.4+side*Math.sin(phase));
   });
-  return {t:tree.hitT+tree.snapDelay+0.07*(1+Math.sin(phase)),ends,
-    local,length:length*s,r:0.116,scale:s,angle};
+  return {t,ends,local,length:length*s,r:limb ? .155 : .105,scale:s,angle};
 }
 
 function point([x,y,z],vx,vy,vz) {
@@ -79,9 +78,9 @@ function separate(ends) {
   ends.sort((a,b)=>a.z-b.z);
   for (let i=0;i<ends.length;i++) {
     const p = ends[i];
-    for (let j=i+1;j<ends.length && ends[j].z-p.z<0.24;j++) {
+    for (let j=i+1;j<ends.length && ends[j].z-p.z<0.31;j++) {
       const q = ends[j];
-      if (p.id===q.id || Math.abs(q.x-p.x)>0.24) continue;
+      if (p.id===q.id || Math.abs(q.x-p.x)>p.r+q.r) continue;
       const dx=q.x-p.x, dy=q.y-p.y, dz=q.z-p.z;
       const d = Math.sqrt(dx*dx+dy*dy+dz*dz);
       if (d>=p.r+q.r || d<1e-6) continue;
@@ -140,7 +139,7 @@ export function simulateContacts(trees,meshes,bullet) {
           const floor = terrainH(p.x,p.z)+p.r;
           if (p.y<=floor) {
             if (p.vy < -1.5/hz)
-              marks.push({x:p.x,z:p.z,t,r:0.3+Math.min(.4,-p.vy),force:Math.min(0.52,-p.vy*2)});
+              marks.push({piece:p.id,board:p.id<meshes.structDyn.loose.length,x:p.x,z:p.z,t,r:0.3+Math.min(.4,-p.vy),force:Math.min(0.52,-p.vy*2)});
             p.y=floor;
             p.supported=true;
           }
@@ -157,12 +156,11 @@ export function simulateContacts(trees,meshes,bullet) {
     }
   }
   for (const tree of trees) if (!tree.survive) {
-    const t = tree.hitT+tree.snapDelay+tree.fallDuration;
     const length = (1-tree.breakH)*tree.height;
     for (let i=0;i<=length;i+=0.38) {
       const d=i+tree.height*0.052;
       marks.push({x:tree.x+d*tree.fallDirX,z:tree.z+d*tree.fallDirZ,
-        r:0.65+0.61*Math.sin(i/length*Math.PI),t:t-0.09+0.09*i/length,force:0.94-0.41*i/length});
+        r:0.65+0.61*Math.sin(i/length*Math.PI),t:treeContactTime(tree,i/length),force:0.94-0.41*i/length});
     }
   }
   function sample(t,out,offset) {

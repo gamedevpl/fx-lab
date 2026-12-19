@@ -14,10 +14,10 @@ A flash lights the cabin windows. The carrier keeps rolling. Vapour rises from t
 | --- | --- |
 | [![Carrier between the cabin and the pines](../../../media/second-sun/road.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=4.39&paused=1) | [![A snow front sweeps across the forest below the fireball](../../../media/second-sun/valley.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=5.87&paused=1) |
 | **4.39 s** · Follow the tread marks back from the rear wheels. Scrub backwards to erase them in the order they were made. | **5.87 s** · Look for the gap between the fast powder front and the much slower dust at the foot of the column. |
-| [![Roof coming apart beside the carrier](../../../media/second-sun/cabin.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=8.53&paused=1) | [![The road seen through falling trees and airborne wreckage](../../../media/second-sun/impact.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=9.39&paused=1) |
-| **8.53 s** · Set **0.25×** and watch the rafters separate. Press **2** to see how far the front has travelled. | **9.39 s** · Switch back to **3**. Watch the tree on the right cross the road and kick up snow when it lands. |
+| [![Roof coming apart beside the carrier](../../../media/second-sun/cabin.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=8.30&paused=1) | [![The road seen through falling trees and airborne wreckage](../../../media/second-sun/impact.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=9.39&paused=1) |
+| **8.30 s** · Set **0.25×** and watch the rafters separate. Press **2** to see how far the front has travelled. | **9.39 s** · Switch back to **3**. Watch the tree on the right cross the road and kick up snow when it lands. |
 
-The labels above and the scrubber use **scene time**. Ground and Overlook play 16.5 seconds at normal speed. Film starts at 2.69 s on that clock, slows down at the cabin and accelerates into the aerial view before returning to the road. The seven shots take 15 seconds in total. The first flash lands 0.11 s into the edit. The mix holds back the first crack until the front hits the cabin at 6.235 s. At 13.25 s the camera returns to the wreckage.
+The labels above and the scrubber use **scene time**. Ground and Overlook play 16.5 seconds at normal speed. Film starts at 2.69 s on that clock, slows down at the cabin and accelerates into the aerial view before returning to the road. The seven shots take 15 seconds in total. The first flash lands 0.11 s into the edit. You can hear the carrier and the creaking eaves before the blast reaches the cabin at 6.235 s. The camera returns to the road at 7.45 s, just before the spruce breaks. At 13.25 s the camera returns to the wreckage.
 
 ## Six layers in FX Lab
 
@@ -28,7 +28,7 @@ Use the tabs below the scene. **Compare** pauses on a shot that shows the select
 | [1 · Shadows](https://gamedevpl.github.io/fx-lab/second-sun/?step=1&split=1&t=1.65&paused=1) | Base lighting | Filtered shadows on the road |
 | [2 · Plume](https://gamedevpl.github.io/fx-lab/second-sun/?step=2&split=1&cam=film&t=13.22&paused=1) | Lit valley | Ray-marched smoke and heat |
 | [3 · Snow front](https://gamedevpl.github.io/fx-lab/second-sun/?step=3&split=1&cam=film&t=5.87&paused=1) | Plume | Expanding wall of powder and condensation |
-| [4 · Particles](https://gamedevpl.github.io/fx-lab/second-sun/?step=4&split=1&cam=film&t=8.53&paused=1) | Rigid fragments and snow front | Snow, glass, sparks and splinters |
+| [4 · Particles](https://gamedevpl.github.io/fx-lab/second-sun/?step=4&split=1&cam=film&t=8.30&paused=1) | Rigid fragments and snow front | Snow, glass, sparks and splinters |
 | [5 · Lens](https://gamedevpl.github.io/fx-lab/second-sun/?step=5&split=1&cam=film&t=3.25&paused=1) | Fixed exposure | Bloom, lens effects, auto exposure and AgX |
 | [6 · Second Sun](https://gamedevpl.github.io/fx-lab/second-sun/?split=1&cam=film&t=5.87&paused=1) | Base scene | All layers |
 
@@ -49,7 +49,7 @@ Use the tabs below the scene. **Compare** pauses on a shot that shows the select
 | **M** or **Audio** | Unlock or toggle spatial sound in the shared player |
 | **H** | Hide or restore the controls |
 
-For a clean view, open [Film without controls](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&hud=0). To share a paused moment, use `?cam=film&t=8.53&paused=1`. The `t` value is always scene time in seconds. Add `&perf=1` to open the inspector or `&scale=0.75` to lower the render resolution.
+For a clean view, open [Film without controls](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&hud=0). To share a paused moment, use `?cam=film&t=8.30&paused=1`. The `t` value is always scene time in seconds. Add `&perf=1` to open the inspector or `&scale=0.75` to lower the render resolution.
 
 ## Watch the light move
 
@@ -59,7 +59,8 @@ The film compresses the action into 15 seconds. The times below use the scene cl
 | --- | --- |
 | [4.90 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=4.90&paused=1) | A pale veil curves over the bright centre. Scrub forward to see it spread, flatten and open up. The white edge farther down the valley is snow. |
 | [6.85 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=6.85&paused=1) | Follow the fast snow front through the trees. The darker dust underneath the column stays behind and rolls out in uneven lobes. |
-| [11.00 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=11&paused=1) | At quarter speed, follow the bright folds under the cap. The top has already gone dark. Scrub to 15 s to see the last light give way to the sky. |
+| [7.10 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=7.1&paused=1) | Watch the glow recede into pockets under the cap, then follow the moving contour against the cloud deck. |
+| [8.40 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=8.4&paused=1) | The trunk on the right bends. The lower branches shed snow before the leader, then the crown lands across the road. |
 
 ## How the shot works
 
@@ -72,13 +73,21 @@ This is an art-directed VFX study. The timeline, light and damage are choreograp
 | Compare the flash behind the trees with the view from above. | [Post-processing](src/post.js) · Depth masks the projected glare. The lens recovers separately from the glow under the cap and the light reflected from the snow. |
 | Watch the snow behind the carrier between 3.5 and 6 s. | [Thermal visibility](src/thermal.js) · Four directional sweeps across proxy shapes for the roofs, trees and carrier leave a fixed print. Exposed snow gets darker and glossier. Vapour and refraction fade before the debris settles. |
 | Rewind across the impact. Watch where the tracks turn into a skid. | [Tracks](src/tracks.js) · Eight wheel paths write pressure and first-contact time into a road texture. The tread affects shading and surface normals. The carrier mesh comes from [Winter Front](../winter/README.md). |
-| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. [Woodland](src/woodland.js) adds hanging sprays, tapered stems and bevelled rails. The lower trunk stays stiff as the leader bends. Branch tips lag the trunk, then compress on contact. [Contacts](src/contacts.js) takes over 52 boards, 24 broken rail ends and 175 spruce sprays at 40 Hz. Each uses two contact spheres joined by a distance constraint. They collide with one another, the ground and simplified boxes for the buildings and carrier. They cannot push the baked bodies back. |
+| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. [Woodland](src/woodland.js) adds hanging sprays, tapered stems and bevelled rails. The lower trunk stays stiff as the leader bends. Branch tips lag the trunk, then compress on contact. [Contacts](src/contacts.js) tracks 163 pieces of roof and fence plus 341 detached limbs and sprays at 40 Hz. Each limb inherits the position and velocity of the bending stem at release. Each uses two contact spheres joined by a distance constraint. They collide with one another, the ground and simplified boxes for the buildings and carrier. They cannot push the baked bodies back. |
 | Check the fallen crowns in the last road shot. | [Snow](src/snow.js) stores compression and lip height with separate arrival times. The terrain mesh moves under the front and keeps the marks of the contacts. Surface normals carry the fine edges. |
-| Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. Film uses the cabin for impact timing through the cuts. The other cameras use the listener position. The exported cut has a separate [stereo mix](tools/film_sound.py). |
+| Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. Film uses the cabin for impact timing through the cuts. The other cameras use the listener position. The film reuses the live location mix and adds [low frequencies and echoes](tools/film_sound.py). |
+
+## Listening on headphones
+
+[Location audio](src/location-audio.js) places the engine, tyre contact, eaves and individual wood impacts around the listener. It uses six clips from the [Winter sound pack](../../audio-pack-eleven/winter/manifest.json) and Web Audio HRTF panners. The camera changes perspective at every cut. In free flight, turn away from the carrier to hear it move behind you. The rumble waits for the front while the local sounds continue.
+
+The road spruce has a sequence of sources along its arc. The contact cache supplies the position and time of the strongest debris landing in each 125 ms interval. Rewinding clears pending voices. Wind and engine synthesis cover missing clips. Serve the full `docs` directory so the sibling audio pack loads.
 
 ## How WebGPU moves the plume
 
 [Flow](src/flow.js) runs during loading on browsers with a WebGPU adapter. The sparse volumes supply the large shapes and the hot regions. Each of 48 steps carries the previous velocity and smoke density through a 40³ grid. The WGSL kernels trace the flow backwards, add lift and circulation, and use eight Jacobi iterations to reduce divergence.
+
+The centre of the roll varies around the cap, so neighbouring lobes rise and fold over at different times. Near the ground, dust streams into the column. A smooth [time curve](src/plume-motion.js) keeps the crown moving through the slow foreground shot. It depends only on scene time and applies to all cameras.
 
 One readback packs the history into a 160 × 160 × 120 RGBA8 texture (11.72 MiB). WebGL2 interpolates adjacent steps, displaces the ray samples and mixes the transported smoke into the cloud. Seeking backwards and sampling the shutter reuse the same history. The effect remains tied to the authored sequence.
 
@@ -92,9 +101,9 @@ WebGPU runs the steps at load time when available. Two storage textures alternat
 
 ## Thermal pass
 
-WebGL2 draws every frame. The default CPU pass builds a 256 × 512 RGBA8 visibility texture once, while loading the assets. The two heat curves model a lasting surface change and a brief disturbance of the air. This is an artistic approximation.
+WebGL2 draws every frame. A WebGPU pass builds a 256 × 512 RGBA8 visibility texture once, while loading the assets. The two heat curves model a lasting surface change and a brief disturbance of the air. This is an artistic approximation.
 
-To compare implementations, add `?thermal=webgpu` to the lab or capture URL on localhost or HTTPS. The optional WGSL kernel traces four sheared rays per texel and reads the result back once. A missing adapter or failed WebGPU request falls back to the CPU. Inspect `FXLAB.debug().thermalBackend` in the lab or `__slice.thermalBackend` in the capture page. This setting does not change the renderer or the playback clock.
+To force CPU visibility, add `?thermal=cpu` to the lab or capture URL. The default WGSL kernel traces four sheared rays per texel and reads the result back once. A missing adapter or failed WebGPU request falls back to the CPU. Inspect `FXLAB.debug().thermalBackend` in the lab or `__slice.thermalBackend` in the capture page. This setting does not change the renderer or the playback clock.
 
 ## Run locally
 
@@ -117,18 +126,21 @@ cd docs/effects/second-sun
 node tools/check-film.mjs
 ```
 
-For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names. Run `node tools/check-playback.mjs` to check the live Web Audio mix and compare the smoke cache against the CPU path. The check also compares two sky samples against a replay with WebGPU disabled. Add `--require-gpu` to require both compute passes in the first run.
+For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names. Run `node tools/check-playback.mjs` to check the camera mix, left and right ear levels, pause and impact timing. The check compares the smoke and heat caches against the CPU path, then samples the sky again with WebGPU disabled. Add `--require-gpu` to require all three compute passes in the first run.
 
 ```sh
 mkdir -p captures
 node tools/render-film.mjs captures/picture.mp4
-python3 tools/film_sound.py captures/mix.wav
+node tools/render-audio.mjs captures/world.f32
+python3 tools/film_sound.py captures/world.f32 captures/mix.wav
 ffmpeg -n -i captures/picture.mp4 -i captures/mix.wav \
   -map 0:v -map 1:a -c:v copy -c:a aac -b:a 320k \
   -movflags +faststart captures/second-sun.mp4
 ```
 
-Append `--require-gpu` **after the output path** to enable the WebGPU thermal pass and require WebGPU for the plume, yard and heat calculations. The exporter reports all three paths before encoding.
+Append `--require-gpu` **after the output path** to require WebGPU for the plume, yard and heat calculations. The exporter reports all three paths before encoding.
+
+[The sound exporter](tools/render-audio.mjs) drives the same camera and audio graph in an OfflineAudioContext at 60 updates per second. Its intermediate file contains 48 kHz interleaved stereo float32 samples. The mastering script adds the blast and valley reflections, then limits the stereo output.
 
 [The renderer](tools/render-film.mjs) streams frames directly to FFmpeg. By default each 1920×1080 frame combines four shutter samples with a rotated subpixel pattern, full-resolution volumes and up to 176 ray steps through the plume. Set `SHUTTER_SAMPLES=2` for a faster preview or `SHUTTER_SAMPLES=1` for a single exposure. The encoded film plays at 60 fps regardless of capture speed. The live view uses a smaller volume buffer and temporal reprojection.
 

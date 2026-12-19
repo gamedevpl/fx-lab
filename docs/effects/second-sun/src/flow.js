@@ -61,15 +61,24 @@ fn transport(@builtin(global_invocation_id) id: vec3u) {
   let y = (uv.y-frame.shape.y)*6.0;
   let body = max(injection.r,prev.w);
   // The rising interior turns outward, cools and curls under the rim.
-  let up = (0.18*prev.w+0.38*injection.g+0.095*injection.r)*exp(-r*r*0.52);
-  let curl = exp(-1.6*(r-1.0)*(r-1.0)-y*y)*body;
-  let phase = p*0.62+vec3f(t*0.72,-t*1.95,t*0.4);
-  let shear = sin(phase.yzx+cos(phase.zxy*1.71))*0.112*body;
-  let push = dir*(0.47*y*curl+0.12*injection.r*exp(-uv.y*13.0));
-  var velocity = prev.xyz*0.897+vec3f(push.x,up-0.41*(r-0.71)*curl,push.y)+shear;
+  let mature = smoothstep(1.7,5.6,t);
+  // Vary the turnover height around the rim. Upwelling lobes progressively
+  // displace cooled smoke, which returns down the outside of the cap.
+  let off = dot(dir,vec2f(0.83,0.56));
+  let fold = sin(6.7*off+t*0.68)*cos(dir.y*4.2-t*0.32);
+  let ring = r - 1.0 - 0.18*fold;
+  let level = y - mature*(0.39*fold+0.12*off);
+  let curl = exp(-2.3*ring*ring-1.42*level*level)*body;
+  let up = (0.19*prev.w+0.38*injection.g+0.12*injection.r)*exp(-r*r*0.75);
+  let phase = p*0.49+vec3f(t*0.52,-t*1.25,t*0.28);
+  let shear = sin(phase.yzx+cos(phase.zxy*1.71))*0.085*body;
+  let draw = mature*exp(-r*r*0.91)*smoothstep(0.03,0.24,uv.y)*(1.0-smoothstep(0.25,0.47,uv.y));
+  let push = dir*(0.69*level*curl+0.12*injection.r*exp(-uv.y*13.0)-0.25*draw);
+  let force = vec3f(push.x,up-0.64*(ring+0.12)*curl+0.23*draw,push.y);
+  var velocity = prev.xyz*0.91+force+shear;
   let wall = min(p,vec3f(f32(N))-p);
   velocity *= smoothstep(vec3f(0),vec3f(2.5),wall);
-  let soot = mix(prev.w*0.982,injection.r,0.25+0.23*injection.g);
+  let soot = mix(prev.w*0.985,injection.r,0.25+0.23*injection.g-0.12*mature);
   textureStore(result,id,vec4f(clamp(velocity,vec3f(-1.55),vec3f(1.55)),soot));
 }
 

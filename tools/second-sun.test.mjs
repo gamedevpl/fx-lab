@@ -60,7 +60,10 @@ test("the lens recovers before the underside cools and does not pulse again", ()
   const mid = getWorldState(8);
   assert(mid.exposure > getWorldState(4).exposure);
   assert.equal(mid.whiteCore, 0);
-  assert(mid.underglow > 0.9);
+  // The orange band recedes into the folds before the cabin falls.
+  assert(getWorldState(5.8).underglow > .95);
+  assert(mid.underglow > .45 && mid.underglow < .65);
+  assert(getWorldState(10).underglow < .03);
   let prev = mid;
   for (let i = 1; i <= (end-8)*60; ++i) {
     const next = getWorldState(8+i/60);

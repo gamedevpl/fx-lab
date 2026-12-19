@@ -186,7 +186,7 @@ function parseBulletTraj(buf) {
   return { numFrames, numParts, tStart, fps, data, diskBytes: buf.byteLength };
 }
 
-export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false) {
+export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = true) {
   const anisoExt = gl.getExtension("EXT_texture_filter_anisotropic") ||
                    gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
   const maxAniso = anisoExt ? gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1;

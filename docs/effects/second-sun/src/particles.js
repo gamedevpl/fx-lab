@@ -1,5 +1,5 @@
 // Deterministic Multi-Mass GPU Particle System (100% scrubbable & 0.25x slow-mo safe!).
-// Single instanced WebGL2 draw call with 9 particle classes:
+// Single instanced WebGL2 draw call with 11 particle classes:
 //   0 = Ambient winter snowfall (drifts calmly -> whips into horizontal blizzard streaks on impact!)
 //   1 = Cabin chimney woodsmoke (Phase 1-3)
 //   2 = Thermal pyrolysis roof/wall smoke (Operation Cue flash heating, Phase 2-3 before wave hits!)
@@ -10,7 +10,7 @@
 //   8 = Backlit vapour above the heat print and the cabin ridge
 //   7 = Aftermath glowing embers, ruined cabin smoke & damaged APC engine wisp
 
-import { getApcState, APC_WHEEL_LOCAL } from "./scene.js";
+import { getApcState, APC_WHEEL_LOCAL, branchPoint, treeContactTime } from "./scene.js";
 import { tireContact } from "./tracks.js";
 import { heatPulse, heatBounds } from "./thermal.js";
 import { compileProgram, THERMAL_VISIBILITY } from "./shaders.js";
@@ -108,7 +108,7 @@ void main() {
       float lit = flashVisibility(pos+vec3(0,0.3,0));
       pos += vel*u + vec3(0.55*sin(seed*18.0+4.0*u)*u,0.56*u*u,0.0);
       float envelope = smoothstep(0.0,0.24,u)*(1.0-smoothstep(0.34,1.0,u));
-      alpha = lit*envelope*uHeat.y*(0.058+seed*0.068);
+      alpha = lit*envelope*uHeat.y*(0.077+seed*0.096);
       size *= 0.66+u;
       col *= uAmbientSky*2.7 + uKeyColor*0.21 + vec3(1.0,0.63,0.34)*uFireGlow*0.58;
     }
@@ -129,6 +129,17 @@ void main() {
         velDir = normalize(vel);
         stretch = 1.26 + 0.42 * u;
       }
+    }
+  } else if (kind == 10) {
+    // Dense snow from loaded boughs tumbles ahead of the diffuse spray.
+    float age = uTime-t0;
+    if (age>=0.0 && age<life) {
+      float u = age/life;
+      pos += vel*age + vec3(0,-4.905*age*age,0);
+      float spin = sin(seed*12.7+age*10.0);
+      size *= (0.88+0.12*spin)*(1.0-0.44*u);
+      alpha = smoothstep(0.0,0.038,age)*(1.0-smoothstep(0.72,1.0,u));
+      col *= uAmbientSky*(1.9+0.3*spin)+uKeyColor*0.26;
     }
   } else if (kind == 4 || kind == 5) {
     // Mass-differentiated tumbling debris: light drifting snow flakes, medium spinning wood splinters & glinting glass!
@@ -272,6 +283,9 @@ void main() {
     float dx = 1.0 - smoothstep(taper * 0.7, taper + 0.08, abs(p.x));
     float dy = 1.0 - smoothstep(0.76, 0.96, abs(p.y));
     shape = dx * dy;
+  } else if (kind == 10) {
+    float edge = length(p*vec2(1.0,1.33))+0.12*sin(7.4*p.x+vSeed*17.0)*cos(6.7*p.y);
+    shape = 1.0-smoothstep(0.55,0.86,edge);
   } else if (kind == 9) {
     shape = 1.0-smoothstep(0.46,0.85,abs(p.x)*1.6+abs(p.y));
   } else if (kind == 5) {
@@ -326,8 +340,20 @@ export class ParticleSystem {
       const z = roof ? CABIN_POS.z-1.6*vapor() : -10-vapor()*63;
       const x = roof ? CABIN_POS.x+9*(vapor()-0.5) : roadCenterX(z)+(vapor()-0.5)*29;
       const y = roof ? terrainH(CABIN_POS.x,CABIN_POS.z)+5.86 : terrainH(x,z)+0.13;
-      push(x,y,z,3.06+vapor()*1.85, 0.4+vapor()*1.7,(roof ? 1.65 : 0.38)+vapor()*1.16,
+      push(x,y,z,3.06+vapor()*3.32, 0.4+vapor()*1.7,(roof ? 1.65 : 0.38)+vapor()*1.16,
         vapor()*0.8, 1.58+1.57*vapor(),8,0.48+vapor()*0.93,0,vapor(),1,0.92,0.86,0.43);
+    }
+
+    // Thin ribbons of steam are separated by cool strips in the heat map.
+    const steam = seededRng(14083);
+    for (let j=0;j<21;j++) {
+      const z = -18-steam()*21, x = roadCenterX(z)+11*(steam()-.5);
+      const start = 3.73+steam()*2.2;
+      for (let k=0;k<11;k++) {
+        push(x+steam()*.41,terrainH(x,z)+.065,z+steam()*.72,start+.1*k,
+          .46+steam()*.55,.36+steam()*.66,.23,1.24+steam()*.72,
+          8,.39+steam()*.46,0,steam(),.91,.95,1,.41);
+      }
     }
 
     for (let i=0;i<640;i++) {
@@ -423,7 +449,28 @@ export class ParticleSystem {
     for (const tree of heroTrees) {
       if (tree.survive) continue;
       const fracture = tree.hitT + tree.snapDelay;
-      const contact = fracture + tree.fallDuration;
+      // Follow each loaded whorl into the arc and inherit its velocity.
+      // Release clusters in waves from lower forks through the leader.
+      const shed = seededRng(8071+tree.idx);
+      const groups = tree.roadFall ? 53 : 12;
+      for (let j=0;j<groups;j++) {
+        const f = .16+.82*shed(), h = tree.breakH+(1-tree.breakH)*f;
+        const angle = 2.4*j+tree.phase, len = (.04+.165*(1-h))*(.48+.52*shed());
+        const tip = [len*Math.cos(angle),h-.37*len,len*Math.sin(angle)];
+        const at = fracture+tree.fallDuration*(.14+.38*f+.38*shed());
+        const p = branchPoint(tree,h,tip,at);
+        const prev = branchPoint(tree,h,tip,at-.025);
+        const v = p.map((a,i)=>Math.max(-12,Math.min(12,(a-prev[i])*40)));
+        push(...p,at,v[0]*.64,v[1]*.42+.4,v[2]*.64,.52+shed()*.49,
+          3,.49+shed()*.75,1.65,shed(),.91,.95,1,1);
+        for (let k=0;k<6;k++) {
+          const vy = v[1]+(shed()-.4)*3;
+          const above = Math.max(.1,p[1]-terrainH(p[0],p[2]));
+          const life = (vy+Math.sqrt(vy*vy+19.62*above))/9.81;
+          push(...p,at+.05*shed(),v[0]+4*(shed()-.5),vy,v[2]+3*(shed()-.5),life,
+            10,.032+.12*shed(),0,shed(),.93,.96,1,4+10*shed());
+        }
+      }
       const chips = seededRng(705 + tree.idx);
       for (let i=0;i<27;i++) {
         const side = (chips()-0.5)*9, speed = 0.5+chips()*7;
@@ -437,7 +484,7 @@ export class ParticleSystem {
         const x = tree.x + tree.fallDirX*reach + (impact()-0.5)*1.8;
         const z = tree.z + tree.fallDirZ*reach + (impact()-0.5)*1.8;
         const lateral = (impact()-0.5)*11;
-        push(x, terrainH(x,z)+0.28, z, contact - 0.07 + 0.16*impact(),
+        push(x, terrainH(x,z)+0.28, z, treeContactTime(tree,reach/(tree.height*(1-tree.breakH))) + 0.09*impact(),
           lateral*tree.fallDirZ + tree.fallDirX*2, 1.4+impact()*3.5,
           -lateral*tree.fallDirX + tree.fallDirZ*2, 0.65+0.65*impact(),
           3, 0.66+impact()*0.71, 1.48, impact(), 0.86,0.93,1.0,1.0);

@@ -52,12 +52,12 @@ async function boot() {
   const assets = await loadAllAssets(gl, (frac, label) => {
     loaderBar.style.width = `${Math.round(frac * 100)}%`;
     loaderTxt.textContent = `Loading ${label}… ${Math.round(frac * 100)}%`;
-  }, params.get("thermal") === "webgpu");
+  }, params.get("thermal") !== "cpu");
 
   const cam = new CameraController(canvas);
   cam.setMode(initialCam);
   const renderer = new SliceRenderer(gl, assets);
-  const audio = new SpatialAudioEngine();
+  const audio = new SpatialAudioEngine(renderer.contacts.marks);
 
   const replayStart = () => cam.mode === "film" ? firstFrame : 0;
   let simTime = parseFloat(params.get("t") || replayStart());
@@ -229,6 +229,7 @@ async function boot() {
   window.__slice = {
     flowBackend: assets.brickmap.flow.backend, wakeBackend: assets.brickmap.wake.backend, thermalBackend: assets.heat.backend,
     ready: true,
+    contactMarks: renderer.contacts.marks,
     duration: WORLD.DURATION,
     setHudVisible(v) { hudEl.classList.toggle("hidden", !v); },
     setPerfVisible(v) { perfBar.classList.toggle("visible", !!v); },

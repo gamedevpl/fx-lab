@@ -1,5 +1,6 @@
 // Check camera clearance, time, terrain contacts and plant motion without a browser.
 import { settleTimber, winterBrush } from '../src/woodland.js';
+import { debrisCues, fallingWood } from '../src/location-audio.js';
 import { simulateContacts } from '../src/contacts.js';
 import { bakeSnow } from '../src/snow.js';
 import { bakeWake } from '../src/wake.js';
@@ -7,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { heatPulse, bakeHeat, heatBounds } from '../src/thermal.js';
 import { refineBodies, refineSpruce } from '../src/fracture.js';
-import { measurePlume, plumeBlend } from '../src/plume-motion.js';
+import { measurePlume, plumeBlend, plumeAge } from '../src/plume-motion.js';
 import { duration, filmPose, filmTime } from '../src/film.js';
 import { APC_WHEEL_LOCAL, getApcState, buildHeroTrees, evalHeroTreeState, getWorldState } from '../src/scene.js';
 import { bakeTracks, trackBounds, trackSeconds, tireContact } from '../src/tracks.js';
@@ -35,7 +36,7 @@ for (let frame = 0; frame < duration * fps; frame++) {
     minHeight = Math.min(minHeight, y - terrainH(x,z));
   }
 }
-assert.deepEqual(cuts, [0,123,279,357,495,633,795]);
+assert.deepEqual(cuts, [0,123,255,357,447,633,795]);
 // A change of lens must not cause a step in simulation speed.
 for (const frame of cuts.slice(1)) {
   const x = frame/fps, dt = 1/600;
@@ -49,6 +50,12 @@ assert(minHeight > 1.4, 'Camera below eye height');
 assert(filmPose(0).t < WORLD.DET_TIME && filmPose(0.15).t > WORLD.DET_TIME);
 console.log(duration * fps, 'frames,', cuts.length, 'shots, min camera height', minHeight.toFixed(2), 'm');
 
+for(let i=1;i<=duration*fps;i++) {
+  const age = x=>plumeAge(filmPose(x/fps).t-WORLD.DET_TIME);
+  const rate = (age(i)-age(i-1))*fps;
+  assert(rate>.52 && rate<1.6, 'Plume stalled or jumped at frame '+i+' rate '+rate);
+}
+assert.equal(filmPose(2.1).fov,filmPose(4.2).fov);
 const atlas = readFileSync(new URL('../assets/cloud_brickmap.bin', import.meta.url));
 const [macro, pad, frameCount, poolX, poolY] = [8, 12, 16, 20, 24].map(offset => atlas.readUInt32LE(offset));
 const poolStart = 32 + macro ** 3 * frameCount * 4;
@@ -117,6 +124,10 @@ console.log(contacts, 'wheel contacts, bounded skid and repeatable track texture
 const trees = buildHeroTrees();
 const crossing = trees.find(tree => tree.roadFall);
 const landsAt = tree => tree.hitT + tree.snapDelay + tree.fallDuration;
+const fracture = crossing.hitT+crossing.snapDelay;
+assert.equal(filmPose(filmTime(fracture)).shot,4);
+const snowForTree = t=>evalHeroTreeState(crossing,t).snowStrip;
+assert(snowForTree(fracture)<.4 && snowForTree(fracture+crossing.fallDuration*.5)>.4);
 assert(Math.abs(filmTime(landsAt(crossing))-9.837) < 1/fps);
 for (const tree of trees) {
   assert.equal(evalHeroTreeState(tree,tree.hitT-0.1).fallAngle,0);
@@ -209,6 +220,17 @@ assert(meshes.structDyn.loose.some(board=>board.rail && board.local[2]>0));
 const rods = simulateContacts(trees,meshes,bullet);
 assert(rods.count>meshes.structDyn.loose.length && meshes.structDyn.loose.length>0);
 assert(rods.contacts>0 && rods.marks.length>0);
+const cues=debrisCues(rods.marks);
+assert(cues.length>3 && cues.length<50);
+assert.equal(new Set(cues.map(c=>c.id)).size,cues.length);
+for (const cue of cues) {
+  assert(rods.marks.some(m=>m.t===cue.time && m.x===cue.pos[0] && m.z===cue.pos[2]));
+}
+const crossingCues=fallingWood().filter(c=>c.id.startsWith('spruce-'+crossing.idx+'-'));
+assert.equal(crossingCues[0].time,fracture);
+assert(crossingCues[0].pos[0]>8 && crossingCues.at(-1).pos[0]<0);
+assert(crossingCues.every((c,i)=>!i || c.time>crossingCues[i-1].time));
+console.log(cues.length,'debris contacts, moving branch and crown cues');
 const samples = new Float32Array(rods.count*16);
 rods.sample(6.5,samples,0);
 assert(samples.every(v=>v===0));
