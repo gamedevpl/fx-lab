@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Headless Chrome (Metal WebGL2) live visual inspector, honest benchmarker,
-// and direct zero-disk-waste video capturer for Tactical Nuke v3 Vertical Slice.
+// and direct zero-disk-waste video capturer for Second Sun.
 
 import http from "node:http";
 import fs from "node:fs";

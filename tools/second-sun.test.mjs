@@ -8,17 +8,15 @@ import { WORLD } from "../docs/effects/second-sun/src/terrain.js";
 
 const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8");
 
-test("Second Sun uses the shared player and preserves the old route", () => {
+test("Second Sun uses the shared player under its catalog slug", () => {
   assert.equal(getEffect("second-sun"), lesson);
-  assert.equal(getEffect("tactical-nuke-v3"), lesson);
+  assert.equal(lesson.sourcePath, "docs/effects/" + lesson.id);
   assert.equal(EFFECTS.filter(fx => fx.id === lesson.id).length, 1);
   assert.equal(lesson.standalone, undefined);
   const page = read("docs/second-sun/index.html");
   assert.match(page, /data-fx="second-sun"/);
   assert.match(page, /src="\.\.\/src\/app\.js/);
   assert.match(page, /rel="canonical" href="https:\/\/gamedevpl.github.io\/fx-lab\/second-sun\/"/);
-  const old = read("docs/tactical-nuke-v3/index.html");
-  assert.match(old, /location\.replace\("\.\.\/second-sun\/" \+ location\.search \+ location\.hash\)/);
   assert.match(read(lesson.sourcePath + "/README.md"), /\/second-sun\/\?step=3&split=1/);
 });
 

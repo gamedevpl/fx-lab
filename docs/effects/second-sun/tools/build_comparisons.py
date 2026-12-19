@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 SLICE_DIR = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 CHECKS_DIR = os.environ.get("CHECKS_DIR", os.path.join(SLICE_DIR, "captures", "checks"))
-CONCEPTS_DIR = os.environ.get("CONCEPTS_DIR", os.path.expanduser("~/Documents/RecordingsWorkbench/InProgress/tactical-nuke-v3-preprod/concepts"))
+CONCEPTS_DIR = os.environ.get("CONCEPTS_DIR", os.path.join(SLICE_DIR, "captures", "concepts"))
 OUT_DIR = os.path.join(SLICE_DIR, "captures")
 os.makedirs(OUT_DIR, exist_ok=True)
 

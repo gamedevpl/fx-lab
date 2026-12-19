@@ -6641,6 +6641,5 @@ EFFECTS.sort((a, b) => {
 });
 
 export function getEffect(id) {
-  if (id === "tactical-nuke-v3") id = "second-sun";
   return EFFECTS.find(e => e.id === id) || EFFECTS[0];
 }

@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=59";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=60";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=8";
 import { createAudioEngine } from "./audio.js?v=16";
@@ -199,7 +199,7 @@ const STORAGE_VISITED = "fxlab_visited_v1";
 const visitedIds = new Set();
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_VISITED) || "[]");
-  if (Array.isArray(saved)) saved.forEach(id => visitedIds.add(id === "tactical-nuke-v3" ? "second-sun" : id));
+  if (Array.isArray(saved)) saved.forEach(id => visitedIds.add(id));
 } catch {}
 function markVisited(id) {
   if (!id || visitedIds.has(id)) return;

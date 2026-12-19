@@ -1,5 +1,5 @@
 # Generates high-resolution tactile PBR textures (albedo, tangent-space normal, roughness/snow masks)
-# for the Tactical Nuke v3 Vertical Slice — specifically engineered to eliminate "plastic low-poly" looks:
+# for the Second Sun — specifically engineered to eliminate "plastic low-poly" looks:
 #   1) Botanical winter spruce branch sprite (3,500+ individual needles, twigs, clumpy snow pads + strip mask!)
 #   2) Deeply furrowed conifer bark (albedo + normal)
 #   3) Weathered horizontal stacked cabin logs (albedo + normal/roughness)
