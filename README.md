@@ -2,13 +2,13 @@
 
 # FX Lab
 
-**48 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
+**49 interactive WebGL2, WebGPU, Visual Node Graph & Web Audio sandboxes in plain ES modules — zero dependencies, zero build step.**
 
 [**Launch Live Sandbox ↗**](https://gamedevpl.github.io/fx-lab/) · [gamedev.pl](https://www.gamedev.pl) · [YouTube](https://www.youtube.com/@gamedev_pl) · [Game Design Codex](https://github.com/gamedevpl/gdc) · [Lumen Lab](https://github.com/gamedevpl/silnik3d-od-zera/tree/main/docs/lumen-lab)
 
 ![Stars](https://img.shields.io/github/stars/gamedevpl/fx-lab?style=flat-square)
 ![License](https://img.shields.io/github/license/gamedevpl/fx-lab?style=flat-square)
-![Effects](https://img.shields.io/badge/effects-48%20live-00e4ac?style=flat-square)
+![Effects](https://img.shields.io/badge/effects-49%20live-00e4ac?style=flat-square)
 ![Stack](https://img.shields.io/badge/WebGL2_%2F_WebGPU-vanilla_JS-f59e0b?style=flat-square)
 
 <br>
@@ -17,9 +17,25 @@
   <img src="./media/hero.gif" alt="FX Lab live WebGL2 mosaic: HD-2D Miniature Diorama, 3D Navier-Stokes Fire, Shallow-Water Splash PDE, and Isometric Pixel-Wave" width="800">
 </a>
 
-*Every effect runs live in your browser: orbit the camera, scrub through 5–28 eras or styles, drag a real-time before/after split divider, and poke the physics.*
+*Every effect runs live in your browser. Compare rendering techniques side by side, play with the physics or fly through a scene while time stands still.*
 
 </div>
+
+---
+
+## Second Sun · Tactical Nuke v3
+
+[**Play the 15-second cut**](https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film) · [**Explore the scene**](https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/) · [**Code and shot breakdown**](./docs/tactical-nuke-v3/)
+
+The valley lights up long before the snow reaches the road. Pause the action, leave the film camera and fly between the rafters of the collapsing cabin.
+
+The opening contains a bright flash. **Click a frame to start paused after the flash.**
+
+<p align="center">
+  <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film&amp;t=4.39&amp;paused=1"><img src="./media/second-sun/road.jpg" width="32%" alt="A flash behind the carrier on the forest road"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film&amp;t=5.87&amp;paused=1"><img src="./media/second-sun/valley.jpg" width="32%" alt="A wall of powder travels across the valley"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film&amp;t=13.22&amp;paused=1"><img src="./docs/thumbs/tactical-nuke-v3.jpg" width="32%" alt="A glowing cloud above a spreading bank of dust"></a>
+</p>
 
 ---
 
@@ -57,7 +73,7 @@ Switch the exact same live 3D twilight clearing across **28 rendering styles** �
 
 ## Live before/after split-screen
 
-Hit `S` or drag the amber divider in any scene to compare eras side by side in real time — from 1985 palette-cycling tricks straight through 2026 live GPU fluid & ray-tracing solvers.
+In the shared player, hit `S` or drag the amber divider to compare eras side by side in real time — from 1985 palette-cycling tricks straight through 2026 live GPU fluid & ray-tracing solvers.
 
 <p align="center">
   <a href="https://gamedevpl.github.io/fx-lab/fire/?split=1">
@@ -71,7 +87,7 @@ Hit `S` or drag the amber divider in any scene to compare eras side by side in r
 
 Click any thumbnail to jump straight into that sandbox, or open **Code & notes** for a plain-English breakdown of every step and shader file.
 
-### Fluids, Volumetrics & Nature (11)
+### Fluids, Volumetrics & Nature (12)
 
 <table>
   <tr>
@@ -147,6 +163,12 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <sub>Dive through a breaking wave beside a moored buoy. SOTA opens in WebGPU with automatic WebGL2 fallback.</sub><br>
       <sub><a href="https://gamedevpl.github.io/fx-lab/ocean/?view=film&amp;weather=sunset">WebGPU cinema</a> · <a href="https://gamedevpl.github.io/fx-lab/ocean/?mode=lab&amp;view=slice">Wave section</a></sub><br>
       <sub><a href="./docs/effects/ocean/">Code &amp; notes</a></sub>
+    </td>
+    <td align="center" width="33%" valign="top">
+      <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/"><img src="./docs/thumbs/tactical-nuke-v3.jpg" width="260" alt="The rising cloud over the valley"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/">Second Sun</a></b> · 6 shots<br>
+      <sub>Track a rolling plume, a snow front and a cabin breaking apart on one WebGL2 timeline.</sub><br>
+      <sub><a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film">Film camera</a> · <a href="./docs/tactical-nuke-v3/">Code &amp; notes</a></sub>
     </td>
   </tr>
 </table>
@@ -426,6 +448,8 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
 
 ## Controls
 
+[Second Sun has its own controls](./docs/tactical-nuke-v3/#controls). Use **1 / 2 / 3** to switch cameras, **Space** to pause and **I** to inspect the render layers. The shared controls below apply to the other labs.
+
 | Input | Action |
 | --- | --- |
 | **Drag** / **Scroll** | Orbit camera / zoom (`R` or double-click resets) |
@@ -445,18 +469,19 @@ No `npm install`, no bundler — just serve `docs/`:
 python3 -m http.server 8080 --directory docs
 ```
 
-Then open <http://localhost:8080/> or jump to [Winter Front free play](http://localhost:8080/winter/?shot=play).
+Then open <http://localhost:8080/>, [Second Sun](http://localhost:8080/tactical-nuke-v3/?cam=film) or [Winter Front free play](http://localhost:8080/winter/?shot=play).
 
 Start with [Ocean · SOTA](http://localhost:8080/ocean/), the [WebGL2 storm](http://localhost:8080/ocean/?renderer=webgl2) or the [WebGPU camera flight](http://localhost:8080/ocean/?view=film&weather=sunset). In WebGPU, select **Interactions** to [make waves beside the buoy](http://localhost:8080/ocean/?view=overhead&tool=push&weather=sunset). Press the surface and drag or release it. **F** cycles through Camera, Push and Lift. Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
 
 <details>
-<summary><b>Project layout</b> (all 48 self-contained effect modules)</summary>
+<summary><b>Project layout</b> (48 effect modules and one standalone scene)</summary>
 
 ```text
 docs/
 ├── index.html          # Root shell (clean routes: /styles/, /fire/, /water/, …, /rotoscope/)
 ├── src/                # App shell, bilingual catalog, WebGL2 utilities, Web Audio engine
 ├── thumbs/             # Per-effect preview thumbnails
+├── tactical-nuke-v3/   # Second Sun player, scene assets, film tools and shot guide
 └── effects/<id>/       # Self-contained shader + simulation + renderer + README.md
 ```
 

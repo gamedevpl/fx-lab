@@ -1,9 +1,9 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=57";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=58";
 import { clamp } from "./gl-utils.js";
-import { getEffectIconSvg } from "./icons.js?v=6";
+import { getEffectIconSvg } from "./icons.js?v=7";
 import { createAudioEngine } from "./audio.js?v=16";
 import { initSiteMenu } from "./site-menu.js";
 
@@ -198,15 +198,17 @@ function markVisited(id) {
 let introDismissed = false;
 try { introDismissed = sessionStorage.getItem("fxlab_intro_dismissed") === "1"; } catch {}
 
+// Keep incidental next/random controls inside the shared player.
+const inlineEffects = EFFECTS.filter(fx => !fx.standalone);
 function stepEffect(delta) {
-  const i = EFFECTS.findIndex(e => e.id === currentEffect.id);
-  const nextIdx = (i + delta + EFFECTS.length) % EFFECTS.length;
-  selectEffect(EFFECTS[nextIdx].id);
+  const i = inlineEffects.findIndex(e => e.id === currentEffect.id);
+  const nextIdx = (i + delta + inlineEffects.length) % inlineEffects.length;
+  selectEffect(inlineEffects[nextIdx].id);
 }
 
 function randomEffect() {
-  const unvisited = EFFECTS.filter(e => e.id !== currentEffect.id && !visitedIds.has(e.id));
-  const pool = unvisited.length ? unvisited : EFFECTS.filter(e => e.id !== currentEffect.id);
+  const unvisited = inlineEffects.filter(e => e.id !== currentEffect.id && !visitedIds.has(e.id));
+  const pool = unvisited.length ? unvisited : inlineEffects.filter(e => e.id !== currentEffect.id);
   if (!pool.length) return;
   const pick = pool[Math.floor(Math.random() * pool.length)];
   selectEffect(pick.id);
@@ -749,7 +751,7 @@ function renderCatalogModal() {
     btn.style.setProperty("--fx-accent", fx.accent || "#eea75e");
     btn.setAttribute("aria-current", String(isCur));
     const catLbl = lang === "pl" ? fx.categoryPl : fx.categoryEn;
-    const stepsLbl = u.stepsCount(fx.steps.length, fx.isEra);
+    const stepsLbl = fx.standalone ? (lang === "pl" ? "Osobna scena" : "Standalone scene") : u.stepsCount(fx.steps.length, fx.isEra);
     const title = lang === "pl" ? fx.pl : fx.en;
     const summary = lang === "pl" ? fx.summaryPl : fx.summaryEn;
     const tagsHtml = (fx.tags || []).map(t => `<span>${t}</span>`).join("");
@@ -1091,6 +1093,18 @@ window.addEventListener("resize", () => resizeCanvas(false));
 
 async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
   const nextFx = getEffect(effectId);
+  // A standalone scene owns its canvas, input and timeline.
+  if (nextFx.standalone) {
+    markVisited(nextFx.id);
+    const target = new URL(basePath + nextFx.id + "/", location.origin);
+    if (!hasBooted) {
+      params.forEach((value, key) => { if (key !== "fx") target.searchParams.set(key, value); });
+      location.replace(target);
+    } else {
+      location.assign(target);
+    }
+    return;
+  }
   const seq = ++switchSeq;
   const changed = nextFx.id !== currentEffect.id || !activeEngine;
   const needsCompile = !engines.has(nextFx.id);

@@ -1,0 +1,6 @@
+captures/
+/showcase.html
+/assets/benchmarks*.json
+/assets/apc.bin
+tools/__pycache__/
+*.pyc

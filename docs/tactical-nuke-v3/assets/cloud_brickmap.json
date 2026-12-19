@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "source": "Blender 5.2 Mantaflow 96^3 OpenVDB (density + flame + temperature + velocity)",
+  "effectiveRes": 80,
+  "macroDim": 10,
+  "brickCore": 8,
+  "brickPad": 10,
+  "numKeyframes": 20,
+  "activeBricks": 2989,
+  "sparsityPct": 85.1,
+  "indirTexDim": [
+    10,
+    10,
+    200
+  ],
+  "poolBricksDim": [
+    16,
+    16,
+    12
+  ],
+  "poolTexDim": [
+    160,
+    160,
+    120
+  ],
+  "indirByteLength": 80000,
+  "poolByteLength": 12288000,
+  "vramBytes": 12368000
+}

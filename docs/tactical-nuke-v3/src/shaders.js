@@ -1,0 +1,952 @@
+// WebGL2 GLSL 300 es shader suite:
+// 1. Directional Shadow Map pass (with feathery spruce needle alpha cutout + Bullet poses)
+// 2. Adaptive Alpine Terrain PBR pass (icy ruts, snow sparkle, frozen river, rocky peaks, APC spotlights)
+// 3. Unified Hero Mesh PBR pass (spruces + snow-stripping + translucency, log cabin + Bullet pieces, BTR-80 APC, poles/wires)
+// 4. Instanced Valley Taiga Forest pass (trees folding progressively under Phase 3 shockwave)
+
+export function compileProgram(gl, vsSrc, fsSrc, label = "shader") {
+  const compile = (type, src) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(sh);
+      console.error(`[${label}] compile error:\n${log}\n${src.split("\n").map((l, i) => `${i + 1}: ${l}`).join("\n")}`);
+      throw new Error(`[${label}] shader compile failed: ${log}`);
+    }
+    return sh;
+  };
+  const vs = compile(gl.VERTEX_SHADER, vsSrc);
+  const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(prog);
+    throw new Error(`[${label}] link failed: ${log}`);
+  }
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  return prog;
+}
+
+const COMMON_QUAT_GLSL = /* glsl */ `
+vec3 quatRotate(vec4 q, vec3 v) {
+  vec3 t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+`;
+
+// Read the same terrain in the colour and shadow passes. Blend the grade
+// in as a tree lands, keeping its lower branches partly buried in the snow.
+const TREE_GROUND = `
+uniform highp sampler2D uTreeGround;
+uniform vec4 uGroundBounds;
+float treeGround(vec2 p) {
+  vec2 size = vec2(textureSize(uTreeGround, 0));
+  vec2 uv = (p-uGroundBounds.xy) / uGroundBounds.zw;
+  return textureLod(uTreeGround, (uv*(size-1.0)+0.5)/size, 0.0).r;
+}
+`;
+
+// Shared vertex deformation block used by BOTH Shadow Pass & Main HDR PBR Pass so shadows match 1:1!
+const MESH_DEFORM_GLSL = /* glsl */ `
+${TREE_GROUND}
+uniform mat4 uModel;
+uniform int uMode; // 0=static/pole/wire, 1=heroTree, 2=apc, 3=dynBullet, 4=shrub
+uniform float uTime;
+// Hero tree deformation uniforms
+uniform vec4 uTreeParams;  // x=calmSway, y=whipAmt, z=fallAngle, w=breakH
+uniform vec4 uTreeDir;     // xy=fallDir(xz), z=scale, w=phase
+// APC wheel uniforms (with independent torsion-bar suspension drop per wheel!)
+uniform float uApcWheelAngle;
+uniform vec3 uApcWheels[8];
+uniform float uApcWheelDrop[8];
+// Dynamic Bullet 60Hz pose texture (width=2, height=numParts: x=0 pos.xyz, x=1 quat.xyzw)
+uniform sampler2D uDynPoseTex;
+
+void deformVertex(
+  vec3 inPos, vec3 inNorm, vec4 inExtra,
+  out vec3 worldPos, out vec3 worldNorm
+) {
+  vec3 lp = inPos;
+  vec3 ln = inNorm;
+
+  if (uMode == 1) {
+    // Multi-stage botanical spruce deformation: calm wind -> crown whip -> splintered snap at breakH -> gravity fall!
+    float h = clamp(inExtra.y, 0.0, 1.0);
+    float bDist = inExtra.z;
+    float isUpper = inExtra.w;
+    float calmSway = uTreeParams.x;
+    float whipAmt  = uTreeParams.y;
+    float fallAng  = uTreeParams.z;
+    float breakH   = uTreeParams.w;
+    vec2 fDir      = normalize(uTreeDir.xy + vec2(1e-5));
+    float ph       = uTreeDir.w;
+
+    // Gentle needle flutter + calm winter wind sway
+    float hPow = h * h;
+    float flutter = sin(uTime * 3.4 + ph + h * 9.0 + bDist * 4.0) * (0.004 + whipAmt * 0.035) * bDist;
+    lp.x += (calmSway * hPow + flutter) * 0.75;
+    lp.z += (calmSway * hPow * 0.65);
+
+    // Stage 1: Violent aerodynamic crown whip bending along blast direction BEFORE/DURING snap
+    if (whipAmt > 0.001) {
+      float bend = whipAmt * pow(max(0.0, h - breakH * 0.55), 1.65);
+      lp.x += fDir.x * bend * 0.34;
+      lp.z += fDir.y * bend * 0.34;
+      lp.y -= bend * bend * 0.14;
+      // Branch boughs sweep sharply backward along blast wind!
+      lp.x += fDir.x * bDist * whipAmt * 0.085;
+      lp.z += fDir.y * bDist * whipAmt * 0.085;
+    }
+
+    // Stage 2: Splintered trunk snap right at breakH -> upper section drops off stump & crashes ONTO snow!
+    if (isUpper > 0.5 && fallAng > 0.0005) {
+      vec3 pivot = vec3(0.0, breakH, 0.0);
+      vec3 rel = lp - pivot;
+      float ca = cos(fallAng), sa = sin(fallAng);
+      float along = rel.x * fDir.x + rel.z * fDir.y;
+      float perp  = -rel.x * fDir.y + rel.z * fDir.x;
+      float nAlong = along * ca + rel.y * sa;
+      float nY     = -along * sa + rel.y * ca;
+      // Slide snapped butt smoothly down off the splintered stump onto the snow surface as trunk falls!
+      float dropFrac = smoothstep(0.28, 0.96, fallAng / 1.46);
+      float landedPivotY = mix(breakH, 0.022, dropFrac);
+      lp = vec3(0.0, landedPivotY, 0.0) + vec3(fDir.x * nAlong - fDir.y * perp, nY, fDir.y * nAlong + fDir.x * perp);
+      lp.y = max(-0.013, lp.y);
+
+      float nAl = ln.x * fDir.x + ln.z * fDir.y;
+      float nPr = -ln.x * fDir.y + ln.z * fDir.x;
+      float rnAl = nAl * ca + ln.y * sa;
+      float rnY  = -nAl * sa + ln.y * ca;
+      ln = normalize(vec3(fDir.x * rnAl - fDir.y * nPr, rnY, fDir.y * rnAl + fDir.x * nPr));
+    }
+
+    vec4 wp = uModel * vec4(lp, 1.0);
+    worldPos = wp.xyz;
+    if (fallAng > 0.38 && isUpper > 0.5) {
+      float slope = treeGround(wp.xz) - treeGround(uModel[3].xz);
+      worldPos.y += slope * smoothstep(0.38,1.48,fallAng);
+    }
+    worldNorm = normalize(mat3(uModel) * ln);
+  } else if (uMode == 2) {
+    // BTR-80 APC: partId 1..8 are independent spinning deep-tread wheels with per-wheel suspension travel!
+    int pid = int(inExtra.y + 0.5);
+    float dropW = 0.0;
+    if (pid >= 1 && pid <= 8) {
+      float ca = cos(uApcWheelAngle), sa = sin(uApcWheelAngle);
+      vec3 rp = vec3(lp.x, lp.y * ca - lp.z * sa, lp.y * sa + lp.z * ca);
+      vec3 rn = vec3(ln.x, ln.y * ca - ln.z * sa, ln.y * sa + ln.z * ca);
+      lp = rp + uApcWheels[pid - 1];
+      ln = rn;
+      dropW = uApcWheelDrop[pid - 1];
+    }
+    vec4 wp = uModel * vec4(lp, 1.0);
+    wp.y += dropW;
+    worldPos = wp.xyz;
+    worldNorm = normalize(mat3(uModel) * ln);
+  } else if (uMode == 3) {
+    // Sample 60 Hz rigid-body poses from a shared RGBA32F texture.
+    int pid = int(inExtra.y + 0.5);
+    vec4 pos4 = texelFetch(uDynPoseTex, ivec2(0, pid), 0);
+    vec4 q    = texelFetch(uDynPoseTex, ivec2(1, pid), 0);
+    worldPos  = pos4.xyz + quatRotate(q, lp);
+    worldNorm = normalize(quatRotate(q, ln));
+  } else if (uMode == 4) {
+    // Roadside winter shrubs flexing heavily in wind & blast
+    float h = clamp(lp.y / 1.8, 0.0, 1.0);
+    float whip = uTreeParams.y;
+    float sway = sin(uTime * 2.8 + uTreeDir.w + h * 4.0) * 0.06 * h;
+    lp.x += sway + uTreeDir.x * whip * h * 0.72;
+    lp.z += sway * 0.5 + uTreeDir.y * whip * h * 0.72;
+    lp.y -= whip * h * 0.25;
+    vec4 wp = uModel * vec4(lp, 1.0);
+    worldPos = wp.xyz;
+    worldNorm = normalize(mat3(uModel) * ln);
+  } else {
+    vec4 wp = uModel * vec4(lp, 1.0);
+    worldPos = wp.xyz;
+    worldNorm = normalize(mat3(uModel) * ln);
+  }
+}
+`;
+
+// =============================================================================
+// 1. SHADOW MAP SHADER (Directional 2048x2048 with feathery needle cutout)
+// =============================================================================
+export const SHADOW_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aExtra;
+
+uniform mat4 uLightVP;
+${COMMON_QUAT_GLSL}
+${MESH_DEFORM_GLSL}
+
+out vec2 vUv;
+out float vMatId;
+
+void main() {
+  vec3 wp, wn;
+  deformVertex(aPos, aNorm, aExtra, wp, wn);
+  vUv = aUv;
+  vMatId = aExtra.x;
+  gl_Position = uLightVP * vec4(wp, 1.0);
+}
+`;
+
+export const SHADOW_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vUv;
+in float vMatId;
+uniform sampler2D uSpruceAlbedo;
+void main() {
+  // Feathered pine needle cutout shadows!
+  if (abs(vMatId - 2.0) < 0.4) {
+    float a = texture(uSpruceAlbedo, vUv).a;
+    if (a < 0.36) discard;
+  }
+}
+`;
+
+// =============================================================================
+// SHARED PBR LIGHTING + SHADOW + ATMOSPHERE + SPOTLIGHTS INCLUDE
+// =============================================================================
+const PBR_LIGHTING_GLSL = /* glsl */ `
+uniform vec3 uCamPos;
+uniform vec3 uKeyDir;
+uniform vec3 uKeyColor;
+uniform vec3 uAmbientSky;
+uniform vec3 uAmbientGround;
+uniform mat4 uLightVP;
+uniform sampler2D uShadowMap;
+uniform float uShadowEnabled;
+uniform float uCloudShadow;
+uniform vec3 uBlastCenter;
+uniform float uWaveRadius;
+uniform float uCamWaveT;
+uniform float uFlashGlow;
+uniform float uTime;
+
+// Dynamic local lights & APC skid-mark coordinates
+uniform vec3 uApcPos;
+uniform vec3 uApcFwd;
+uniform vec2 uApcLights;    // x=leftHeadlight, y=rightHeadlight
+uniform vec3 uCabinEmberPos;
+uniform float uCabinGlow;
+uniform vec4 uSpark0;       // xyz=pos, w=intensity
+uniform vec4 uSpark1;       // xyz=pos, w=intensity
+
+const float PI = 3.14159265359;
+
+float D_GGX(float NdotH, float r) {
+  float a = r * r;
+  float a2 = a * a;
+  float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
+  return a2 / max(PI * d * d, 1e-5);
+}
+
+float G_SchlickGGX(float NdotV, float r) {
+  float k = (r + 1.0) * (r + 1.0) * 0.125;
+  return NdotV / max(NdotV * (1.0 - k) + k, 1e-5);
+}
+
+vec3 F_Schlick(float cosT, vec3 F0) {
+  return F0 + (1.0 - F0) * pow(clamp(1.0 - cosT, 0.0, 1.0), 5.0);
+}
+
+float sampleShadowPCF(vec3 wp, vec3 N) {
+  if (uShadowEnabled < 0.5) return 1.0;
+  float bias = max(0.0014 * (1.0 - dot(N, uKeyDir)), 0.00055);
+  vec4 lp = uLightVP * vec4(wp + N * 0.08, 1.0);
+  vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
+  if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 0.999) {
+    return 1.0;
+  }
+  vec2 texel = vec2(1.0 / 2048.0);
+  float occ = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      float d = texture(uShadowMap, proj.xy + vec2(x, y) * texel * 1.25).r;
+      occ += (proj.z - bias > d) ? 0.0 : 1.0;
+    }
+  }
+  vec3 edge = min(proj, 1.0 - proj);
+  float inset = min(min(edge.x, edge.y), edge.z);
+  return mix(1.0, occ / 9.0, smoothstep(0.012, 0.095, inset));
+}
+
+// Sweeping mushroom cap shadow projected down onto the winter valley floor in Phase 5!
+float mushroomCapShadow(vec3 wp) {
+  if (uCloudShadow < 0.005) return 1.0;
+  vec2 d = wp.xz - vec2(18.0, -780.0);
+  float dist = length(d);
+  // Broad penumbra shadow extending across valley under mushroom cap
+  float shadowDisc = 1.0 - smoothstep(140.0, 820.0, dist);
+  return 1.0 - shadowDisc * uCloudShadow * 0.72;
+}
+
+vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, float ao, float translucency) {
+  vec3 F0 = mix(vec3(0.04), albedo, metal);
+  vec3 L = normalize(uKeyDir);
+  vec3 H = normalize(V + L);
+  float NdotL = max(dot(N, L), 0.0);
+  float NdotV = max(dot(N, V), 0.001);
+  float NdotH = max(dot(N, H), 0.0);
+  float VdotH = max(dot(V, H), 0.0);
+
+  float sh = sampleShadowPCF(wp, N) * mushroomCapShadow(wp);
+
+  vec3 F = F_Schlick(VdotH, F0);
+  float D = D_GGX(NdotH, max(rough, 0.045));
+  float G = G_SchlickGGX(NdotV, rough) * G_SchlickGGX(NdotL, rough);
+  // Rough granular snow is retro-reflective, NOT a grazing Fresnel mirror! Attenuate grazing specular for matte dielectrics.
+  float matteSnowDamp = mix(1.0, 0.06, (1.0 - metal) * smoothstep(0.40, 0.68, rough));
+  vec3 spec = min((D * G * F) / max(4.0 * NdotV * NdotL, 0.001) * matteSnowDamp, vec3(1.6));
+  vec3 kD = (1.0 - F * matteSnowDamp) * (1.0 - metal);
+
+  vec3 direct = (kD * albedo / PI + spec) * uKeyColor * NdotL * sh;
+
+  // Backlit translucent glow for pine needles & snow rims during blinding horizon flash!
+  if (translucency > 0.001) {
+    float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.75 + max(0.0, dot(-N, L)) * 0.35;
+    direct += albedo * uKeyColor * translucency * backLit * (0.45 + 0.55 * sh) * 0.65;
+  }
+
+  // Hemispheric polar blue-hour ambient + subtle Fresnel sky reflection on icy ruts/glass/armor
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 envDiff = mix(uAmbientGround, uAmbientSky, hemi) * albedo * ao;
+  vec3 R = reflect(-V, N);
+  float skyH = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 envSpecCol = mix(uAmbientGround * 1.1, uAmbientSky * 2.2, skyH);
+  // Horizon fireball specular reflection ONLY on smooth ice/glass/steel (NEVER a bright stripe on matte snow!)
+  float smoothRefl = pow(clamp(1.0 - rough, 0.0, 1.0), 2.4);
+  float fireRefl = pow(max(dot(R, normalize(uBlastCenter - wp)), 0.0), mix(6.0, 38.0, 1.0 - rough));
+  envSpecCol += vec3(1.0, 0.58, 0.22) * fireRefl * uFlashGlow * smoothRefl * 0.85;
+  vec3 Fenv = F_Schlick(NdotV, F0);
+  vec3 envSpec = envSpecCol * Fenv * (1.0 - rough * 0.85) * matteSnowDamp * ao;
+
+  vec3 color = direct + envDiff * (1.0 - metal) + envSpec;
+
+  // --- LOCAL DYNAMIC POINT / SPOT LIGHTS ---
+  // 1) BTR-80 Twin Headlights illuminating icy snowy road & snowbanks ahead of the APC!
+  float headPow = uApcLights.x + uApcLights.y;
+  if (headPow > 0.01) {
+    vec3 hlOrigin = uApcPos + vec3(0.0, 1.48, 0.0) + uApcFwd * 3.85;
+    vec3 toP = wp - hlOrigin;
+    float d2 = dot(toP, toP);
+    if (d2 < 2400.0) {
+      float d = sqrt(d2);
+      vec3 lDir = -toP / max(d, 0.001);
+      float cone = dot(-lDir, normalize(uApcFwd + vec3(0.0, -0.11, 0.0)));
+      float spot = smoothstep(0.68, 0.94, cone);
+      float att = spot / (1.0 + 0.022 * d2);
+      float ndl = max(dot(N, lDir), 0.0);
+      vec3 hlCol = vec3(1.0, 0.88, 0.66) * (7.5 * headPow * att);
+      color += (albedo / PI + F0 * 0.35) * hlCol * ndl;
+    }
+  }
+
+  // 2) Warm Cabin Hearth Firelight (cozy window glow in Phase 1-3, blazing smoldering ruin in Phase 5!)
+  if (uCabinGlow > 0.01) {
+    vec3 toC = uCabinEmberPos - wp;
+    float d2 = dot(toC, toC);
+    if (d2 < 900.0) {
+      float d = sqrt(d2);
+      float att = 1.0 / (1.0 + 0.08 * d2);
+      float ndl = max(dot(N, toC / max(d, 0.001)), 0.15);
+      color += albedo * vec3(1.0, 0.48, 0.14) * (uCabinGlow * 4.2 * att * ndl);
+    }
+  }
+
+  // 3) Snapping Power-Line Electrical Cyan-White Arc Flashes!
+  if (uSpark0.w > 0.01) {
+    vec3 toS = uSpark0.xyz - wp;
+    float d2 = dot(toS, toS);
+    if (d2 < 700.0) {
+      float att = 1.0 / (1.0 + 0.07 * d2);
+      color += albedo * vec3(0.55, 0.88, 1.0) * (uSpark0.w * 11.0 * att);
+    }
+  }
+  if (uSpark1.w > 0.01) {
+    vec3 toS = uSpark1.xyz - wp;
+    float d2 = dot(toS, toS);
+    if (d2 < 700.0) {
+      float att = 1.0 / (1.0 + 0.07 * d2);
+      color += albedo * vec3(0.60, 0.90, 1.0) * (uSpark1.w * 11.0 * att);
+    }
+  }
+
+  return color;
+}
+
+// Multi-plane polar alpine aerial perspective + blazing horizon fireball in-scattering!
+vec3 applyAtmosphere(vec3 color, vec3 wp, vec3 V) {
+  float dist = length(wp - uCamPos);
+  // Cool polar twilight valley mist clinging lower in the basin (y < 45m)
+  float heightFog = exp(-max(0.0, wp.y - 4.0) * 0.012);
+  float fogAmt = 1.0 - exp(-dist * (0.00025 + 0.00038 * heightFog));
+  fogAmt = clamp(fogAmt, 0.0, 0.78);
+
+  vec3 viewDir = normalize(wp - uCamPos);
+  vec3 toBlast = normalize(uBlastCenter - uCamPos);
+  float sunAlign = max(dot(viewDir, toBlast), 0.0);
+
+  vec3 twilightFog = mix(vec3(0.032, 0.056, 0.112), vec3(0.075, 0.125, 0.220), clamp(viewDir.y * 2.5 + 0.25, 0.0, 1.0));
+  vec3 nuclearFog  = mix(vec3(0.18, 0.085, 0.035), vec3(1.0, 0.48, 0.14), pow(sunAlign, 2.4)) * (uFlashGlow * 0.26);
+  vec3 fogCol = twilightFog * (1.0 - uCloudShadow * 0.40) + nuclearFog;
+
+  // Brief post-shockwave low suspended dust haze synced strictly to LOCAL camera wave arrival uCamWaveT!
+  float dtCam = uTime - uCamWaveT;
+  float postDust = smoothstep(0.05, 0.85, dtCam) * exp(-max(0.0, dtCam - 0.85) * 0.65);
+  float dustFog = clamp((1.0 - exp(-dist * 0.0075)) * postDust * 0.34, 0.0, 0.44);
+  vec3 dustCol = vec3(0.11, 0.092, 0.082) + vec3(0.32, 0.14, 0.04) * (uFlashGlow * 0.25);
+
+  color = mix(color, fogCol, fogAmt);
+  color = mix(color, dustCol, dustFog);
+  return color;
+}
+`;
+
+// =============================================================================
+// 2. ADAPTIVE ALPINE TERRAIN PBR SHADER
+// =============================================================================
+export const TERRAIN_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aSurf; // onRoad, rut, river, rockMask
+
+uniform mat4 uViewProj;
+
+out vec3 vWorldPos;
+out vec3 vWorldNorm;
+out vec2 vUv;
+out vec4 vSurf;
+
+void main() {
+  vWorldPos = aPos;
+  vWorldNorm = aNorm;
+  vUv = aUv;
+  vSurf = aSurf;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}
+`;
+
+export const TERRAIN_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vWorldNorm;
+in vec2 vUv;
+in vec4 vSurf;
+
+uniform sampler2D uSnowNormRough;
+uniform highp sampler3D uRelief;
+uniform sampler2D uGrove;
+uniform highp sampler2D uTracks;
+uniform vec4 uTrackBounds;
+uniform float uTrackSeconds;
+uniform sampler2D uRoadAlbedo;
+uniform sampler2D uRoadNormRough;
+
+${PBR_LIGHTING_GLSL}
+
+out vec4 fragColor;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+void main() {
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 N = normalize(vWorldNorm);
+  float onRoad = vSurf.x;
+  float rut = vSurf.y;
+  float river = vSurf.z;
+  float rockMask = vSurf.w;
+
+  // Smooth organic wind-swept winter snow normals (ZERO periodic washboard lines!)
+  mat2 rot1 = mat2(0.80, -0.60, 0.60, 0.80);
+  mat2 rot2 = mat2(0.93,  0.36, -0.36, 0.93);
+  vec4 sn1 = texture(uSnowNormRough, rot1 * (vWorldPos.xz * 0.045));
+  vec4 sn2 = texture(uSnowNormRough, rot2 * (vWorldPos.xz * 0.13) + vec2(0.37, 0.19));
+  vec3 snowN = normalize(vec3(
+    (sn1.r * 2.0 - 1.0) * 0.065 + (sn2.r * 2.0 - 1.0) * 0.035,
+    1.0,
+    (sn1.g * 2.0 - 1.0) * 0.065 + (sn2.g * 2.0 - 1.0) * 0.035
+  ));
+
+  // Road icy twin wheel ruts + packed slush/gravel detail (smooth longitudinal wheel tracks, ZERO crosswise ripples!)
+  vec2 roadUv = vec2(vUv.x * 0.85, vUv.y * 0.22);
+  vec3 rdAlb = texture(uRoadAlbedo, roadUv).rgb;
+  vec4 rdNR  = texture(uRoadNormRough, roadUv);
+  vec3 rdN   = normalize(vec3((rdNR.r * 2.0 - 1.0) * 0.09, 1.0, (sn2.g * 2.0 - 1.0) * 0.02));
+
+  // Crisp winter snow albedo (matte cold snow — NEVER a glowing specular strip!)
+  vec3 snowAlb = vec3(0.76, 0.82, 0.90) * (0.94 + 0.10 * sn1.b);
+  float snowRough = clamp(0.72 + sn1.a * 0.20, 0.66, 0.92);
+
+  // Exposed dark slate alpine mountain cliff rock streaked with windblown snow (concepts/c/05-mushroom.jpg!)
+  // Slanted bedding planes. Wind fills the low-angle shelves, exposing steep faces.
+  vec3 bed = vec3(vWorldPos.x * 0.5, vWorldPos.y * 1.8 - vWorldPos.z * 0.42, vWorldPos.z * 0.67);
+  float seams = texture(uRelief, bed / (64.0 * 20.0)).r - 0.5;
+  float grain = texture(uRelief, (bed / 5.2 + 1.55 * seams) / 64.0).r - 0.5;
+  float chips = texture(uRelief, (bed / 1.7 + 1.12 * grain) / 64.0).r - 0.5;
+  float relief = seams * 0.52 + grain * 0.32 + chips * 0.16;
+  float outcrop = (1.0 - N.y) * 1.2 + relief;
+  float scree = smoothstep(25.0, 124.0, vWorldPos.y) * smoothstep(64.0, 315.0, abs(vWorldPos.x));
+  float rockBlend = max(rockMask * smoothstep(-0.25, 0.25, outcrop),
+                        scree * smoothstep(-0.05, 0.27, outcrop));
+  snowN.xz += vec2(grain, chips) * scree * 0.56;
+  vec3 rockAlb = vec3(0.065, 0.078, 0.1) * (1.0 - relief * 1.65 + chips * 0.5);
+  snowAlb *= 1.0 - relief * mix(0.08, 0.5, scree);
+  vec2 uvGrove = (vWorldPos.xz + vec2(768,864)) / vec2(1536,1024);
+  float shade = texture(uGrove, uvGrove).r;
+  snowAlb *= 1.0 - shade * 0.68;
+
+  vec3 albedo = mix(snowAlb, rockAlb, rockBlend);
+  float rough = mix(snowRough, 0.84, rockBlend);
+  float metal = 0.0;
+
+  // Blend packed snowy road + PATCHY broken icy puddles inside the TWO separate wheel tracks (ZERO center bright strip!)
+  float distBlast = length(vWorldPos.xz - vec2(18.0, -780.0));
+  float swept = smoothstep(distBlast - 10.0, distBlast + 26.0, uWaveRadius);
+  if (onRoad > 0.01) {
+    // Center road crown & tracks stay realistic matte packed winter snow; ONLY sparse broken slush/ice patches catch subtle glints!
+    vec3 packedSnow = mix(snowAlb * 0.80, rdAlb * 0.60, 0.22 + 0.44 * rut);
+    float puddleWave = 0.5 + 0.5 * sin(vWorldPos.z * 0.31 + sin(vWorldPos.z * 0.13) * 2.1 + vWorldPos.x * 0.7);
+    float puddleN = texture(uSnowNormRough, vWorldPos.xz * vec2(0.09, 0.055) + vec2(0.17, 0.63)).b;
+    float icePatch = smoothstep(0.52, 0.86, rut) * smoothstep(0.62, 0.88, puddleWave) * smoothstep(0.54, 0.80, puddleN);
+    vec3 iceTint = mix(packedSnow, vec3(0.12, 0.145, 0.185) * (0.50 + 0.65 * rdAlb), icePatch * 0.82);
+    albedo = mix(albedo, iceTint, onRoad);
+    // Keep packed snow matte (0.82) and sparse frozen slush ruts realistic satin winter snow-ice (0.70, ZERO glowing puddle dash!)
+    float roadRough = mix(0.82, 0.70, icePatch);
+    rough  = mix(rough, mix(roadRough, 0.88, swept * 0.80), onRoad);
+    snowN  = normalize(mix(snowN, rdN, onRoad * 0.75));
+  }
+
+  // Frozen dark valley river ice reflecting polar sky, golden cloud ceiling & rising mushroom!
+  if (river > 0.01) {
+    vec3 riverIce = mix(vec3(0.04, 0.07, 0.12), vec3(0.18, 0.24, 0.31), sn2.b * 0.35);
+    albedo = mix(albedo, riverIce, river);
+    rough  = mix(rough, 0.09, river);
+    snowN  = normalize(mix(snowN, vec3(0.0, 1.0, 0.0), river * 0.85));
+  }
+
+  if (onRoad > 0.01) {
+    albedo *= clamp(0.98 + (sn1.g + sn2.r - 1.0) * 0.34, 0.6, 1.2);
+  }
+
+  // Snow darkens as the front strips away the surface.
+  if (swept > 0.005) {
+    float churnMask = smoothstep(0.22, 0.78, sn1.b * 0.55 + sn2.b * 0.55);
+    float roadAfter = onRoad * swept * (0.36 + 0.48 * churnMask);
+    float valleyChurn = swept * (0.20 + 0.34 * churnMask) * (1.0 - smoothstep(450.0, 950.0, distBlast) * 0.55);
+    float scorch = swept * exp(-distBlast * 0.0042) * 0.88;
+    vec3 dirtySnow = mix(vec3(0.19, 0.17, 0.155), vec3(0.09, 0.08, 0.075), churnMask);
+    albedo = mix(albedo, dirtySnow, clamp(valleyChurn * 0.45 + roadAfter * 0.62 + scorch, 0.0, 0.92));
+    rough  = mix(rough, 0.86, clamp(valleyChurn * 0.5 + roadAfter * 0.75 + scorch, 0.0, 0.92));
+  }
+
+  // Contact patches from the rolling and sliding wheels. Compaction changes
+  // snow colour, surface slope and specular response at the same time.
+  vec2 uvTrack = (vWorldPos.xz - uTrackBounds.xy) / uTrackBounds.zw;
+  if (all(greaterThan(uvTrack, vec2(0))) && all(lessThan(uvTrack, vec2(1)))) {
+    vec4 printAt = textureLod(uTracks, uvTrack, 0.0);
+    vec2 visible = smoothstep(vec2(-0.035),vec2(0.025),uTime - uTrackSeconds * printAt.ga);
+    vec2 mark = printAt.rb * visible;
+    vec2 px = 1.0 / vec2(textureSize(uTracks,0));
+    vec2 dx = textureLod(uTracks,uvTrack+px.xy*vec2(2,0),0.0).rb -
+              textureLod(uTracks,uvTrack-px.xy*vec2(2,0),0.0).rb;
+    vec2 dz = textureLod(uTracks,uvTrack+px.xy*vec2(0,2),0.0).rb -
+              textureLod(uTracks,uvTrack-px.xy*vec2(0,2),0.0).rb;
+    vec2 slope = vec2(dot(dx,visible),dot(dz,visible));
+    float stamp = max(mark.x,mark.y);
+    float ice = clamp(0.93*stamp + 0.10*mark.y,0.0,1.0);
+    float lip = (1.0-stamp)*length(slope);
+    albedo *= 1.0 + 0.44*lip;
+    albedo = mix(albedo,albedo*vec3(0.16,0.205,0.27),ice);
+    albedo = mix(albedo,vec3(0.09,0.069,0.058),0.54*mark.y);
+    rough = mix(rough,0.48 + 0.24*mark.y, stamp);
+    N = normalize(N + vec3(slope.x,0.0,slope.y)*0.43);
+  }
+
+  // Combine terrain macro normal with micro detail normal
+  vec3 T = normalize(cross(vec3(0.0, 0.0, 1.0), N));
+  vec3 B = cross(N, T);
+  vec3 finalN = normalize(T * snowN.x + B * snowN.z + N * snowN.y);
+
+  // Contact ambient occlusion under BTR-80 hull & 8 tires + inside road ruts (grounds heavy armor firmly in snow!)
+  float ao = (1.0 - rut * 0.22) * (1.0 - shade * 0.6);
+  vec2 dApc = vWorldPos.xz - uApcPos.xz;
+  vec2 apcF = normalize(uApcFwd.xz + vec2(1e-4));
+  vec2 apcR = vec2(-apcF.y, apcF.x);
+  float al = abs(dot(dApc, apcF));
+  float aw = abs(dot(dApc, apcR));
+  float underHull = (1.0 - smoothstep(1.15, 2.05, aw)) * (1.0 - smoothstep(3.05, 4.15, al));
+  ao *= (1.0 - underHull * 0.74);
+  // Contact shadow cast by the slowly expanding ash along the valley floor.
+  float dustAge = max(0.0, uTime - 2.8);
+  float dustReach = 18.0 + 344.0*(1.0-exp(-dustAge*0.11));
+  float contact = 1.0-smoothstep(dustReach*0.68, dustReach+118.0,
+                      distBlast + 15.0*(sn2.r-0.5) + 0.7*max(0.0,vWorldPos.y-10.0));
+  ao *= 1.0 - 0.68*contact*smoothstep(0.6,2.4,dustAge);
+
+  vec3 color = evalPBR(vWorldPos, finalN, V, albedo, rough, metal, ao, 0.0);
+  // A low veil of suspended powder joins the distant column to the snow.
+  float drift = texture(uRelief, vec3(vWorldPos.xz*0.00052, dustAge*0.003)).r;
+  float groundMist = 1.0-smoothstep(dustReach*0.77,dustReach+165.0,
+                      distBlast + 90.0*(drift-0.42) + max(0.0,vWorldPos.y-10.0));
+  color = mix(color, vec3(0.047,0.042,0.042) + uAmbientSky*0.16,
+              groundMist*smoothstep(1.0,4.0,dustAge)*0.63);
+
+  // View-dependent crystalline snow micro-sparkle in near foreground (within 65m)!
+  float camDist = length(vWorldPos - uCamPos);
+  if (camDist < 70.0 && rockBlend < 0.3 && river < 0.2) {
+    vec2 cell = floor(vWorldPos.xz * 26.0);
+    float h = hash12(cell + floor(V.xz * 12.0));
+    float spk = smoothstep(0.995, 0.999, h) * (1.0 - camDist / 70.0) * (1.0 - swept * 0.7);
+    color += uKeyColor * spk * 0.43;
+  }
+
+  color = applyAtmosphere(color, vWorldPos, V);
+  fragColor = vec4(color, 1.0);
+}
+`;
+
+// =============================================================================
+// 3. UNIFIED HERO PBR MESH SHADER (Spruces, Log Cabin, Bullet Pieces, BTR-80, Poles, Wires)
+// =============================================================================
+export const MESH_VS = /* glsl */ `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aExtra;
+
+uniform mat4 uViewProj;
+${COMMON_QUAT_GLSL}
+${MESH_DEFORM_GLSL}
+
+out vec3 vWorldPos;
+out vec3 vWorldNorm;
+out vec2 vUv;
+out vec4 vExtra;
+
+void main() {
+  vec3 wp, wn;
+  deformVertex(aPos, aNorm, aExtra, wp, wn);
+  vWorldPos = wp;
+  vWorldNorm = wn;
+  vUv = aUv;
+  vExtra = aExtra;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const MESH_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vWorldNorm;
+in vec2 vUv;
+in vec4 vExtra;
+
+uniform sampler2D uSpruceAlbedo;
+uniform sampler2D uSpruceNormSnow;
+uniform sampler2D uBarkAlbedo;
+uniform sampler2D uBarkNormRough;
+uniform sampler2D uLogAlbedo;
+uniform sampler2D uLogNormRough;
+uniform sampler2D uArmorAlbedo;
+uniform sampler2D uArmorNormRough;
+uniform sampler2D uBrickAlbedo;
+uniform sampler2D uBrickNormRough;
+
+uniform float uSnowStrip; // 0 = full heavy winter snow drape, 1 = snow ripped off by shockwave!
+
+${PBR_LIGHTING_GLSL}
+
+out vec4 fragColor;
+
+void main() {
+  int matId = int(vExtra.x + 0.5);
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 N = normalize(vWorldNorm);
+  if (!gl_FrontFacing) N = -N;
+
+  // Approximate tangent frame from screen-space derivatives (robust on all curved boughs & rotated Bullet pieces!)
+  vec3 dp1 = dFdx(vWorldPos);
+  vec3 dp2 = dFdy(vWorldPos);
+  vec2 duv1 = dFdx(vUv);
+  vec2 duv2 = dFdy(vUv);
+  vec3 dp2perp = cross(dp2, N);
+  vec3 dp1perp = cross(N, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-8);
+  mat3 TBN = mat3(T * invmax, B * invmax, N);
+
+  vec3 albedo = vec3(0.5);
+  float rough = 0.65;
+  float metal = 0.0;
+  float ao = 1.0;
+  float translucency = 0.0;
+  vec3 emissive = vec3(0.0);
+
+  if (matId == 2) {
+    // BOTANICAL SPRUCE BOUGHS: rich deep boreal spruce needles + soft snow drape + live snow stripping!
+    vec4 sa = texture(uSpruceAlbedo, vUv);
+    if (sa.a < 0.34) discard;
+    vec4 sn = texture(uSpruceNormSnow, vUv);
+    vec3 tn = normalize(sn.rgb * 2.0 - 1.0);
+    N = normalize(mix(N, TBN * tn, 0.50));
+
+    // Continuous live snow-stripping: soft frost-to-needle blend (eliminates harsh black comic outlines!)
+    float snowMask = smoothstep(0.06, 0.70, sn.a);
+    float snowAmt = snowMask * (1.0 - uSnowStrip) * smoothstep(-0.42, 0.32, N.y + 0.42);
+    vec3 needleCol = sa.rgb * vec3(0.42, 0.58, 0.44);
+    vec3 snowCol   = vec3(0.80, 0.86, 0.94);
+    albedo = mix(needleCol, snowCol, clamp(snowAmt * 1.04, 0.0, 0.88));
+    rough  = mix(0.78, 0.68, snowAmt);
+    ao     = 0.56 + 0.44 * vExtra.z;
+    translucency = mix(0.84, 0.32, snowAmt);
+  } else if (matId == 0) {
+    // Cabin roof snow drifts: strips off organically as blast wave sweeps across cabin (t = 7.86..8.08s)!
+    if (vExtra.w > 0.5) {
+      vec2 uv = vWorldPos.xz;
+      float powder = texture(uBarkNormRough, uv * 0.27).r + 0.6 * texture(uBarkNormRough, uv * 1.5).g;
+      float waveSweep = (uTime - 7.91) * 5.2 - (vWorldPos.z + 38.5) * 0.082 + (powder - 0.8) * 0.7;
+      if (waveSweep > 0.55) discard;
+    }
+    albedo = vec3(0.80, 0.85, 0.93);
+    rough = 0.74;
+    ao = clamp(vExtra.z, 0.45, 1.0);
+  } else if (matId == 1 || matId == 9) {
+    // Dark furrowed boreal pine bark (1) & creosote utility poles (9)
+    vec3 ba = texture(uBarkAlbedo, vUv * vec2(1.0, 3.0)).rgb;
+    vec4 bn = texture(uBarkNormRough, vUv * vec2(1.0, 3.0));
+    N = normalize(mix(N, TBN * normalize(bn.rgb * 2.0 - 1.0), 0.72));
+    albedo = matId == 9 ? ba * vec3(0.30, 0.24, 0.20) : ba * vec3(0.38, 0.32, 0.28);
+    rough = clamp(0.72 + bn.a * 0.24, 0.62, 0.96);
+  } else if (matId == 3 || matId == 4) {
+    // Weathered dark aged cabin logs (3) & planks/rafters/fence rails (4)
+    vec2 uvL = matId == 3 ? vUv * vec2(1.4, 1.4) : vUv * vec2(0.8, 0.8);
+    vec3 la = texture(uLogAlbedo, uvL).rgb;
+    vec4 ln = texture(uLogNormRough, uvL);
+    N = normalize(mix(N, TBN * normalize(ln.rgb * 2.0 - 1.0), 0.72));
+    albedo = matId == 4 ? la * vec3(0.50, 0.43, 0.37) : la * vec3(0.58, 0.50, 0.42);
+    rough = clamp(0.64 + ln.a * 0.28, 0.54, 0.94);
+    ao = clamp(vExtra.z, 0.45, 1.0);
+    // Correctly read snowBias from vExtra.w (NOT vExtra.z which is ao!)
+    float snowBias = vExtra.w * (1.0 - smoothstep(7.9, 8.5, uTime) * 0.75);
+    float topSnow = smoothstep(0.52, 0.86, N.y) * snowBias;
+    albedo = mix(albedo, vec3(0.80, 0.86, 0.93), topSnow);
+    rough  = mix(rough, 0.58, topSnow);
+  } else if (matId == 5) {
+    // Chimney masonry brick & foundation stone
+    vec3 bra = texture(uBrickAlbedo, vUv * 1.4).rgb;
+    vec4 brn = texture(uBrickNormRough, vUv * 1.4);
+    N = normalize(mix(N, TBN * normalize(brn.rgb * 2.0 - 1.0), 0.72));
+    albedo = bra * 0.65;
+    rough = clamp(0.68 + brn.a * 0.25, 0.55, 0.94);
+  } else if (matId == 6) {
+    // Cabin Glass Panes: high-gloss Fresnel reflections catching blazing nuclear flash + warm interior hearth!
+    albedo = vec3(0.03, 0.05, 0.08);
+    rough  = 0.04;
+    metal  = 0.20;
+    float preBreak = 1.0 - smoothstep(7.80, 8.05, uTime);
+    emissive = vec3(1.0, 0.54, 0.14) * (1.85 * preBreak);
+  } else if (matId >= 16 && matId <= 18) {
+    // The Winter Front carrier stores the original panel paint per triangle.
+    float rg = floor(vExtra.z + 0.5);
+    vec3 paint = vec3(floor(rg / 256.0) / 255.0, mod(rg, 256.0) / 255.0, vExtra.w);
+    vec4 wear = texture(uArmorNormRough, vUv * 0.53);
+    vec3 chips = texture(uArmorAlbedo, vUv * 0.55).rgb;
+    float frost = smoothstep(0.52, 0.88, N.y) * smoothstep(0.44, 0.69, wear.a + chips.r * 0.27);
+    frost *= (1.0 - smoothstep(7.86, 8.5, uTime)) * (matId == 16 ? 0.28 : 0.04);
+    albedo = mix(pow(paint, vec3(1.95)) * (0.90 + chips * 0.85), vec3(0.76, 0.83, 0.92), frost);
+    metal = matId == 18 ? 0.62 : 0.25;
+    rough = matId == 17 ? 0.095 : 0.20 + wear.a * 0.22;
+    ao = clamp((vWorldPos.y - uApcPos.y) * 0.54, 0.45, 1.0);
+    if (matId == 17) {
+      vec3 reflected = reflect(-V, N);
+      float horizon = smoothstep(-0.2, 0.22, reflected.y);
+      emissive = mix(vec3(0.016,0.038,0.045), uAmbientSky * 1.7, horizon);
+    }
+  } else if (matId == 7) {
+    // BTR-80 Weathered Military Olive Armored Steel Hull & Turret (fixed vExtra.w snowBias so turret stays olive!)
+    vec3 aa = texture(uArmorAlbedo, vUv * 1.5).rgb;
+    vec4 an = texture(uArmorNormRough, vUv * 1.5);
+    N = normalize(mix(N, TBN * normalize(an.rgb * 2.0 - 1.0), 0.58));
+    albedo = mix(vec3(0.11, 0.14, 0.085), aa * 0.68, 0.72);
+    rough = clamp(0.32 + an.a * 0.28, 0.24, 0.62);
+    metal = 0.42;
+    ao = clamp(vExtra.z, 0.5, 1.0);
+    float frost = smoothstep(0.72, 0.94, N.y) * vExtra.w * (1.0 - smoothstep(7.92, 8.4, uTime));
+    albedo = mix(albedo, vec3(0.74, 0.81, 0.89), frost * 0.55);
+    rough  = mix(rough, 0.56, frost * 0.55);
+  } else if (matId == 8) {
+    // Deep-tread matte vulcanized black rubber military tires (with subtle snow dusting near ground contact!)
+    albedo = vec3(0.024, 0.026, 0.030);
+    rough = 0.82;
+    ao = clamp(vExtra.z, 0.55, 1.0);
+  } else if (matId == 10) {
+    // Dark weathered steel / snapping power cables / gun barrel / interior shadow
+    albedo = vec3(0.042, 0.046, 0.054);
+    rough = 0.34;
+    metal = 0.75;
+  } else if (matId == 11) {
+    // BTR-80 Twin Warm HDR Headlights (left shatters, right flickers in Phase 5!)
+    float side = vWorldPos.x > uApcPos.x ? uApcLights.y : uApcLights.x;
+    albedo = vec3(0.95, 0.92, 0.85);
+    rough = 0.08;
+    emissive = vec3(1.0, 0.90, 0.68) * (18.0 * side);
+  } else if (matId == 12) {
+    // BTR-80 Glowing Red Taillights (vivid cinema beacon in polar twilight!)
+    float alive = 1.0 - smoothstep(8.0, 8.6, uTime) * 0.55;
+    albedo = vec3(0.4, 0.03, 0.02);
+    rough = 0.12;
+    emissive = vec3(1.0, 0.07, 0.02) * (13.0 * alive);
+  } else if (matId == 13) {
+    // Fresh pale shattered spruce splinter wood exposed right at snap point!
+    albedo = vec3(0.78, 0.64, 0.44);
+    rough = 0.78;
+  } else if (matId == 14) {
+    // White painted cabin window trim & ceramic pole insulators
+    albedo = vec3(0.84, 0.86, 0.88);
+    rough = 0.28;
+  } else if (matId == 15) {
+    // Smoldering glowing embers inside ruined cabin!
+    float pulse = 0.75 + 0.25 * sin(uTime * 5.2 + vWorldPos.x * 3.0);
+    albedo = vec3(0.12, 0.04, 0.02);
+    emissive = vec3(1.0, 0.32, 0.05) * (6.5 * uCabinGlow * pulse);
+  }
+
+  // Thermal pyrolysis flash-charring on blast-facing cabin/wood surfaces during Phase 2-3!
+  if (matId == 3 || matId == 4 || matId == 1) {
+    float faceBlast = max(dot(N, normalize(vec3(18.0, 20.0, -780.0) - vWorldPos)), 0.0);
+    float charAmt = smoothstep(3.1, 7.6, uTime) * faceBlast * 0.28;
+    albedo *= (1.0 - charAmt);
+  }
+
+  vec3 color = evalPBR(vWorldPos, N, V, albedo, rough, metal, ao, translucency) + emissive;
+  color = applyAtmosphere(color, vWorldPos, V);
+  fragColor = vec4(color, 1.0);
+}
+`;
+
+// =============================================================================
+// 4. INSTANCED VALLEY TAIGA FOREST SHADER (trees folding under Phase 3 wave!)
+// =============================================================================
+export const FOREST_VS = /* glsl */ `#version 300 es
+precision highp float;
+${TREE_GROUND}
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNorm;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in float aHRatio;
+// Per-instance attributes
+layout(location = 4) in vec4 aInstPosH;  // xyz=pos, w=height
+layout(location = 5) in vec4 aInstMeta;  // x=yaw, y=hitT, z=seed, w=leanScale
+
+uniform mat4 uViewProj;
+uniform float uTime;
+
+out vec3 vWorldPos;
+out vec3 vWorldNorm;
+out vec2 vUv;
+out float vSnowStrip;
+out float vAO;
+
+void main() {
+  vec3 lp = aPos * aInstPosH.w;
+  float yaw = aInstMeta.x;
+  float cy = cos(yaw), sy = sin(yaw);
+  vec3 rp = vec3(lp.x * cy - lp.z * sy, lp.y, lp.x * sy + lp.z * cy);
+  vec3 rn = vec3(aNorm.x * cy - aNorm.z * sy, aNorm.y, aNorm.x * sy + aNorm.z * cy);
+
+  float hitT = aInstMeta.y;
+  float dt = uTime - hitT;
+  vSnowStrip = smoothstep(-0.04, 0.26, dt);
+
+  // Direction away from Ground Zero (18, -780)
+  vec2 away = normalize(aInstPosH.xz - vec2(18.0, -780.0) + vec2(1e-4));
+  // Gentle calm sway before wave -> violent bend & collapse under advancing Phase 3 shock wall!
+  float sway = sin(uTime * 1.6 + aInstMeta.z * 25.0) * 0.14 * aHRatio * (1.0 - smoothstep(-0.1, 0.1, dt));
+  rp.x += sway;
+
+  float landed = 0.0;
+  if (dt > -0.04) {
+    float seed = aInstMeta.z;
+    float spin = 0.79 * (seed - 0.5);
+    away = mat2(cos(spin),sin(spin),-sin(spin),cos(spin)) * away;
+    float duration = 0.52 + seed*0.38 + aInstPosH.w*0.008;
+    float u = clamp((dt+0.04)/duration, 0.0, 1.0);
+    float hit = max(0.0, dt+0.04-duration);
+    float kick = 0.18 * smoothstep(0.0,0.16,u) * (1.0 - u);
+    float bounce = abs(sin(12.0*hit))*exp(-5.3*hit)*0.085;
+    float ang = (u*(0.55 + 0.45*u)*1.558 + kick - bounce)*aInstMeta.w;
+    float ca = cos(ang), sa = sin(ang);
+    float along = dot(rp.xz,away);
+    rp.xz += away * (along*(ca-1.0) + rp.y*sa);
+    rp.y = max(-0.26, rp.y*ca-along*sa);
+    float na = dot(rn.xz,away);
+    rn.xz += away * (na*(ca-1.0) + rn.y*sa);
+    rn.y = rn.y*ca - na*sa;
+    landed = smoothstep(0.50,1.50,ang);
+  }
+
+  vec3 wp = aInstPosH.xyz + rp;
+  if (landed > 0.0) {
+    wp.y += (treeGround(wp.xz)-treeGround(aInstPosH.xz)) * landed;
+  }
+  vWorldPos = wp;
+  vWorldNorm = normalize(rn);
+  vUv = aUv;
+  vAO = (0.21 + 0.75 * aHRatio) * (0.6 + 0.4 * aInstMeta.z);
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const FOREST_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vWorldNorm;
+in vec2 vUv;
+in float vSnowStrip;
+in float vAO;
+
+uniform sampler2D uSpruceAlbedo;
+uniform sampler2D uSpruceNormSnow;
+
+${PBR_LIGHTING_GLSL}
+
+out vec4 fragColor;
+
+void main() {
+  vec4 sa = texture(uSpruceAlbedo, vUv);
+  if (sa.a < 0.34) discard;
+  float snowMask = texture(uSpruceNormSnow, vUv).a * (1.0 - vSnowStrip * 0.84);
+
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 N = normalize(vWorldNorm);
+  if (!gl_FrontFacing) N = -N;
+
+  vec3 needleCol = sa.rgb * vec3(0.24, 0.34, 0.28);
+  vec3 snowCol   = vec3(0.74, 0.82, 0.92);
+  vec3 albedo    = mix(needleCol, snowCol, clamp(snowMask * (0.14 + vAO * 0.83), 0.0, 0.83));
+
+  vec3 color = evalPBR(vWorldPos, N, V, albedo, 0.80, 0.0, vAO, 0.19) * (0.35 + vAO * 0.75);
+  color = applyAtmosphere(color, vWorldPos, V);
+  fragColor = vec4(color, 1.0);
+}
+`;
