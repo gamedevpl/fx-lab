@@ -51,6 +51,16 @@ Use the tabs below the scene. **Compare** pauses on a shot that shows the select
 
 For a clean view, open [Film without controls](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&hud=0). To share a paused moment, use `?cam=film&t=8.53&paused=1`. The `t` value is always scene time in seconds. Add `&perf=1` to open the inspector or `&scale=0.75` to lower the render resolution.
 
+## Watch the light move
+
+The film compresses the action into 15 seconds. The times below use the scene clock. The shots draw on the changing silhouettes and exposure in 13 archival clips. Every frame here is rendered in WebGL2.
+
+| Pause here | What to watch |
+| --- | --- |
+| [4.90 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=4.90&paused=1) | A pale veil curves over the bright centre. Scrub forward to see it spread, flatten and open up. The white edge farther down the valley is snow. |
+| [6.85 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=6.85&paused=1) | Follow the fast snow front through the trees. The darker dust underneath the column stays behind and rolls out in uneven lobes. |
+| [11.00 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=11&paused=1) | At quarter speed, follow the bright folds under the cap. The top has already gone dark. Scrub to 15 s to see the last light give way to the sky. |
+
 ## How the shot works
 
 This is an art-directed VFX study. The timeline, light and damage are choreographed for the shot. The browser renders the scene from geometry, volume data and animation tracks, so the camera stays independent of playback.
@@ -58,8 +68,8 @@ This is an art-directed VFX study. The timeline, light and damage are choreograp
 | Try this | Where to look in the code |
 | --- | --- |
 | Pause on the crown and drag sideways. The glowing pockets stay inside the smoke. | [Volume bake](tools/bake_brickmap.py) and [motion](src/plume-motion.js) · 20 sparse 80³ volumes store density and heat. Four neighbouring samples are aligned to the moving crown before a cubic B-spline blends them. This keeps the rising edge from stepping between frames. |
-| From Overlook, follow the white arc past the darker billows. | [Volume shader](src/volumetric.js) · The column, ground dust and snow front move separately. Splitting the ray near its closest approach to the axis keeps both sides of the arc visible at grazing angles. |
-| Compare the flash behind the trees with the view from above. | [Post-processing](src/post.js) · Scene depth masks the projected glow. Exposure recovers as the fireball starts to resolve. |
+| From Overlook, follow the white arc past the darker billows. | [Volume shader](src/volumetric.js) · Condensation shares the smoke ray, so the column can hide its far side. The snow front follows the terrain independently. Splitting the ray near its closest approach to the axis keeps both sides of the arc visible at grazing angles. |
+| Compare the flash behind the trees with the view from above. | [Post-processing](src/post.js) · Depth masks the projected glare. The lens recovers separately from the glow under the cap and the light reflected from the snow. |
 | Rewind across the impact. Watch where the tracks turn into a skid. | [Tracks](src/tracks.js) · Eight wheel paths write pressure and first-contact time into a road texture. The tread affects shading and surface normals. The carrier mesh comes from [Winter Front](../winter/README.md). |
 | Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · 133 rigid pieces replay Bullet trajectories sampled at 60 Hz. Slope and shelter change how the trees fall. Branches, tyres and falling trunks shed snow. |
 | Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. The live audio follows the listener. The exported cut has a separate [stereo mix](tools/film_sound.py). |

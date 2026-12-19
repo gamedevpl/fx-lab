@@ -774,26 +774,19 @@ export function getWorldState(t) {
   const dt = t - WORLD.DET_TIME; // detonation starts at t = 2.80s
   const blastY = terrainH(WORLD.BLAST_X, WORLD.BLAST_Z);
 
-  // Nuclear double-flash thermal pulse curve (authentic tactical yield double maximum!)
-  let flash1 = 0.0;
-  let flash2 = 0.0;
-  let fireballGlow = 0.0;
-  if (dt > 0.0) {
-    // Pulse 1: blinding crisp cyan-white flash (2.80..2.98s)
-    flash1 = smoothstep(0.0, 0.046, dt) * Math.exp(-Math.max(0.0, dt - 0.062) * 11.6);
-    // Pulse 2: monumental roaring golden-white second sun (3.00..5.2s) -> long pulsing magma glow!
-    flash2 = smoothstep(0.14, 0.42, dt) * Math.exp(-Math.max(0.0, dt - 0.45) * 0.72);
-    // Sustained glowing orange-amber core & incandescent crevices through Phase 5!
-    fireballGlow = smoothstep(0.10, 0.65, dt) * (0.42 + 0.58 * Math.exp(-Math.max(0.0, dt - 1.2) * 0.14));
-    fireballGlow *= (0.94 + 0.06 * Math.sin(dt * 3.7) * Math.cos(dt * 1.9));
-  }
-
-  // As the hot core disappears into soot, let the cold skylight take over the valley.
-  fireballGlow *= 1.0 - 0.89 * smoothstep(2.6, 9.5, dt);
+  // The cut compresses the change from white glare to a shaded crown.
+  // Keep the lens, light on the snow and glow inside the plume on separate
+  // envelopes. Evaluating by scene time keeps a backward seek identical.
+  const flash1 = smoothstep(0, 0.038, dt) * Math.exp(-Math.max(0, dt - 0.074) * 10);
+  const flash2 = smoothstep(0.095, 0.415, dt) * Math.exp(-Math.max(0, dt - 0.55) * 0.85);
+  const fireballGlow = smoothstep(0.09, 0.57, dt) *
+    (1 - 0.68 * smoothstep(1.6, 6.8, dt)) * (1 - smoothstep(6.8, 12.6, dt));
+  const whiteCore = smoothstep(0.0, 0.10, dt) * (1 - smoothstep(0.95, 4.65, dt));
+  const underglow = smoothstep(0.62, 2.8, dt) * (1 - smoothstep(5.5, 11.6, dt));
 
   // Rising fireball / mushroom incandescent core altitude
   const riseU = clamp(dt / 13.7, 0.0, 1.0);
-  const fireballHeight = dt <= 0.0 ? 20.0 : (28.0 + 305.0 * Math.pow(riseU, 0.72));
+  const fireballHeight = 28.0 + 305.0 * Math.pow(riseU, 0.72);
   const blastCenter = [WORLD.BLAST_X, blastY + fireballHeight, WORLD.BLAST_Z];
 
   // Shockwave front radius expanding radially across the alpine valley at WAVE_SPEED (146 m/s)
@@ -850,12 +843,10 @@ export function getWorldState(t) {
     (0.072 + cloudBounce * 0.045) * (1.0 - cloudShadow * 0.42),
   ];
 
-  // Physical Auto-Exposure: crisp polar twilight baseline -> real iris stop-down on blinding flash -> brooding aftermath!
-  const dtLag = Math.max(0.0, dt - 0.18);
-  const irisSignal =
-    smoothstep(0.0, 0.12, dtLag) * Math.exp(-Math.max(0.0, dtLag - 0.08) * 1.35) * 1.95 +
-    smoothstep(0.14, 0.52, dtLag) * Math.exp(-Math.max(0.0, dtLag - 0.50) * 0.72) * 1.45 +
-    smoothstep(0.40, 1.8, dtLag) * 0.25;
+  // Let the horizon come back through the bloom while the valley stays dim.
+  const irisSignal = smoothstep(0.085, 0.42, dt) *
+    (1.36 * Math.exp(-Math.max(0, dt - 0.43) * 0.98) +
+     0.68 * (1 - smoothstep(1.1, 6.25, dt)) + 0.225);
   const exposure = 1.55 / (1.0 + irisSignal * 1.45);
 
   // Brief Phase 4 atmospheric whiteout/brownout veil as shock wall sweeps directly over camera (~8.1..10.6s)
@@ -875,6 +866,8 @@ export function getWorldState(t) {
     flash1,
     flash2,
     fireballGlow,
+    whiteCore,
+    underglow,
     blastLightStrength,
     cloudShadow,
     keyDir,

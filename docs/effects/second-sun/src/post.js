@@ -162,12 +162,15 @@ void main() {
     float eyeDepth = 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth,uv).r);
     float scatter = smoothstep(0.0, 0.73, eyeDepth / max(uSource.z, 1.0));
     float onset = smoothstep(0.0, 0.057, uTime - 2.8);
-    float pulse = uFlash1 * 1.32 + uFlash2 * exp(-max(uTime - 3.2, 0.0) * 2.2) * 0.30;
+    float pulse = uFlash1 * 1.21 + uFlash2 * exp(-max(uTime - 3.2, 0.0) * 1.42) * 0.46;
     float corona = exp(-r * mix(10.0, 6.1, onset)) + 2.0 * exp(-r * 27.0);
     float streak = exp(-abs(offset.y) * 130.0 - abs(offset.x) * 4.7);
     vec3 temp = mix(vec3(1.0,0.63,0.28),vec3(1.0,0.95,0.84), min(1.0, 2.7*uFlash1));
     float incident = (0.32 + 12.0 * scatter) * corona + 0.54*streak;
-    glare = pulse * exp(-r*r * 2.55);
+    // Halation moves with the source. Detail returns at the edges first.
+    float veil = exp(-r*r * 1.86);
+    glare = pulse * veil + 0.26 * uFlash1 * veil * veil;
+    hdr += temp * veil * (1.13 * uFlash1 + 0.14 * uFlash2) * (0.32 + scatter);
     hdr += temp * pulse * incident * 4.6;
     hdr *= 1.0 + uFlash1*1.65;
   }

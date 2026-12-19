@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { EFFECTS, getEffect } from "../docs/src/catalog.js";
 import { secondSunLesson as lesson, passEdges } from "../docs/effects/second-sun/lesson.js";
 import { lensToTime, timeToLens } from "../docs/effects/second-sun/src/lens-time.js";
+import { CameraController } from "../docs/effects/second-sun/src/camera.js";
+import { getWorldState } from "../docs/effects/second-sun/src/scene.js";
 import { WORLD } from "../docs/effects/second-sun/src/terrain.js";
 
 const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8");
@@ -45,5 +47,48 @@ test("changing scrubber scale preserves the frame across all phases", () => {
   for (let frame = 0; frame <= WORLD.DURATION * 60; frame++) {
     const time = frame / 60;
     assert.ok(Math.abs(lensToTime(timeToLens(time)) - time) < 1e-8);
+  }
+});
+
+test("the lens recovers before the underside cools and does not pulse again", () => {
+  const { DET_TIME: start, DURATION: end } = WORLD;
+  const calm = getWorldState(start);
+  assert.equal(calm.whiteCore + calm.underglow + calm.fireballGlow, 0);
+  assert(getWorldState(start + 0.05).flash1 > 0.99);
+  assert(getWorldState(start + 0.45).exposure < calm.exposure / 2);
+  assert(getWorldState(4).whiteCore > 0.9);
+  const mid = getWorldState(8);
+  assert(mid.exposure > getWorldState(4).exposure);
+  assert.equal(mid.whiteCore, 0);
+  assert(mid.underglow > 0.9);
+  let prev = mid;
+  for (let i = 1; i <= (end-8)*60; ++i) {
+    const next = getWorldState(8+i/60);
+    for (const key of ["whiteCore", "underglow", "fireballGlow"]) {
+      assert(next[key] >= 0 && next[key] <= prev[key], key);
+      assert(prev[key]-next[key] < 0.01, key);
+    }
+    prev = next;
+  }
+  assert(prev.underglow === 0 && prev.fireballGlow < 1e-6);
+  assert.deepEqual(getWorldState(8), mid);
+});
+
+test("road and overlook keep the crown and valley floor in view after the impact", () => {
+  for (const mode of ["ground", "overlook"]) {
+    const cam = new CameraController(null);
+    cam.setMode(mode);
+    const frame = t => {
+      cam.update(t, 0, 16/9);
+      const half = cam.fovDeg * Math.PI / 360;
+      return [cam.pitch - half, cam.pitch + half];
+    };
+    const [bottom,top] = frame(WORLD.DURATION);
+    // The projected crown reaches about 39 degrees in the final road shot.
+    assert(top > (mode === "ground" ? 0.73 : 0.64));
+    assert(bottom < -0.15);
+    const a = frame(12);
+    frame(16);
+    assert.deepEqual(frame(12), a);
   }
 });

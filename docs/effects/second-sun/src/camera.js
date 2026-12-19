@@ -159,8 +159,10 @@ export class CameraController {
         hitYaw = Math.sin(dtHit * 16.0) * 0.016 * env;
       }
 
-      // Gentle upward tilt in Phase 5 aftermath so the towering mushroom cap & parted cloud deck fit heroically!
-      const aftermathTilt = smoothstep(8.7, 14.5, simTime) * 0.105;
+      // Follow the crown after the hit. Leave the broken fence in frame as
+      // a scale reference while the upper edge clears the cloud bank.
+      const aftermathTilt = smoothstep(8.35, 15.6, simTime) * 0.207;
+      const widen = smoothstep(10.0, WORLD.DURATION, simTime);
 
       this.pos[0] = x + hitX;
       this.pos[1] = Math.max(groundY + 1.45, y + breathY + hitY);
@@ -168,7 +170,7 @@ export class CameraController {
       this.yaw = -0.024 + breathYaw + hitYaw;
       this.pitch = 0.068 + aftermathTilt + hitPitch;
       this.roll = hitRoll;
-      this.fovDeg = 49.0;
+      this.fovDeg = 49.0 + 6.5*widen;
     } else if (this.mode === "overlook") {
       // Camera 2: Elevated Flank Overlook — sweeping wide alpine vista (concepts/c/05-mushroom.jpg framing!)
       // Looks cleanly across cabin, road, APC, forested valley, dark frozen river, craggy peaks & parted overcast cloud deck!
@@ -190,7 +192,7 @@ export class CameraController {
       this.pos[1] = oy;
       this.pos[2] = oz;
       // Frame the whole vertical mushroom punching through the glowing parted cloud deck!
-      const lookUp = smoothstep(7.5, 14.0, simTime) * 0.125;
+      const lookUp = smoothstep(7.5, 14.4, simTime) * 0.163;
       this.yaw = 0.08 - smoothstep(0.0, WORLD.DURATION, simTime) * 0.04;
       this.pitch = 0.02 + lookUp + joltP;
       this.roll = joltR;

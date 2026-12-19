@@ -93,7 +93,7 @@ void main() {
       vec2 rel = cp.xz - vec2(18.0, -780.0);
       float rBlast = length(rel);
 
-      float punchR = smoothstep(1.7, 9.5, dt) * 395.0;
+      float punchR = smoothstep(2.2, 10.0, dt) * 328.0;
       float ringWave = exp(-pow(abs(rBlast - max(80.0, dt * 135.0)) / 75.0, 2.0)) * smoothstep(0.3, 1.2, dt) * 0.55;
 
       vec2 adv = cp.xz * 0.0016 + vec2(uTime * 0.0022, -uTime * 0.0011);
@@ -103,8 +103,8 @@ void main() {
       float cloudCov = smoothstep(0.14, 0.64, cBase * 0.65 + cFine * 0.45 + ringWave * 0.35);
 
       // Dramatic glowing ring parted around mushroom cap (concepts/c/05-mushroom.jpg!)
-      float partHole = smoothstep(punchR * 0.79, punchR * 1.11 + 20.0, rBlast);
-      cloudCov *= mix(1.0, partHole, smoothstep(2.0, 5.8, dt) * 0.96);
+      float partHole = smoothstep(punchR * 0.57, punchR * 1.24 + 20.0, rBlast);
+      cloudCov *= mix(1.0, partHole, smoothstep(2.0, 5.8, dt) * 0.79);
 
       // Brooding dark arctic storm clouds outside + blazing molten copper-gold ring lip around the parted crater!
       float lightFall = exp(-rBlast * 0.00135);
@@ -116,7 +116,7 @@ void main() {
       float vapor = 0.7 * cFine + 0.30 * ripples;
       float thickness = smoothstep(0.27, 0.69, vapor * 0.74 + cBase * 0.26);
       float rim = smoothstep(0.4, 0.67, vapor) - smoothstep(0.53, 0.88, vapor);
-      underLit += rim * rimGlow * smoothstep(6.6, 9.0, dt) * 0.48;
+      underLit += rim * rimGlow * smoothstep(6.6, 9.0, dt) * 0.32;
       vec3 darkDeck = mix(vec3(0.010, 0.020, 0.044), vec3(0.058, 0.095, 0.165), 1.0 - thickness);
       vec3 goldDeck = mix(vec3(0.95, 0.25, 0.025), vec3(1.0, 0.76, 0.30), clamp(rimGlow * 0.65 + uFlash1 * 0.55, 0.0, 1.0));
       vec3 cloudCol = darkDeck + goldDeck * underLit * (0.16 + 1.15 * (1.0 - thickness * 0.62));
@@ -124,12 +124,13 @@ void main() {
       // Grazing light in the torn ceiling. The inner rim rolls away from the rising column.
       float lift = smoothstep(3.0, 7.0, dt);
       float boil = fbmCloud(adv * 12.5 + 2.4 * ripples - turn * dt * 0.32);
-      float wall = rBlast + 90.0 * (boil - 0.5) - punchR;
+      float wall = rBlast + 138.0 * (boil - 0.5) - punchR;
       float litLip = exp(-abs(wall) * 0.014) * lift;
       vec3 reflected = mix(vec3(0.27,0.27,0.36),vec3(1.0,0.32,0.095),0.56+0.38*rim);
-      cloudCol += litLip * reflected * (0.055 + 2.1 * boil * boil);
+      float dusk = smoothstep(7.5, 13.7, dt);
+      cloudCol += litLip * reflected * (0.025 + 1.56 * boil * boil) * (1.0-0.67*dusk);
       cloudCov = max(cloudCov, smoothstep(-125.0, -18.0, wall) * lift);
-      sky += vec3(0.026,0.060,0.105) * (1.0 - partHole) * lift;
+      sky += vec3(0.008,0.018,0.045) * (1.0 - partHole) * lift;
       float horizonFade = smoothstep(0.010, 0.11, rd.y) * (1.0 - smoothstep(5750.0, 8500.0, tDeck));
       sky = mix(sky, cloudCol, cloudCov * horizonFade * 0.99);
     }
@@ -163,6 +164,7 @@ uniform ivec4 uFrames;
 uniform vec4 uWeights;
 uniform vec4 uRegister[4];
 uniform vec2 uPlumeSize;
+uniform vec2 uIncandescence; // white interior, rolling underside
 uniform vec3 uVolMin;        // World-space AABB min of mushroom volume
 uniform vec3 uVolMax;        // World-space AABB max of mushroom volume
 
@@ -293,11 +295,12 @@ vec3 plumeCoordinates(vec2 axis, float y, float dt) {
   float r = length(axis);
   float base = 1.0 - smoothstep(0.05, 0.235, y);
   float phase = smoothstep(2.2, 14.5, dt);
-  float radius = 0.138;
-  float mid = 0.46 + 0.135 * phase;
+  // Follow the measured roll centre instead of rotating about a fixed height.
+  float radius = 0.83 * uPlumeSize.x;
+  float mid = 0.94 * uPlumeSize.y;
   vec2 q = vec2(r - radius, (y - mid) * 0.75);
   float cap = smoothstep(0.14, 0.46, y);
-  float spin = phase * 0.78 + 0.009*dt;
+  float spin = 1.08 * phase + 0.23 * smoothstep(0.6, 5.2, dt);
   float angle = spin * cap * (1.0 - 0.18*smoothstep(0.12,0.27,length(q)));
   float c = cos(angle), s = sin(angle);
   vec2 back = mat2(c, s, -s, c) * q;
@@ -325,7 +328,18 @@ vec2 sampleColumn(vec3 wp, float dt) {
     uvw.y -= foot * (sampleGroundH(wp.xz) - uVolMin.y - 12.0) / (uVolMax.y - uVolMin.y);
   }
   vec2 axis = uvw.xz - 0.5;
-  float seedHeat = 1.0 - smoothstep(0.07, 0.95, dt);
+  // Pull the flanks out and turn them under the cap, leaving a narrow feed
+  // at the foot. The same transform moves the channels used for lighting.
+  float crownY = uPlumeSize.y;
+  float crown = smoothstep(1.45, 7.4, dt);
+  float lift = uvw.y - crownY*0.84;
+  float shoulder = exp(-lift*lift*32.0) * smoothstep(0.08,0.28,uvw.y);
+  float flare = smoothstep(0.18, 0.76, length(axis) / uPlumeSize.x);
+  float sweep = shoulder * crown * flare;
+  uvw.y += crown * smoothstep(0.20,0.45,uvw.y) * lift * 0.21 + 0.031*sweep;
+  uvw.xz -= axis * (0.13*sweep);
+  uvw.x += 0.019*shoulder * age * (0.5-smoothstep(-0.15,0.1,axis.y));
+  float seedHeat = 1.0 - smoothstep(0.35, 1.40, dt);
   float cap = smoothstep(0.19, 0.48, uvw.y) * age;
   vec3 flowCoord = plumeCoordinates(axis, uvw.y, dt);
   vec3 curl = vec3(noise3(flowCoord), noise3(flowCoord + 9.4), noise3(flowCoord - 7.1)) - 0.5;
@@ -382,18 +396,23 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float fissure = 1.0 - smoothstep(0.005, 0.087, abs(folded + 0.28 * billows - 0.50));
   float hotPatch = smoothstep(0.40, 0.71, noise3(flowCoord * 1.7 + curl + swirl * 0.5));
   float vein = fissure * smoothstep(0.37, 0.70, crease + 0.65 * (0.49 - detail)) * hotPatch;
-  float cooling = smoothstep(2.3, 10.4, dt);
-  float neck = uvw.y + 0.12 * swirl + 0.08 * billows;
-  float throat = smoothstep(0.15, 0.38, neck) * (1.0 - smoothstep(0.57, 0.83, neck));
-  float embers = age * (0.60 + 0.40 * throat) * (0.78 + 0.22 * cap) * vein;
-  embers *= 1.0 - foot * 0.82;
-  float hot = heat * mix(1.42, 0.66, cooling) * (1.16 - 0.63 * detail);
-  float breakup = (1.0 - foot) * age * (0.82 - 0.35 * cooling) * (0.15 + 0.85 * throat);
-  float charcoal = 1.0 - age * smoothstep(0.42, 0.67, lobe) * 0.75;
-  float lava = hot * (1.0 - age * 0.49) + embers * 2.25 + breakup * (0.14 + 0.21 * swirl);
-  float incandescent = 1.4 * smoothstep(0.015, 0.4, dens);
-  float cool = 1.0 - 0.37 * smoothstep(9.0, 13.7, dt);
-  return vec2(extinction, mix(lava * charcoal * cool, incandescent, seedHeat * 0.94));
+  // A shaded crown overtakes the white interior. Track its underside in
+  // registered atlas space, so light rolls with the lobes as the plume lifts.
+  float belly = uvw.y - crownY * 0.81 + 0.073*swirl + 0.094*(folded-0.5);
+  float arch = belly + 0.049*billows + 0.026*(crease-0.5);
+  float band = 1.0 - smoothstep(0.015,0.128,abs(arch));
+  float soot = smoothstep(-0.04,0.118,arch);
+  float cavities = smoothstep(0.37,0.67,lobe + 0.19*(detail-0.5));
+  float edge = smoothstep(0.008,0.26,dens);
+  float shell = (1.0 - 0.91*cavities) * (0.51 + 0.71*hotPatch);
+  float unlit = smoothstep(0.19,0.50,crownY-uvw.y) + 0.25*soot;
+  float core = (0.55+0.78*heat) * uIncandescence.x * (1.0-0.63*soot);
+  float rollLight = uIncandescence.y * (band * (1.15*shell + 0.10) +
+                    heat * (0.55 - 0.40*soot)) * (1.0-0.77*foot) * (1.0-0.67*unlit);
+  float cracks = vein * age * (1.0-0.80*foot) * (0.37+0.87*band) *
+                 (1.0 - smoothstep(5.8,13.2,dt));
+  float light = edge * (core + rollLight + cracks);
+  return vec2(extinction, mix(light, 1.61*edge, seedHeat));
 }
 
 // A slow, terrain-following surge underneath the rising column. Its horizontal
@@ -404,9 +423,14 @@ float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
   if (h < -8.0 || h > 167.0 || r > span + 123.0) return 0.0;
   vec2 dir = delta / max(1.0,r);
   float shelter = smoothstep(5.0,65.0,surface);
-  float flow = noise3(vec3(dir*4.4, dt*0.095));
-  float ridge = span * (0.93 + 0.43*(flow-0.5)) - 46.0*shelter;
-  ridge += 24.0*dir.y*dir.y * smoothstep(2.0,11.0,dt);
+  // Long-lived radial fingers lead the drifting fine dust. Their origins
+  // stay fixed in azimuth as the skirt spreads.
+  float flow = noise3(vec3(dir*4.4, dt*0.047));
+  float fingers = noise3(vec3(dir*8.6, 4.9 + 0.16*r/max(20.0,span)));
+  float tongues = smoothstep(0.34,0.73,0.33*flow+0.67*fingers);
+  float ridge = span * (1.02 + 0.28*(flow-0.5)) - 46.0*shelter;
+  ridge += (24.0*dir.y*dir.y + 71.0*(tongues-0.42)) * smoothstep(0.65,5.0,dt);
+  ridge = min(307.0,ridge);
   float floorSpread = 1.0 - smoothstep(0.0,52.0,h);
   ridge += floorSpread * (16.0 + 31.0*flow);
   float edge = r - ridge;
@@ -425,15 +449,29 @@ float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
   float body = 0.46*roll + 0.25*fold + 0.15*grain + 0.14*vein;
   float lip = edge - 74.0*curl - 66.0*(body-0.38);
   float front = 1.0 - smoothstep(-16.0, 25.0, lip);
-  float rise = 0.70 + 0.54*lift + 0.13*shelter;
+  float rise = 0.38 + 0.17*lift + 0.10*shelter;
+  float lobedEdge = smoothstep(-113.0,-22.0,edge) * (1.0-smoothstep(-15.0,35.0,edge));
+  float advancing = smoothstep(0.0,0.52,tongues + 0.20*curl) * lobedEdge;
+  rise *= 0.52 + 0.65*advancing + 0.31*core;
   float cap = (6.0 + 51.0*core + 24.0*flow + 88.0*curl + 91.0*(body-0.36)) * rise;
-  cap += 17.0 * smoothstep(0.41,0.74,fold) * (0.33 + flow);
-  float lobes = 1.0 - smoothstep(-13.0, 9.0, h - cap + 0.39*max(lip,0.0));
+  cap += (7.0+14.0*advancing) * smoothstep(0.41,0.74,fold) * (0.33 + flow);
+  cap += (18.0*advancing + 14.0*core) * lift;
+  float lobes = 1.0 - smoothstep(-12.0, 9.0, h - cap + 0.39*max(lip,0.0) - 17.0*(vein-0.40));
   float wisps = (1.0 - smoothstep(-10.0,56.0,lip)) * (1.0 - smoothstep(0.0,22.0+curl*18.0,h));
-  float shaped = lobes*front*smoothstep(0.30,0.59,body + 0.29*curl + 0.23*(grain-0.5));
+  float detail = noise3(q*0.22 + 2.5*fold + 2.6*curl + 1.8*vein) - 0.5;
+  float shaped = lobes*front*smoothstep(0.30,0.59,body + 0.29*curl + 0.23*(grain-0.5)
+                                            + 0.36*detail + 0.34*(vein-0.40));
   float veil = (1.0 - smoothstep(5.0,67.0,lip)) * floorSpread *
                smoothstep(0.20,0.73,grain + 0.5*curl);
-  return (1.18*shaped + 0.013*wisps + 0.060*veil) * smoothstep(-8.0,0.0,h) *
+  // Ragged streamers pull out of the settling dust into the stem. They
+  // cross the lower boundary of the baked volume without following its warp.
+  float feedRadius = 32.0 + 43.0*(1.0-smoothstep(0.0,122.0,h));
+  float root = 1.0 - smoothstep(feedRadius*0.35, feedRadius*1.28,
+                   r + 23.0*curl + 24.0*(grain-0.45));
+  float filament = noise3(vec3(delta*0.069 + 1.8*curl, h*0.029-dt*0.65)) + 0.33*detail;
+  root *= (0.16 + 0.63*smoothstep(0.16,0.82,filament+0.29*curl)) *
+          smoothstep(1.7,4.6,dt) * (1.0-smoothstep(79.0,149.0,h));
+  return (root + shaped*(0.47 + 0.87*advancing + 0.33*core) + 0.011*wisps + 0.033*veil) * smoothstep(-8.0,0.0,h) *
          (1.0-smoothstep(91.0,123.0,r-span)) *
          (1.0-smoothstep(122.0,167.0,h)) * (1.0-smoothstep(315.0,375.0,r));
 }
@@ -443,31 +481,35 @@ vec3 sampleMushroom(vec3 p, float dt) {
   vec2 delta = p.xz - uBlastCenter.xz;
   float r = length(delta);
   float ash = 0.0;
-  float activeTime = smoothstep(0.85, 3.1, dt);
+  float updraft = 0.0;
+  float activeTime = smoothstep(0.4, 2.45, dt);
   if (activeTime > 0.0 && p.y < 225.0) {
     float surface = sampleGroundH(p.xz);
     float h = p.y - surface;
     float takeover = 0.93 * activeTime * (1.0 - smoothstep(132.0,203.0,p.y));
     // Retain a tapered hot throat feeding the crown, lose the baked low skirt.
-    float stem = 1.0 - smoothstep(33.0,110.0,r);
+    float stem = 1.0 - smoothstep(27.0,76.0,r);
     float fade = 1.0 - smoothstep(44.0,121.0,h);
     column.x *= 1.0 - takeover * fade * (1.0-0.79*stem);
     column.x *= 1.0 - smoothstep(55.0,170.0,r) * takeover * fade;
     ash = takeover * groundSurge(delta,r,surface,h,dt);
+    updraft = smoothstep(13.0,94.0,h) * (1.0 - smoothstep(25.0,95.0,r));
   }
   float total = column.x + ash;
   float powder = ash / max(0.0001,total);
-  return vec3(total, column.y * (1.0-powder), powder);
+  // Entrained dust enters the shadow of the column. Its light changes
+  // continuously as it rises, even where the atlas has no smoke samples.
+  return vec3(total, column.y * (1.0-powder), powder * (1.0-updraft));
 }
 
 
-// Deep saturated blackbody volcanic magma & nuclear fireball ramp
+// HDR ramp from shaded folds to a nearly white centre.
 vec3 blackbodyFire(float temp) {
   float t = clamp(temp, 0.0, 2.0);
   vec3 c0 = vec3(0.05, 0.005, 0.001);
-  vec3 c1 = vec3(0.92, 0.11,  0.006);
-  vec3 c2 = vec3(1.0,  0.40,  0.030);
-  vec3 c3 = vec3(1.0,  0.86,  0.38);
+  vec3 c1 = vec3(0.95, 0.19,  0.024);
+  vec3 c2 = vec3(1.0,  0.51,  0.117);
+  vec3 c3 = vec3(1.0,  0.88,  0.54);
   vec3 col = mix(c0, c1, smoothstep(0.06, 0.40, t));
   col = mix(col, c2, smoothstep(0.36, 0.88, t));
   col = mix(col, c3, smoothstep(0.86, 1.55, t));
@@ -528,11 +570,59 @@ vec2 wallDensity(vec3 p, float thickness, float dt) {
       smoothstep(0.37,0.75,trailing + 0.34*(roll-0.38)) *
       (1.0-smoothstep(0.0,17.0 + 33.0*lobe,h));
   dust += 0.62*openField*plume;
-  float density = (powder * (0.153 + 0.14*openField*(channel-0.5)) + dust * 0.10) * cover * smoothstep(-1.5, 1.1, h);
+  // Scoured patches interrupt the high crest. Fine powder can still skim
+  // through these gaps at ground level, ahead of the thicker rolling wake.
+  float fold = noise3(vec3(radial*19.0, 0.12*dt));
+  float pack = smoothstep(0.19,0.68,0.46*channel + 0.54*fold - 0.22*slope);
+  float skin = exp(-abs(depth + 6.0)*0.18) * (1.0-smoothstep(0.0,7.0,h));
+  float ragged = 0.20 + 0.80*smoothstep(0.18,0.72,billow+0.24*(gust-0.5));
+  powder *= mix(1.0, (0.19+0.87*pack)*ragged, openField);
+  dust *= mix(1.0,0.17+0.79*pack,openField);
+  float density = (powder * 0.153 + dust * 0.10 + skin*0.075*openField) *
+                  cover * smoothstep(-1.5, 1.1, h);
   density *= 1.0 - smoothstep(1.48, 1.98, depth / thickness);
   float ice = smoothstep(1.0, 11.0, h + (fines - 0.5) * 5.0) * (0.35 + 0.65 * smoothstep(0.22, 0.70, billow));
   ice *= 1.0 - 0.36 * openField * smoothstep(0.2,1.3,depth/thickness);
   return vec2(density, ice);
+}
+
+// A veil of condensation expands sideways and peels open at the centre.
+// Sample it along the plume ray, so ridges and dense smoke properly occlude it.
+float vaporDensity(vec3 p, vec2 veil, float age) {
+  vec2 rel = p.xz - uBlastCenter.xz;
+  float r = length(rel);
+  float h = p.y - uVolMin.y - 12.0;
+  if (h < 0.0 || h > veil.y*1.35 || r > veil.x*1.22 || r > 371.0) return 0.0;
+  vec3 q = vec3(rel/veil.x,h/veil.y);
+  float edge = length(q);
+  if (abs(edge-1.0) > 0.29) return 0.0;
+  vec3 flow = q*4.4 - vec3(0.0,0.0,0.18*age);
+  float streak = fbm3(flow*vec3(1.0,1.0,1.8)) - 0.5;
+  float flecks = noise3(flow*5.2 + 2.2*streak) - 0.5;
+  float lip = edge - 0.98 + 0.14*streak + 0.05*flecks;
+  float sheet = 1.0-smoothstep(0.018,0.16,abs(lip));
+  float peel = smoothstep(1.26,3.98,age);
+  float hole = smoothstep(-0.15,0.23,r/veil.x - 0.93*peel + streak - 0.04);
+  return sheet * hole * smoothstep(0.05,0.44,0.23+1.35*streak+0.62*flecks) *
+         smoothstep(1.0,49.0,h) * (1.0-smoothstep(318.0,371.0,r));
+}
+
+// The overcast in the sky pass is behind everything. Keep part of the torn
+// lower bank in front of the column, at its own altitude and parallax.
+float bankDensity(vec3 p, float age, float punch) {
+  vec2 rel = p.xz - uBlastCenter.xz;
+  float r = length(rel);
+  if (r > 367.0) return 0.0;
+  vec2 drift = rel * (0.0076 - 0.0026*punch) + vec2(0.025,-0.015)*age;
+  float fold = fbm3(vec3(drift, 11.4)) - 0.5;
+  float fine = noise3(vec3(drift*5.7, p.y*0.05 + fold*2.7)) - 0.5;
+  float edge = r + fold*205.0 + fine*51.0;
+  float inner = smoothstep(32.0, 100.0, edge - 223.0*punch);
+  float thickness = p.y - 351.0 - 20.0*punch - fold*49.0 - 14.0*fine;
+  float layer = (1.0 - smoothstep(1.5, 23.0, abs(thickness))) *
+                (1.0 - smoothstep(48.0,60.0,abs(p.y-361.0)));
+  return layer * inner * (1.0-smoothstep(266.0,367.0,r)) *
+         smoothstep(-0.175,0.25,fold+0.42*fine);
 }
 
 // Premultiplied in-scattering and remaining transmittance for one arc of the shell.
@@ -574,7 +664,7 @@ void main() {
   vec4 ndc = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec4 wpFar = uInvViewProj * ndc;
   vec3 rd = normalize(wpFar.xyz / wpFar.w - uCamPos);
-  vec3 invRd = 1.0 / (rd + sign(rd) * 1e-6);
+  vec3 invRd = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(rd, vec3(0.0))) / max(abs(rd), vec3(1e-6));
 
   float rawDepth = texture(uSceneDepth, vUv).r;
   float sceneDist = linearizeDepth(rawDepth, rd);
@@ -626,37 +716,8 @@ void main() {
     }
   }
 
-  // B) GLASSY WILSON CONDENSATION DOME (Phase 3 early: dt = 0.25..3.5s)
   // =========================================================================
-  if (vUv.x >= uLayerStart.y && dt > 0.25 && dt < 3.6 && T > 0.03) {
-    float wLife = smoothstep(0.25, 0.60, dt) * (1.0 - smoothstep(1.8, 3.5, dt));
-    float wRad = 52.0 + dt * 108.0;
-    vec3 wCenter = vec3(18.0, 5.0 + wRad * 0.22, -780.0);
-    vec3 oc = uCamPos - wCenter;
-    float b = dot(oc, rd);
-    float c = dot(oc, oc) - wRad * wRad;
-    float disc = b * b - c;
-    if (disc > 0.0) {
-      float tHit = -b - sqrt(disc);
-      if (tHit > 1.0 && tHit < sceneDist) {
-        vec3 hp = uCamPos + rd * tHit;
-        if (hp.y > sampleGroundH(hp.xz) + 1.0) {
-          vec3 wn = normalize(hp - wCenter);
-          float rim = pow(1.0 - abs(dot(wn, rd)), 1.75);
-          float wisp = fbm3(hp * 0.016 + vec3(0.0, -dt * 0.4, 0.0));
-          float veil = smoothstep(1.0, 26.0, hp.y - sampleGroundH(hp.xz)) * smoothstep(0.0, 0.40, abs(dot(wn, rd))) * smoothstep(1.0, 46.0, sceneDist - tHit);
-          wisp += (fbm3(hp * 0.074 + wn * dt) - 0.5) * 0.58;
-          float wAlpha = wLife * veil * (0.035 + 0.59 * rim) * smoothstep(0.25, 0.77, wisp);
-          vec3 wCol = mix(vec3(0.58, 0.72, 0.90), vec3(1.0, 0.76, 0.44), clamp(uFireGlow * 0.70 + uFlash2, 0.0, 1.0)) * 1.35;
-          accumLight += T * wCol * wAlpha;
-          T *= (1.0 - wAlpha);
-        }
-      }
-    }
-  }
-
-  // =========================================================================
-  // C) 2-LEVEL SPARSE VOXEL OPENVDB BRICKMAP MUSHROOM CLOUD (cloud_brickmap.bin!)
+  // B) Sparse plume with condensation and a foreground cloud bank
   // =========================================================================
   if (T > 0.02) {
     float growth = ignitionScale(dt);
@@ -667,7 +728,6 @@ void main() {
     float tEnd   = min(boxHit.y, sceneDist);
 
     if (tEnd > tStart + 0.5) {
-      float uT = clamp(dt / 13.7, 0.0, 1.0);
       int nSteps = uQuality > 1.0 ? 176 : int(mix(40.0, 64.0, uQuality));
       float stepLen = (tEnd - tStart) / float(nSteps);
       float tCur = tStart + stepLen * jitter;
@@ -675,12 +735,34 @@ void main() {
       vec3 keyL = normalize(vec3(-0.65, 0.57, 0.19));
       float cosT = dot(rd, keyL);
       float phaseSky = 0.25 / 3.14159 * (1.0 + 0.45 * cosT);
-      // Core glow cools naturally over time so finale column is dark smoky charcoal with deep recessed embers!
-      float firePulse = (0.57 + 0.77 * exp(-dt * 0.22)) * (0.94 + 0.06 * sin(dt * 3.5));
+      // The bowl of light climbs into the cap, then dies back to skylight.
+      vec3 corePos = vec3(uBlastCenter.x, uVolMin.y + uPlumeSize.y*413.0, uBlastCenter.z);
+      float spill = 0.82*uIncandescence.x + 0.93*uIncandescence.y + 0.08*uFireGlow;
+      float daylight = smoothstep(2.6,10.0,dt);
+
+      float condensation = smoothstep(0.37,1.12,dt) * (1.0-smoothstep(2.3,4.33,dt));
+      vec3 veil = vec3(54.0 + 317.0*(1.0-exp(-0.46*dt)),
+                       (88.0+97.0*smoothstep(0.3,1.85,dt))*(1.0-0.51*smoothstep(1.42,4.2,dt)),
+                       condensation);
+      vec3 mistCol = mix(vec3(0.39,0.42,0.48), vec3(2.62,2.14,1.63), uIncandescence.x);
+
+      float punch = smoothstep(4.3,11.8,dt);
+      float bank = smoothstep(1.8,4.4,dt) * (1.0-smoothstep(8.7,13.4,dt));
+      vec3 bankCol = vec3(0.11,0.14,0.17) + vec3(3.2,1.39,0.51)*uFireGlow;
 
       for (int i = 0; i < 176; i++) {
         if (i >= nSteps || T < 0.015) break;
         vec3 p = uCamPos + rd * tCur;
+        if (bank > 0.0 && abs(p.y-361.0) < 61.0) {
+          float opacity = 1.0 - exp(-stepLen * 0.012 * bank * bankDensity(p,dt,punch));
+          accumLight += T * opacity * bankCol;
+          T *= 1.0-opacity;
+        }
+        if (vUv.x >= uLayerStart.y && veil.z > 0.0) {
+          float opacity = 1.0 - exp(-stepLen * 0.0061 * veil.z * vaporDensity(p,veil.xy,dt));
+          accumLight += T * opacity * mistCol;
+          T *= 1.0-opacity;
+        }
         vec3 mh = sampleMushroom(p, dt);
         float dens = mh.x;
         float heat = mh.y;
@@ -689,7 +771,6 @@ void main() {
           // 4-step directional self-shadowing (towards upper polar sky AND inner incandescent throat!)
           // Produces deep 3D occlusion between overlapping base-surge pillows & rolling cap lobes!
           float skyOpt = 0.0;
-          vec3 corePos = vec3(18.0, mix(49.0, 245.0, pow(uT, 0.72)), -780.0);
           vec3 toCore  = normalize(corePos - p);
           float coreOpt = 0.0;
           for (int s = 1; s <= 4; s++) {
@@ -703,28 +784,32 @@ void main() {
           float powder = 1.0 - 0.62 * exp(-dens * 4.0);
           float under = smoothstep(-0.45, 0.55, -toCore.y);
           float bounce = (exp(-coreOpt * 0.64) + 0.065 * under) * exp(-length(p - corePos) * 0.006);
-          vec3 sky = vec3(0.108, 0.13, 0.16) * (multiSky * powder + 0.12 * phaseSky);
-          vec3 reflected = vec3(1.0, 0.245, 0.053) * bounce * (0.65 + uFlash2 * 4.5) * firePulse;
-          float earlyBoost = 1.0 + uFlash1 * 4.2 + uFlash2 * 2.2;
-          vec3 emission = blackbodyFire(heat * firePulse * 0.95) * earlyBoost * smoothstep(0.06, 0.30, heat);
+          float crest = smoothstep(corePos.y-6.0, corePos.y+166.0, p.y);
+          vec3 lightSky = mix(vec3(0.135,0.155,0.20), vec3(0.33,0.32,0.33), crest);
+          vec3 sky = lightSky * (multiSky * powder + 0.29 * phaseSky) * (0.61 + 0.72*daylight);
+          // The upper edges still catch warm light from the torn cloud deck.
+          sky += vec3(0.65,0.32,0.09)*exp(-1.7*tauSky)*crest*(0.21+0.97*daylight);
+          vec3 reflected = vec3(1.0, 0.245, 0.053) * bounce * (1.21*spill + uFlash2 * 4.5);
+          float earlyBoost = 1.10 + uFlash1 * 4.2 + uFlash2 * 2.2;
+          vec3 emission = blackbodyFire(heat * (0.90 + 0.13*uIncandescence.x)) * earlyBoost * smoothstep(0.06, 0.30, heat);
           float basin = 1.0 - smoothstep(46.0, 115.0, p.y);
           float body = smoothstep(0.03, 1.14, dens);
           vec3 col = (sky + reflected) * (0.72 + 0.48 * body) * (1.0 - basin * 0.61) + emission;
-          col += vec3(1.0,0.24,0.035) * basin * firePulse * (0.3 + heat) *
+          col += vec3(1.0,0.24,0.035) * basin * spill * (0.3 + heat) *
                  exp(-length(p.xz-corePos.xz)*0.008 - coreOpt * 0.54);
           // Low dust catches cold skylight along the top and warm spill
           // from the throat behind it. Keep the floor darker than the rim.
           float reach = length(p.xz - uBlastCenter.xz);
-          float warmth = exp(-reach*0.0065) * (0.40 + 0.6*firePulse);
+          float warmth = exp(-reach*0.0039) * (0.10 + 1.31*spill);
           float edgeLight = exp(-tauSky*3.1) + 0.18*exp(-tauSky*0.66);
-          vec3 ashSky = mix(vec3(0.119,0.106,0.098),vec3(0.25,0.27,0.31),
-                            smoothstep(0.0,83.0,p.y)) * (0.043 + 1.13*edgeLight);
+          vec3 ashSky = mix(vec3(0.159,0.132,0.115),vec3(0.58,0.54,0.46),
+                            smoothstep(0.0,62.0,p.y)) * (0.043 + 1.13*edgeLight);
           vec3 ashFire = vec3(1.0,0.345,0.085) * (0.016 + 1.62*bounce + 0.27*edgeLight) * warmth;
           float contact = smoothstep(1.0,42.0,p.y - sampleGroundH(p.xz));
           ashSky *= 0.22 + 0.78*contact;
           ashFire *= 0.18 + 0.82*contact;
           ashFire += vec3(1.0,0.225,0.024) * 0.49 * exp(-reach*0.012) *
-                     contact * (0.15+1.6*edgeLight) * firePulse;
+                     contact * (0.15+1.6*edgeLight) * spill;
           col = mix(col,(ashSky + ashFire) * (0.36 + 0.64*powder),mh.z);
           float dist = tCur;
           float haze = 1.0 - exp(-dist * 0.00011);
@@ -1004,6 +1089,7 @@ export class VolumetricSystem {
     gl.uniform4fv(gl.getUniformLocation(this.rayProg, "uWeights"), blend.weights);
     gl.uniform2f(gl.getUniformLocation(this.rayProg, "uPlumeSize"), blend.shape[0], blend.shape[1]);
     gl.uniform4fv(gl.getUniformLocation(this.rayProg, "uRegister[0]"), blend.transform);
+    gl.uniform2f(gl.getUniformLocation(this.rayProg, "uIncandescence"), ws.whiteCore, ws.underglow);
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uVolMin"), volMin);
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uVolMax"), volMax);
 

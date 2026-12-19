@@ -602,6 +602,15 @@ void main() {
   ao *= 1.0 - 0.68*contact*smoothstep(0.6,2.4,dustAge);
 
   vec3 color = evalPBR(vWorldPos, finalN, V, albedo, rough, metal, ao, 0.0);
+  // As the source lifts, a widening pool of reflected light recedes
+  // across the snow. Terrain facing away and dust in contact stay dark.
+  vec3 fromSnow = uBlastCenter - vWorldPos;
+  float reach = 128.0 + 1.12*max(0.0,fromSnow.y);
+  float nearLight = max(0.0,dot(finalN, normalize(fromSnow))) *
+                    exp(-distBlast / reach) * uFlashGlow;
+  float openSnow = (1.0-0.8*contact) * (1.0-smoothstep(420.0,690.0,distBlast));
+  color += albedo * vec3(5.4, 3.15, 1.45) * (openSnow * nearLight * ao);
+
   // A low veil of suspended powder joins the distant column to the snow.
   float drift = texture(uRelief, vec3(vWorldPos.xz*0.00052, dustAge*0.003)).r;
   float groundMist = 1.0-smoothstep(dustReach*0.77,dustReach+165.0,
