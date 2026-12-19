@@ -1,5 +1,6 @@
 // Deterministic Multi-Mass GPU Particle System (100% scrubbable & 0.25x slow-mo safe!).
-// Single instanced WebGL2 draw call with 12 particle classes:
+// Single instanced WebGL2 draw call with 13 particle classes:
+//   12 = Yard powder following cached flow trajectories
 //   0 = Ambient winter snowfall (drifts calmly -> whips into horizontal blizzard streaks on impact!)
 //   1 = Cabin chimney woodsmoke (Phase 1-3)
 //   2 = Thermal pyrolysis roof/wall smoke (Operation Cue flash heating, Phase 2-3 before wave hits!)
@@ -11,6 +12,7 @@
 //   9, 10, 11 = falling soot, snow clumps and short-lived branch sparks
 //   7 = Aftermath glowing embers, ruined cabin smoke & damaged APC engine wisp
 
+import { spray } from "./drift.js";
 import { brushFires } from './wake.js';
 import { getApcState, wireBreak, APC_WHEEL_LOCAL, branchPoint, treeContactTime } from "./scene.js";
 import { tireContact } from "./tracks.js";
@@ -44,6 +46,7 @@ uniform vec3 uCamUp;
 uniform float uTime;
 ${THERMAL_VISIBILITY}
 uniform float uCamWaveT;
+uniform highp sampler2D uPaths;
 uniform vec3 uKeyColor;
 uniform vec3 uAmbientSky;
 uniform float uFireGlow;
@@ -67,10 +70,26 @@ void main() {
   float stretch = 1.0;
   vec3 velDir = vec3(0.0, 1.0, 0.0);
 
-  if (kind == 0) {
+  if (kind == 12) {
+    int index = int(aOriginT0.x);
+    float elapsed = uTime - texelFetch(uPaths,ivec2(index,0),0).w;
+    float f = clamp(elapsed*${spray.hz}.,0.,${spray.steps-1}.);
+    int j = min(int(f),${spray.steps-2});
+    vec3 a = texelFetch(uPaths,ivec2(index,j),0).xyz;
+    vec3 b = texelFetch(uPaths,ivec2(index,j+1),0).xyz;
+    pos = mix(a,b,f-float(j));
+    float u = f/${spray.steps-1}.;
+    bool grain = (index%3)==0;
+    velDir = normalize(b-a+vec3(0,.0001,0));
+    stretch = grain ? 1.8 : 1.29+.58*length(b-a);
+    size *= grain ? 1. : .45+1.65*sqrt(u);
+    alpha = smoothstep(0.,.044,elapsed)*(1.-smoothstep(.19,1.,u))*
+            (grain?.69:.106)*(.64+.62*seed);
+    col *= uAmbientSky*2.15+uKeyColor*.14+vec3(.11,.075,.05);
+  } else if (kind == 0) {
     // Ambient winter snow wrapping around foreground corridor -> whips horizontally at shockwave!
-    float localHit = uCamWaveT - 0.16 + fract(seed * 7.13) * 0.35;
-    float gust = smoothstep(localHit - 0.05, localHit + 0.25, uTime) * exp(-max(0.0, uTime - localHit - 0.25) * 0.45);
+    float localHit = uCamWaveT + .015 + fract(seed * 7.13) * .17;
+    float gust = smoothstep(localHit, localHit + 0.16, uTime) * exp(-max(0.0, uTime - localHit - 0.25) * 0.45);
     float tt = uTime + seed * 37.0;
     vec3 box = vec3(56.0, 28.0, 95.0);
     vec3 p = pos;
@@ -231,7 +250,7 @@ void main() {
 
   // Prevent giant smeared particles right against the camera lens!
   float camDist = length(pos - uCamPos);
-  if (kind == 3) {
+  if (kind == 3 || kind == 12) {
     // When the wall reaches the lens, the volume takes over from individual clumps.
     alpha *= smoothstep(3.0, 11.0, camDist) * mix(1.0, 0.56, smoothstep(29.0, 45.0, uCamPos.y));
     size = min(size, 0.18 * camDist);
@@ -321,7 +340,7 @@ void main() {
   // intersections. Fade powder and smoke, but keep glass and wood solid.
   float z = texelFetch(uSceneZ, ivec2(gl_FragCoord.xy), 0).r;
   if (gl_FragCoord.z > z) discard;
-  if (kind == 1 || kind == 2 || kind == 3 || kind == 8 || (kind == 7 && vColor.r <= 2.0)) {
+  if (kind == 1 || kind == 2 || kind == 3 || kind == 12 || kind == 8 || (kind == 7 && vColor.r <= 2.0)) {
     float depth = 1.0 / mix(uClip.x, uClip.y, z);
     float gap = depth - 1.0 / gl_FragCoord.w;
     shape *= smoothstep(0.0, kind == 8 ? 0.24 : kind == 3 ? 0.62 : 0.94, gap);
@@ -443,7 +462,7 @@ export class ParticleSystem {
       const ox = CABIN_POS.x + (rng() - 0.5) * 9.5;
       const oz = CABIN_POS.z + (rng() - 0.5) * 7.0;
       const oy = cabRoofY + (rng() - 0.3) * 1.2;
-      const t0 = waveArrivalTime(ox, oz) - 0.03 + rng() * 0.18;
+      const t0 = waveArrivalTime(ox, oz, oy) + .038 + rng() * .18;
       push(
         ox, oy, oz, t0,
         4.0 + rng() * 12.0, 2.5 + rng() * 8.0, 16.0 + rng() * 24.0,
@@ -461,11 +480,11 @@ export class ParticleSystem {
         const ox = tr.x + Math.cos(ang) * rad;
         const oy = tr.y + hFrac * tr.height;
         const oz = tr.z + Math.sin(ang) * rad;
-        const t0 = tr.hitT + rng() * 0.22;
-        const spd = 14.0 + rng() * 22.0;
-        const vx = tr.fallDirX * spd * 0.65 + (rng() - 0.5) * 10.0;
+        const t0 = tr.hitT + (1.-hFrac)*.125 + rng()*.115;
+        const spd = (14 + rng()*22)*tr.exposure;
+        const vx = (tr.fallDirX*.27+(tr.x-WORLD.BLAST_X)*.004) * spd + (rng() - 0.5) * 10.0;
         const vy = 3.0 + rng() * 8.0;
-        const vz = tr.fallDirZ * spd + rng() * 10.0;
+        const vz = (.74+.26*tr.fallDirZ)*spd + rng()*6;
         push(ox, oy, oz, t0, vx, vy, vz, 1.5 + rng() * 1.7, 3, 0.48 + rng() * 0.78, 1.35 + rng() * 0.8, rng(), 0.82, 0.87, 0.94, (rng() - 0.5) * 1.4);
       }
     }
@@ -592,14 +611,14 @@ export class ParticleSystem {
       push(ox, oy, oz, t0, vx, vy, vz, 1.6 + rng() * 2.4, 4, size, drag, rng(), cr, cg, cb, (rng() - 0.5) * 12.0);
     }
 
-    // 6) Glinting Shattered Cabin Window Glass Shards (shatter FIRST at lead -0.09s!)
+    // 6) Glinting Shattered Cabin Window Glass Shards (break on local arrival)
     const cabY = terrainH(CABIN_POS.x, CABIN_POS.z);
     for (let i = 0; i < 296; i++) {
       const wx = (-2.82 + (i % 3) * 2.82) + (rng() - 0.5) * 1.1;
       const oz = CABIN_POS.z + 3.28*Math.cos(CABIN_POS.yaw) - wx*Math.sin(CABIN_POS.yaw) + (rng() - 0.5)*0.16;
       const ox = CABIN_POS.x + wx*Math.cos(CABIN_POS.yaw) + 3.28*Math.sin(CABIN_POS.yaw);
       const oy = cabY + 1.85 + rng() * 1.1;
-      const t0 = waveArrivalTime(ox, oz) - 0.08 + rng() * 0.09;
+      const t0 = waveArrivalTime(ox, oz, oy) + rng() * .052;
       push(
         ox, oy, oz, t0,
         (rng() - 0.5) * 14.0, 1.5 + rng() * 6.5, 22.0 + rng() * 24.0,
@@ -665,6 +684,11 @@ export class ParticleSystem {
       );
     }
 
+    const grains=seededRng(1648);
+    for(let i=0;i<spray.count;i++) {
+      const size=i%3===0 ? .012+.028*grains() : .28+.52*grains();
+      push(i,0,0,0,0,0,0,1,12,size,0,grains(),.82,.85,.89,0);
+    }
     this.count = list.length / 16;
     const instData = new Float32Array(list);
     const quadVerts = new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]);
@@ -692,7 +716,7 @@ export class ParticleSystem {
     this.vramBytes = instData.byteLength + quadVerts.byteLength;
   }
 
-  render(cam, ws, camWaveT, depthTex, horizon) {
+  render(cam, ws, camWaveT, depthTex, horizon, paths) {
     const gl = this.gl;
     // Extract camera right & up directly from column-major view matrix rows 0 & 1!
     const v = cam.view;
@@ -710,6 +734,9 @@ export class ParticleSystem {
     gl.uniform3fv(gl.getUniformLocation(this.prog, "uAmbientSky"), ws.ambientSky);
     gl.uniform1f(gl.getUniformLocation(this.prog, "uFireGlow"), ws.fireballGlow);
 
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D,paths);
+    gl.uniform1i(gl.getUniformLocation(this.prog,"uPaths"),2);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,horizon);
     gl.uniform1i(gl.getUniformLocation(this.prog,"uHorizon"),1);

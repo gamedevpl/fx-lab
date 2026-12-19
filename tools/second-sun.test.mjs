@@ -5,14 +5,17 @@ import { EFFECTS, getEffect } from "../docs/src/catalog.js";
 import { secondSunLesson as lesson, passEdges } from "../docs/effects/second-sun/lesson.js";
 import { lensToTime, timeToLens } from "../docs/effects/second-sun/src/lens-time.js";
 import { CameraController } from "../docs/effects/second-sun/src/camera.js";
-import { getWorldState, forestFootprints, wirePoint, wireBreak } from "../docs/effects/second-sun/src/scene.js";
+import { buildHeroTrees, getWorldState, forestFootprints, wirePoint, wireBreak } from "../docs/effects/second-sun/src/scene.js";
 import { duration, filmPose } from "../docs/effects/second-sun/src/film.js";
 import { settlingCues } from "../docs/effects/second-sun/src/location-audio.js";
 import { brushFires, flamePower, yard } from "../docs/effects/second-sun/src/wake.js";
 import { bakeFlame, fireSites } from "../docs/effects/second-sun/src/flame.js";
 import { plumeAge, plumeBounds, plumeProgress, historySeconds } from "../docs/effects/second-sun/src/plume-motion.js";
-import { cloudTracePlan } from "../docs/effects/second-sun/src/volumetric.js";
+import { cloudTracePlan, wilsonEnvelope } from "../docs/effects/second-sun/src/volumetric.js";
 import { flowGrid } from "../docs/effects/second-sun/src/flow.js";
+import { spraySeeds, spray, windGrid, carryCPU, gust } from "../docs/effects/second-sun/src/drift.js";
+import { cabinImpact, CABIN_POS, cameraArrival, waveArrivalTime, propagationRadius, waveRadiusAt, waveAge, powderRadiusAt } from "../docs/effects/second-sun/src/terrain.js";
+import { valleyHeights, valleyField } from "../docs/effects/second-sun/src/valley.js";
 import { terrainH, flightBounds, terrainGrid, meshHeight, WORLD } from "../docs/effects/second-sun/src/terrain.js";
 
 test("a broken line recoils from one point and rests on the terrain", () => {
@@ -147,6 +150,114 @@ test("changing scrubber scale preserves the frame across all phases", () => {
     const time = frame / 60;
     assert.ok(Math.abs(lensToTime(timeToLens(time)) - time) < 1e-8);
   }
+});
+
+test("pressure leads powder and the same front reaches every camera and prop", () => {
+  const {DET_TIME: start} = WORLD;
+  assert.equal(waveRadiusAt(start-.1),0);
+  let speed = Infinity;
+  for(let i=1;i<=240;i++) {
+    const t=i/60;
+    const ds=(propagationRadius(t)-propagationRadius(t-1/60))*60;
+    assert.ok(ds>330 && ds<speed);
+    speed=ds;
+    const time=start+2*t, r=waveRadiusAt(time);
+    assert.ok(Math.abs(start+waveAge(r)-time)<1e-8);
+    assert.ok(powderRadiusAt(time)<r);
+  }
+  assert.ok(Math.abs(waveArrivalTime(CABIN_POS.x,CABIN_POS.z)-cabinImpact)<1e-9);
+  assert.ok(cameraArrival([0,200,0]) > cameraArrival([0,24,0]));
+  for(const tree of buildHeroTrees()) {
+    assert.ok(tree.hitT>=waveArrivalTime(tree.x,tree.z));
+  }
+});
+
+test("roof, crown and verge spray follow a repeatable, sheltered flow", () => {
+  const grid=windGrid(), seeds=spraySeeds();
+  const a=carryCPU(grid,seeds), b=carryCPU(grid,spraySeeds());
+  assert.deepEqual(a,b);
+  assert.equal(a.length,spray.count*spray.steps*4);
+  const cell=(x,y,z)=>((z*yard.height+y)*yard.width+x);
+  const read=(i,t)=>{const v=[]; gust(grid,i,t,v);return v;};
+  const lee=cell(18,7,23), gap=cell(26,7,23);
+  assert.ok(read(lee,7.2).every(x=>x===0));
+  assert.ok(read(lee,8.26)[2] < .6*read(gap,8.26)[2]);
+  assert.ok(read(gap,10)[2] < read(gap,8.26)[2]*.15);
+  for(let i=0;i<spray.count;i++) {
+    const j=i*4;
+    assert.deepEqual(a.subarray(j,j+4),seeds.subarray(i*8,i*8+4));
+    assert.ok(a[j+3] >= waveArrivalTime(a[j],a[j+2],a[j+1])-.02);
+    assert.ok(a[j+2+spray.count*4*10]>a[j+2]);
+  }
+});
+
+test("the valley atlas follows the visible triangles on both sides of the source", () => {
+  const {xs,zs}=terrainGrid;
+  const vertices=new Float32Array(xs.length*zs.length*12);
+  for (const [j,z] of zs.entries()) for (const [i,x] of xs.entries())
+    vertices[(j*xs.length+i)*12+1]=terrainH(x,z);
+  const size=17, pitch=125, centre=(size-1)/2;
+  const y=valleyHeights(vertices,size,pitch);
+  for (let z=0;z<size;z++) for (let x=0;x<size;x++) {
+    const expected=meshHeight(WORLD.BLAST_X+(x-centre)*pitch, WORLD.BLAST_Z+(z-centre)*pitch);
+    assert.ok(Math.abs(y[z*size+x]-expected)<.001);
+  }
+});
+
+test("a ridge shades only its far side and the rising light clears it", () => {
+  const size=17, pitch=7;
+  const heights=new Float32Array(size*size);
+  for(let z=0;z<size;z++) heights[z*size+12]=60;
+  const field=valleyField(heights,size,pitch);
+  const west=(8*size)*4, east=(8*size+16)*4;
+  const first=getWorldState(WORLD.DET_TIME+.1), late=getWorldState(8.5);
+  assert.ok(field[west+1]<first.blastCenter[1]-first.disc[1]);
+  assert.ok(field[east+1]>first.blastCenter[1]+first.disc[1]);
+  assert.ok(field[east+1]<late.blastCenter[1]-late.disc[1]);
+  assert.equal(field[east+2],1); // The ridge is halfway to the source.
+  assert.deepEqual(field,valleyField(heights,size,pitch));
+  const high=valleyField(heights.fill(180),size,pitch);
+  assert.ok(high[east+3]<field[east+3]);
+});
+
+test("the valley shot covers the formation and opening of the Wilson cloud", () => {
+  const phase = seconds => {
+    const {shot,t} = filmPose(seconds);
+    assert.equal(shot,1);
+    return wilsonEnvelope(getWorldState(t).waveRadius);
+  };
+  const forming = phase(1.1);
+  const closed = phase(1.8);
+  const torn = phase(2.95);
+  assert.ok(forming[3] < .05 && forming[1] < closed[1] * .7);
+  assert.ok(closed[1] > 180 && closed[3] > .95 && closed[2] < .03);
+  assert.ok(torn[2] > .7 && torn[3] < closed[3] && torn[0] > closed[0]);
+  assert.equal(phase(3.95)[3],0);
+});
+
+test("the Wilson cloud expands behind the snow, opens and clears before impact", () => {
+  const sample = t => wilsonEnvelope(getWorldState(t).waveRadius);
+  const closed = sample(4.4);
+  const ring = sample(5.55);
+  assert.equal(sample(WORLD.DET_TIME)[3], 0);
+  assert.ok(closed[2] < .05 && closed[3] > .95);
+  assert.ok(ring[2] > .75 && ring[3] > .4);
+  assert.ok(ring[1] < closed[1] && ring[0] > closed[0]);
+  assert.ok(sample(5.9)[3]<.26);
+  assert.equal(sample(6.35)[3], 0);
+  let prev = sample(0);
+  for (let frame = 1; frame <= 8 * 60; frame++) {
+    const t = frame / 60;
+    const wave = getWorldState(t).waveRadius;
+    const next = wilsonEnvelope(wave);
+    const [radius, height, opening, density] = next;
+    assert.ok(radius >= prev[0] && height > 0);
+    assert.ok(opening >= prev[2] && opening <= 1);
+    assert.ok(density >= 0 && density <= 1 && Math.abs(density-prev[3]) < .04);
+    if (density > 0) assert.ok(radius * 1.22 < wave);
+    prev = next;
+  }
+  assert.deepEqual(sample(4.4), closed);
 });
 
 test("the lens recovers before the underside cools and does not pulse again", () => {

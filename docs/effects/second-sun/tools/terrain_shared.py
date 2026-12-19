@@ -8,7 +8,6 @@ WORLD = {
     "BLAST_Z": -780.0,
     "CLOUD_DECK_Y": 381.0,
     "DET_TIME": 2.8,
-    "WAVE_SPEED": 146.0,
     "DURATION": 16.5,
 }
 
@@ -124,7 +123,17 @@ def terrain_h(x, z):
 
     return y
 
-def wave_arrival_time(x, z):
-    dist = math.hypot(x - WORLD["BLAST_X"], z - WORLD["BLAST_Z"])
-    jitter = (noise2(x * 0.045 + 1.7, z * 0.045 - 2.3) - 0.5) * 0.16
-    return WORLD["DET_TIME"] + dist / WORLD["WAVE_SPEED"] + jitter
+# Mirror the scene clock in terrain.js for future rigid-body bakes.
+def _travel(x, z, y):
+    r = math.hypot(x - WORLD["BLAST_X"], z - WORLD["BLAST_Z"], y - _origin_y)
+    b = 330 * .32 + 96 - r
+    return (math.sqrt(b*b + 4*330*.32*r) - b) / 660
+
+
+_origin_y = terrain_h(WORLD["BLAST_X"], WORLD["BLAST_Z"])
+_cx, _cz = CABIN_POS["x"], CABIN_POS["z"]
+_front_rate = _travel(_cx, _cz, terrain_h(_cx, _cz)) / (7.93737 - WORLD["DET_TIME"])
+
+
+def wave_arrival_time(x, z, y=None):
+    return WORLD["DET_TIME"] + _travel(x, z, terrain_h(x, z) if y is None else y) / _front_rate

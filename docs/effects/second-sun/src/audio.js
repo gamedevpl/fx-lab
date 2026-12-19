@@ -1,9 +1,8 @@
 import { LocationAudio } from "./location-audio.js";
-import { filmPose } from "./film.js";
-import { smoothstep, WORLD } from "./terrain.js";
+import { smoothstep, WORLD, frontOrigin, cabinImpact, cameraArrival, waveArrivalTime } from "./terrain.js";
 
 // Keep the impact at the cabin across lens changes.
-const filmImpact = filmPose(6.235).t;
+const filmImpact = cabinImpact;
 // Delayed returns from the left and right slopes, in world directions.
 const returns = [
   [2.77,-48,19,-28,188,.32],
@@ -202,6 +201,7 @@ export class SpatialAudioEngine {
     this._stopBursts();
     this.firedEvents.clear();
     this.lastT = startT;
+    this.previousFront = null;
   }
 
   getAudioStream() {
@@ -274,6 +274,10 @@ export class SpatialAudioEngine {
     }
 
     if (t < this.lastT) this.resetEvents(t);
+    const camWaveT = cam.mode === "film" ? filmImpact : cameraArrival(cam.pos);
+    const dtWave = t - camWaveT;
+    const crossing = (this.previousFront ?? this.lastT-camWaveT) < 0 && dtWave >= 0;
+    this.previousFront = dtWave;
     if (!playing || this.muted) {
       this._stopBursts();
       this.location.pause();
@@ -285,10 +289,6 @@ export class SpatialAudioEngine {
       return;
     }
 
-    // Other views use the position of the listener.
-    const camDistBlast = Math.hypot(cam.pos[0] - WORLD.BLAST_X, cam.pos[2] - WORLD.BLAST_Z);
-    const camWaveT = cam.mode === "film" ? filmImpact : WORLD.DET_TIME + camDistBlast / WORLD.WAVE_SPEED;
-    const dtWave = t - camWaveT;
 
     // 1) Continuous Arctic Wind -> Deafening Blast Roar -> Eerie Hollow Aftermath Wind
     const blastRoar = dtWave >= 0 ? Math.exp(-Math.max(0, dtWave) * 0.65) * smoothstep(0.0, 0.045, dtWave) : 0.0;
@@ -317,7 +317,8 @@ export class SpatialAudioEngine {
     // Discrete Spatialized Acoustic Events (fired cleanly when simTime crosses trigger!)
     const fireOnce = (id, trigT, fn, local=false) => {
       if (!local && id!=="shock") trigT = Math.max(trigT, camWaveT+0.025);
-      if (t >= trigT && this.lastT < trigT && !this.firedEvents.has(id)) {
+      const due = id==="shock" ? crossing : t>=trigT && this.lastT<trigT;
+      if (due && !this.firedEvents.has(id)) {
         this.firedEvents.add(id);
         fn();
       }
@@ -332,21 +333,22 @@ export class SpatialAudioEngine {
     fireOnce("roof",7.09,()=>play({name:"metal",rate:1.13,offset:.12,
       gain:.079,pos:[-12,25,-36]}),true);
 
-    fireOnce("glass", 7.85, () => {
+    fireOnce("glass", waveArrivalTime(-13.8,-35.5,23), () => {
       this._triggerSpatialBurst([-13.8, 23.0, -35.5], 2600, 5200, 0.65, 0.45, "glass", speed);
     });
-    // Cabin roof & timber rip + APC skid slam at t = 7.95s!
-    fireOnce("cabin", 7.95, () => {
+    // The timber gives after the glass.
+    fireOnce("cabin", cabinImpact+.06, () => {
       this._triggerSpatialBurst([-13.8, 25.0, -38.5], 680, 95, 1.45, 0.68, "noise", speed);
     });
-    // Power-line snapping electrical arc crackle at t = 8.05s!
-    fireOnce("spark", 8.05, () => {
+    fireOnce("spark", waveArrivalTime(8.5,-20,30)+.12, () => {
       this._triggerSpatialBurst([8.5, 30.0, -20.0], 2900, 620, 0.72, 0.55, "spark", speed);
     });
     // Main Shockwave Overpressure Crack + Sub-Bass Boom right at camera!
     fireOnce("shock", camWaveT, () => {
       this._triggerSpatialBurst(cam.pos, 95, 22, 2.4, 0.95, "sub", speed);
-      this._triggerSpatialBurst([cam.pos[0], cam.pos[1], cam.pos[2] - 12], 3200, 140, 2.8, 0.92, "noise", speed);
+      const d = frontOrigin.map((v,i)=>v-cam.pos[i]);
+      const scale = 12/Math.max(1,Math.hypot(...d));
+      this._triggerSpatialBurst(d.map((v,i)=>cam.pos[i]+v*scale), 3200, 140, 2.8, 0.92, "noise", speed);
     });
     for (const [delay,x,y,z,hz,gain] of returns) {
       fireOnce("ridge-"+delay,camWaveT+delay,()=>{

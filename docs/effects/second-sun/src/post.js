@@ -3,8 +3,13 @@
 // - Authentic Blender/Troy Sobotka AgX Filmic Tonemapping (preserves fiery orange-gold highlights without ugly neon clipping!)
 // - Physical auto-exposure iris, subtle shockwave pressure refraction at impact, and micro film grain.
 
+import { frontOrigin } from "./terrain.js";
 import { heatPulse, heatBounds } from "./thermal.js";
 import { compileProgram, THERMAL_VISIBILITY } from "./shaders.js";
+
+function smoothPulse(age) {
+  return age > 0 && age < .17 ? Math.sin(Math.PI * age / .17) * Math.exp(-age*9) : 0;
+}
 
 const FULLSCREEN_VS = /* glsl */ `#version 300 es
 precision highp float;
@@ -81,7 +86,8 @@ uniform highp sampler2D uDepth;
 uniform vec2 uLens; // focus distance and aperture in pixels at 1080p
 uniform float uFilm;
 uniform float uLensStart;
-uniform float uShockRefract; // 0..1 brief pressure-wave lens refraction right as wave hits camera (~8.08s)
+uniform vec4 uPressure; // xyz origin, w radius
+uniform float uShockRefract;
 
 out vec4 fragColor;
 
@@ -187,21 +193,28 @@ void main() {
     uv += (warp+.44*wisps)*vec2(.00105,.00214)*uShimmer*
           layer*smoothstep(4.0,22.0,travel)*(.15+.85*lit);
   }
-  // Fade the pressure distortion through the optical centre.
-  vec3 hdr;
-  if (uShockRefract > 0.002) {
-    vec2 ctr = uv - 0.5;
-    float r = length(ctr);
-    float phase = sin(uv.x*9.0+uv.y*13.0+uTime*21.0);
-    float ring = sin(r*19.0+phase-uTime*31.0)*0.0039*uShockRefract*smoothstep(0.0,0.18,r);
-    vec2 dir = ctr / max(r, 1e-4);
-    float ca = 0.0025 * uShockRefract * r;
-    hdr.r = texture(uHdrTex, clamp(uv + dir * (ring + ca), 0.001, 0.999)).r;
-    hdr.g = texture(uHdrTex, clamp(uv + dir * ring,        0.001, 0.999)).g;
-    hdr.b = texture(uHdrTex, clamp(uv + dir * (ring - ca), 0.001, 0.999)).b;
-  } else {
-    hdr = texture(uHdrTex, uv).rgb;
+  // Refraction is strongest at a grazing angle. Clip the light path at
+  // the first surface so a distant front cannot warp a nearby roof.
+  if (uPressure.w > 1.) {
+    vec4 end = uInvViewProj * vec4(uv*2.-1., texture(uDepth,uv).r*2.-1., 1.);
+    vec3 travel = end.xyz/end.w - uEye;
+    float len = max(.001,length(travel));
+    vec3 ray = travel/len;
+    vec3 eye = uEye-uPressure.xyz;
+    float nearest = clamp(-dot(eye,ray),0.,len);
+    vec3 normal = eye+nearest*ray;
+    float radius = length(normal);
+    normal /= max(.001,radius);
+    float width = clamp(.008*uPressure.w,1.3,4.8);
+    float edge = (radius-uPressure.w)/width;
+    float pulse = exp(-edge*edge)*smoothstep(1.,16.,nearest);
+    vec2 axis = (uViewProj*vec4(normal,0.)).xy;
+    float grazing = 1.-abs(dot(ray,normal));
+    vec2 shift = axis * (.00068 + .0013*grazing) * pulse;
+    shift += vec2(.00039,.00117)*uShockRefract*sin(vec2(88.,123.)*(uTime-uEye.z*.001));
+    uv = clamp(uv+shift,vec2(uLensStart,.0001),vec2(.9999));
   }
+  vec3 hdr = texture(uHdrTex,uv).rgb;
 
   vec3 bloom = texture(uBloom0, uv).rgb * 0.36
              + texture(uBloom1, uv).rgb * 0.42
@@ -219,7 +232,7 @@ void main() {
     float pulse = uFlash1 * 1.74 + uFlash2 * exp(-max(uTime - 3.26, 0.0) * 1.64) * 0.65;
     float corona = exp(-r * mix(10.0, 6.1, onset)) + 2.0 * exp(-r * 27.0);
     float streak = exp(-abs(offset.y) * 130.0 - abs(offset.x) * 4.7);
-    vec3 temp = mix(vec3(1.0,0.63,0.28),vec3(1.0,0.95,0.84), min(1.0, 2.7*uFlash1));
+    vec3 temp = mix(vec3(1.0,0.75,0.46),vec3(.975,1.,1.05), min(1.0, 2.7*uFlash1));
     float incident = (0.32 + 12.0 * scatter) * corona + 0.54*streak;
     // Halation moves with the source. Detail returns at the edges first.
     float veil = exp(-r*r * 1.86);
@@ -228,7 +241,7 @@ void main() {
     float field = 1.0-smoothstep(0.52,1.32,length((uSource.xy-0.5)*vec2(uAspect,1.0)));
     float persistence = smoothstep(0.0,0.038,uTime-2.8)*exp(-max(0.0,uTime-2.99)*3.95);
     glare = pulse*veil + field*persistence*(1.9+0.38*veil);
-    hdr += field*persistence*vec3(3.2,3.10,2.77)*(0.58+0.42*scatter);
+    hdr += field*persistence*vec3(3.15,3.21,3.33)*(0.58+0.42*scatter);
     hdr += temp * veil * (1.13 * uFlash1 + 0.14 * uFlash2) * (0.32 + scatter);
     hdr += temp * pulse * incident * 4.6;
     hdr *= 1.0 + uFlash1*1.65;
@@ -287,7 +300,8 @@ void main() {
   vec2 vigUv = uv * 2.0 - 1.0;
   float vig = 1.0 - dot(vigUv * vec2(0.42, 0.55), vigUv * vec2(0.42, 0.55)) * 0.40;
   col *= mix(clamp(vig, 0.62, 1.0), 1.0, min(glare, 1.0));
-  col = mix(col,vec3(1.0,0.985,0.946),1.0-exp(-0.88*glare));
+  vec3 glareTint = mix(vec3(1.,.98,.93),vec3(.989,.998,1.),smoothstep(.04,.72,uFlash1));
+  col = mix(col,glareTint,1.0-exp(-0.88*glare));
 
   // Subtle 35mm fine film grain (prevents 8-bit polar twilight sky banding!)
   float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * 0.012;
@@ -422,10 +436,8 @@ export class PostProcessor {
     const expVal = exposureEnabled ? ws.exposure : 1.05;
     // Synchronized strictly to LOCAL active camera wave arrival camWaveT (works after pause, scrub & Free-Cam!)
     const dtHit = ws.t - camWaveT;
-    const refract = (dtHit > 0.0 && dtHit < 0.72)
-      ? Math.sin(Math.min(1.0, dtHit / 0.14) * Math.PI * 0.5) * Math.exp(-dtHit * 4.2) * Math.min(1, (0.72-dtHit)/0.22)
-      : 0.0;
-
+    const refract = smoothPulse(dtHit);
+    gl.uniform4f(gl.getUniformLocation(this.compProg,"uPressure"),...frontOrigin,ws.waveRadius);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uExposure"), expVal);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uInvViewProj"), false, cam.invViewProj);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uViewProj"), false, cam.viewProj);

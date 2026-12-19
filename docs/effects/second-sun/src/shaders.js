@@ -1,3 +1,5 @@
+import { valleyGLSL, driftGLSL } from "./valley.js";
+import { cabinImpact } from "./terrain.js";
 import { brushFires } from "./wake.js";
 import { snowGLSL } from "./snow.js";
 // WebGL2 GLSL 300 es shader suite:
@@ -145,7 +147,13 @@ void deformVertex(
     float flutter = sin(uTime*3.4 + phase + bDist*2.0);
     float impact = smoothstep(0.86,1.50,fallAng);
     float recoil = sin(phase+uTime*12.7) * (0.0015*impact+0.019*abs(uFlex.y));
-    float wind = uFlex.y*flex*(0.74+0.26*sin(phase-uTime*16.0));
+    // Each bough twists about the branch axis as the tip unloads.
+    float gustPhase = phase*.42 + uTime*14.5 - 4.1*bDist;
+    float wind = uFlex.y*flex*(.68+.32*sin(gustPhase));
+    float twist = uFlex.y*limb*flex*(.021+.019*sin(gustPhase));
+    lp.xz += across*twist*dot(inPos.xz,fDir)*4.5;
+    lp.y += twist*dot(inPos.xz,across)*3.;
+    ln = normalize(ln+vec3(across.x,0,across.y)*twist*5.);
     // Whorls unload at different angles, then rake backwards on contact.
     float fall = uTreeDir.z;
     float wave = smoothstep(0.08,0.57,fall)*(1.0-smoothstep(0.66,1.0,fall));
@@ -226,7 +234,7 @@ void deformVertex(
       // rigid body trajectory, then scatter and settle over the ground.
       vec2 centre = inExtra.zw;
       float seed = sin(dot(centre,vec2(23.1,39.7))+inExtra.y*28.5);
-      float age = max(0.0,uTime-7.815-0.020*seed);
+      float age = max(0.0,uTime-${cabinImpact}-.025-.012*seed);
       float burst = smoothstep(0.0,0.19,age);
       float turn = (1.0-exp(-age*3.0))*(5.3+seed*2.7);
       mat2 spin = mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
@@ -241,7 +249,7 @@ void deformVertex(
     } else if (inExtra.x == 4.0 && inExtra.z > 1.0) {
       float lane = fract(inExtra.z);
       float seed = sin(inExtra.y*13.4+lane*40.3);
-      float age = max(0.0,uTime-7.90-0.112*seed-0.051*sin(inExtra.y*4.62));
+      float age = max(0.0,uTime-${cabinImpact}-.084-.058*seed-.024*sin(inExtra.y*4.62));
       float give = smoothstep(0.0,0.37,age);
       float bow = sin(age*12.0+seed)*exp(-1.32*age);
       float tilt = (0.43*bow+0.19*seed)*give;
@@ -336,6 +344,7 @@ float flashVisibility(vec3 p) {
 const PBR_LIGHTING_GLSL = /* glsl */ `
 uniform vec3 uCamPos;
 ${THERMAL_VISIBILITY}
+${valleyGLSL}
 uniform vec3 uKeyDir;
 uniform vec3 uKeyColor;
 uniform vec3 uAmbientSky;
@@ -346,7 +355,7 @@ uniform float uShadowEnabled;
 uniform float uShadowStart;
 uniform float uCloudShadow;
 uniform vec3 uBlastCenter;
-uniform float uWaveRadius;
+uniform float uPowderRadius;
 uniform float uCamWaveT;
 uniform float uFlashGlow;
 uniform vec4 uBrush[${brushFires.length}];
@@ -412,7 +421,13 @@ float mushroomCapShadow(vec3 wp) {
 
 vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, float ao, float translucency) {
   vec3 F0 = mix(vec3(0.04), albedo, metal);
-  vec3 L = normalize(uKeyDir);
+  // Keep the yard in its fine shadow map. Across the valley the moving
+  // light comes from a different bearing on each face of the mountain.
+  vec3 toSource = uBlastCenter - wp;
+  float range = max(1.,length(toSource));
+  float farField = smoothstep(44.,144.,distance(wp.xz,vec2(-2.,-38.)));
+  vec3 radial = toSource/range;
+  vec3 L = normalize(mix(uKeyDir,radial,farField*uDisc.x)+vec3(0.,.0001,0.));
   vec3 H = normalize(V + L);
   float NdotL = max(dot(N, L), 0.0);
   float NdotV = max(dot(N, V), 0.001);
@@ -420,6 +435,14 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   float VdotH = max(dot(V, H), 0.0);
 
   float sh = sampleShadowPCF(wp, N) * mushroomCapShadow(wp);
+  if (uShadowEnabled>.5 && gl_FragCoord.x>=uShadowStart && uDisc.x>0.)
+    sh *= mix(1.,ridgeLight(wp,uBlastCenter.y),farField);
+  float falloff = 1.72/(1.+range*range/790000.);
+  vec3 incident = uKeyColor * mix(1.,falloff,farField*uDisc.x);
+  // Snow high on the sunward face picks up warm direct light while
+  // the lee side sees mainly skylight.
+  float alpine = smoothstep(25.,136.,wp.y)*farField*uDisc.x;
+  incident *= mix(vec3(1.),vec3(1.34,1.05,.84),alpine);
 
   vec3 F = F_Schlick(VdotH, F0);
   float D = D_GGX(NdotH, max(rough, 0.045));
@@ -429,24 +452,25 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   vec3 spec = min((D * G * F) / max(4.0 * NdotV * NdotL, 0.001) * matteSnowDamp, vec3(1.6));
   vec3 kD = (1.0 - F * matteSnowDamp) * (1.0 - metal);
 
-  vec3 direct = (kD * albedo / PI + spec) * uKeyColor * NdotL * sh;
+  vec3 direct = (kD * albedo / PI + spec) * incident * NdotL * sh;
 
   // Backlit translucent glow for pine needles & snow rims during blinding horizon flash!
   if (translucency > 0.001) {
     float backLit = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0) * 0.75 + max(0.0, dot(-N, L)) * 0.35;
-    direct += albedo * uKeyColor * translucency * backLit * (0.45 + 0.55 * sh) * 0.65;
+    direct += albedo * incident * translucency * backLit * (0.45 + 0.55 * sh) * 0.65;
   }
 
   // Hemispheric polar blue-hour ambient + subtle Fresnel sky reflection on icy ruts/glass/armor
   float hemi = N.y * 0.5 + 0.5;
   vec3 envDiff = mix(uAmbientGround, uAmbientSky, hemi) * albedo * ao;
+  envDiff *= mix(vec3(1.),vec3(.55,.69,.97),alpine);
   vec3 R = reflect(-V, N);
   float skyH = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 envSpecCol = mix(uAmbientGround * 1.1, uAmbientSky * 2.2, skyH);
   // Horizon fireball specular reflection ONLY on smooth ice/glass/steel (NEVER a bright stripe on matte snow!)
   float smoothRefl = pow(clamp(1.0 - rough, 0.0, 1.0), 2.4);
   float fireRefl = pow(max(dot(R, normalize(uBlastCenter - wp)), 0.0), mix(6.0, 38.0, 1.0 - rough));
-  envSpecCol += vec3(1.0, 0.58, 0.22) * fireRefl * uFlashGlow * smoothRefl * 0.85;
+  envSpecCol += vec3(1.0, 0.58, 0.22) * fireRefl * uFlashGlow * sh * smoothRefl * 0.85;
   vec3 Fenv = F_Schlick(NdotV, F0);
   vec3 envSpec = envSpecCol * Fenv * (1.0 - rough * 0.85) * matteSnowDamp * ao;
 
@@ -503,16 +527,16 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
     vec3 toS = uSpark0.xyz - wp;
     float d2 = dot(toS, toS);
     if (d2 < 700.0) {
-      float att = (1.0-smoothstep(160.0,700.0,d2)) / (1.0 + 0.07 * d2);
-      color += albedo * vec3(0.55, 0.88, 1.0) * (uSpark0.w * 11.0 * att);
+      float att = (1.0-smoothstep(25.0,178.0,d2)) / (1.0 + 0.07 * d2);
+      color += albedo * vec3(0.78, 0.86, 1.0) * (uSpark0.w * 3.4 * att);
     }
   }
   if (uSpark1.w > 0.01) {
     vec3 toS = uSpark1.xyz - wp;
     float d2 = dot(toS, toS);
     if (d2 < 700.0) {
-      float att = (1.0-smoothstep(160.0,700.0,d2)) / (1.0 + 0.07 * d2);
-      color += albedo * vec3(0.60, 0.90, 1.0) * (uSpark1.w * 11.0 * att);
+      float att = (1.0-smoothstep(25.0,178.0,d2)) / (1.0 + 0.07 * d2);
+      color += albedo * vec3(0.78, 0.86, 1.0) * (uSpark1.w * 3.4 * att);
     }
   }
 
@@ -532,7 +556,10 @@ vec3 applyAtmosphere(vec3 color, vec3 wp, vec3 V) {
   float sunAlign = max(dot(viewDir, toBlast), 0.0);
 
   vec3 twilightFog = mix(vec3(0.032, 0.056, 0.112), vec3(0.075, 0.125, 0.220), clamp(viewDir.y * 2.5 + 0.25, 0.0, 1.0));
-  vec3 nuclearFog  = mix(vec3(0.18, 0.085, 0.035), vec3(1.0, 0.48, 0.14), pow(sunAlign, 2.4)) * (uFlashGlow * 0.26);
+  // Localise the glare so the backs of ridges stay in cold skylight.
+  vec3 nuclearFog = mix(vec3(.11,.065,.037),vec3(1.,.54,.22),pow(sunAlign,8.0))
+                  * (uFlashGlow*.18);
+  nuclearFog *= 1.-.56*smoothstep(42.,210.,wp.y);
   vec3 fogCol = twilightFog * (1.0 - uCloudShadow * 0.40) + nuclearFog;
 
   // Brief post-shockwave low suspended dust haze synced strictly to LOCAL camera wave arrival uCamWaveT!
@@ -561,8 +588,11 @@ layout(location = 3) in vec4 aSurf; // onRoad, rut, river, rockMask
 
 uniform mat4 uViewProj;
 uniform float uTime;
-uniform float uWaveRadius;
+uniform float uPowderRadius;
+${valleyGLSL}
+${driftGLSL}
 ${snowGLSL}
+out float vDriftLag;
 
 out vec3 vWorldPos;
 out vec3 vWorldNorm;
@@ -571,7 +601,8 @@ out vec4 vSurf;
 
 void main() {
   vWorldPos = aPos;
-  float front = uWaveRadius-distance(aPos.xz,vec2(18,-780));
+  vDriftLag = slopeDrift(aPos.xz).x;
+  float front = uPowderRadius - distance(aPos.xz,basinOrigin) - vDriftLag;
   float drift = sin(aPos.x*0.57+sin(aPos.z*0.75))+cos(aPos.z*1.14+aPos.x*0.44);
   float powder = 0.135*exp(-abs(front-3.0-drift*2.7)*0.088)
                + smoothstep(-1.0,36.0,front)*(0.035*drift-0.048);
@@ -591,6 +622,7 @@ in vec3 vWorldPos;
 in vec3 vWorldNorm;
 in vec2 vUv;
 in vec4 vSurf;
+in float vDriftLag;
 
 ${snowGLSL}
 uniform sampler2D uSnowNormRough;
@@ -666,7 +698,7 @@ void main() {
 
   // Blend packed snowy road + PATCHY broken icy puddles inside the TWO separate wheel tracks (ZERO center bright strip!)
   float distBlast = length(vWorldPos.xz - vec2(18.0, -780.0));
-  float swept = smoothstep(distBlast - 10.0, distBlast + 26.0, uWaveRadius);
+  float swept = smoothstep(distBlast - 10.0, distBlast + 26.0, uPowderRadius - vDriftLag);
   if (onRoad > 0.01) {
     // Center road crown & tracks stay realistic matte packed winter snow; ONLY sparse broken slush/ice patches catch subtle glints!
     vec3 packedSnow = mix(snowAlb * 0.80, rdAlb * 0.60, 0.22 + 0.44 * rut);
@@ -807,15 +839,6 @@ void main() {
   vec3 color = evalPBR(vWorldPos, finalN, V, albedo, rough, metal, ao, 0.0);
   float sheen = pow(max(0.0,dot(reflect(-V,finalN),normalize(uBlastCenter-vWorldPos))),12.0);
   color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.014+sheen*(0.28+0.51*mottling+0.63*slick));
-  // As the source lifts, a widening pool of reflected light recedes
-  // across the snow. Terrain facing away and dust in contact stay dark.
-  vec3 fromSnow = uBlastCenter - vWorldPos;
-  float reach = 128.0 + 1.12*max(0.0,fromSnow.y);
-  float nearLight = max(0.0,dot(finalN, normalize(fromSnow))) *
-                    exp(-distBlast / reach) * uFlashGlow;
-  float openSnow = (1.0-0.8*contact) * (1.0-smoothstep(420.0,690.0,distBlast));
-  color += albedo * vec3(5.4, 3.15, 1.45) * (openSnow * nearLight * ao);
-
   // A low veil of suspended powder joins the distant column to the snow.
   float drift = texture(uRelief, vec3(vWorldPos.xz*0.00052, dustAge*0.003)).r;
   float groundMist = 1.0-smoothstep(dustReach*0.77,dustReach+165.0,
@@ -991,7 +1014,7 @@ void main() {
     // Snow sticks to the rafters until their local edge starts lifting.
     float coat = smoothstep(0.16,0.34,vExtra.w);
     float fleck = texture(uBarkNormRough,vRest.xz*0.26).g-0.5;
-    float loss = smoothstep(7.81,8.14,uTime - (vRest.z+38.5)*0.007 + fleck*0.53);
+    float loss = smoothstep(.0,.29,uTime-${cabinImpact}-(vRest.z+38.5)*.0076-.13+fleck*.24);
     float snowBias = mix(vExtra.w,0.87+1.24*fleck,coat)*(1.0-loss);
     snowBias *= 1.0-warmth*(0.18+0.57*facing)*(0.84+0.42*fleck);
     float topSnow = smoothstep(0.52, 0.86, N.y) * snowBias;
@@ -1009,7 +1032,7 @@ void main() {
     albedo = vec3(0.03, 0.05, 0.08);
     rough  = 0.04;
     metal  = 0.20;
-    float preBreak = 1.0 - smoothstep(7.76, 7.89, uTime);
+    float preBreak = 1.0 - smoothstep(.0,.058,uTime-${cabinImpact});
     vec3 reflection = reflect(-V,N);
     float edge = pow(1.0-clamp(abs(dot(N,V)),0.0,1.0),3.0);
     float glint = pow(max(0.0,dot(reflection,uKeyDir)),18.0);
@@ -1030,7 +1053,7 @@ void main() {
     if (matId != 17) N=normalize(mix(N,TBN*normalize(wear.xyz*2.-1.),.65));
     float frost = smoothstep(0.52, 0.88, N.y) * smoothstep(0.44, 0.69, wear.a + chips.r * 0.27);
     frost *= 1.0-0.82*warmth;
-    frost *= (1.0 - smoothstep(7.86, 8.5, uTime)) * (matId == 16 ? 0.28 : 0.04);
+    frost *= (1.0 - smoothstep(.02,.58,uTime-${cabinImpact})) * (matId == 16 ? 0.28 : 0.04);
     albedo = mix(pow(paint, vec3(1.95)) * (0.90 + chips * 0.85), vec3(0.76, 0.83, 0.92), frost);
     metal = matId == 18 ? 0.62 : 0.25;
     rough = matId == 17 ? 0.095 : 0.20 + wear.a * 0.22;
@@ -1168,7 +1191,9 @@ void main() {
 
   float hitT = aInstMeta.y;
   float dt = uTime - hitT;
-  vSnowStrip = smoothstep(-0.04, 0.26, dt);
+  float response = aInstMeta.w;
+  float lagTime = (1.-height)*.10 + .045*fract(51.7*aInstMeta.z);
+  vSnowStrip = smoothstep(lagTime,lagTime+.26,dt)*(.38+.62*response);
 
   // Direction away from Ground Zero (18, -780)
   vec2 away = normalize(aInstPosH.xz - vec2(18.0, -780.0) + vec2(1e-4));
@@ -1177,18 +1202,21 @@ void main() {
   rp.x += sway;
 
   float landed = 0.0;
-  if (dt > -0.04) {
+  if (dt > 0.) {
     float seed = aInstMeta.z;
     float spin = 0.79 * (seed - 0.5);
     away = mat2(cos(spin),sin(spin),-sin(spin),cos(spin)) * away;
     float duration = 0.52 + seed*0.38 + aInstPosH.w*0.008;
-    float u = clamp((dt+0.04)/duration, 0.0, 1.0);
-    float hit = max(0.0, dt+0.04-duration);
-    float kick = 0.18 * smoothstep(0.0,0.16,u) * (1.0 - u);
+    float u = clamp(dt/duration, 0.0, 1.0);
+    float hit = max(0.0, dt-duration);
+    float flick = sin(18.*dt+seed*9.-height*5.)*exp(-dt*3.8);
+    float kick = (.21+.15*flick) * smoothstep(0.,.14,max(0.,dt-lagTime)) * (1.-u);
+    rp.xz += vec2(-away.y,away.x)*aInstPosH.w*height*height*kick*.21;
     float bounce = abs(sin(12.0*hit))*exp(-5.3*hit)*0.085;
     float lag = sin(3.141593*u)*(0.22*height-0.085);
     float flex = kick*(0.55+0.91*height) - lag;
-    float ang = (u*(0.55+0.45*u)*1.558 + flex-bounce)*aInstMeta.w;
+    float recover = (1.-smoothstep(.44,.84,response))*smoothstep(.55,1.95,dt);
+    float ang = (u*(.55+.45*u)*1.558 + flex-bounce)*response*(1.-.86*recover);
     float ca = cos(ang), sa = sin(ang);
     float along = dot(rp.xz,away);
     rp.xz += away * (along*(ca-1.0) + rp.y*sa);

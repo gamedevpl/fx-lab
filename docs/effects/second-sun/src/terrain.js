@@ -8,7 +8,6 @@ export const WORLD = {
   BLAST_Z: -780.0,
   CLOUD_DECK_Y: 381.0,
   DET_TIME: 2.8,      // Phase 2 flash begins at t = 2.80s
-  WAVE_SPEED: 146.0,  // m/s shockwave speed (~5.3s travel across 780m -> foreground hit at ~8.1s)
   DURATION: 22.5,     // Scene clock, including the settling debris
 };
 
@@ -228,10 +227,48 @@ export function surfaceInfo(x, z) {
   return { onRoad, rut, river, u };
 }
 
-// Exact wave arrival time at world (x, z) including subtle wind/terrain turbulence perturbation
-export function waveArrivalTime(x, z) {
-  const dist = Math.hypot(x - WORLD.BLAST_X, z - WORLD.BLAST_Z);
-  // Slight organic front perturbation (+/- 0.09s) so distant trees & structures never trigger in robotic sync!
-  const jitter = (noise2(x * 0.045 + 1.7, z * 0.045 - 2.3) - 0.5) * 0.16;
-  return WORLD.DET_TIME + dist / WORLD.WAVE_SPEED + jitter;
+// A decaying speed excess over sound. These two curves are inverses, so
+// a free camera can sample any instant without integrating from frame zero.
+// The edit stretches the crossing to match the first baked cabin contact.
+export const frontOrigin = [WORLD.BLAST_X, terrainH(WORLD.BLAST_X, WORLD.BLAST_Z), WORLD.BLAST_Z];
+export const cabinImpact = 7.93737;
+export const apcContact = 7.95; // Start of the baked crate trajectories.
+const sound = 330, lead = 96, decay = .32;
+export function propagationRadius(seconds) {
+  const t = Math.max(0, seconds);
+  return t * (sound + lead / (t + decay));
+}
+function elapsed(r) {
+  const b = sound * decay + lead - r;
+  return (Math.sqrt(b*b + 4*sound*decay*r) - b) / (2*sound);
+}
+function range(x,z,y) {
+  return Math.hypot(x-frontOrigin[0], z-frontOrigin[2], y-frontOrigin[1]);
+}
+const cabinRange = range(CABIN_POS.x,CABIN_POS.z,terrainH(CABIN_POS.x,CABIN_POS.z));
+export const frontRate = elapsed(cabinRange) / (cabinImpact - WORLD.DET_TIME);
+export function waveAge(radius) {
+  return elapsed(Math.max(0,radius)) / frontRate;
+}
+export function waveRadiusAt(t) {
+  return propagationRadius((t-WORLD.DET_TIME)*frontRate);
+}
+// Same inverse in the valley shader for the age of a disturbed patch.
+export const waveAgeGLSL = `
+float waveAge(float r) {
+  float b = ${sound*decay+lead} - r;
+  return (sqrt(b*b + ${4*sound*decay}*r)-b) * ${.5/(sound*frontRate)};
+}`;
+
+export function waveArrivalTime(x,z,y=terrainH(x,z)) {
+  return WORLD.DET_TIME + waveAge(range(x,z,y));
+}
+export function cameraArrival([x,y,z]) {
+  return waveArrivalTime(x,z,y);
+}
+
+// The moving edge of the lifted powder trails the pressure jump. Snow
+// already airborne travels through the local wind at its own speed.
+export function powderRadiusAt(t) {
+  return waveRadiusAt(t - .105 - .058*smoothstep(3.1,7.9,t));
 }

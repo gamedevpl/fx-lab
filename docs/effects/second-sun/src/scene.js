@@ -3,10 +3,11 @@
 // 6 creosote utility poles + 18 snapping catenary power wires, BTR-80 APC driving & skid,
 // 60 Hz Bullet rigid-body pose evaluator, and physical lighting/exposure state.
 
+import { uploadValley } from "./valley.js";
 import { plumeAge } from "./plume-motion.js";
 import {
   WORLD, terrainH, terrainGrid, meshHeight, terrainNormal, roadCenterX, roadTangent,
-  surfaceInfo, waveArrivalTime, CABIN_POS, clamp, smoothstep, mix, noise2, fbm2,
+  surfaceInfo, waveArrivalTime, waveRadiusAt, powderRadiusAt, cabinImpact, apcContact, CABIN_POS, clamp, smoothstep, mix, noise2, fbm2,
 } from "./terrain.js";
 
 // Shared world-space bounds for the 512x512 exact baked terrain heightmap texture (sampled by volumetrics!)
@@ -118,6 +119,7 @@ export function buildTerrainMesh(gl) {
 
   return {
     vao, vbo, ebo, numVerts, numIndices,
+    valley: uploadValley(gl,vData),
     vramBytes: vData.byteLength + iData.byteLength,
   };
 }
@@ -207,7 +209,7 @@ export function buildValleyForest(gl) {
 
     const h = 7.3 + Math.pow(rng(),0.74) * 17.7 * (0.65 + 0.35 * altProb);
     const yaw = rng() * Math.PI * 2.0;
-    const hitT = waveArrivalTime(x, z) + (rng() - 0.5) * 0.22;
+    const delay = rng();
     const seed = rng();
     // Exposed stands break. Only sheltered pockets keep their crowns.
     // Sample the windward slope so even trees on the same contour vary.
@@ -218,6 +220,7 @@ export function buildValleyForest(gl) {
     const standing = smoothstep(0.42,0.59,shelter + 0.19*seed);
     const resistance = rng();
     const response = mix(0.97 + 0.03*resistance, 0.13 + 0.34*resistance, standing);
+    const hitT = waveArrivalTime(x,z,y+.65*h) + .015 + .08*delay + .16*standing;
     instList.push(x, meshHeight(x,z) - 0.22, z, h, yaw, hitT, seed, response);
   }
 
@@ -357,7 +360,11 @@ export function buildHeroTrees() {
     } else if (sp.z > -16.0 && sp.x > 0) {
       fallYaw = 0.58; // closest right sentinel falls outward-forward away from lens!
     }
-    const hitT = waveArrivalTime(sp.x, sp.z) + sp.dtOff;
+    // The crossing tree is a filmed contact cue. The other crowns lag
+    // according to their shelter and compliance, never before the gust.
+    const arrival = waveArrivalTime(sp.x, sp.z);
+    const lee = smoothstep(-39,-30,sp.z)*(1-smoothstep(4,11,Math.abs(sp.x-CABIN_POS.x)));
+    const hitT = arrival + (sp.roadFall ? .008 : .022 + .46*(sp.dtOff+.11) + .14*lee);
     return {
       idx,
       x: sp.x, y, z: sp.z,
@@ -366,7 +373,7 @@ export function buildHeroTrees() {
       breakH: (sp.v === 0 ? 2 : 3) / 12, // actual split rings of the authored mesh
       variant: sp.v,
       yaw,
-      hitT,
+      hitT, exposure:1-.53*lee,
       snapDelay: (sp.roadFall ? 0.16 : 0.128) + rng() * (sp.roadFall ? 0.24 : 0.207),
       fallDuration: sp.roadFall ? 1.05 + rng()*0.78 : 0.54 + 0.013*sp.h + rng()*0.47,
       fallYaw,
@@ -394,7 +401,7 @@ export function evalHeroTreeState(tree, t) {
   const u = clamp(rel / tree.fallDuration, 0, 1);
   const landed = Math.max(0, rel - tree.fallDuration);
   const release = tree.survive ? 0 : smoothstep(0, 0.61, u);
-  const gust = smoothstep(-0.02, 0.11, dt);
+  const gust = smoothstep(0, .07+.066/tree.stiffness, dt)*tree.exposure;
   const whipAmt = gust * Math.exp(-Math.max(0, dt-0.18)*2.3);
   const load = smoothstep(0, tree.snapDelay+0.035, dt);
   const recoil = Math.max(0,rel);
@@ -408,8 +415,9 @@ export function evalHeroTreeState(tree, t) {
     : peak*load*(1-release) - lag + 0.046*wave*(1-u);
   const strike = tree.survive ? 0 : Math.sin(Math.max(0,landed-0.012)*(13+2*tree.stiffness))*Math.exp(-landed*4.4);
   const arc = tree.survive ? 0 : Math.sin(Math.PI*u);
-  const branchKick = whipAmt + 0.42*wave + 0.86*strike - 0.32*arc;
-  const gustLoss = smoothstep(-0.012, 0.44, dt);
+  const trailing = Math.sin(dt*17 + tree.phase)*Math.sin(dt*7.1)*whipAmt;
+  const branchKick = whipAmt + .58*trailing + 0.42*wave + 0.86*strike - 0.32*arc;
+  const gustLoss = smoothstep(.018, .22+.18/tree.exposure, dt);
   const snowStrip = tree.survive ? gustLoss : 0.31*gustLoss +
     0.48*smoothstep(0.13,0.87,u) + 0.21*smoothstep(0.88,1.04,rel/tree.fallDuration);
   const snapped = !tree.survive && rel > 0;
@@ -494,7 +502,7 @@ export function buildPolesAndWires(gl, poleInsulators) {
     const y = terrainH(x, z) - 0.12;
     const tang = roadTangent(z);
     const yaw = Math.atan2(tang[0], tang[1]);
-    const hitT = waveArrivalTime(x, z) + (idx % 2 === 0 ? -0.03 : 0.05);
+    const hitT = waveArrivalTime(x, z) + (idx % 2 === 0 ? 0.015 : 0.05);
     return { idx, x, y, z, yaw, hitT, maxLean: idx === 1 ? 0.42 : (0.16 + (idx % 3) * 0.08), mat: mat4Create() };
   });
 
@@ -625,7 +633,7 @@ export const APC_WHEEL_LOCAL = [-2.18, -0.76, 0.77, 2.26].flatMap(
 
 export function getApcState(t) {
   // Aligns EXACTLY to Bullet ApcCrate start position at t=7.95s: z=-39.5, x=roadCenterX(-39.5)+1.15!
-  const hitT = 7.95;
+  const hitT = apcContact;
   const speed = 2.85;
   const driveT = Math.min(t, hitT);
   const hitZ = -39.5;
@@ -732,7 +740,7 @@ export function buildShrubs() {
     const y = terrainH(x, z) - 0.08;
     const sc = 0.75 + rng() * 0.85;
     const yaw = rng() * Math.PI * 2.0;
-    const hitT = waveArrivalTime(x, z) + (rng() - 0.5) * 0.1;
+    const hitT = waveArrivalTime(x, z) + rng() * .08;
     shrubs.push({ x, y, z, sc, yaw, hitT, phase: rng() * 6.28, mat: mat4Create() });
   }
   return shrubs;
@@ -812,8 +820,7 @@ export function getWorldState(t) {
   const fireballHeight = 28.0 + 305.0 * Math.pow(riseU, 0.72);
   const blastCenter = [WORLD.BLAST_X, blastY + fireballHeight, WORLD.BLAST_Z];
 
-  // Shockwave front radius expanding radially across the alpine valley at WAVE_SPEED (146 m/s)
-  const waveRadius = dt > 0.0 ? dt * WORLD.WAVE_SPEED : -100.0;
+  const waveRadius = waveRadiusAt(t);
 
   // Dominant directional light (smoothly pivots from calm polar twilight moon to blazing Second Sun!)
   const moonDir = vec3Normalize([-0.58, 0.63, -0.43]);
@@ -831,10 +838,12 @@ export function getWorldState(t) {
     mix(moonDir[2], blastDir[2], sunBlend),
   ]);
 
-  // Color temperature shifts: crisp polar blue moonlight -> 9500K blinding white -> 3400K molten gold -> 1950K magma ember
+  // A larger luminous surface softens the transition over a crest.
+  const disc = [sunBlend, 4 + 39*smoothstep(.04,2.7,dt) + 32*smoothstep(2.7,7.2,dt)];
+
   const colMoon = [1.10, 1.36, 1.75];
-  const colFlash1 = [1.0, 0.97, 0.90];
-  const colFlash2 = [1.0, 0.85, 0.59];
+  const colFlash1 = [.985, 1.0, 1.035];
+  const colFlash2 = [1.0, 0.89, 0.72];
   const colMagma = [1.0, 0.43, 0.155];
 
   const cBlast = [
@@ -872,11 +881,11 @@ export function getWorldState(t) {
      0.68 * (1 - smoothstep(1.1, 6.25, dt)) + 0.225);
   const exposure = 1.55 / (1.0 + irisSignal * 1.45);
 
-  // Brief Phase 4 atmospheric whiteout/brownout veil as shock wall sweeps directly over camera (~8.1..10.6s)
+  // The impact chapter starts on the first cabin contact.
   const phaseLabel =
     t < 2.8 ? "Phase 1 — Calm" :
     t < 4.2 ? "Phase 2 — Flash" :
-    t < 7.8 ? "Phase 3 — Approach" :
+    t < cabinImpact ? "Phase 3 — Approach" :
     t < 11.8 ? "Phase 4 — Impact" :
     "Phase 5 — Aftermath";
 
@@ -885,13 +894,13 @@ export function getWorldState(t) {
     blastY,
     blastCenter,
     fireballHeight,
-    waveRadius,
+    waveRadius, powderRadius:powderRadiusAt(t),
     flash1,
     flash2,
     fireballGlow,
     whiteCore,
     underglow,
-    blastLightStrength,
+    blastLightStrength, disc,
     cloudShadow,
     keyDir,
     keyColor,

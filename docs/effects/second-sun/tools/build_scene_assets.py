@@ -544,7 +544,7 @@ def build_structures_and_bullet_physics():
         o.rigid_body.linear_damping = 0.07 if mass > 15 else 0.11
         o.rigid_body.angular_damping = 0.14
 
-        arr_t = ts.wave_arrival_time(world_gl_pos[0], world_gl_pos[2]) + lead_sec
+        arr_t = ts.wave_arrival_time(world_gl_pos[0], world_gl_pos[2], world_gl_pos[1]) + max(0.0, lead_sec)
         start_f = max(2, min(N_FRAMES - 10, int(round((arr_t - T_SIM_START) * FPS)) + 1))
         if passive_until_hit:
             o.rigid_body.kinematic = True

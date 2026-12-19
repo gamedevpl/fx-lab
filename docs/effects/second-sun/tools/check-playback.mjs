@@ -48,6 +48,14 @@ try {
     if ((requireGPU && wake.backend!=='WebGPU') || avgByteDiff>1)
       throw Error(JSON.stringify({backend:wake.backend,avgByteDiff}));
 
+    if (!wake.paths.length || wake.paths.length!==cpu.paths.length)
+      throw Error("Missing transported powder");
+    const pathError=wake.paths.reduce((sum,v,i)=>sum+Math.abs(v-cpu.paths[i]),0)/cpu.paths.length;
+    if (!(pathError<.005) || !wake.paths.every(Number.isFinite))
+      throw Error("Powder diverged from CPU by "+pathError);
+    const cold = wake.data.some((value,j)=>j%4===3 && value>40);
+    if (!cold) throw Error("No suspended snow in yard");
+
     // A mostly empty grid can pass the mean even if a small fire is missing.
     for(const {x,y,z} of brushFires) {
       const [a,b,c]=[x,y,z].map((p,j)=>Math.floor((p-yard.origin[j])/yard.pitch[j]));
@@ -73,7 +81,7 @@ try {
       return [...engine.firedEvents];
     };
     let first = null;
-    const stamps = [.10,.16,.24,.35,.55,1,2.1,3.8,4.7,5.95,6.12,6.23,6.24,6.29,6.42,6.6,6.9,7.2,7.5,7.8];
+    const stamps = [.10,.16,.24,.35,.55,1,1.10,1.5,2.1,3.8,4.7,5.95,6.12,6.23,6.24,6.29,6.42,6.6,6.9,7.2,7.5,7.8];
     drive(0);
     const checkpoints = stamps.map(sec=>ctx.suspend(sec).then(()=>{
       const triggered = drive(sec);
@@ -88,8 +96,8 @@ try {
       const x=result.getChannelData(ch).subarray(a*48000,b*48000);
       return Math.sqrt(x.reduce((s,v)=>s+v*v,0)/x.length);
     };
-    const road=rms(.86,1.9), valley=rms(2.4,4.1), back=rms(4.95,5.84);
-    const stereo = rms(.86,1.9,1);
+    const road=rms(.65,1.08), valley=rms(2.4,4.1), back=rms(4.95,5.84);
+    const stereo = rms(.65,1.08,1);
     const events=[...engine.firedEvents];
     const blast = peak(6.245,7.95);
     const replay = drive(.01);
@@ -153,7 +161,7 @@ try {
     if(!crackle.every(v=>v>.001) || ![...energy(0,.35),...energy(1.8,2)].every(v=>v<1e-6))
       throw Error('Brush fire sound out of sync '+JSON.stringify(crackle));
     return {road,valley,back,stereo,blast,first,replay,right,left,paused,crackle,
-      backend:wake.backend,avgByteDiff,thermal:print.backend,heatDiff};
+      backend:wake.backend,avgByteDiff,pathError,thermal:print.backend,heatDiff};
   },process.argv.includes('--require-gpu'));
   // Render the same view with and without the compute device. The cold
   // open is a control for jitter. Only the later sky should change.
@@ -220,6 +228,30 @@ try {
       const drift = difference(settled,crown());
       if (turn < 1 || error > 8 || drift > .05) throw Error(JSON.stringify({turn,error,drift}));
 
+      // The opening flare washes out even the road before the sky warms.
+      const flash = view(.18);
+      const rgb = [0,0,0];
+      for(let i=0;i<flash.length;i+=4)
+        for(let c=0;c<3;c++) rgb[c]+=flash[i+c];
+      const white=rgb.map(sum=>sum/(flash.length/4));
+      if(Math.min(...white)<245 || Math.abs(white[2]-white[0])>6)
+        throw Error('Flash exposure or tint '+JSON.stringify(white));
+
+      // In the 640 x 360 valley shot the veil briefly hides the core.
+      // Compare it with the crown in the same frame as exposure recovers.
+      const contrast = seconds => {
+        const pixels = view(seconds);
+        const green = (x,y,w,h) => {
+          let sum=0;
+          for(let j=y;j<y+h;j++) for(let i=x;i<x+w;i++)
+            sum+=pixels[(640*j+i)*4+1];
+          return sum/(w*h);
+        };
+        return Math.abs(green(294,147,55,51)-green(268,215,104,22));
+      };
+      const wilson = [1.12,1.85,2.80].map(contrast);
+      if (wilson[1] >= .6*Math.min(wilson[0],wilson[2]) || wilson[2]<30)
+        throw Error('Missing cover or breakthrough '+JSON.stringify(wilson));
       const opening=sky(.05), first=view(8.22);
       const late=view(window.__slice.filmDuration-.1);
       const prior=view(window.__slice.filmDuration-.26);
@@ -234,7 +266,7 @@ try {
         }
       }
       if(changed>64 || coals<150 || flicker<30) throw Error(JSON.stringify({flowBackend,changed,coals,flicker}));
-      return {flowBackend,wakeBackend,thermalBackend,opening,cloud:sky(11.9),changed,coals,flicker,orbit:{turn,error,drift}};
+      return {flowBackend,wakeBackend,thermalBackend,white,wilson,opening,cloud:sky(11.9),changed,coals,flicker,orbit:{turn,error,drift}};
     });
   }
   // Exercise the public player's own restart paths, including a paused
@@ -268,7 +300,7 @@ try {
   const control = diff('opening'), plume = diff('cloud');
   const gpu = live.flowBackend==='WebGPU';
   const stats = {flow:live.flowBackend,fallback:fallback.flowBackend,control,plume,
-    orbit:[live.orbit,fallback.orbit], rewind:[live.changed,fallback.changed],coals:[live.coals,fallback.coals],
+    white:[live.white,fallback.white], wilson:[live.wilson,fallback.wilson], orbit:[live.orbit,fallback.orbit], rewind:[live.changed,fallback.changed],coals:[live.coals,fallback.coals],
     flicker:[live.flicker,fallback.flicker]};
   if ((process.argv.includes('--require-gpu') && !gpu) ||
       fallback.flowBackend!=='WebGL2' || fallback.wakeBackend!=='CPU' || fallback.thermalBackend!=='CPU' ||

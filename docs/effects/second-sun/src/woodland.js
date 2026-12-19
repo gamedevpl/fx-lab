@@ -1,5 +1,8 @@
 // Local geometry in the same rest space as the authored meshes. Keep the
 // branch attachment height constant across every fork for both render passes.
+import { waveArrivalTime, smoothstep } from "./terrain.js";
+import { quatSlerpInto } from "./math.js";
+
 const stride = 12;
 const add = (a,b,k=1) => a.map((v,i)=>v+k*b[i]);
 const norm = v => {
@@ -218,9 +221,45 @@ export function timber(face,x,y,z,part,coat,loose) {
   }
 }
 
+// The original bake released some panels before the gust. Hold their rest
+// poses until local arrival and ease back onto the recorded airborne arc.
+// Traverse backwards so the source poses are never overwritten before use.
+function alignRelease({data,numParts,numFrames,tStart,fps}) {
+  const step = numParts*7;
+  const q = new Float32Array(4);
+  for (let part=0;part<numParts;part++) {
+    const rest = 7*part;
+    const at = waveArrivalTime(data[rest],data[rest+2],data[rest+1]);
+    const hold = Math.ceil((at-tStart)*fps);
+    let first=1;
+    for (;first<=hold && first<numFrames;first++) {
+      const row = first*step+rest;
+      if (data.subarray(row,row+7).some((v,j)=>Math.abs(v-data[rest+j])>.0001)) break;
+    }
+    const lag = hold+1-first;
+    if (lag<=0) continue;
+    const span = Math.ceil(.28*fps);
+    for(let i=Math.min(hold+span-1,numFrames-1);i>0;i--) {
+      const out = i*step+rest;
+      if (i<=hold) {
+        data.copyWithin(out,rest,rest+7);
+        continue;
+      }
+      const frame = i-lag*(1-smoothstep(0,span,i-hold));
+      const a = Math.floor(frame)*step+rest, b = a+step;
+      const u = frame-Math.floor(frame);
+      quatSlerpInto(q,data[a+3],data[a+4],data[a+5],data[a+6],
+        data[b+3],data[b+4],data[b+5],data[b+6],u);
+      for(let j=0;j<3;j++) data[out+j]=data[a+j]+(data[b+j]-data[a+j])*u;
+      data.set(q,out+3);
+    }
+  }
+}
+
 // RoadPlank_0..7 at the verge. Sink the lower boards into snow, rest the
 // next ones across them, and blend into the baked sweep in the air.
-export function settleTimber({data,numParts,numFrames,tStart,fps}) {
+export function settleTimber(bullet) {
+  const {data,numParts,numFrames,tStart,fps}=bullet;
   const offsets = [
     [-.3,-.13,-1.23],[-.44,-.15,-.27],[.01,-.11,.60],
     [-.53,-.26,.22],[-.22,-.13,-.34],[-.27,-.14,.55],
@@ -237,4 +276,5 @@ export function settleTimber({data,numParts,numFrames,tStart,fps}) {
       for (let j=0;j<3;j++) data[base+j]+=offsets[k][j]*weight;
     }
   }
+  alignRelease(bullet);
 }

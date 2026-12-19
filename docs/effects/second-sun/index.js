@@ -10,7 +10,7 @@ import { clamp, WORLD } from "./src/terrain.js";
 
 // Scene seconds, independent of the edit clock. Each cue frames the pass in use.
 const cues = [
-  ["ground", 1.65], ["film", 13.22], ["film", 5.87],
+  ["ground", 1.65], ["film", 13.22], ["film", 5.15],
   ["film", 8.30], ["film", 3.25],
 ];
 const techniques = ["PCF", "80³", "3D", "GPU", "HDR", "WebGL2"];

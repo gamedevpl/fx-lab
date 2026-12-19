@@ -1,13 +1,14 @@
 // Time is edit time in seconds. Each shot maps it monotonically onto the same simulation.
-import { clamp, mix } from "./terrain.js";
+import { clamp, mix, cameraArrival } from "./terrain.js";
 
 export const duration = 24;
 export const firstFrame = 2.69;
 const witness = {eye:[-1.9,24.5,-8], target:[2,27,-80], fov:41};
 const cuts = [
   // end, eye start/end, target start/end, field of view, focus, aperture
-  [2.05, witness.eye, [-0.8,24.1,-15], witness.target, [1,32,-83], witness.fov,46, 34,0.8],
-  [4.25, [199,193,23], [158,207,36], [19,111,-730], [18,130,-726], 47,47, 300,0.28],
+  // Cut before the dome fills in. Keep the original tracking speed on the road.
+  [1.10, witness.eye, [-1.45,24.34,-10.86], witness.target, [1.59,29.04,-81.22], witness.fov,43.04, 34,0.8],
+  [4.25, [199,193,23], [158,207,36], [19,111,-730], [18,130,-726], 42,42, 300,0.28],
   [5.95, [-1.9,24.1,-11], [-1.5,23.8,-14], [0,34,-81], [0,32,-82], 53,53, 29,0.62],
   [7.45, [-3.1,38,-15], [-1.1,40,-18], [-5.9,24,-43], [-4.7,23,-39], 48,51, 30,0.95],
   [10.55, [-1.7,25.15,-7], [-1.3,24.25,-8.5], [10,37,-50], [0.5,34.4,-49], 55,55, 24,0.55],
@@ -47,7 +48,7 @@ export function filmPose(time) {
   const position = p.map((v, i) => mix(v, q[i], travel));
   const [x,y,z] = a.map((v, i) => mix(v, b[i], travel) - position[i]);
   const yaw = Math.atan2(-x,-z), pitch = Math.atan2(y, Math.hypot(x,z));
-  const hit = Math.max(0, t - 8.025);
+  const hit = Math.max(0, t - cameraArrival(position));
   const shake = (shot === 3 || shot === 4) ? 0.036 * Math.sin(hit*22) * Math.exp(-hit*3.0) : 0;
   return {shot, t, position, yaw:yaw+shake*0.4, pitch:pitch-shake, fov:mix(f0,f1,travel), focus, aperture};
 }

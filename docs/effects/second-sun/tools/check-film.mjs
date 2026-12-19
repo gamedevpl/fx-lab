@@ -36,7 +36,7 @@ for (let frame = 0; frame < duration * fps; frame++) {
     minHeight = Math.min(minHeight, y - terrainH(x,z));
   }
 }
-assert.deepEqual(cuts, [0,123,255,357,447,633,1041]);
+assert.deepEqual(cuts, [0,66,255,357,447,633,1041]);
 for(const key of ['position','yaw','pitch','focus','aperture','fov']) {
   assert.deepEqual(filmPose(.009)[key],filmPose(duration-.009)[key], 'Road lens mismatch '+key);
 }
@@ -219,6 +219,16 @@ assert.deepEqual(winterBrush()[0],brush);
 const rest = bullet.data.slice();
 settleTimber(bullet);
 assert(bullet.data[66*7+1] < rest[66*7+1]);
+for (let i=0;i<bullet.numParts;i++) {
+  const a=i*7, d=bullet.data;
+  const arrival=waveArrivalTime(d[a],d[a+2],d[a+1]);
+  const stop=Math.floor((arrival-bullet.tStart)*bullet.fps);
+  for(let f=1;f<=stop;f++) {
+    const row=a+f*7*bullet.numParts;
+    assert.ok(d.subarray(row,row+7).every((v,k)=>Math.abs(v-d[a+k])<.0002),
+      "Structure moved before the gust at part "+i);
+  }
+}
 const airborne = 7*bullet.numParts*Math.ceil((8.46-bullet.tStart)*bullet.fps);
 assert(bullet.data.subarray(airborne).every((v,i)=>v===rest[airborne+i]),'Airborne plank poses changed');
 assert(meshes.structDyn.loose.some(board=>board.rail && board.local[2]>0));

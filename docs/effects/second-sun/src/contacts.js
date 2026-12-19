@@ -1,7 +1,7 @@
 // A fixed-step contact cache for pieces which separate from the authored
 // bodies. Solve two end points per strip and project back to a rigid length.
 // The animation clock only reads the results, including during reverse seeks.
-import { terrainH, CABIN_POS, BARN_POS, clamp, smoothstep } from "./terrain.js";
+import { waveArrivalTime, terrainH, CABIN_POS, BARN_POS, clamp, smoothstep } from "./terrain.js";
 import { getApcState, branchPoint, treeContactTime } from "./scene.js";
 
 const start = 7, hz = 40;
@@ -18,7 +18,9 @@ function boardPoint(b,part,t,x,z) {
 
 function releaseBoards(bullet,boards) {
   return boards.map(({part,local,length,rail},i) => {
-    const t = rail ? 8.15+.16*Math.sin(part*44) : 7.955+.44*(.5+.5*Math.sin(i*81+part));
+    const rest = part*7;
+    const arrival = waveArrivalTime(bullet.data[rest],bullet.data[rest+2],bullet.data[rest+1]);
+    const t = arrival + (rail ? .16+.14*Math.sin(part*44) : .035+.39*(.5+.5*Math.sin(i*81+part)));
     const ends = [-1,1].map(side => {
       const z = local[2]+side*length/2;
       const p = boardPoint(bullet,part,t,local[0],z);

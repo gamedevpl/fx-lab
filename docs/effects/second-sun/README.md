@@ -22,6 +22,7 @@ The scrubber and links show **scene time**. Ground and Overlook play 22.5 second
 | Film time | What changes |
 | --- | --- |
 | 0.11 s | The flash lights the valley. You can still hear the engine and the creaking eaves. |
+| 1.10 s | The camera cuts to the valley as condensation starts to obscure the fireball. The crown emerges through the top. |
 | 6.235 s | The front hits the cabin. The roof tears open and the sound reaches the road. |
 | 7.45 s | The camera drops to the road as the spruce breaks. |
 | 10.55 s | From above, watch the crown roll over while dust climbs into the column. |
@@ -35,9 +36,9 @@ Use the tabs below the scene. **Compare** pauses on a shot that shows the select
 
 | Open a comparison | Left | Right |
 | --- | --- | --- |
-| [1 · Shadows](https://gamedevpl.github.io/fx-lab/second-sun/?step=1&split=1&t=1.65&paused=1) | Base lighting | Filtered shadows on the road |
+| [1 · Shadows](https://gamedevpl.github.io/fx-lab/second-sun/?step=1&split=1&t=1.65&paused=1) | Base lighting | Filtered shadows on the road and moving ridge shadows in the valley |
 | [2 · Plume](https://gamedevpl.github.io/fx-lab/second-sun/?step=2&split=1&cam=film&t=13.22&paused=1) | Lit valley | Ray-marched smoke and heat |
-| [3 · Snow front](https://gamedevpl.github.io/fx-lab/second-sun/?step=3&split=1&cam=film&t=5.87&paused=1) | Plume | Expanding wall of powder and condensation |
+| [3 · Snow front](https://gamedevpl.github.io/fx-lab/second-sun/?step=3&split=1&cam=film&t=5.15&paused=1) | Plume | Expanding wall of powder and condensation |
 | [4 · Particles](https://gamedevpl.github.io/fx-lab/second-sun/?step=4&split=1&cam=film&t=8.30&paused=1) | Rigid fragments and snow front | Snow, glass, sparks and splinters |
 | [5 · Lens](https://gamedevpl.github.io/fx-lab/second-sun/?step=5&split=1&cam=film&t=3.25&paused=1) | Fixed exposure | Bloom, lens effects, auto exposure and AgX |
 | [6 · Second Sun](https://gamedevpl.github.io/fx-lab/second-sun/?split=1&cam=film&t=5.87&paused=1) | Base scene | All layers |
@@ -70,7 +71,7 @@ The times below use the scene clock. The shots draw on the changing silhouettes 
 
 | Pause here | What to watch |
 | --- | --- |
-| [4.90 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=4.90&paused=1) | A pale veil curves over the bright centre. Scrub forward to see it spread, flatten and open up. The white edge farther down the valley is snow. |
+| [4.90 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=4.90&paused=1) | The fireball breaks through a brief veil of condensation. Step forward to 5.5 s to watch the edges fray. A separate broken line of powder moves through the trees. |
 | [6.85 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=6.85&paused=1) | Follow the fast snow front through the trees. The darker dust underneath the column stays behind and rolls out in uneven lobes. |
 | [7.10 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=7.1&paused=1) | Watch the glow recede into pockets under the cap, then follow the moving contour against the cloud deck. |
 | [8.40 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=8.4&paused=1) | The trunk on the right bends. The lower branches shed snow before the leader, then the crown lands across the road. |
@@ -85,7 +86,7 @@ This is an art-directed VFX study. The timeline, light and damage are choreograp
 | Try this | Where to look in the code |
 | --- | --- |
 | Pause on the crown and drag sideways. The glowing pockets stay inside the smoke. | [Volume bake](tools/bake_brickmap.py) and [motion](src/plume-motion.js) · 20 sparse 80³ volumes store density and heat. Four neighbouring samples are aligned to the moving crown before a cubic B-spline blends them. This keeps the rising edge from stepping between frames. |
-| From Overlook, follow the white arc past the darker billows. | [Volume shader](src/volumetric.js) · Condensation shares the smoke ray, so the column can hide its far side. The snow front follows the terrain independently. Splitting the ray near its closest approach to the axis keeps both sides of the arc visible at grazing angles. |
+| From Overlook, follow the white arc past the darker billows. | [Volume shader](src/volumetric.js) · The Wilson cloud expands behind the front. Its warm inner rim and cool outer folds share the smoke ray and its depth history, so the rising column can hide the far side as the camera moves. The snow front follows the terrain independently. Splitting the ray near its closest approach to the axis keeps both sides of the arc visible at grazing angles. |
 | Compare the flash behind the trees with the view from above. | [Post-processing](src/post.js) · Depth masks the projected glare. The lens recovers separately from the glow under the cap and the light reflected from the snow. |
 | Watch the snow behind the carrier between 3.5 and 6 s. | [Thermal visibility](src/thermal.js) · Four directional sweeps across proxy shapes for the roofs, trees and carrier leave a fixed print. Exposed snow gets darker and glossier. Vapour and refraction fade before the debris settles. |
 | Rewind across the impact. Watch where the tracks turn into a skid. | [Tracks](src/tracks.js) · Eight wheel paths write pressure and first-contact time into a road texture. The tread affects shading and surface normals. The carrier mesh comes from [Winter Front](../winter/README.md). |
@@ -109,11 +110,23 @@ One readback packs the history into a 224 × 224 × 224 RGBA8 texture (42.875 Mi
 
 On a device without WebGPU, the renderer uses the aligned sparse volumes and procedural turbulence directly. Press **I** to see the active paths. Check `FXLAB.debug().flowBackend` in the lab or `__slice.flowBackend` on the capture page.
 
+## Light across the valley
+
+Watch the road wash out at **0.18 s** in Film mode. After the cut to the valley, follow the light across the folds of the mountains. Each slope faces a different direction relative to the rising core. A narrow bright source casts a sharper shadow than the broad glow a few seconds later.
+
+The [valley map](src/valley.js) samples the same triangles that draw the terrain. At load time it projects intervening ridges onto the vertical path of the light. The four channels store ground height, the source height that clears the ridge, a correction for objects above the ground and a moisture mask. The 769 × 769 half-float map takes 4.51 MiB. WebGL2 compares the moving light with the cached horizon and keeps detailed shadow filtering around the road.
+
 ## What the wave leaves behind
+
+The [front clock](src/terrain.js) separates the pressure jump from the gust and the slower airborne snow. A decelerating spherical front uses a stretched playback clock so the first cabin contact stays at 6.235 s in the film. Ground and free cameras follow the local arrival at the eye, including its altitude. The [lens pass](src/post.js) bends the view briefly at the grazing edge, clipped by scene depth. The clock stays radial. The visible powder slows and lifts on exposed slopes, bends across the grade and thins in sheltered pockets. Surface marks and airborne snow share the same terrain samples. The scene does not simulate reflected pressure waves.
+
+In Film mode the Wilson cloud veils the core around **1.85 s**. By **2.8 s** the crown has broken through. Lower patches near the river retain more mist than high ground. Short samples through that mist towards the core and the sky control how much light reaches each fold. The moisture field is an artistic approximation. It does not predict condensation from weather data.
+
+The [release pass](src/woodland.js) holds early pieces at rest until the front reaches them, then blends back into their recorded rotation and position over 0.28 s. Contacts, shadows and the visible meshes use those same poses. The original Bullet files stay intact.
 
 [Wake](src/wake.js) transports smoke, heat and powder through a 64 × 28 × 48 grid around the road. A gust strips the roof. Each nearby falling tree stirs up powder where the crown lands. Eight patches of dry branches ignite after impact. Three catch late, including two along the fallen roadside spruce. Their positions also drive the lights and spatial audio. The choice of branches and ignition delays is part of the shot design.
 
-WebGPU runs 72 steps at load time. Two storage textures alternate and a single readback transfers the slices to a 23.625 MiB WebGL2 atlas. The volume shader interpolates adjacent steps during playback. A CPU implementation fills the same atlas if WebGPU is unavailable. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
+[Drift](src/drift.js) builds a flow field around the cabin, barn, carrier and spruce crowns. WebGPU runs 72 volume steps at load time, including a separate channel for cold powder. Another compute pass carries 1,024 particles through the same gust with individual launch times, velocities and drag. A single readback supplies a 23.625 MiB WebGL2 volume atlas and 1 MiB of particle tracks. Shaders interpolate both histories, including while seeking backwards. A CPU implementation fills both when WebGPU is unavailable. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
 
 [Flame detail](src/flame.js) comes from a second, smaller volume. At load time the CPU advects heat through a 32 × 48 × 32 grid and stores 96 slices in a 4.5 MiB texture. The WebGL2 ray marcher samples those slices at different times for each fire, overlapping the ends of the loop. The depth buffer cuts the flames off behind the branches. The glow and crackle follow the same ignition curve.
 
@@ -148,7 +161,7 @@ cd docs/effects/second-sun
 node tools/check-film.mjs
 ```
 
-For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names. Run `node tools/check-playback.mjs` to check the camera mix, left and right ear levels, pause and impact timing. The check compares the smoke and heat caches against the CPU path. It visits the last shot, rewinds to the break over the road and compares the frame with the first visit. It repeats the frame checks with WebGPU disabled. Add `--require-gpu` to require all three compute passes in the first run.
+For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names. Run `node tools/check-playback.mjs` to check flash colour, cloud cover and breakthrough, the camera mix, left and right ear levels, pause and impact timing. The check compares the smoke and heat caches against the CPU path. It visits the last shot, rewinds to the break over the road and compares the frame with the first visit. It repeats the frame checks with WebGPU disabled. Add `--require-gpu` to require all three compute passes in the first run.
 
 ```sh
 mkdir -p captures

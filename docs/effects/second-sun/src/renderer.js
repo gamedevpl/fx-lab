@@ -24,7 +24,7 @@ import { heatPulse, heatBounds } from "./thermal.js";
 import { createTrackTexture, trackBounds, trackSeconds } from "./tracks.js";
 import { PostProcessor } from "./post.js";
 import { mat4Create, mat4Identity, mat4LookAt, mat4Ortho, mat4Multiply, mat4FromTRS, quatSlerpInto } from "./math.js";
-import { WORLD, clamp, mix, smoothstep, roadCenterX, terrainH } from "./terrain.js";
+import { WORLD, clamp, mix, smoothstep, roadCenterX, terrainH, cameraArrival, cabinImpact } from "./terrain.js";
 
 const SHADOW_SIZE = 2048;
 
@@ -181,7 +181,7 @@ export class SliceRenderer {
     return (
       this.assets.stats.totalAssetVramBytes +
       this.terrain.vramBytes + this.tracks.vramBytes + this.snow.vramBytes +
-      this.terrainHeight.vramBytes +
+      this.terrainHeight.vramBytes + this.terrain.valley.vramBytes +
       this.valleyForest.vramBytes +
       this.polesWires.vramBytes +
       this.particles.vramBytes +
@@ -277,7 +277,11 @@ export class SliceRenderer {
     gl.uniform1f(gl.getUniformLocation(prog, "uShadowEnabled"), this.flags.shadows ? 1.0 : 0.0);
     gl.uniform1f(gl.getUniformLocation(prog, "uCloudShadow"), ws.cloudShadow);
     gl.uniform3fv(gl.getUniformLocation(prog, "uBlastCenter"), ws.blastCenter);
-    gl.uniform1f(gl.getUniformLocation(prog, "uWaveRadius"), ws.waveRadius);
+    gl.activeTexture(gl.TEXTURE14);
+    gl.bindTexture(gl.TEXTURE_2D,this.terrain.valley.tex);
+    gl.uniform1i(gl.getUniformLocation(prog,"uValley"),14);
+    gl.uniform2fv(gl.getUniformLocation(prog,"uDisc"),ws.disc);
+    gl.uniform1f(gl.getUniformLocation(prog, "uPowderRadius"), ws.powderRadius);
     gl.uniform1f(gl.getUniformLocation(prog, "uCamWaveT"), camWaveT);
     gl.uniform1f(gl.getUniformLocation(prog, "uFlashGlow"), ws.flash1 * 3.0 + ws.flash2 * 2.5 + ws.fireballGlow);
     gl.uniform1f(gl.getUniformLocation(prog, "uTime"), ws.t);
@@ -302,7 +306,7 @@ export class SliceRenderer {
 
 
     const embPos = this.assets.manifest.physics.cabinEmberCenter || [-15.3, 22.1, -38.8];
-    const cabinGlow = 1.15 - 0.6*smoothstep(7.81,7.99,ws.t) + 1.45*smoothstep(8.4,11.2,ws.t);
+    const cabinGlow = 1.15 - 0.6*smoothstep(cabinImpact,cabinImpact+.1,ws.t) + 1.45*smoothstep(8.4,11.2,ws.t);
     gl.uniform3fv(gl.getUniformLocation(prog, "uCabinEmberPos"), embPos);
     gl.uniform1f(gl.getUniformLocation(prog, "uCabinGlow"), cabinGlow);
 
@@ -378,7 +382,7 @@ export class SliceRenderer {
       gl.bindVertexArray(m.shrub.vao);
       for (const sh of this.shrubs) {
         const dt = t - sh.hitT;
-        const whip = smoothstep(-0.05, 0.2, dt) * (0.65 * Math.exp(-Math.max(0, dt - 0.25) * 1.1) + 0.35);
+        const whip = smoothstep(0, .18, dt) * (0.65 * Math.exp(-Math.max(0, dt - 0.25) * 1.1) + 0.35);
         mat4FromTRS(sh.mat, sh.x, sh.y, sh.z, sh.yaw, 0, 0, sh.sc, sh.sc, sh.sc);
         gl.uniformMatrix4fv(uModel, false, sh.mat);
         gl.uniform4f(uTreeP, 0.0, whip, 0.0, 0.0);
@@ -434,7 +438,7 @@ export class SliceRenderer {
     this._uploadBulletPoses(simTime, apcState);
     const wireInfo = this.polesWires.updateWires(simTime, cam.pos);
     // Exact local acoustic/blast arrival time at active camera position (syncs dust, refraction, wave fade & audio!)
-    const camWaveT = WORLD.DET_TIME + Math.hypot(cam.pos[0] - WORLD.BLAST_X, cam.pos[2] - WORLD.BLAST_Z) / WORLD.WAVE_SPEED;
+    const camWaveT = cameraArrival(cam.pos);
 
     // Compute Directional Shadow Camera tightly framing road, cabin, barn, fence, APC & 28 hero spruces!
     const shCenter = [-2.0, 21.0, -38.0];
@@ -570,7 +574,7 @@ export class SliceRenderer {
     if (this.flags.volumetrics && edges?.plume !== 1) {
       this.volumetrics.renderVolumetrics(
         cam, ws, this.assets.brickmap, this.hdrDepthTex,
-        this.terrainHeight.tex, HMAP_BOUNDS, this.valleyForest.shadeTex, camWaveT,
+        this.terrainHeight.tex, HMAP_BOUNDS, this.valleyForest.shadeTex, this.terrain.valley.tex, camWaveT,
         this.hdrColorOnlyFbo, this.fullW, this.fullH, this.flags.quality, edges
       );
     }
@@ -586,7 +590,7 @@ export class SliceRenderer {
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(x, 0, this.fullW - x, this.fullH);
       }
-      this.particles.render(cam, ws, camWaveT, this.hdrDepthTex, this.assets.heat.texture);
+      this.particles.render(cam, ws, camWaveT, this.hdrDepthTex, this.assets.heat.texture, this.assets.brickmap.wake.trajectories);
       gl.disable(gl.SCISSOR_TEST);
     }
 

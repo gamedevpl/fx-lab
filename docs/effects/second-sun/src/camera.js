@@ -2,7 +2,7 @@
 // plus seamless Free-Cam orbit/WASD fly-around that works while paused or playing
 // and is strictly terrain-clamped so the eye can NEVER clip underground.
 
-import { terrainH, meshHeight, flightBounds, clamp, smoothstep, mix, WORLD } from "./terrain.js";
+import { waveArrivalTime, terrainH, meshHeight, flightBounds, clamp, smoothstep, mix, WORLD } from "./terrain.js";
 import { mat4Create, mat4LookAt, mat4Perspective, mat4Multiply, mat4Invert } from "./math.js";
 
 export const cameraModes = ["ground","overlook","film","orbit","free"];
@@ -210,8 +210,7 @@ export class CameraController {
       const breathY = Math.sin(simTime * 1.45) * 0.012 * calmFactor;
       const breathYaw = Math.sin(simTime * 0.7) * 0.003 * calmFactor;
 
-      // Physically damped shockwave impact recoil right as shock front hits camera at t = 8.08s!
-      const dtHit = simTime - 8.07;
+      const dtHit = simTime - waveArrivalTime(x,z,y);
       let hitX = 0, hitY = 0, hitPitch = 0, hitRoll = 0, hitYaw = 0;
       if (dtHit > 0.0 && dtHit < 3.2) {
         const env = Math.exp(-dtHit * 2.1) * smoothstep(0.0, 0.055, dtHit);
@@ -244,8 +243,7 @@ export class CameraController {
       const gh = terrainH(ox, oz);
       const oy = gh + 32.0;
 
-      // Subtle damped shock jolt when wave passes overlook (z=+24 -> dist ~804m -> t ~ 8.31s)
-      const dtHit = simTime - 8.28;
+      const dtHit = simTime - waveArrivalTime(ox,oz,oy);
       let joltP = 0, joltR = 0;
       if (dtHit > 0.0 && dtHit < 2.2) {
         const env = Math.exp(-dtHit * 2.8) * smoothstep(0.0, 0.05, dtHit);
