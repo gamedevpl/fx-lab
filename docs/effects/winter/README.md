@@ -12,7 +12,7 @@ point to orbit the debris or compare two layers of the same frame.
 | --- | --- | --- |
 | ![An intact carrier with its ramp open](../../../media/winter/before.jpg) | ![The turret and two wheels fly clear of the burning hull](../../../media/winter/hit.jpg) | ![Hull fragments scatter around the crater](../../../media/winter/wreck.jpg) |
 
-The same carrier appears in [Second Sun](../../tactical-nuke-v3/). [Pause on the road](https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film&t=4.39&paused=1) and scrub backwards to see how its eight wheels leave tracks in the snow.
+The same carrier appears in [Second Sun](../second-sun/). [Pause on the road](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=4.39&paused=1) and scrub backwards to see how its eight wheels leave tracks in the snow.
 
 ## Try it
 

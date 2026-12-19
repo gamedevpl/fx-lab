@@ -1,9 +1,9 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=58";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=59";
 import { clamp } from "./gl-utils.js";
-import { getEffectIconSvg } from "./icons.js?v=7";
+import { getEffectIconSvg } from "./icons.js?v=8";
 import { createAudioEngine } from "./audio.js?v=16";
 import { initSiteMenu } from "./site-menu.js";
 
@@ -57,6 +57,7 @@ const LOADERS = {
   terrain: () => import("../effects/terrain/index.js").then(m => m.createTerrainEffect),
   motionblur: () => import("../effects/motionblur/index.js").then(m => m.createMotionblurEffect),
   dof: () => import("../effects/dof/index.js").then(m => m.createDofEffect),
+  "second-sun": () => import("../effects/second-sun/index.js").then(m => m.createSecondSunEffect),
   winter: () => import("../effects/winter/index.js?v=2").then(m => m.createWinterEffect),
   destruction: () => import("../effects/destruction/index.js").then(m => m.createDestructionEffect),
   collisions: () => import("../effects/collisions/index.js").then(m => m.createCollisionsEffect),
@@ -105,6 +106,17 @@ async function loadEngine(id) {
     // Dual renderers request the shared GL context only for their fallback.
     const dualRenderer = id === "volcano" || id === "lava" || id === "ocean";
     const options = { canvas, params, audio, getWebGL };
+    if (id === "second-sun") {
+      options.setPaused = setPaused;
+      options.syncUrl = syncUrl;
+      options.isPaused = () => paused;
+      options.setSplit = setSplit;
+      options.onProgress = fraction => {
+        if (loadingEffectId !== id) return;
+        const label = $("fxLoader")?.querySelector(".fx-loader-meta span");
+        if (label) label.textContent = (lang === "pl" ? "Dolina" : "Valley") + " · " + Math.round(100*fraction) + "%";
+      };
+    }
     if (id === "ocean") {
       options.stepIdx = currentStepIdx;
       options.setPaused = setPaused;
@@ -187,7 +199,7 @@ const STORAGE_VISITED = "fxlab_visited_v1";
 const visitedIds = new Set();
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_VISITED) || "[]");
-  if (Array.isArray(saved)) saved.forEach(id => visitedIds.add(id));
+  if (Array.isArray(saved)) saved.forEach(id => visitedIds.add(id === "tactical-nuke-v3" ? "second-sun" : id));
 } catch {}
 function markVisited(id) {
   if (!id || visitedIds.has(id)) return;
@@ -198,17 +210,15 @@ function markVisited(id) {
 let introDismissed = false;
 try { introDismissed = sessionStorage.getItem("fxlab_intro_dismissed") === "1"; } catch {}
 
-// Keep incidental next/random controls inside the shared player.
-const inlineEffects = EFFECTS.filter(fx => !fx.standalone);
 function stepEffect(delta) {
-  const i = inlineEffects.findIndex(e => e.id === currentEffect.id);
-  const nextIdx = (i + delta + inlineEffects.length) % inlineEffects.length;
-  selectEffect(inlineEffects[nextIdx].id);
+  const i = EFFECTS.findIndex(e => e.id === currentEffect.id);
+  const nextIdx = (i + delta + EFFECTS.length) % EFFECTS.length;
+  selectEffect(EFFECTS[nextIdx].id);
 }
 
 function randomEffect() {
-  const unvisited = inlineEffects.filter(e => e.id !== currentEffect.id && !visitedIds.has(e.id));
-  const pool = unvisited.length ? unvisited : inlineEffects.filter(e => e.id !== currentEffect.id);
+  const unvisited = EFFECTS.filter(e => e.id !== currentEffect.id && !visitedIds.has(e.id));
+  const pool = unvisited.length ? unvisited : EFFECTS.filter(e => e.id !== currentEffect.id);
   if (!pool.length) return;
   const pick = pool[Math.floor(Math.random() * pool.length)];
   selectEffect(pick.id);
@@ -216,6 +226,7 @@ function randomEffect() {
 
 let copyTimer = null;
 function copyCurrentLink() {
+  if (activeEngine?.id === "second-sun") syncUrl();
   const url = location.href;
   const u = UI[lang];
   const done = () => {
@@ -751,7 +762,7 @@ function renderCatalogModal() {
     btn.style.setProperty("--fx-accent", fx.accent || "#eea75e");
     btn.setAttribute("aria-current", String(isCur));
     const catLbl = lang === "pl" ? fx.categoryPl : fx.categoryEn;
-    const stepsLbl = fx.standalone ? (lang === "pl" ? "Osobna scena" : "Standalone scene") : u.stepsCount(fx.steps.length, fx.isEra);
+    const stepsLbl = u.stepsCount(fx.steps.length, fx.isEra);
     const title = lang === "pl" ? fx.pl : fx.en;
     const summary = lang === "pl" ? fx.summaryPl : fx.summaryEn;
     const tagsHtml = (fx.tags || []).map(t => `<span>${t}</span>`).join("");
@@ -860,6 +871,14 @@ function updateSplitOverlay() {
   btn.setAttribute("aria-pressed", String(split.enabled));
 }
 
+function setSplit(enabled, pos = null) {
+  split.enabled = !!enabled;
+  if (typeof pos === "number") split.pos = clamp(pos, 0.08, 0.92);
+  syncUrl();
+  updateSplitOverlay();
+  return true;
+}
+
 function syncCanvasVisibility() {
   canvas.style.opacity = activeEngine.usesExternalCanvas ? "0" : "";
   canvas.style.pointerEvents = activeEngine.usesExternalCanvas && !activeEngine.keepCanvasInput ? "none" : "";
@@ -952,12 +971,12 @@ function updateCard() {
   $("prev").setAttribute("aria-label", u.prev);
   $("next").setAttribute("aria-label", u.next);
   $("pauseBtn").textContent = paused ? u.resume : u.pause;
-  const winter = currentEffect.id === "winter";
+  const replay = currentEffect.id === "winter" || currentEffect.id === "second-sun";
   const restart = lang === "pl" ? "Od nowa" : "Restart";
   const compact = window.matchMedia("(max-width: 480px)").matches;
-  $("resetBtn").textContent = winter ? (compact ? "↻" : restart) : u.resetCam;
-  setTip("resetBtn", (winter ? restart : u.resetCam) + " (R)");
-  $("resetBtn").style.display = winter ? "inline-block" : "";
+  $("resetBtn").textContent = replay ? (compact ? "↻" : restart) : u.resetCam;
+  setTip("resetBtn", (replay ? restart : u.resetCam) + " (R)");
+  $("resetBtn").style.display = replay ? "inline-block" : "";
   updateRendererControl(ready && !!activeEngine.getRendererInfo && activeEngine.showRenderer !== false);
   if (ready) activeEngine.setLanguage?.(lang);
 
@@ -1031,7 +1050,7 @@ function updateCard() {
   const isShadergraph = currentEffect.id === "shadergraph";
   const isCompositor = currentEffect.id === "compositor";
   const isTexgraph = currentEffect.id === "texgraph";
-  $("hintLine").textContent = currentEffect.id === "winter"
+  $("hintLine").textContent = st.hintEn && st.hintPl
     ? (lang === "pl" ? st.hintPl : st.hintEn)
     : currentEffect.id === "lava"
     ? (lang === "pl" ? "Przeciągnij narzędzie · T termowizja · S porównanie · R od nowa" : "Drag a tool · T thermal · S split · R restart")
@@ -1093,18 +1112,6 @@ window.addEventListener("resize", () => resizeCanvas(false));
 
 async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
   const nextFx = getEffect(effectId);
-  // A standalone scene owns its canvas, input and timeline.
-  if (nextFx.standalone) {
-    markVisited(nextFx.id);
-    const target = new URL(basePath + nextFx.id + "/", location.origin);
-    if (!hasBooted) {
-      params.forEach((value, key) => { if (key !== "fx") target.searchParams.set(key, value); });
-      location.replace(target);
-    } else {
-      location.assign(target);
-    }
-    return;
-  }
   const seq = ++switchSeq;
   const changed = nextFx.id !== currentEffect.id || !activeEngine;
   const needsCompile = !engines.has(nextFx.id);
@@ -1529,13 +1536,7 @@ window.FXLAB = {
     }
     return false;
   },
-  setSplit(enabled, pos = null) {
-    split.enabled = !!enabled;
-    if (typeof pos === "number") split.pos = clamp(pos, 0.08, 0.92);
-    syncUrl();
-    updateSplitOverlay();
-    return true;
-  },
+  setSplit,
   setStep(idx) {
     selectStep(idx);
     return currentStepIdx;
@@ -1703,7 +1704,7 @@ if (directorMode) {
   function frame(now) {
     const dt = Math.min(0.05, Math.max(0.0, (now - prevNow) / 1000));
     prevNow = now;
-    if (activeEngine && cam) {
+    if (activeEngine && cam && !loadingEffectId) {
       if (!paused && !userInteracted && activeEngine.defaultCamera.autoOrbitSpeed) {
         if (typeof activeEngine.stepAutoOrbit === "function") {
           activeEngine.stepAutoOrbit(cam, dt);

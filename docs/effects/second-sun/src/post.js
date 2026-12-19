@@ -74,6 +74,7 @@ uniform float uAspect;
 uniform highp sampler2D uDepth;
 uniform vec2 uLens; // focus distance and aperture in pixels at 1080p
 uniform float uFilm;
+uniform float uLensStart;
 uniform float uShockRefract; // 0..1 brief pressure-wave lens refraction right as wave hits camera (~8.08s)
 
 out vec4 fragColor;
@@ -128,6 +129,11 @@ float hash12(vec2 p) {
 
 void main() {
   vec2 uv = vUv;
+  if (uv.x < uLensStart) {
+    // Fixed exposure before the lens, bloom and final grade.
+    fragColor = vec4(pow(clamp(texture(uHdrTex, uv).rgb, 0.0, 1.0), vec3(1.0/2.2)), 1.0);
+    return;
+  }
   // Subtle physical pressure-wave refractive ripple & micro chromatic fringe right when blast strikes lens!
   vec3 hdr;
   if (uShockRefract > 0.002) {
@@ -275,7 +281,7 @@ export class PostProcessor {
     this.vramBytes = vram;
   }
 
-  render(hdrTex, ws, exposureEnabled, camWaveT, depthTex, cam) {
+  render(hdrTex, ws, exposureEnabled, camWaveT, depthTex, cam, lensStart = 0) {
     const lens = cam.lens;
     const gl = this.gl;
     gl.disable(gl.DEPTH_TEST);
@@ -318,6 +324,7 @@ export class PostProcessor {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.w, this.h);
     gl.useProgram(this.compProg);
+    gl.uniform1f(gl.getUniformLocation(this.compProg, "uLensStart"), lensStart);
 
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hdrTex);
     gl.uniform1i(gl.getUniformLocation(this.compProg, "uHdrTex"), 0);

@@ -36,7 +36,7 @@ function startServer(rootDir) {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
       const urlPath = (req.url || "/").split("?")[0];
-      const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+      const rel = urlPath === "/" ? "capture.html" : urlPath.replace(/^\/+/, "");
       const fp = path.join(rootDir, rel);
       if (!fp.startsWith(rootDir) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) {
         res.writeHead(404); res.end("Not found"); return;
@@ -141,7 +141,7 @@ async function launchChrome(w, h) {
 }
 
 async function openSlice(chrome, port, query = "hud=0&paused=1&scale=1") {
-  await chrome.cdp("Page.navigate", { url: `http://127.0.0.1:${port}/index.html?${query}` });
+  await chrome.cdp("Page.navigate", { url: `http://127.0.0.1:${port}/capture.html?${query}` });
   for (let i = 0; i < 120; i++) {
     await new Promise(r => setTimeout(r, 150));
     const ready = await chrome.evalJS("Boolean(window.__slice && window.__slice.ready)");

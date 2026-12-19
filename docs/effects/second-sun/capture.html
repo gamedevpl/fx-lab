@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Second Sun · Capture</title>
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --bg: #070a10;
+    --glass: rgba(10, 14, 22, 0.76);
+    --border: rgba(145, 175, 220, 0.22);
+    --text: #e6eef9;
+    --muted: #8ea1bc;
+    --accent: #ff8e3c;
+    --cool: #5ca4ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    user-select: none;
+  }
+  #glCanvas {
+    position: fixed; inset: 0; width: 100vw; height: 100vh;
+    display: block; cursor: grab; touch-action: none;
+  }
+  #glCanvas:active { cursor: grabbing; }
+
+  #loader {
+    position: fixed; inset: 0; z-index: 40;
+    background: radial-gradient(circle at 50% 42%, #111b2e 0%, #06090f 75%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; transition: opacity 0.45s ease;
+  }
+  #loader.done { opacity: 0; pointer-events: none; }
+  .loader-title { font-size: 18px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; }
+  .loader-sub { font-size: 12px; color: var(--muted); }
+  .bar-wrap { width: 320px; height: 4px; background: rgba(255,255,255,0.1); border-radius: 99px; overflow: hidden; }
+  #loaderBar { width: 0%; height: 100%; background: linear-gradient(90deg, var(--cool), var(--accent)); transition: width 0.15s; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; transition: opacity 0.25s; }
+  #hud.hidden { opacity: 0; pointer-events: none !important; }
+  #perfBar {
+    position: fixed; top: 12px; left: 14px; z-index: 25; pointer-events: none;
+    background: rgba(6, 10, 18, 0.82); border: 1px solid rgba(145, 175, 220, 0.28);
+    border-radius: 8px; padding: 6px 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px; color: #e8f1ff; display: none; gap: 12px; font-variant-numeric: tabular-nums;
+  }
+  #perfBar.visible { display: flex; }
+  #perfBar b { color: var(--accent); }
+
+  .top-bar {
+    position: absolute; top: 14px; left: 16px; right: 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .badge-pill {
+    pointer-events: auto;
+    background: var(--glass); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 7px 12px; display: flex; align-items: center; gap: 10px;
+    font-size: 12px;
+  }
+  .title-tag { font-weight: 600; letter-spacing: 0.04em; color: #fff; }
+  .phase-tag { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .hint-tag { color: var(--muted); font-size: 11px; }
+
+  .cam-group { display: flex; gap: 4px; }
+  button {
+    pointer-events: auto;
+    background: rgba(255,255,255,0.06); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 5px 10px; font-size: 12px; cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, color 0.14s;
+  }
+  button:hover { background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.35); }
+  button.active { background: rgba(255, 142, 60, 0.22); border-color: var(--accent); color: #ffd4b0; }
+
+  #inspectorPanel {
+    position: absolute; top: 60px; right: 16px; width: 290px;
+    background: var(--glass); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; pointer-events: auto;
+    display: none; flex-direction: column; gap: 10px; font-size: 12px;
+  }
+  #inspectorPanel.open { display: flex; }
+  .insp-h { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+  .tel-grid { display: grid; grid-template-columns: 96px 1fr; row-gap: 5px; font-variant-numeric: tabular-nums; }
+  .tel-k { color: var(--muted); }
+  .tel-v { color: #fff; text-align: right; font-weight: 500; }
+  .chk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .chk-grid label { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); font-size: 11.5px; }
+
+  .dock {
+    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+    width: min(960px, calc(100vw - 32px));
+    background: var(--glass); backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px;
+    padding: 10px 14px; pointer-events: auto;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .phase-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .phase-pills { display: flex; gap: 5px; flex-wrap: wrap; }
+  .phase-pills button { font-size: 11px; padding: 3px 8px; color: var(--muted); }
+  .phase-pills button:hover { color: #fff; }
+  #timeTxt { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text); font-weight: 600; }
+
+  #scrubber {
+    width: 100%; accent-color: var(--accent); height: 6px; cursor: pointer;
+  }
+  .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .ctrl-grp { display: flex; align-items: center; gap: 6px; }
+  .home { color: var(--cool); text-decoration: none; white-space: nowrap; }
+  .home:hover { text-decoration: underline; }
+  #hud.hidden { visibility: hidden; }
+  #inspectorPanel { max-height: calc(100dvh - 82px); overflow: auto; z-index: 1; }
+  .bar-wrap { max-width: 82vw; }
+  @media (max-width: 1160px) {
+    .hint-tag { display: none; }
+  }
+  @media (max-width: 800px) {
+    .top-bar { top: 8px; left: 8px; right: 8px; flex-wrap: wrap; gap: 5px; }
+    .badge-pill { padding: 5px 7px; font-size: 11px; }
+    .cam-group { flex-wrap: wrap; }
+    button, .phase-pills button { padding: 5px 6px; font-size: 11px; }
+    .dock { bottom: 8px; width: calc(100% - 16px); padding: 8px; }
+    #timeTxt { white-space: nowrap; }
+    #inspectorPanel { top: 95px; right: 8px; max-height: calc(100dvh - 105px); }
+  }
+  @media (max-width: 530px), (max-height: 500px) {
+    .phase-pills { flex: 1; flex-wrap: nowrap; gap: 3px; }
+    .phase-pills button { flex: 1; font-size: 0; padding: 6px 3px; }
+    .phase-pills button::before { content: attr(data-short); font-size: 11px; }
+    #timeTxt { font-size: 11px; }
+    .cam-group { gap: 3px; }
+    .cam-group button { padding: 6px 4px; }
+    .ctrl-grp { gap: 4px; }
+    #scrubber { height: 16px; }
+  }
+  @media (max-width: 364px) {
+    #timeTxt { display: none; }
+    #inspectorPanel { top: 125px; max-height: calc(100dvh - 135px); }
+  }
+  @media (max-height: 500px) {
+    .phase-row, .hint-tag { display: none; }
+    .dock { gap: 4px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="glCanvas"></canvas>
+<div id="perfBar"></div>
+
+<div id="loader">
+  <div class="loader-title">Second Sun · FX Lab</div>
+  <div class="bar-wrap"><div id="loaderBar"></div></div>
+  <div id="loaderTxt" class="loader-sub">Initializing WebGL2 HDR Pipeline…</div>
+</div>
+
+<div id="hud">
+  <div class="top-bar">
+    <div class="badge-pill">
+      <a class="home" href="../">← FX Lab</a>
+      <span class="title-tag">SECOND SUN</span>
+      <span id="phaseTxt" class="phase-tag">Phase 1 — Calm</span>
+      <span class="hint-tag">Drag + WASD = Free-Cam · Space = Pause · H = Hide HUD</span>
+    </div>
+    <div class="badge-pill cam-group">
+      <button data-cam="ground" class="active">1 · Ground</button>
+      <button data-cam="overlook">2 · Overlook</button>
+      <button data-cam="film">3 · Film</button>
+      <button data-cam="free">Free-Cam</button>
+      <button id="btnInspector">Telemetry (I)</button>
+    </div>
+  </div>
+
+  <div id="inspectorPanel">
+    <div class="insp-h">Telemetry</div>
+    <div class="tel-grid">
+      <span class="tel-k">Frame Rate</span><span id="telFps" class="tel-v">—</span>
+      <span class="tel-k">GPU Time</span><span id="telGpu" class="tel-v">—</span>
+      <span class="tel-k">CPU Time</span><span id="telCpu" class="tel-v">—</span>
+      <span class="tel-k">Framebuffer</span><span id="telRes" class="tel-v">—</span>
+      <span class="tel-k">GPU VRAM</span><span id="telVram" class="tel-v">—</span>
+      <span class="tel-k">Camera AGL</span><span id="telAgl" class="tel-v">—</span>
+      <span class="tel-k">Simulation</span><span id="telCounts" class="tel-v">—</span>
+    </div>
+    <div class="insp-h">Pipeline Layers</div>
+    <div class="chk-grid">
+      <label><input id="chkShadows" type="checkbox" checked /> PCF Shadows</label>
+      <label><input id="chkVol" type="checkbox" checked /> Brickmap Vol</label>
+      <label><input id="chkPart" type="checkbox" checked /> Particles</label>
+      <label><input id="chkExp" type="checkbox" checked /> Auto-Exposure</label>
+      <label><input id="chkUltra" type="checkbox" checked /> Ultra Steps</label>
+    </div>
+  </div>
+
+  <div class="dock">
+    <div class="phase-row">
+      <div class="phase-pills">
+        <button data-jump="0.8" data-short="Calm" aria-label="1 · Calm (0.8s)">1 · Calm (0.8s)</button>
+        <button data-jump="2.95" data-short="Flash" aria-label="2 · Flash (2.95s)">2 · Flash (2.95s)</button>
+        <button data-jump="5.8" data-short="Wave" aria-label="3 · Approach (5.8s)">3 · Approach (5.8s)</button>
+        <button data-jump="8.15" data-short="Impact" aria-label="4 · Impact (8.15s)">4 · Impact (8.15s)</button>
+        <button data-jump="14.2" data-short="After" aria-label="5 · Aftermath (14.2s)">5 · Aftermath (14.2s)</button>
+      </div>
+      <span id="timeTxt">0.00s / 16.5s</span>
+    </div>
+    <input id="scrubber" aria-label="Scene time" type="range" min="0" max="1" step="0.0005" value="0" />
+    <div class="ctrl-row">
+      <div class="ctrl-grp">
+        <button id="btnPlay">❚❚ Pause</button>
+        <button id="btnReplay">↺ Replay</button>
+        <button id="btnAudio">🔈 Audio</button>
+      </div>
+      <div class="ctrl-grp">
+        <button data-speed="0.25">0.25×</button>
+        <button data-speed="0.5">0.5×</button>
+        <button data-speed="1" class="active">1×</button>
+        <button id="btnLens" title="Expand precision around Flash (2.8-4.1s) and Impact (7.6-10.5s)">⏱ Time-Lens</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="src/capture.js"></script>
+</body>
+</html>

@@ -20,8 +20,8 @@
 <meta name="twitter:description" content="Substance-style seamless procedural PBR texture node graph running live in WebGL2 — export Albedo, Normal, Height &amp; Roughness PNG maps.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-texgraph.png">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=44">
-<link rel="modulepreload" href="../src/catalog.js?v=35">
+<link rel="modulepreload" href="../src/app.js?v=128">
+<link rel="modulepreload" href="../src/catalog.js?v=59">
 <link rel="modulepreload" href="../src/icons.js">
 <link rel="modulepreload" href="../src/gl-utils.js">
 <link rel="modulepreload" href="../effects/texgraph/index.js?v=1">
@@ -46,7 +46,7 @@
       <button id="catalogBtn" class="fx-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="fx-dot" id="pickerDot" aria-hidden="true"></span>
         <span class="fx-name" id="pickerName">Texture Studio</span>
-        <span class="fx-count" id="pickerCount">42/42</span>
+        <span class="fx-count" id="pickerCount">46/49</span>
         <span class="fx-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -104,7 +104,7 @@
   <b id="noglTitle">WebGL2 is required</b>
   <p id="noglBody"></p>
 </div>
-<script type="module" src="../src/app.js?v=44"></script>
+<script type="module" src="../src/app.js?v=128"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js?v=14").catch(() => {});

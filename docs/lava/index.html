@@ -19,8 +19,8 @@
 <meta name="twitter:description" content="Pour lava into an iron mould, cool it and lift out the casting. Eight interactive layers in WebGPU and WebGL2.">
 <link rel="modulepreload" href="../effects/lava/index.js">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=122">
-<link rel="modulepreload" href="../src/catalog.js?v=53">
+<link rel="modulepreload" href="../src/app.js?v=128">
+<link rel="modulepreload" href="../src/catalog.js?v=59">
 <link rel="modulepreload" href="../src/icons.js?v=4">
 <link rel="stylesheet" href="../ask/ask.css">
 <link rel="stylesheet" href="../style.css?v=8">
@@ -45,7 +45,7 @@
       <button id="catalogBtn" class="fx-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="fx-dot" id="pickerDot" aria-hidden="true"></span>
         <span class="fx-name" id="pickerName">Lava Playground</span>
-        <span class="fx-count" id="pickerCount">13/46</span>
+        <span class="fx-count" id="pickerCount">14/49</span>
         <span class="fx-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -109,7 +109,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=122"></script>
+<script type="module" src="../src/app.js?v=128"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js?v=15").catch(() => {});

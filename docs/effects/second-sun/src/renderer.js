@@ -259,6 +259,7 @@ export class SliceRenderer {
     gl.uniform3fv(gl.getUniformLocation(prog, "uAmbientSky"), ws.ambientSky);
     gl.uniform3fv(gl.getUniformLocation(prog, "uAmbientGround"), ws.ambientGround);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, "uLightVP"), false, this.lightVP);
+    gl.uniform1f(gl.getUniformLocation(prog, "uShadowStart"), this.shadowStart);
     gl.uniform1f(gl.getUniformLocation(prog, "uShadowEnabled"), this.flags.shadows ? 1.0 : 0.0);
     gl.uniform1f(gl.getUniformLocation(prog, "uCloudShadow"), ws.cloudShadow);
     gl.uniform3fv(gl.getUniformLocation(prog, "uBlastCenter"), ws.blastCenter);
@@ -376,8 +377,15 @@ export class SliceRenderer {
     }
   }
 
-  render(cam, simTime) {
+  render(cam, simTime, edges = null) {
+    // All passes share the same camera, depth, time and spatial samples.
+    this.shadowStart = (edges?.shadows ?? 0) * this.fullW;
     const gl = this.gl;
+    gl.disable(gl.SCISSOR_TEST);
+    gl.colorMask(true, true, true, true);
+    gl.depthFunc(gl.LESS);
+    gl.disable(gl.CULL_FACE);
+    gl.blendEquation(gl.FUNC_ADD);
     this._pollGpuTimer();
 
     // Begin hardware GPU frame timer if supported
@@ -522,27 +530,33 @@ export class SliceRenderer {
     // =========================================================================
     // PASS 3: HALF-RES 3D VOLUMETRICS (Sparse Brickmap + Wilson + Exact Ray-Cylinder Shock Wall)
     // =========================================================================
-    if (this.flags.volumetrics) {
+    if (this.flags.volumetrics && edges?.plume !== 1) {
       this.volumetrics.renderVolumetrics(
         cam, ws, this.assets.brickmap, this.hdrDepthTex,
         this.terrainHeight.tex, HMAP_BOUNDS, camWaveT,
-        this.hdrColorOnlyFbo, this.fullW, this.fullH, this.flags.quality
+        this.hdrColorOnlyFbo, this.fullW, this.fullH, this.flags.quality, edges
       );
     }
 
     // =========================================================================
     // PASS 4: DETERMINISTIC MULTI-MASS GPU PARTICLES (Depth-Tested!)
     // =========================================================================
-    if (this.flags.particles) {
+    if (this.flags.particles && edges?.particles !== 1) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.hdrColorOnlyFbo);
       gl.viewport(0, 0, this.fullW, this.fullH);
+      if (edges?.particles) {
+        const x = Math.round(edges.particles * this.fullW);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x, 0, this.fullW - x, this.fullH);
+      }
       this.particles.render(cam, ws, camWaveT, this.hdrDepthTex);
+      gl.disable(gl.SCISSOR_TEST);
     }
 
     // =========================================================================
     // PASS 5: MULTI-LEVEL KAWASE HDR BLOOM + AGX FILMIC TONEMAPPING -> SCREEN
     // =========================================================================
-    this.post.render(this.hdrColorTex, ws, this.flags.exposure, camWaveT, this.hdrDepthTex, cam);
+    this.post.render(this.hdrColorTex, ws, this.flags.exposure, camWaveT, this.hdrDepthTex, cam, edges?.lens ?? 0);
 
     if (gpuQ) {
       gl.endQuery(this.timerExt.TIME_ELAPSED_EXT);

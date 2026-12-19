@@ -20,8 +20,8 @@
 <meta name="twitter:description" content="Compare 8-bit chip SFX synthesis against 3-layer acoustic sound design + real-room impulse reverb live in your browser.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-sfxgen.png">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=41">
-<link rel="modulepreload" href="../src/catalog.js?v=34">
+<link rel="modulepreload" href="../src/app.js?v=128">
+<link rel="modulepreload" href="../src/catalog.js?v=59">
 <link rel="modulepreload" href="../src/icons.js">
 <link rel="modulepreload" href="../src/audio-utils.js?v=19">
 <link rel="modulepreload" href="../effects/sfxgen/params.js?v=19">
@@ -53,7 +53,7 @@
       <button id="catalogBtn" class="fx-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="fx-dot" id="pickerDot" aria-hidden="true"></span>
         <span class="fx-name" id="pickerName">SFX Lab</span>
-        <span class="fx-count" id="pickerCount">37/37</span>
+        <span class="fx-count" id="pickerCount">47/49</span>
         <span class="fx-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -117,7 +117,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=41"></script>
+<script type="module" src="../src/app.js?v=128"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js").catch(() => {});

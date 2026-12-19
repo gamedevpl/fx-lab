@@ -20,8 +20,8 @@
 <meta name="twitter:description" content="Live 5-track 80s synthwave &amp; MIT multi-sample Web Audio mixer with gated reverb drums, 8-bit A|B split, and WebMCP live AI remixing.">
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-music.png">
 <link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="modulepreload" href="../src/app.js?v=70">
-<link rel="modulepreload" href="../src/catalog.js?v=39">
+<link rel="modulepreload" href="../src/app.js?v=128">
+<link rel="modulepreload" href="../src/catalog.js?v=59">
 <link rel="modulepreload" href="../src/icons.js">
 <link rel="modulepreload" href="../src/audio-utils.js">
 <link rel="modulepreload" href="../effects/music/presets.js?v=14">
@@ -51,7 +51,7 @@
       <button id="catalogBtn" class="fx-picker" type="button" aria-haspopup="dialog" aria-expanded="false">
         <span class="fx-dot" id="pickerDot" aria-hidden="true"></span>
         <span class="fx-name" id="pickerName">Music Lab</span>
-        <span class="fx-count" id="pickerCount">39/39</span>
+        <span class="fx-count" id="pickerCount">49/49</span>
         <span class="fx-caret" aria-hidden="true">▾</span>
       </button>
       <button id="lang" type="button" aria-label="Switch language">PL</button>
@@ -115,7 +115,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=70"></script>
+<script type="module" src="../src/app.js?v=128"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js?v=15").catch(() => {});

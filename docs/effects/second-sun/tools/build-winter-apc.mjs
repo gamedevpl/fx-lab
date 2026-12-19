@@ -1,6 +1,6 @@
 // Bake the Winter Front carrier without depending on the Winter Front runtime.
 import { writeFileSync } from 'node:fs';
-import { APC, axles, batch, carrier, primitives } from '../../effects/winter/geometry.js';
+import { APC, axles, batch, carrier, primitives } from '../../winter/geometry.js';
 
 function pose(offset) {
   const mesh = batch();

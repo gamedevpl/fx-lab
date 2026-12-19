@@ -1,0 +1,25 @@
+.sun-controls { margin-top: 9px; font: 700 11px var(--pix); }
+.sun-time, .sun-tools, .sun-stats { display: flex; align-items: center; gap: 7px; }
+.sun-tools, .sun-stats { flex-wrap: wrap; margin-top: 6px; }
+.sun-time input { min-width: 40px; margin: 0; flex: 1; accent-color: var(--amber); cursor: ew-resize; }
+.sun-time output { color: var(--mint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sun-tools select, .sun-tools button { font: 700 12px var(--sans); min-height: 28px; padding: 3px 6px; }
+.sun-tools select {
+  color: var(--cream); background: var(--panel); border: 0; cursor: pointer;
+  box-shadow: 0 0 0 2px var(--ink), 3px 3px 0 2px rgba(0,0,0,.4);
+}
+.sun-tools select[name="jump"] { width: 85px; }
+.sun-stats { padding: 8px; background: var(--ink); color: var(--mint); }
+.sun-stats div { flex-basis: 100%; }
+.sun-stats label { display: flex; align-items: center; gap: 3px; cursor: pointer; color: var(--cream); }
+.sun-stats input { margin: 0; accent-color: var(--amber); }
+.sun-tools [aria-expanded="true"] { background: var(--amber); color: var(--ink); }
+.card:has(.sun-controls) { max-height: calc(100dvh - 166px); overflow-y: auto; }
+.card.is-collapsed .sun-controls { display: none; }
+body.no-hud .split-ui { display: none; }
+@media (max-width:780px) {
+  .card:not(.is-collapsed):has(.sun-controls) { max-height: min(58dvh, calc(100dvh - 120px)); }
+  .card.is-collapsed:has(.sun-controls) #pauseBtn { display: inline-block; }
+  .sun-tools select, .sun-tools button { font-size: 11px; }
+  .sun-time input { min-height: 24px; }
+}

@@ -33,7 +33,7 @@ try {
   page.on('console', m => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto(origin + '/index.html?paused=1&hud=0&scale=1');
+  await page.goto(origin + '/capture.html?paused=1&hud=0&scale=1');
   await page.waitForFunction(() => window.__slice?.ready);
   const frames = await page.evaluate(({fps, viewport}) => {
     const src = document.querySelector('#glCanvas');

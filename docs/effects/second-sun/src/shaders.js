@@ -225,6 +225,7 @@ uniform vec3 uAmbientGround;
 uniform mat4 uLightVP;
 uniform sampler2D uShadowMap;
 uniform float uShadowEnabled;
+uniform float uShadowStart;
 uniform float uCloudShadow;
 uniform vec3 uBlastCenter;
 uniform float uWaveRadius;
@@ -260,7 +261,7 @@ vec3 F_Schlick(float cosT, vec3 F0) {
 }
 
 float sampleShadowPCF(vec3 wp, vec3 N) {
-  if (uShadowEnabled < 0.5) return 1.0;
+  if (uShadowEnabled < 0.5 || gl_FragCoord.x < uShadowStart) return 1.0;
   float bias = max(0.0014 * (1.0 - dot(N, uKeyDir)), 0.00055);
   vec4 lp = uLightVP * vec4(wp + N * 0.08, 1.0);
   vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;

@@ -34,7 +34,7 @@ function smoothstep(a, b, x) { const u = Math.max(0, Math.min(1, (x - a) / (b - 
 
 function startServer() {
   const srv = http.createServer((req, res) => {
-    const p = path.join(SLICE_DIR, (req.url || "/").split("?")[0].replace(/^\/+/, "") || "index.html");
+    const p = path.join(SLICE_DIR, (req.url || "/").split("?")[0].replace(/^\/+/, "") || "capture.html");
     if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { "Content-Type": MIME[path.extname(p)] || "application/octet-stream" });
     fs.createReadStream(p).pipe(res);
@@ -155,7 +155,7 @@ async function runBenchAndLive(port) {
     console.log(">>> BENCH 720p (1280x720, dpr=1, continuous 1x playback)...");
     let b720, b1080;
     {
-      const br = await openChrome(1280, 720, `http://127.0.0.1:${port}/index.html?hud=0&paused=1&scale=1`);
+      const br = await openChrome(1280, 720, `http://127.0.0.1:${port}/capture.html?hud=0&paused=1&scale=1`);
       try {
         b720 = await br.evalJS(`window.__slice.runContinuousRealtimeBenchmark("ground", 1.0)`);
         console.log("720p RESULT:", JSON.stringify({
@@ -191,7 +191,7 @@ async function runBenchAndLive(port) {
     // 4) Continuous 1x Real-Time Benchmark at 1920x1080 (dpr=1)
     console.log(">>> BENCH 1080p (1920x1080, dpr=1, continuous 1x playback)...");
     {
-      const br = await openChrome(1920, 1080, `http://127.0.0.1:${port}/index.html?hud=0&paused=1&scale=1`);
+      const br = await openChrome(1920, 1080, `http://127.0.0.1:${port}/capture.html?hud=0&paused=1&scale=1`);
       try {
         b1080 = await br.evalJS(`window.__slice.runContinuousRealtimeBenchmark("ground", 1.0)`);
         console.log("1080p RESULT:", JSON.stringify({
@@ -221,7 +221,7 @@ async function runBenchAndLive(port) {
 }
 
 async function runFrameExports(port) {
-  const br = await openChrome(1280, 720, `http://127.0.0.1:${port}/index.html?hud=0&paused=1&scale=1`);
+  const br = await openChrome(1280, 720, `http://127.0.0.1:${port}/capture.html?hud=0&paused=1&scale=1`);
   try {
     // 1) Overlook Cam 2 (1x, 16.5s @ 30fps = 495 frames)
     console.log(">>> EXPORT 1/4: Elevated Overlook Cam 2 (1x, 495 frames)...");
@@ -308,7 +308,7 @@ async function runFrameExports(port) {
 }
 
 async function runBtrOnly(port) {
-  const br = await openChrome(1280, 720, `http://127.0.0.1:${port}/index.html?hud=0&paused=1&scale=1`);
+  const br = await openChrome(1280, 720, `http://127.0.0.1:${port}/capture.html?hud=0&paused=1&scale=1`);
   try {
     console.log(">>> EXPORT BTR-ONLY (300 frames, unobstructed road-side orbit)...");
     const btrA = [-2.0, 21.6, -30.0], btrT = [6.72, 21.5, -35.1];

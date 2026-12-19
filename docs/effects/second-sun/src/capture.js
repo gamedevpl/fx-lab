@@ -1,8 +1,9 @@
-// Tactical Nuke v3 — Real-Time Browser Vertical Slice (A x C + B/D elements)
+// Second Sun offline capture and benchmark harness.
 // Entry point: WebGL2 bootstrap, cinema controls, Logarithmic Time-Lens scrubber,
 // spatial Web Audio sync, honest GPU/CPU/VRAM telemetry, and deterministic capture hook.
 
 import { filmPose, filmTime, firstFrame, duration as filmDuration } from "./film.js";
+import { lensToTime, timeToLens } from "./lens-time.js";
 import { WORLD, clamp } from "./terrain.js";
 import { loadAllAssets } from "./assets.js";
 import { CameraController } from "./camera.js";
@@ -46,23 +47,6 @@ if (!floatExt) {
   throw new Error("EXT_color_buffer_float missing");
 }
 gl.getExtension("OES_texture_float_linear");
-
-// Nonlinear Time-Lens mapping (Concept D): expands precision around Flash (2.8..3.8s) and Impact (7.7..10.2s)!
-function lensToTime(u) {
-  // Piecewise monotonic mapping [0..1] -> [0..16.5s]
-  if (u < 0.14) return (u / 0.14) * 2.75;                       // 0.00..2.75s calm
-  if (u < 0.34) return 2.75 + ((u - 0.14) / 0.20) * 1.35;       // 2.75..4.10s FLASH expanded!
-  if (u < 0.50) return 4.10 + ((u - 0.34) / 0.16) * 3.55;       // 4.10..7.65s waiting
-  if (u < 0.80) return 7.65 + ((u - 0.50) / 0.30) * 2.85;       // 7.65..10.50s IMPACT expanded!
-  return 10.50 + ((u - 0.80) / 0.20) * (WORLD.DURATION - 10.50);
-}
-function timeToLens(t) {
-  if (t < 2.75) return (t / 2.75) * 0.14;
-  if (t < 4.10) return 0.14 + ((t - 2.75) / 1.35) * 0.20;
-  if (t < 7.65) return 0.34 + ((t - 4.10) / 3.55) * 0.16;
-  if (t < 10.50) return 0.50 + ((t - 7.65) / 2.85) * 0.30;
-  return 0.80 + ((t - 10.50) / (WORLD.DURATION - 10.50)) * 0.20;
-}
 
 async function boot() {
   const assets = await loadAllAssets(gl, (frac, label) => {

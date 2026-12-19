@@ -31,7 +31,7 @@ export class SpatialAudioEngine {
     this.nodes = null;
   }
 
-  init() {
+  init(sharedContext, output) {
     if (this.ctx) {
       if (this.ctx.state === "suspended") this.ctx.resume();
       this.enabled = true;
@@ -39,7 +39,7 @@ export class SpatialAudioEngine {
     }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const ctx = new AC();
+    const ctx = sharedContext || new AC();
     this.ctx = ctx;
 
     const master = ctx.createGain();
@@ -48,9 +48,9 @@ export class SpatialAudioEngine {
     comp.threshold.value = -10;
     comp.ratio.value = 6;
     master.connect(comp);
-    comp.connect(ctx.destination);
+    comp.connect(output || ctx.destination);
     // Live MediaStreamDestination tap so MediaRecorder captures 100% genuine in-app Web Audio!
-    this.streamDest = ctx.createMediaStreamDestination ? ctx.createMediaStreamDestination() : null;
+    this.streamDest = !output && ctx.createMediaStreamDestination ? ctx.createMediaStreamDestination() : null;
     if (this.streamDest) comp.connect(this.streamDest);
 
     const noiseBuf = makeNoiseBuffer(ctx, 5.0);
@@ -129,13 +129,24 @@ export class SpatialAudioEngine {
     fireSrc.start();
 
     this.nodes = {
-      master, noiseBuf,
+      master, noiseBuf, loops: [windSrc, rumSrc, apcOsc, fireSrc],
       windLPF, windGain,
       rumLPF, rumGain, rumPanner,
       apcOsc, apcGain, apcPanner,
       fireGain,
     };
     this.enabled = true;
+  }
+
+  // The host keeps its audio context alive when switching lessons.
+  release() {
+    if (!this.nodes) return;
+    for (const loop of this.nodes.loops) loop.stop();
+    this.nodes.master.disconnect();
+    this.nodes = null;
+    this.ctx = null;
+    this.enabled = false;
+    this.muted = false;
   }
 
   setMuted(m) {

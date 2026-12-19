@@ -4,6 +4,7 @@ import { MUSIC_PRESETS } from "../effects/music/presets.js";
 import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=18";
 
 import { oceanLesson } from "../effects/ocean/lesson.js?v=2";
+import { secondSunLesson } from "../effects/second-sun/lesson.js";
 import { winterLesson } from "../effects/winter/lesson.js?v=2";
 import { lavaLesson } from "../effects/lava/lesson.js";
 
@@ -6221,16 +6222,7 @@ export const EFFECTS = [
     })),
   },
   winterLesson,
-  {
-    id: "tactical-nuke-v3", sourcePath: "docs/tactical-nuke-v3",
-    standalone: true, steps: [],
-    category: "fluids", categoryEn: "Volumetrics & Fluids", categoryPl: "Wolumeny i płyny",
-    accent: "#ff9348", shortEn: "Second Sun", shortPl: "Drugie słońce",
-    en: "Second Sun · Tactical Nuke v3", pl: "Drugie słońce · Tactical Nuke v3",
-    summaryEn: "Follow a wall of snow through the valley. Pause the film and fly around the collapsing cabin. Bright opening flash.",
-    summaryPl: "Śledź ścianę śniegu w dolinie. Zatrzymaj film i przeleć między belkami rozpadającej się chaty. Na początku mocny błysk.",
-    tags: ["WebGL2", "VFX", "15 s"],
-  },
+  secondSunLesson,
   lavaLesson,
   {
     id: "volcano",
@@ -6622,7 +6614,7 @@ const EFFECT_ORDER = [
   // Stylization
   "splats", "styles", "toon", "borderlands", "rotoscope", "hd2d", "pixel3d", "pixelwave", "dithering", "ascii",
   // Volumetrics & Fluids
-  "fire", "tactical-nuke-v3", "volcano", "lava", "water", "ocean", "clouds", "lightning", "metaballs",
+  "fire", "second-sun", "volcano", "lava", "water", "ocean", "clouds", "lightning", "metaballs",
   // Lighting & Materials
   "shadows", "gi", "reflections", "glass", "fog", "neon", "materials", "skin", "tonemapping",
   // Physics & Motion
@@ -6649,5 +6641,6 @@ EFFECTS.sort((a, b) => {
 });
 
 export function getEffect(id) {
+  if (id === "tactical-nuke-v3") id = "second-sun";
   return EFFECTS.find(e => e.id === id) || EFFECTS[0];
 }

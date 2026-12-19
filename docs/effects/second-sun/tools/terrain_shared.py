@@ -1,4 +1,4 @@
-# Exact Python mirror of docs/tactical-nuke-v3/src/terrain.js
+# Exact Python mirror of docs/effects/second-sun/src/terrain.js
 # Used by Blender offline asset builders & Bullet rigid-body physics simulator so
 # every tree, cabin foundation, fence post, pole, APC wheel, and rubble bounce matches WebGL2 to < 1mm.
 import math

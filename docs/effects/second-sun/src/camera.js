@@ -36,7 +36,7 @@ export class CameraController {
     this.lastY = 0;
     this.onModeChange = null;
 
-    this._bindEvents();
+    if (canvas) this._bindEvents();
   }
 
   _bindEvents() {
@@ -47,7 +47,7 @@ export class CameraController {
       this.lastX = e.clientX;
       this.lastY = e.clientY;
       c.setPointerCapture(e.pointerId);
-      if (this.mode !== "free") this._enterFreeFromCurrent();
+      if (this.mode !== "free") this.enterFreeFromCurrent();
     });
     c.addEventListener("pointermove", (e) => {
       if (!this.dragging) return;
@@ -63,13 +63,13 @@ export class CameraController {
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
-      if (this.mode !== "free") this._enterFreeFromCurrent();
+      if (this.mode !== "free") this.enterFreeFromCurrent();
       const fwd = this.getForward();
       const step = -Math.sign(e.deltaY) * 2.8;
       this.freePos[0] += fwd[0] * step;
       this.freePos[1] += fwd[1] * step;
       this.freePos[2] += fwd[2] * step;
-      this._clampFreeAboveGround();
+      this.clampFreeAboveGround();
     }, { passive: false });
 
     window.addEventListener("keydown", (e) => {
@@ -77,13 +77,13 @@ export class CameraController {
       const k = e.code;
       if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"].includes(k)) {
         this.keys.add(k);
-        if (this.mode !== "free") this._enterFreeFromCurrent();
+        if (this.mode !== "free") this.enterFreeFromCurrent();
       }
     });
     window.addEventListener("keyup", (e) => { this.keys.delete(e.code); });
   }
 
-  _enterFreeFromCurrent() {
+  enterFreeFromCurrent() {
     this.freePos = [this.pos[0], this.pos[1], this.pos[2]];
     this.freeYaw = this.yaw;
     this.freePitch = this.pitch;
@@ -91,7 +91,7 @@ export class CameraController {
     if (this.onModeChange) this.onModeChange("free");
   }
 
-  _clampFreeAboveGround() {
+  clampFreeAboveGround() {
     const gh = terrainH(this.freePos[0], this.freePos[2]);
     if (this.freePos[1] < gh + 0.55) this.freePos[1] = gh + 0.55;
     this.freePos[0] = clamp(this.freePos[0], -420, 420);
@@ -103,7 +103,7 @@ export class CameraController {
     this.mode = m;
     this.hasPrev = false;
     if (m === "free") {
-      this._clampFreeAboveGround();
+      this.clampFreeAboveGround();
     }
     if (this.onModeChange) this.onModeChange(m);
   }
@@ -206,7 +206,7 @@ export class CameraController {
       if (this.keys.has("KeyA")) { this.freePos[0] -= right[0]*speed; this.freePos[2] -= right[2]*speed; }
       if (this.keys.has("KeyE")) { this.freePos[1] += speed; }
       if (this.keys.has("KeyQ")) { this.freePos[1] -= speed; }
-      this._clampFreeAboveGround();
+      this.clampFreeAboveGround();
       this.pos[0] = this.freePos[0];
       this.pos[1] = this.freePos[1];
       this.pos[2] = this.freePos[2];

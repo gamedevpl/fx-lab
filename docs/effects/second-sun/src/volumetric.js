@@ -172,6 +172,7 @@ uniform vec4 uHmapBounds;    // (minX, maxX, minZ, maxZ)
 
 uniform float uTime;
 uniform float uWaveRadius;
+uniform vec2 uLayerStart;
 uniform float uCamWaveT;
 uniform vec3 uBlastCenter;
 uniform float uFlash1;
@@ -582,7 +583,7 @@ void main() {
   float T = 1.0;
 
   float dt = uTime - 2.8;
-  if (dt <= 0.01) {
+  if (vUv.x < uLayerStart.x || dt <= 0.01) {
     fragColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
@@ -596,7 +597,7 @@ void main() {
   // Composite the opposite arc behind the central plume. The first intersection
   // can be an exit if the observer is inside the cylinder.
   vec4 distantWall = vec4(0.0, 0.0, 0.0, 1.0);
-  if (uWaveRadius > 0.0 && uTime < 10.95) {
+  if (vUv.x >= uLayerStart.y && uWaveRadius > 0.0 && uTime < 10.95) {
     float thickness = mix(26.0, 48.0, min(uWaveRadius / 850.0, 1.0));
     vec2 nearArc, farArc;
     intersectCylShell(uCamPos.xz, rd.xz, blastOrigin.xz,
@@ -627,7 +628,7 @@ void main() {
 
   // B) GLASSY WILSON CONDENSATION DOME (Phase 3 early: dt = 0.25..3.5s)
   // =========================================================================
-  if (dt > 0.25 && dt < 3.6 && T > 0.03) {
+  if (vUv.x >= uLayerStart.y && dt > 0.25 && dt < 3.6 && T > 0.03) {
     float wLife = smoothstep(0.25, 0.60, dt) * (1.0 - smoothstep(1.8, 3.5, dt));
     float wRad = 52.0 + dt * 108.0;
     vec3 wCenter = vec3(18.0, 5.0 + wRad * 0.22, -780.0);
@@ -950,7 +951,7 @@ export class VolumetricSystem {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  renderVolumetrics(cam, ws, brickmap, sceneDepthTex, terrainHeightTex, hmapBounds, camWaveT, hdrFbo, fullW, fullH, quality = 1.0) {
+  renderVolumetrics(cam, ws, brickmap, sceneDepthTex, terrainHeightTex, hmapBounds, camWaveT, hdrFbo, fullW, fullH, quality = 1.0, edges = null) {
     const gl = this.gl;
     this.frameIdx++;
 
@@ -965,6 +966,11 @@ export class VolumetricSystem {
     gl.disable(gl.BLEND);
 
     gl.useProgram(this.rayProg);
+    const plume = edges?.plume ?? 0, front = edges?.front ?? 0;
+    gl.uniform2f(gl.getUniformLocation(this.rayProg, "uLayerStart"), plume, front);
+    if (plume !== this.prevPlume || front !== this.prevFront) this.lastTime = -999;
+    this.prevPlume = plume;
+    this.prevFront = front;
     gl.uniformMatrix4fv(gl.getUniformLocation(this.rayProg, "uInvViewProj"), false, cam.invViewProj);
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uCamPos"), cam.pos);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uNear"), cam.near);

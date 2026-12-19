@@ -29,8 +29,10 @@ const MESH_LIST = [
   { key: "structDyn", url: "assets/structures_dynamic.bin" },
 ];
 
+const assetURL = path => new URL("../" + path, import.meta.url);
+
 async function fetchBuffer(url) {
-  const res = await fetch(url);
+  const res = await fetch(assetURL(url));
   if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
   return await res.arrayBuffer();
 }
@@ -41,7 +43,7 @@ function loadImage(url) {
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`Failed to load image ${url}`));
-    img.src = url;
+    img.src = assetURL(url).href;
   });
 }
 
@@ -182,8 +184,8 @@ export async function loadAllAssets(gl, onProgress = () => {}) {
   const bump = (label) => { done++; onProgress(done / total, label); };
 
   const [manifest, brickMeta, brickBuf, bulletBuf] = await Promise.all([
-    fetch("assets/scene_manifest.json").then(r => r.json()).then(x => { bump("manifest"); return x; }),
-    fetch("assets/cloud_brickmap.json").then(r => r.json()).then(x => { bump("brickmap meta"); return x; }),
+    fetch(assetURL("assets/scene_manifest.json")).then(r => r.json()).then(x => { bump("manifest"); return x; }),
+    fetch(assetURL("assets/cloud_brickmap.json")).then(r => r.json()).then(x => { bump("brickmap meta"); return x; }),
     fetchBuffer("assets/cloud_brickmap.bin").then(x => { bump("OpenVDB sparse brickmap"); return x; }),
     fetchBuffer("assets/bullet_traj.bin").then(x => { bump("60 Hz Bullet trajectories"); return x; }),
   ]);

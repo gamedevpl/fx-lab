@@ -33,7 +33,7 @@ function lookAtAngles(pos, target) {
 
 async function main() {
   const srv = http.createServer((req, res) => {
-    const p = path.join(SLICE_DIR, (req.url || "/").split("?")[0].replace(/^\/+/, "") || "index.html");
+    const p = path.join(SLICE_DIR, (req.url || "/").split("?")[0].replace(/^\/+/, "") || "capture.html");
     if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { "Content-Type": MIME[path.extname(p)] || "application/octet-stream" });
     fs.createReadStream(p).pipe(res);
@@ -73,7 +73,7 @@ async function main() {
     await cdp("Page.enable");
     await cdp("Runtime.enable");
     await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-    await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/index.html?hud=0&paused=1&scale=1` });
+    await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/capture.html?hud=0&paused=1&scale=1` });
     for (let i = 0; i < 120; i++) {
       await new Promise(r => setTimeout(r, 150));
       if (await evalJS("Boolean(window.__slice && window.__slice.ready)")) break;

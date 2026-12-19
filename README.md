@@ -23,18 +23,18 @@
 
 ---
 
-## Second Sun · Tactical Nuke v3
+## Second Sun
 
-[**Play the 15-second cut**](https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film) · [**Explore the scene**](https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/) · [**Code and shot breakdown**](./docs/tactical-nuke-v3/)
+[**Play the 15-second cut**](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film) · [**Explore the six layers**](https://gamedevpl.github.io/fx-lab/second-sun/) · [**Code and shot breakdown**](./docs/effects/second-sun/)
 
 The valley lights up long before the snow reaches the road. Pause the action, leave the film camera and fly between the rafters of the collapsing cabin.
 
 The opening contains a bright flash. **Click a frame to start paused after the flash.**
 
 <p align="center">
-  <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film&amp;t=4.39&amp;paused=1"><img src="./media/second-sun/road.jpg" width="32%" alt="A flash behind the carrier on the forest road"></a>
-  <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film&amp;t=5.87&amp;paused=1"><img src="./media/second-sun/valley.jpg" width="32%" alt="A wall of powder travels across the valley"></a>
-  <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film&amp;t=13.22&amp;paused=1"><img src="./docs/thumbs/tactical-nuke-v3.jpg" width="32%" alt="A glowing cloud above a spreading bank of dust"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&amp;t=4.39&amp;paused=1"><img src="./media/second-sun/road.jpg" width="32%" alt="A flash behind the carrier on the forest road"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&amp;t=5.87&amp;paused=1"><img src="./media/second-sun/valley.jpg" width="32%" alt="A wall of powder travels across the valley"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&amp;t=13.22&amp;paused=1"><img src="./docs/thumbs/second-sun.jpg" width="32%" alt="A glowing cloud above a spreading bank of dust"></a>
 </p>
 
 ---
@@ -165,10 +165,10 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
       <sub><a href="./docs/effects/ocean/">Code &amp; notes</a></sub>
     </td>
     <td align="center" width="33%" valign="top">
-      <a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/"><img src="./docs/thumbs/tactical-nuke-v3.jpg" width="260" alt="The rising cloud over the valley"></a><br>
-      <b><a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/">Second Sun</a></b> · 6 shots<br>
+      <a href="https://gamedevpl.github.io/fx-lab/second-sun/"><img src="./docs/thumbs/second-sun.jpg" width="260" alt="The rising cloud over the valley"></a><br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/second-sun/">Second Sun</a></b> · 6 layers<br>
       <sub>Track a rolling plume, a snow front and a cabin breaking apart on one WebGL2 timeline.</sub><br>
-      <sub><a href="https://gamedevpl.github.io/fx-lab/tactical-nuke-v3/?cam=film">Film camera</a> · <a href="./docs/tactical-nuke-v3/">Code &amp; notes</a></sub>
+      <sub><a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film">Film camera</a> · <a href="./docs/effects/second-sun/">Code &amp; notes</a></sub>
     </td>
   </tr>
 </table>
@@ -448,7 +448,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
 
 ## Controls
 
-[Second Sun has its own controls](./docs/tactical-nuke-v3/#controls). Use **1 / 2 / 3** to switch cameras, **Space** to pause and **I** to inspect the render layers. The shared controls below apply to the other labs.
+In [Second Sun](./docs/effects/second-sun/#controls), use **1 / 2 / 3** for the three cameras and **V** to cycle views. [Compare the snow front](https://gamedevpl.github.io/fx-lab/second-sun/?step=3&split=1&cam=film&t=5.87&paused=1) on a paused frame.
 
 | Input | Action |
 | --- | --- |
@@ -469,19 +469,18 @@ No `npm install`, no bundler — just serve `docs/`:
 python3 -m http.server 8080 --directory docs
 ```
 
-Then open <http://localhost:8080/>, [Second Sun](http://localhost:8080/tactical-nuke-v3/?cam=film) or [Winter Front free play](http://localhost:8080/winter/?shot=play).
+Then open <http://localhost:8080/>, [Second Sun](http://localhost:8080/second-sun/?cam=film) or [Winter Front free play](http://localhost:8080/winter/?shot=play).
 
 Start with [Ocean · SOTA](http://localhost:8080/ocean/), the [WebGL2 storm](http://localhost:8080/ocean/?renderer=webgl2) or the [WebGPU camera flight](http://localhost:8080/ocean/?view=film&weather=sunset). In WebGPU, select **Interactions** to [make waves beside the buoy](http://localhost:8080/ocean/?view=overhead&tool=push&weather=sunset). Press the surface and drag or release it. **F** cycles through Camera, Push and Lift. Press **M** for sound, **V** to change the view and **Space** to pause. The [Ocean notes](./docs/effects/ocean/README.md) cover the solver, controls, tests and GPU profiler.
 
 <details>
-<summary><b>Project layout</b> (48 effect modules and one standalone scene)</summary>
+<summary><b>Project layout</b> (49 effect modules)</summary>
 
 ```text
 docs/
 ├── index.html          # Root shell (clean routes: /styles/, /fire/, /water/, …, /rotoscope/)
 ├── src/                # App shell, bilingual catalog, WebGL2 utilities, Web Audio engine
 ├── thumbs/             # Per-effect preview thumbnails
-├── tactical-nuke-v3/   # Second Sun player, scene assets, film tools and shot guide
 └── effects/<id>/       # Self-contained shader + simulation + renderer + README.md
 ```
 
