@@ -1,0 +1,116 @@
+// Add smaller pieces to the authored meshes once, before VAO upload.
+// Keep their parent IDs so they inherit the original Bullet contacts.
+const stride = 12;
+
+function mesh() {
+  const vertices = [], indices = [];
+  function face(rows) {
+    const n = vertices.length / stride;
+    for (const row of rows) vertices.push(...row);
+    indices.push(n,n+1,n+2);
+    if (rows.length === 4) indices.push(n,n+2,n+3);
+  }
+  function finish() {
+    return [new Float32Array(vertices),new Uint32Array(indices)];
+  }
+  return {face,finish};
+}
+
+function pane(face, x, y, part) {
+  // Irregular radial fracture. The centre and every perimeter point
+  // coincide until the pane breaks. Each triangle has its own centroid.
+  const sides = [[-x,-y],[-x*0.45,-y],[x*0.22,-y],[x,-y],[x,-0.27*y],
+    [x,y],[0.68*x,y],[-0.24*x,y],[-x,y],[-x,0.43*y],[-x,-0.67*y]];
+  const centre = [Math.cos(part*2.7)*x*0.42,Math.sin(part*5)*y*0.4];
+  for (let k=0;k<sides.length;k++) {
+    const tri = [centre,sides[k],sides[(k+1)%sides.length]];
+    const cx = (tri[0][0]+tri[1][0]+tri[2][0])/3;
+    const cy = (tri[0][1]+tri[1][1]+tri[2][1])/3;
+    for (const sign of [-1,1]) {
+      const rows = tri.map(([u,v])=>[u,v,sign*0.020,0,0,sign,u,v,6,part,cx,cy]);
+      face(sign<0 ? rows.reverse() : rows);
+    }
+  }
+}
+
+function boards(face,box,x,part) {
+  // The paneled roof was a single box per rafter. Cut narrow strips,
+  // nick the exposed ends and give each strip a different spring phase.
+  const count = Math.ceil(2*x/0.32);
+  for (let i=0;i<count;i++) {
+    const id = (i+0.5)/count;
+    const a = part*13.4 + id*40.3;
+    for (let offset=0;offset<box.length;offset+=4*stride) {
+      const rows = [];
+      for (let j=offset;j<offset+4*stride;j+=stride) {
+        const row = Array.from(box.subarray(j,j+stride));
+        const side = Math.sign(row[0]);
+        row[0] = x*(2*id-1) + side*(x/count-0.0005);
+        row[1] += 0.008*Math.cos(a);
+        row[2] += 0.064*Math.sin(a+side+row[2]);
+        row[6] += id*2.9;
+        row[10] = 1+id;
+        rows.push(row);
+      }
+      face(rows);
+    }
+  }
+}
+
+export function refineBodies(vertices) {
+  const {face,finish} = mesh();
+  const size = 24*stride;
+  for (let i=0;i<vertices.length;i+=size) {
+    const box = vertices.subarray(i,i+size);
+    const x = Math.abs(box[0]), y = Math.abs(box[1]), z = Math.abs(box[2]);
+    const part = box[9];
+    if (box[8]===6) {
+      pane(face,x,y,part);
+    } else if (box[8]===4 && x>0.5 && z>1.5 && y<0.15) {
+      boards(face,box,x,part);
+    } else {
+      for (let j=0;j<size;j+=4*stride) {
+        face([0,1,2,3].map(k=>box.subarray(j+k*stride,j+(k+1)*stride)));
+      }
+    }
+  }
+  return finish();
+}
+
+// Fork secondary sprays out of the midpoint of each primary spruce
+// bough. Keeping the same attachment height avoids swimming at the joint.
+export function refineSpruce(vertices,indices) {
+  const {face,finish} = mesh();
+  for (let i=0;i<vertices.length;i+=stride) {
+    if (vertices[i+8]!==2 || vertices[i+6]!==0 ||
+        Math.abs(vertices[i+7]-0.48)>0.001 || vertices[i+stride+6]!==1) continue;
+    const h = vertices[i+9], upper = vertices[i+11];
+    const x = (vertices[i]+vertices[i+stride])/2;
+    const y = (vertices[i+1]+vertices[i+stride+1])/2;
+    const z = (vertices[i+2]+vertices[i+stride+2])/2;
+    const span = Math.hypot(vertices[i+stride]-vertices[i],vertices[i+stride+2]-vertices[i+2]);
+    for (const side of [-1,1]) {
+      // Mark a few fragile tips with a per-spray seed shared by all vertices.
+      const fork = upper && Math.sin(i*17+side*2)>0.78 ? 2.5+0.5*Math.sin(i+side) : upper;
+      const angle = Math.atan2(z,x)+side*(0.68+0.24*Math.sin(i));
+      const len = span*(0.76+0.14*Math.sin(i+side));
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const dip = 0.48+0.30*Math.sin(1.7*i+side);
+      const norm = 1/Math.sqrt(1+dip*dip);
+      function point(t,s) {
+        const w = s*len*(0.27-0.17*t);
+        return [x+dx*len*t-dz*w,y-len*t*dip,z+dz*len*t+dx*w,
+          dx*dip*norm,norm,dz*dip*norm,(s+1)/2,1-t,2,h,0.55+0.45*t,fork];
+      }
+      face([point(0,-1),point(0,1),point(1,1),point(1,-1)]);
+    }
+  }
+  const [v,i] = finish();
+  const data = new Float32Array(vertices.length+v.length);
+  const elements = new Uint32Array(indices.length+i.length);
+  data.set(vertices);
+  data.set(v,vertices.length);
+  elements.set(indices);
+  elements.set(i.map(index=>index+vertices.length/stride),indices.length);
+  return [data,elements];
+}

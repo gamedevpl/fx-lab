@@ -552,6 +552,10 @@ vec2 wallDensity(vec3 p, float thickness, float dt) {
   float foam = cellular(eddy * 7.7 + 4.1*lobe + fines*1.35);
   float billow = 0.29 * roll + 0.19 * gust + 0.27 * lobe + 0.15 * folds + 0.10 * fines;
   billow += openField * ((foam-0.41)*0.22 + (lobe-0.42)*0.16);
+  // Along the road the old open-field modulation had faded entirely.
+  // Break the near lip with small, advected curls instead of a flat band.
+  float roadside = smoothstep(4.44,5.08,dt) * (1.0-smoothstep(6.0,20.0,h));
+  depth += roadside * (6.2*(folds-0.5)+3.6*(lobe-0.4));
   float nose = depth + 0.57 * h * (1.0 - h / 46.0) + (gust - 0.5) * 9.0 + (roll - 0.5) * 7.0;
   float curl = smoothstep(-7.0, 5.0, nose) * exp(-max(nose - 4.0, 0.0) / (thickness * 0.54));
   float crest = (9.0 + 14.0 * fetch + 21.0 * roll + 7.0 * gust + 5.0 * lobe) * (0.73 + 0.27 * curl) * (0.3 + 0.7 * cover);
@@ -581,6 +585,13 @@ vec2 wallDensity(vec3 p, float thickness, float dt) {
   float density = (powder * 0.153 + dust * 0.10 + skin*0.075*openField) *
                   cover * smoothstep(-1.5, 1.1, h);
   density *= 1.0 - smoothstep(1.48, 1.98, depth / thickness);
+  // The eaves shelter a short strip of the yard. Streamers slip past
+  // either corner and refill the gap behind the cabin.
+  vec2 yard = p.xz - vec2(-13.8,-38.5);
+  float lee = smoothstep(0.0,4.0,yard.y)*(1.0-smoothstep(5.5,17.0,yard.y));
+  lee *= 1.0-smoothstep(2.0,6.7,abs(yard.x+1.8*(gust-0.5)));
+  density *= 1.0+roadside*((billow-0.45)*1.48 + 0.44*(fines-0.5)-0.58*lee);
+  density = max(0.0,density);
   float ice = smoothstep(1.0, 11.0, h + (fines - 0.5) * 5.0) * (0.35 + 0.65 * smoothstep(0.22, 0.70, billow));
   ice *= 1.0 - 0.36 * openField * smoothstep(0.2,1.3,depth/thickness);
   return vec2(density, ice);
@@ -649,7 +660,7 @@ vec4 traceFront(vec2 seg, int count, vec3 rd, float jitter, float thickness, flo
     float clearing = smoothstep(-96.0, -45.0, p.z) * (1.0 - smoothstep(21.0, 60.0, abs(p.x)));
     // Retain the leading sheet in the clearing so it visibly crosses the road.
     float passage = uWaveRadius - length(p.xz - uBlastCenter.xz);
-    float tip = 1.0 - smoothstep(0.0, 14.0, abs(passage + 1.5));
+    float tip = 1.0 - smoothstep(0.0, 19.0, abs(passage + 1.5 + 6.0*(sampleAtP.y-0.5)));
     float behind = dot(p.xz-uBlastCenter.xz,rd.xz);
     float haze = smoothstep(410.0,1100.0,t) * smoothstep(-85.0,155.0,behind);
     float a = 1.0 - exp(-stepLen * sampleAtP.x * fade * mix(0.94, 0.079 + tip * 0.29, clearing));

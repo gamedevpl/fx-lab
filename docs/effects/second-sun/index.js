@@ -22,7 +22,8 @@ export async function createSecondSunEffect(gl, options) {
     throw new Error("Second Sun requires WebGL2 with EXT_color_buffer_float");
   }
   gl.getExtension("OES_texture_float_linear");
-  const assets = await loadAllAssets(gl, onProgress);
+  const useWebGPU = options.params?.get("thermal") === "webgpu";
+  const assets = await loadAllAssets(gl, onProgress, useWebGPU);
   const renderer = new SliceRenderer(gl, assets);
   const camera = new CameraController();
   const sound = new SpatialAudioEngine();
@@ -166,6 +167,7 @@ export async function createSecondSunEffect(gl, options) {
     },
     getUrlParams() {
       const result = {};
+      if (useWebGPU) result.thermal = "webgpu";
       if (camera.mode !== "ground") result.cam = camera.mode;
       if (camera.mode === "free") {
         result.pose = [...camera.freePos, camera.freeYaw, camera.freePitch, camera.fovDeg]
@@ -243,7 +245,7 @@ export async function createSecondSunEffect(gl, options) {
       ui.update(time, speed, scrubbing, 1000 / frameMs);
     },
     getDebugState() {
-      return { step, time, mode: camera.mode, speed, position: [...camera.pos], paused: isPaused(),
+      return { thermalBackend: assets.heat.backend, step, time, mode: camera.mode, speed, position: [...camera.pos], paused: isPaused(),
         audio: sound.enabled && !sound.muted, width: renderer.fullW, height: renderer.fullH };
     },
   };

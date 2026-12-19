@@ -1,8 +1,8 @@
 // Ordered passes. Each split adds one pass, the last compares the full stack.
 const layers = [
   ["shadows", "PCF", "Shadows", "Cienie", "Light on the road", "Światło na drodze",
-    "Watch the carrier and the fence. A depth map seen from the light tells the shader which parts of the snow lie in shadow.",
-    "Spójrz na transporter i ogrodzenie. Mapa głębi z perspektywy źródła światła wskazuje, które fragmenty śniegu leżą w cieniu."],
+    "Follow the carrier. Its shadow moves, but the snow it shielded during the flash stays pale.",
+    "Śledź transporter. Jego cień się przesuwa, a śnieg osłonięty w chwili błysku pozostaje jaśniejszy."],
   ["plume", "3D", "Plume", "Chmura", "Inside the fireball", "Wewnątrz kuli ognia",
     "The top darkens first. Scrub from 11 to 15 s and watch the bright folds underneath roll into shadow.",
     "Wierzchołek ciemnieje pierwszy. Przesuń czas od 11 do 15 s i zobacz, jak zanika żar w fałdach pod koroną."],
@@ -10,8 +10,8 @@ const layers = [
     "From above, watch the pale dome flatten and open up. The snow races through the trees while dust gathers around the column.",
     "Spójrz z góry. Jasna kopuła spłaszcza się i rozstępuje. Śnieg przemyka między drzewami, a pył kłębi się u podstawy słupa."],
   ["particles", "GPU", "Particles", "Cząstki", "Snow, glass and splinters", "Śnieg, szkło i drzazgi",
-    "Slow the impact down. The roof follows recorded rigid body motion. Thousands of smaller fragments and snowflakes move in a single instanced draw.",
-    "Zwolnij uderzenie. Dach porusza się po zapisanych torach brył sztywnych. Tysiące drobnych odłamków i płatków śniegu powstają w jednym wywołaniu GPU."],
+    "Look for vapour on the road before the front arrives. Slow down to see the trees flex and shed snow, then the wood splinters and glass breaks.",
+    "Przed nadejściem fali zobacz parę nad drogą. Zwolnij uderzenie i obserwuj, jak drzewa się uginają i zrzucają śnieg, a z ram wypadają odłamki szkła."],
   ["lens", "HDR", "Lens", "Obiektyw", "The eye recovers", "Powrót po błysku",
     "Compare a fixed exposure with the moving iris, glow and lens distortion. Replay to catch the bright flash.",
     "Porównaj stałą ekspozycję z pracą przysłony, poświatą i zniekształceniem obrazu. Powtórz ujęcie, żeby zobaczyć mocny błysk."],

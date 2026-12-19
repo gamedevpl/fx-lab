@@ -3,6 +3,7 @@
 // - Authentic Blender/Troy Sobotka AgX Filmic Tonemapping (preserves fiery orange-gold highlights without ugly neon clipping!)
 // - Physical auto-exposure iris, subtle shockwave pressure refraction at impact, and micro film grain.
 
+import { heatPulse } from "./thermal.js";
 import { compileProgram } from "./shaders.js";
 
 const FULLSCREEN_VS = /* glsl */ `#version 300 es
@@ -67,6 +68,9 @@ uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
 uniform float uExposure;
 uniform float uTime;
+uniform mat4 uInvViewProj;
+uniform vec3 uEye;
+uniform float uShimmer;
 uniform float uFlash1;
 uniform float uFlash2;
 uniform vec3 uSource;
@@ -134,14 +138,32 @@ void main() {
     fragColor = vec4(pow(clamp(texture(uHdrTex, uv).rgb, 0.0, 1.0), vec3(1.0/2.2)), 1.0);
     return;
   }
-  // Subtle physical pressure-wave refractive ripple & micro chromatic fringe right when blast strikes lens!
+  // Intersect the view ray with rising air in the clearing. Restrict
+  // distortion to the low layer, including the air above the ridge.
+  if (uShimmer > 0.001) {
+    vec4 farPoint = uInvViewProj*vec4(uv*2.0-1.0,1.0,1.0);
+    vec3 ray = normalize(farPoint.xyz/farPoint.w-uEye);
+    float z = 1.0/mix(4.0,1.0/3600.0,texture(uDepth,uv).r);
+    float travel = min(z,clamp(dot(vec3(-4,23.5,-39)-uEye,ray),0.0,46.0));
+    vec3 sampleAt = uEye+ray*travel;
+    vec2 p = sampleAt.xz;
+    float roof = 1.0-smoothstep(3.0,8.0,length(p-vec2(-13.8,-38.5)));
+    float layer = 1.0-smoothstep(0.7,3.8,abs(sampleAt.y-22.9-4.9*roof));
+    layer *= 1.0-smoothstep(12.0,26.0,abs(p.x));
+    layer *= 1.0-smoothstep(25.0,42.0,abs(p.y+39.0));
+    float flow = sampleAt.y*5.2-uTime*4.2 + sin(p.x*3.4+uTime*2.4);
+    vec2 warp = sin(p*6.4 + flow) + 0.46*sin(p.yx*14.1+flow*2.11);
+    uv += warp*vec2(0.00068,0.0012)*uShimmer*layer*smoothstep(4.0,22.0,travel);
+  }
+  // Fade the pressure distortion through the optical centre.
   vec3 hdr;
   if (uShockRefract > 0.002) {
     vec2 ctr = uv - 0.5;
     float r = length(ctr);
-    float ring = sin(r * 28.0 - uTime * 36.0) * 0.0055 * uShockRefract;
+    float phase = sin(uv.x*9.0+uv.y*13.0+uTime*21.0);
+    float ring = sin(r*19.0+phase-uTime*31.0)*0.0039*uShockRefract*smoothstep(0.0,0.18,r);
     vec2 dir = ctr / max(r, 1e-4);
-    float ca = 0.0042 * uShockRefract * r;
+    float ca = 0.0025 * uShockRefract * r;
     hdr.r = texture(uHdrTex, clamp(uv + dir * (ring + ca), 0.001, 0.999)).r;
     hdr.g = texture(uHdrTex, clamp(uv + dir * ring,        0.001, 0.999)).g;
     hdr.b = texture(uHdrTex, clamp(uv + dir * (ring - ca), 0.001, 0.999)).b;
@@ -357,10 +379,13 @@ export class PostProcessor {
     // Synchronized strictly to LOCAL active camera wave arrival camWaveT (works after pause, scrub & Free-Cam!)
     const dtHit = ws.t - camWaveT;
     const refract = (dtHit > 0.0 && dtHit < 0.72)
-      ? Math.sin(Math.min(1.0, dtHit / 0.14) * Math.PI * 0.5) * Math.exp(-dtHit * 4.2)
+      ? Math.sin(Math.min(1.0, dtHit / 0.14) * Math.PI * 0.5) * Math.exp(-dtHit * 4.2) * Math.min(1, (0.72-dtHit)/0.22)
       : 0.0;
 
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uExposure"), expVal);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uInvViewProj"), false, cam.invViewProj);
+    gl.uniform3fv(gl.getUniformLocation(this.compProg, "uEye"), cam.pos);
+    gl.uniform1f(gl.getUniformLocation(this.compProg, "uShimmer"), heatPulse(ws.t)[1]);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uTime"), ws.t);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uFlash1"), ws.flash1);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uFlash2"), ws.flash2);

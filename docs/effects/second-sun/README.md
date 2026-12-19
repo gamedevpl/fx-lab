@@ -2,7 +2,7 @@
 
 [**Play the 15-second cut**](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film) · [**Stand on the road**](https://gamedevpl.github.io/fx-lab/second-sun/) · [**Start paused above the valley**](https://gamedevpl.github.io/fx-lab/second-sun/?cam=overlook&t=5.87&paused=1) · [FX Lab](../../../README.md)
 
-A flash lights the cabin windows. The carrier keeps rolling. For a few seconds the only sign of what's coming is a white line moving through the trees.
+A flash lights the cabin windows. The carrier keeps rolling. Vapour rises from the snow while the trees are still standing. Then the front hits the roof.
 
 **The opening contains a bright flash.** To start after it, open a still below. Playback loops when it reaches the end. Each one takes you into the live WebGL2 scene with playback paused. Drag to move the camera off its mark, then press **Space** to let time run again.
 
@@ -70,9 +70,16 @@ This is an art-directed VFX study. The timeline, light and damage are choreograp
 | Pause on the crown and drag sideways. The glowing pockets stay inside the smoke. | [Volume bake](tools/bake_brickmap.py) and [motion](src/plume-motion.js) · 20 sparse 80³ volumes store density and heat. Four neighbouring samples are aligned to the moving crown before a cubic B-spline blends them. This keeps the rising edge from stepping between frames. |
 | From Overlook, follow the white arc past the darker billows. | [Volume shader](src/volumetric.js) · Condensation shares the smoke ray, so the column can hide its far side. The snow front follows the terrain independently. Splitting the ray near its closest approach to the axis keeps both sides of the arc visible at grazing angles. |
 | Compare the flash behind the trees with the view from above. | [Post-processing](src/post.js) · Depth masks the projected glare. The lens recovers separately from the glow under the cap and the light reflected from the snow. |
+| Watch the snow behind the carrier between 3.5 and 6 s. | [Thermal visibility](src/thermal.js) · Four directional sweeps across proxy shapes for the roofs, trees and carrier leave a fixed print. Exposed snow gets darker and glossier. Vapour and refraction fade before the debris settles. |
 | Rewind across the impact. Watch where the tracks turn into a skid. | [Tracks](src/tracks.js) · Eight wheel paths write pressure and first-contact time into a road texture. The tread affects shading and surface normals. The carrier mesh comes from [Winter Front](../winter/README.md). |
-| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · 133 rigid pieces replay Bullet trajectories sampled at 60 Hz. Slope and shelter change how the trees fall. Branches, tyres and falling trunks shed snow. |
+| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. Spruce tips follow a bending trunk, release and settle on the local slope. These secondary pieces have no individual rigid-body collisions. |
 | Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. The live audio follows the listener. The exported cut has a separate [stereo mix](tools/film_sound.py). |
+
+## Thermal pass
+
+WebGL2 draws every frame. The default CPU pass builds a 256 × 512 RGBA8 visibility texture once, while loading the assets. The two heat curves model a lasting surface change and a brief disturbance of the air. This is an artistic approximation.
+
+To compare implementations, add `?thermal=webgpu` to the lab or capture URL on localhost or HTTPS. The optional WGSL kernel traces four sheared rays per texel and reads the result back once. A missing adapter or failed WebGPU request falls back to the CPU. Inspect `FXLAB.debug().thermalBackend` in the lab or `__slice.thermalBackend` in the capture page. This setting does not change the renderer or the playback clock.
 
 ## Run locally
 

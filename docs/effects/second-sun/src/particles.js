@@ -1,5 +1,5 @@
 // Deterministic Multi-Mass GPU Particle System (100% scrubbable & 0.25x slow-mo safe!).
-// Single instanced WebGL2 draw call with 8 physical particle classes:
+// Single instanced WebGL2 draw call with 9 particle classes:
 //   0 = Ambient winter snowfall (drifts calmly -> whips into horizontal blizzard streaks on impact!)
 //   1 = Cabin chimney woodsmoke (Phase 1-3)
 //   2 = Thermal pyrolysis roof/wall smoke (Operation Cue flash heating, Phase 2-3 before wave hits!)
@@ -7,11 +7,13 @@
 //   4 = Multi-mass flying wood splinters, pine needles, bark & heavy debris (near/mid/far lens parallax!)
 //   5 = Glinting shattered cabin window glass shards
 //   6 = Power-line snap cyan-white electrical sparks
+//   8 = Backlit vapour above the heat print and the cabin ridge
 //   7 = Aftermath glowing embers, ruined cabin smoke & damaged APC engine wisp
 
 import { getApcState, APC_WHEEL_LOCAL } from "./scene.js";
 import { tireContact } from "./tracks.js";
-import { compileProgram } from "./shaders.js";
+import { heatPulse, heatBounds } from "./thermal.js";
+import { compileProgram, THERMAL_VISIBILITY } from "./shaders.js";
 import { terrainH, roadCenterX, waveArrivalTime, CABIN_POS, WORLD } from "./terrain.js";
 
 function seededRng(seed) {
@@ -38,6 +40,7 @@ uniform vec3 uCamPos;
 uniform vec3 uCamRight;
 uniform vec3 uCamUp;
 uniform float uTime;
+${THERMAL_VISIBILITY}
 uniform float uCamWaveT;
 uniform vec3 uKeyColor;
 uniform vec3 uAmbientSky;
@@ -94,9 +97,20 @@ void main() {
       float blowZ = smoothstep(endT - 0.1, endT + 0.35, uTime) * 18.0;
       pos += vel * age + vec3(sin(age * 1.4 + seed * 12.0) * 0.55 * u + age * 0.45, age * 0.35, blowZ);
       size *= mix(0.65, 2.8, u);
-      alpha = env * shutoff * (kind == 1 ? 0.12 : 0.022);
+      alpha = env * shutoff * (kind == 1 ? 0.12 : 0.041);
       vec3 lit = uAmbientSky * 1.6 + uKeyColor * 0.09 + vec3(1.0, 0.55, 0.22) * uFireGlow * 0.45;
       col = aColorSeed.rgb * lit;
+    }
+  } else if (kind == 8) {
+    // Thin lift followed by lateral drift. Emission only on the exposed side.
+    if (uTime > t0 && uTime < t0+life) {
+      float u = (uTime-t0)/life;
+      float lit = flashVisibility(pos+vec3(0,0.3,0));
+      pos += vel*u + vec3(0.55*sin(seed*18.0+4.0*u)*u,0.56*u*u,0.0);
+      float envelope = smoothstep(0.0,0.24,u)*(1.0-smoothstep(0.34,1.0,u));
+      alpha = lit*envelope*uHeat.y*(0.058+seed*0.068);
+      size *= 0.66+u;
+      col *= uAmbientSky*2.7 + uKeyColor*0.21 + vec3(1.0,0.63,0.34)*uFireGlow*0.58;
     }
   } else if (kind == 3) {
     // Asynchronous Per-Tree Crown Snow-Blast Plumes (white billowing powder blasted off pine boughs!)
@@ -213,6 +227,10 @@ void main() {
     upA    = (-uCamRight * sr + uCamUp * cr) * size;
   }
 
+  if (kind == 8) {
+    rightA = uCamRight*size*1.72;
+    upA = uCamUp*size*0.66;
+  }
   vec3 wp = pos + rightA * aCorner.x + upA * aCorner.y;
   vUv = aCorner * 0.5 + 0.5;
   vColor = vec4(col, alpha);
@@ -267,10 +285,10 @@ void main() {
   // intersections. Fade powder and smoke, but keep glass and wood solid.
   float z = texelFetch(uSceneZ, ivec2(gl_FragCoord.xy), 0).r;
   if (gl_FragCoord.z > z) discard;
-  if (kind == 1 || kind == 2 || kind == 3 || (kind == 7 && vColor.r <= 2.0)) {
+  if (kind == 1 || kind == 2 || kind == 3 || kind == 8 || (kind == 7 && vColor.r <= 2.0)) {
     float depth = 1.0 / mix(uClip.x, uClip.y, z);
     float gap = depth - 1.0 / gl_FragCoord.w;
-    shape *= smoothstep(0.0, kind == 3 ? 0.62 : 0.94, gap);
+    shape *= smoothstep(0.0, kind == 8 ? 0.24 : kind == 3 ? 0.62 : 0.94, gap);
   }
   float a = vColor.a * shape * (1.0 - smoothstep(0.81,1.0,max(abs(p.x),abs(p.y))));
   if (a < 0.003) discard;
@@ -291,6 +309,16 @@ export class ParticleSystem {
     const push = (ox, oy, oz, t0, vx, vy, vz, life, kind, size, drag, seed, r, g, b, spin) => {
       list.push(ox, oy, oz, t0, vx, vy, vz, life, kind, size, drag, seed, r, g, b, spin);
     };
+
+    const vapor = seededRng(2802);
+    for (let i=0;i<1150;i++) {
+      const roof = i<205;
+      const z = roof ? CABIN_POS.z-1.6*vapor() : -10-vapor()*63;
+      const x = roof ? CABIN_POS.x+9*(vapor()-0.5) : roadCenterX(z)+(vapor()-0.5)*29;
+      const y = roof ? terrainH(CABIN_POS.x,CABIN_POS.z)+5.86 : terrainH(x,z)+0.13;
+      push(x,y,z,3.06+vapor()*1.85, 0.4+vapor()*1.7,(roof ? 1.65 : 0.38)+vapor()*1.16,
+        vapor()*0.8, 1.58+1.57*vapor(),8,0.48+vapor()*0.93,0,vapor(),1,0.92,0.86,0.43);
+    }
 
     // 1) 4,800 Ambient Winter Snowflakes (drifting calmly in Phase 1 -> horizontal blizzard in Phase 4!)
     for (let i = 0; i < 4800; i++) {
@@ -376,7 +404,16 @@ export class ParticleSystem {
     const impact = seededRng(1905);
     for (const tree of heroTrees) {
       if (tree.survive) continue;
-      const contact = tree.hitT + tree.snapDelay + tree.fallDuration;
+      const fracture = tree.hitT + tree.snapDelay;
+      const contact = fracture + tree.fallDuration;
+      const chips = seededRng(705 + tree.idx);
+      for (let i=0;i<27;i++) {
+        const side = (chips()-0.5)*9, speed = 0.5+chips()*7;
+        push(tree.x,tree.y+tree.breakH*tree.height,tree.z,fracture+chips()*0.08,
+          tree.fallDirX*speed+tree.fallDirZ*side, 0.2+chips()*4.4,
+          tree.fallDirZ*speed-tree.fallDirX*side, 0.78+chips()*0.8,
+          4, 0.028+chips()*0.119,0.56,chips(),0.84,0.49,0.22,8+chips()*12);
+      }
       for (let k=0; k<48; k++) {
         const reach = tree.height * (1-tree.breakH) * (0.25 + 0.73*impact());
         const x = tree.x + tree.fallDirX*reach + (impact()-0.5)*1.8;
@@ -451,8 +488,8 @@ export class ParticleSystem {
     const cabY = terrainH(CABIN_POS.x, CABIN_POS.z);
     for (let i = 0; i < 296; i++) {
       const wx = (-2.82 + (i % 3) * 2.82) + (rng() - 0.5) * 1.1;
-      const oz = CABIN_POS.z + 3.2 + (rng() - 0.5) * 0.5;
-      const ox = CABIN_POS.x + wx;
+      const oz = CABIN_POS.z + 3.28*Math.cos(CABIN_POS.yaw) - wx*Math.sin(CABIN_POS.yaw) + (rng() - 0.5)*0.16;
+      const ox = CABIN_POS.x + wx*Math.cos(CABIN_POS.yaw) + 3.28*Math.sin(CABIN_POS.yaw);
       const oy = cabY + 1.85 + rng() * 1.1;
       const t0 = waveArrivalTime(ox, oz) - 0.08 + rng() * 0.09;
       push(
@@ -547,7 +584,7 @@ export class ParticleSystem {
     this.vramBytes = instData.byteLength + quadVerts.byteLength;
   }
 
-  render(cam, ws, camWaveT, depthTex) {
+  render(cam, ws, camWaveT, depthTex, horizon) {
     const gl = this.gl;
     // Extract camera right & up directly from column-major view matrix rows 0 & 1!
     const v = cam.view;
@@ -565,6 +602,11 @@ export class ParticleSystem {
     gl.uniform3fv(gl.getUniformLocation(this.prog, "uAmbientSky"), ws.ambientSky);
     gl.uniform1f(gl.getUniformLocation(this.prog, "uFireGlow"), ws.fireballGlow);
 
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,horizon);
+    gl.uniform1i(gl.getUniformLocation(this.prog,"uHorizon"),1);
+    gl.uniform2fv(gl.getUniformLocation(this.prog,"uHeat"),heatPulse(ws.t));
+    gl.uniform4fv(gl.getUniformLocation(this.prog,"uHeatBounds"),heatBounds);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,depthTex);
     gl.uniform1i(gl.getUniformLocation(this.prog,"uSceneZ"),0);

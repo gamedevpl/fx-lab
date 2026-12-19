@@ -1,6 +1,8 @@
 // Check camera clearance, time, terrain contacts and plant motion without a browser.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { heatPulse, bakeHeat, heatBounds } from '../src/thermal.js';
+import { refineBodies, refineSpruce } from '../src/fracture.js';
 import { measurePlume, plumeBlend } from '../src/plume-motion.js';
 import { duration, filmPose, filmTime } from '../src/film.js';
 import { APC_WHEEL_LOCAL, getApcState, buildHeroTrees, evalHeroTreeState, getWorldState } from '../src/scene.js';
@@ -115,8 +117,25 @@ assert(Math.abs(filmTime(landsAt(crossing))-9.837) < 1/fps);
 for (const tree of trees) {
   assert.equal(evalHeroTreeState(tree,tree.hitT-0.1).fallAngle,0);
   const impactAngle = evalHeroTreeState(tree,landsAt(tree)).fallAngle;
-  if (tree.survive) assert.equal(impactAngle,0);
+  const before = evalHeroTreeState(tree,tree.hitT-0.1);
+  assert.equal(before.curvature,0);
+  assert.equal(before.shear,0);
+  const snapAt = tree.hitT+tree.snapDelay;
+  assert(evalHeroTreeState(tree,snapAt).curvature > 0.3);
+  assert.deepEqual(evalHeroTreeState(tree,tree.hitT-0.1),before);
+  if (tree.survive) {
+    assert.equal(impactAngle,0);
+    assert.equal(evalHeroTreeState(tree,landsAt(tree)).shear,0);
+  }
   else {
+    let angle = -1;
+    for (let k=0;k<=120;k++) {
+      const state = evalHeroTreeState(tree,snapAt+tree.fallDuration*k/120);
+      const centre = state.fallAngle+0.5*state.curvature;
+      assert(centre>=angle-1e-8 && state.fallAngle<Math.PI/2, 'Crown reversed at '+tree.idx);
+      angle = centre;
+    }
+    assert.equal(evalHeroTreeState(tree,landsAt(tree)).crush,1);
     assert(impactAngle > 1.48 && impactAngle < Math.PI/2);
     assert(evalHeroTreeState(tree,landsAt(tree)+0.1).fallAngle < impactAngle);
   }
@@ -125,3 +144,39 @@ assert.equal(getWorldState(WORLD.DET_TIME).flash1,0);
 assert(getWorldState(WORLD.DET_TIME+0.052).flash1 > 0.99);
 assert(getWorldState(WORLD.DET_TIME+1).flash1 < 0.005);
 console.log(trees.length,'foreground trees, road impact and flash timing');
+
+assert.deepEqual(heatPulse(WORLD.DET_TIME),[0,0]);
+assert.deepEqual(heatPulse(4.5),[1,1]);
+assert.deepEqual(heatPulse(9),[1,0]);
+const print = await bakeHeat(null);
+assert.equal(print.backend,'CPU');
+function horizon(x,z) {
+  const [left,back,w,h] = heatBounds;
+  const col = Math.floor(print.width*(x-left)/w);
+  const row = Math.floor(print.height*(z-back)/h);
+  const i = 4*(row*print.width+col);
+  return Array.from(print.data.subarray(i,i+4),byte=>byte/4);
+}
+assert(horizon(-13,-33).every(y=>y>terrainH(-13,-33)));
+assert(horizon(2.75,-19).every(y=>y>terrainH(2.75,-19)));
+assert(horizon(0,-19).every(y=>y<terrainH(0,-19)));
+assert.deepEqual((await bakeHeat({requestAdapter:async()=>null})).data,print.data);
+console.log('Flash print, exposed road, sheltered yard, adapter fallback');
+
+for (const name of ['structures_dynamic','spruce_v0','spruce_v1','spruce_v2']) {
+  const file = readFileSync(new URL('../assets/'+name+'.bin',import.meta.url));
+  const size = file.readUInt32LE(8)*12;
+  const vertices = new Float32Array(file.buffer,file.byteOffset+16,size);
+  const indices = new Uint32Array(file.buffer,file.byteOffset+16+size*4,file.readUInt32LE(12));
+  const [v,i] = name==='structures_dynamic' ? refineBodies(vertices) : refineSpruce(vertices,indices);
+  assert(v.every(Number.isFinite) && v.length%12===0);
+  assert(i.length%3===0 && i.length>indices.length && i.every(j=>j<v.length/12));
+  if (name==='structures_dynamic') {
+    const ids = new Set(vertices.filter((_,k)=>k%12===9));
+    assert.deepEqual(new Set(v.filter((_,k)=>k%12===9)),ids);
+    assert(v.some((a,k)=>k%12===10 && a>1),'Missing individual planks');
+  } else {
+    assert(v.some((a,k)=>k%12===11 && a>1.5),'Missing breakaway branches');
+  }
+}
+console.log('Valid triangles, retained body IDs and breakaway sprays');

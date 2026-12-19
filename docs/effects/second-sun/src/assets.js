@@ -1,3 +1,5 @@
+import { refineBodies, refineSpruce } from "./fracture.js";
+import { bakeHeat, uploadHeat } from "./thermal.js";
 import { measurePlume } from "./plume-motion.js";
 // Binary asset, PBR texture, 60 Hz Bullet trajectory, and 2-level OpenVDB
 // sparse voxel brickmap loader with exact GPU VRAM & disk byte accounting.
@@ -47,15 +49,20 @@ function loadImage(url) {
   });
 }
 
-function uploadMeshVAO(gl, buf) {
+function uploadMeshVAO(gl, buf, key) {
   const dv = new DataView(buf);
   const magic = dv.getUint32(0, true);
   if (magic !== 0x48534D56) throw new Error(`Invalid mesh magic: 0x${magic.toString(16)}`);
   const numVerts = dv.getUint32(8, true);
   const numIndices = dv.getUint32(12, true);
   const vByteLen = numVerts * 12 * 4;
-  const vData = new Float32Array(buf, 16, numVerts * 12);
-  const iData = new Uint32Array(buf, 16 + vByteLen, numIndices);
+  let vData = new Float32Array(buf, 16, numVerts * 12);
+  let iData = new Uint32Array(buf, 16 + vByteLen, numIndices);
+
+  // Snow now rides the planks. Drop the fixed drift boxes from both passes.
+  if (key === "structSta") iData = iData.filter(i => vData[i*12+8] !== 0 || vData[i*12+11] < 0.5);
+  if (key === "structDyn") [vData,iData] = refineBodies(vData);
+  if (key.startsWith("spruce")) [vData,iData] = refineSpruce(vData,iData);
 
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -82,7 +89,7 @@ function uploadMeshVAO(gl, buf) {
   gl.bindVertexArray(null);
 
   return {
-    vao, vbo, ebo, numVerts, numIndices,
+    vao, vbo, ebo, numVerts: vData.length/12, numIndices: iData.length,
     vramBytes: vData.byteLength + iData.byteLength,
     diskBytes: buf.byteLength,
   };
@@ -174,7 +181,7 @@ function parseBulletTraj(buf) {
   return { numFrames, numParts, tStart, fps, data, diskBytes: buf.byteLength };
 }
 
-export async function loadAllAssets(gl, onProgress = () => {}) {
+export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false) {
   const anisoExt = gl.getExtension("EXT_texture_filter_anisotropic") ||
                    gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
   const maxAniso = anisoExt ? gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1;
@@ -183,11 +190,12 @@ export async function loadAllAssets(gl, onProgress = () => {}) {
   const total = TEX_LIST.length + MESH_LIST.length + 4;
   const bump = (label) => { done++; onProgress(done / total, label); };
 
-  const [manifest, brickMeta, brickBuf, bulletBuf] = await Promise.all([
+  const [manifest, brickMeta, brickBuf, bulletBuf, thermal] = await Promise.all([
     fetch(assetURL("assets/scene_manifest.json")).then(r => r.json()).then(x => { bump("manifest"); return x; }),
     fetch(assetURL("assets/cloud_brickmap.json")).then(r => r.json()).then(x => { bump("brickmap meta"); return x; }),
     fetchBuffer("assets/cloud_brickmap.bin").then(x => { bump("OpenVDB sparse brickmap"); return x; }),
     fetchBuffer("assets/bullet_traj.bin").then(x => { bump("60 Hz Bullet trajectories"); return x; }),
+    bakeHeat(useWebGPU ? navigator.gpu : null),
   ]);
 
   const meshBufs = await Promise.all(
@@ -200,7 +208,7 @@ export async function loadAllAssets(gl, onProgress = () => {}) {
   const meshes = {};
   let meshVram = 0, meshDisk = 0;
   for (const [key, buf] of meshBufs) {
-    meshes[key] = uploadMeshVAO(gl, buf);
+    meshes[key] = uploadMeshVAO(gl, buf, key);
     meshVram += meshes[key].vramBytes;
     meshDisk += meshes[key].diskBytes;
   }
@@ -217,6 +225,7 @@ export async function loadAllAssets(gl, onProgress = () => {}) {
 
   return {
     manifest,
+    heat: uploadHeat(gl,thermal),
     meshes,
     textures,
     brickmap,
@@ -228,7 +237,7 @@ export async function loadAllAssets(gl, onProgress = () => {}) {
       meshDiskBytes: meshDisk,
       brickmapDiskBytes: brickmap.diskBytes,
       bulletDiskBytes: bullet.diskBytes,
-      totalAssetVramBytes: meshVram + texVram + brickmap.vramBytes,
+      totalAssetVramBytes: thermal.data.byteLength + meshVram + texVram + brickmap.vramBytes,
     },
   };
 }

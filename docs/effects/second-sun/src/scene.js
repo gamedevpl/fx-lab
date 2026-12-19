@@ -367,16 +367,16 @@ export function buildHeroTrees() {
       x: sp.x, y, z: sp.z,
       height: sp.h,
       scale: sp.h, // spruce_v0/1/2.bin are authored in normalized [0..1] unit height!
-      breakH: 0.16 + sp.v * 0.04,
+      breakH: (sp.v === 0 ? 2 : 3) / 12, // actual split rings of the authored mesh
       variant: sp.v,
       yaw,
       hitT,
-      snapDelay: (sp.roadFall ? 0.16 : 0.043) + rng() * (sp.roadFall ? 0.24 : 0.115),
+      snapDelay: (sp.roadFall ? 0.16 : 0.128) + rng() * (sp.roadFall ? 0.24 : 0.207),
       fallDuration: sp.roadFall ? 1.05 + rng()*0.78 : 0.54 + 0.013*sp.h + rng()*0.47,
       fallYaw,
       fallDirX: Math.sin(fallYaw),
       fallDirZ: Math.cos(fallYaw),
-      survive: sp.survive && sp.x > 20,
+      survive: sp.survive,
       roadFall: sp.roadFall,
       stiffness: 0.75 + rng() * 0.5,
       phase: rng() * Math.PI * 2.0,
@@ -392,43 +392,34 @@ export function evalHeroTreeState(tree, t) {
   const windPhase = t * (1.25 + tree.stiffness * 0.35) + tree.phase;
   const calmSway = (Math.sin(windPhase) * 0.018 + Math.sin(windPhase * 2.3) * 0.007) * (1.0 - smoothstep(-0.08, 0.2, dt));
 
-  // Stage 1: Violent crown whip before trunk fractures
-  const whipIn = smoothstep(-0.04, 0.13, dt);
-  const whipDecay = Math.exp(-Math.max(0.0, dt - 0.22) * 1.45);
-  const release = smoothstep(tree.snapDelay, tree.snapDelay + tree.fallDuration*0.81, dt);
-  const bending = tree.survive ? 0.55*whipDecay + 0.14 : mix(0.66/tree.stiffness, 0.055, release);
-  const whipAmt = whipIn * bending * (1.0 + 0.17 * Math.sin(Math.max(0, dt) * 14.0) * whipDecay);
-
-  // Stage 1b: Continuous snow-stripping off boughs as wave slams tree (0 = snow-draped, 1 = stripped green/charred)
-  const snowStrip = smoothstep(-0.03, 0.32, dt);
-
-  // Stage 2: Asynchronous splintered snap & gravity fall + ground bounce!
-  let fallAngle = 0.0;
-  let snapped = 0.0;
-  if (!tree.survive && dt > tree.snapDelay) {
-    snapped = 1.0;
-    const fdt = dt - tree.snapDelay;
-    const u = clamp(fdt / tree.fallDuration, 0.0, 1.0);
-    // Gravity-accelerated fall curve (starts slow cracking -> slams into ground!)
-    const accel = u * (0.48 + 0.52*u);
-    const maxAngle = 1.522;
-    if (u < 1.0) {
-      fallAngle = accel * maxAngle;
-    } else {
-      // Damped ground impact bounce!
-      const bdt = fdt - tree.fallDuration;
-      const bounce = Math.abs(Math.sin(bdt * 11.5)) * Math.exp(-bdt * 5.2) * 0.115;
-      fallAngle = maxAngle - bounce;
-    }
-  }
-
-  return {
-    calmSway,
-    whipAmt,
-    snowStrip,
-    fallAngle,
-    snapped,
-  };
+  // Twigs move first. Maximum trunk strain lags the loose tips, then
+  // relaxes as the crown tears away. All clocks are local and reversible.
+  const rel = dt - tree.snapDelay;
+  const u = clamp(rel / tree.fallDuration, 0, 1);
+  const landed = Math.max(0, rel - tree.fallDuration);
+  const release = tree.survive ? 0 : smoothstep(0, 0.61, u);
+  const gust = smoothstep(-0.02, 0.11, dt);
+  const whipAmt = gust * Math.exp(-Math.max(0, dt-0.18)*2.3);
+  const load = smoothstep(0, tree.snapDelay+0.035, dt);
+  const recoil = Math.max(0,rel);
+  const wave = Math.sin(recoil*(10+tree.stiffness*4))*Math.exp(-recoil*3.4);
+  const peak = 0.82/tree.stiffness;
+  const lag = 0.57*Math.sin(Math.PI*u**1.7)/tree.stiffness;
+  const curvature = tree.survive
+    ? load * (0.13 + 0.58*Math.exp(-recoil*2.7) + 0.26*wave)
+    : peak*load*(1-release) - lag + 0.12*wave*(1-u);
+  const branchKick = whipAmt + 0.42*wave;
+  const snowStrip = smoothstep(-0.012, 0.44, dt);
+  const snapped = !tree.survive && rel > 0;
+  const shear = snapped ? smoothstep(0,0.27,u) : 0;
+  const crush = snapped ? smoothstep(0.82,1,u) : 0;
+  const rebound = Math.abs(Math.sin(landed*(10+2*tree.stiffness))) * Math.exp(-landed*5.2);
+  // Compensate for the relaxing arc at the hinge. Otherwise the top
+  // would reverse direction halfway through a fall, then catch up.
+  const roll = (1.522-0.5*peak)*u*(0.50+0.50*u) + 0.5*(peak*release+lag);
+  const fallAngle = snapped ? roll - rebound*0.094 : 0;
+  return {calmSway, whipAmt, snowStrip, fallAngle, snapped: Number(snapped),
+    curvature, branchKick, shear, crush};
 }
 
 // =============================================================================

@@ -52,7 +52,7 @@ async function boot() {
   const assets = await loadAllAssets(gl, (frac, label) => {
     loaderBar.style.width = `${Math.round(frac * 100)}%`;
     loaderTxt.textContent = `Loading ${label}… ${Math.round(frac * 100)}%`;
-  });
+  }, params.get("thermal") === "webgpu");
 
   const cam = new CameraController(canvas);
   cam.setMode(initialCam);
@@ -227,6 +227,7 @@ async function boot() {
   }
 
   window.__slice = {
+    thermalBackend: assets.heat.backend,
     ready: true,
     duration: WORLD.DURATION,
     setHudVisible(v) { hudEl.classList.toggle("hidden", !v); },

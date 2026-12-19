@@ -57,6 +57,8 @@ uniform mat4 uModel;
 uniform int uMode; // 0=static/pole/wire, 1=heroTree, 2=apc, 3=dynBullet, 4=shrub
 uniform float uTime;
 // Hero tree deformation uniforms
+uniform float uAfterSnap;
+uniform vec4 uFlex; // curvature, branch impulse, fracture opening, ground compression
 uniform vec4 uTreeParams;  // x=calmSway, y=whipAmt, z=fallAngle, w=breakH
 uniform vec4 uTreeDir;     // xy=fallDir(xz), z=scale, w=phase
 // APC wheel uniforms (with independent torsion-bar suspension drop per wheel!)
@@ -85,43 +87,49 @@ void deformVertex(
     vec2 fDir      = normalize(uTreeDir.xy + vec2(1e-5));
     float ph       = uTreeDir.w;
 
-    // Gentle needle flutter + calm winter wind sway
-    float hPow = h * h;
-    float flutter = sin(uTime * 3.4 + ph + h * 9.0 + bDist * 4.0) * (0.004 + whipAmt * 0.035) * bDist;
-    lp.x += (calmSway * hPow + flutter) * 0.75;
-    lp.z += (calmSway * hPow * 0.65);
-
-    // Stage 1: Violent aerodynamic crown whip bending along blast direction BEFORE/DURING snap
-    if (whipAmt > 0.001) {
-      float bend = whipAmt * pow(max(0.0, h - breakH * 0.55), 1.65);
-      lp.x += fDir.x * bend * 0.34;
-      lp.z += fDir.y * bend * 0.34;
-      lp.y -= bend * bend * 0.14;
-      // Branch boughs sweep sharply backward along blast wind!
-      lp.x += fDir.x * bDist * whipAmt * 0.085;
-      lp.z += fDir.y * bDist * whipAmt * 0.085;
+    // Each whorl rides the tangent of an arc, not a single rotation.
+    // h is the attachment height, shared by the limb and its needles.
+    float stem = max(0.0,h-breakH);
+    float s = stem / (1.0-breakH);
+    float bend = uFlex.x*s;
+    float tangent = fallAng+bend;
+    vec2 across = vec2(-fDir.y,fDir.x);
+    vec2 centre = vec2(0.0);
+    float lift = h;
+    if (isUpper > 0.5) {
+      // Integral of the linearly varying tangent, stable at zero curvature.
+      float halfArc = 0.5*bend;
+      float chord = stem*(1.0-halfArc*halfArc/6.0);
+      float tilt = fallAng+halfArc;
+      float drop = smoothstep(0.34,1.43,fallAng);
+      centre = fDir*(chord*sin(tilt)+uFlex.z*0.052)
+             + across*(0.026*sin(ph*3.0)*uFlex.z + 0.036*s*s*uFlex.y*sin(ph));
+      lift = mix(breakH,0.032,drop) + chord*cos(tilt) - 0.023*uFlex.z*(1.0-drop);
+    } else {
+      tangent = 0.0;
     }
+    float ca = cos(tangent), sa = sin(tangent);
+    float along = dot(lp.xz,fDir);
+    float dy = lp.y-h;
+    lp.xz += centre + fDir*(along*(ca-1.0) + dy*sa);
+    lp.y = lift + dy*ca - along*sa;
+    float nAlong = dot(ln.xz,fDir);
+    ln.xz += fDir*(nAlong*(ca-1.0) + ln.y*sa);
+    ln.y = ln.y*ca - nAlong*sa;
+    lp.xz += calmSway*h*h*vec2(0.75,0.65);
 
-    // Stage 2: Splintered trunk snap right at breakH -> upper section drops off stump & crashes ONTO snow!
-    if (isUpper > 0.5 && fallAng > 0.0005) {
-      vec3 pivot = vec3(0.0, breakH, 0.0);
-      vec3 rel = lp - pivot;
-      float ca = cos(fallAng), sa = sin(fallAng);
-      float along = rel.x * fDir.x + rel.z * fDir.y;
-      float perp  = -rel.x * fDir.y + rel.z * fDir.x;
-      float nAlong = along * ca + rel.y * sa;
-      float nY     = -along * sa + rel.y * ca;
-      // Slide snapped butt smoothly down off the splintered stump onto the snow surface as trunk falls!
-      float dropFrac = smoothstep(0.28, 0.96, fallAng / 1.46);
-      float landedPivotY = mix(breakH, 0.022, dropFrac);
-      lp = vec3(0.0, landedPivotY, 0.0) + vec3(fDir.x * nAlong - fDir.y * perp, nY, fDir.y * nAlong + fDir.x * perp);
-      lp.y = max(-0.013, lp.y);
-
-      float nAl = ln.x * fDir.x + ln.z * fDir.y;
-      float nPr = -ln.x * fDir.y + ln.z * fDir.x;
-      float rnAl = nAl * ca + ln.y * sa;
-      float rnY  = -nAl * sa + ln.y * ca;
-      ln = normalize(vec3(fDir.x * rnAl - fDir.y * nPr, rnY, fDir.y * rnAl + fDir.x * nPr));
+    // Independent flutter, swept tips and lateral spread on contact.
+    float limb = smoothstep(0.026,0.15,length(inPos.xz));
+    float flex = max(bDist,limb*0.48);
+    float phase = ph + h*71.0 + dot(inPos.xz,across)*13.0;
+    float flutter = sin(uTime*3.4 + phase + bDist*2.0);
+    float wind = uFlex.y*flex*(0.74+0.26*sin(phase-uTime*16.0));
+    lp.xz += fDir*(wind*0.083) + across*(flex*flutter*(0.0025+0.026*whipAmt));
+    lp.y += wind*(0.031+0.033*cos(phase+uTime*12.0));
+    if (isUpper > 0.5) {
+      float under = max(0.0,0.018-lp.y);
+      lp.xz += across*under*uFlex.w*0.62*sign(dot(inPos.xz,across));
+      lp.y += under*uFlex.w*0.90;
     }
 
     vec4 wp = uModel * vec4(lp, 1.0);
@@ -129,6 +137,26 @@ void deformVertex(
     if (fallAng > 0.38 && isUpper > 0.5) {
       float slope = treeGround(wp.xz) - treeGround(uModel[3].xz);
       worldPos.y += slope * smoothstep(0.38,1.48,fallAng);
+    }
+    if (isUpper > 1.5 && uAfterSnap > 0.0) {
+      // Loose sprays peel away from the crown and settle independently.
+      float seed = isUpper-2.0;
+      float age = max(0.0,uAfterSnap-seed*0.18);
+      float drift = 1.0-exp(-age*(1.9+seed));
+      vec2 wind = (mat3(uModel)*vec3(fDir.x,0.0,fDir.y)).xz;
+      vec2 crosswind = vec2(-wind.y,wind.x);
+      vec3 loose = inPos;
+      float twist = (5.0+seed*3.0)*drift;
+      mat2 turn = mat2(cos(twist),sin(twist),-sin(twist),cos(twist));
+      loose.xz = turn*loose.xz*0.62;
+      loose.y = mix(h,loose.y,0.65);
+      vec3 free = (uModel*vec4(loose,1.0)).xyz;
+      free.xz += drift*(wind*(0.15+0.56*seed)+crosswind*0.23*sin(ph+12.0*seed));
+      free.y -= age*age*(5.8+seed*3.0);
+      free.y = max(free.y,treeGround(free.xz)+0.04+0.15*bDist);
+      float peel = smoothstep(0.0,0.44,age);
+      ln.xz = mix(ln.xz,turn*inNorm.xz,peel);
+      worldPos = mix(worldPos,free,peel);
     }
     worldNorm = normalize(mat3(uModel) * ln);
   } else if (uMode == 2) {
@@ -152,7 +180,39 @@ void deformVertex(
     int pid = int(inExtra.y + 0.5);
     vec4 pos4 = texelFetch(uDynPoseTex, ivec2(0, pid), 0);
     vec4 q    = texelFetch(uDynPoseTex, ivec2(1, pid), 0);
-    worldPos  = pos4.xyz + quatRotate(q, lp);
+    vec3 split = vec3(0);
+    if (inExtra.x == 6.0) {
+      // The pane fractures along a fan of cracks. Fragments inherit the
+      // rigid body trajectory, then scatter and settle over the ground.
+      vec2 centre = inExtra.zw;
+      float seed = sin(dot(centre,vec2(23.1,39.7))+inExtra.y*28.5);
+      float age = max(0.0,uTime-7.815-0.020*seed);
+      float burst = smoothstep(0.0,0.19,age);
+      float turn = (1.0-exp(-age*3.0))*(5.3+seed*2.7);
+      mat2 spin = mat2(cos(turn),sin(turn),-sin(turn),cos(turn));
+      lp.xy -= centre;
+      lp.yz = spin*lp.yz;
+      ln.yz = spin*ln.yz;
+      // Only a narrow sliver stays together after the initial crack.
+      // The fine spray is carried by the separate particle pass.
+      lp *= 1.0 - (0.915+0.038*seed)*burst;
+      lp.xy += centre;
+      split = vec3(centre.x*5.7+seed*0.52,0.43*seed,1.35*seed+0.69)*burst;
+    } else if (inExtra.x == 4.0 && inExtra.z > 1.0) {
+      float lane = inExtra.z-1.0;
+      float seed = sin(inExtra.y*13.4+lane*40.3);
+      float age = max(0.0,uTime-7.88-0.065*seed);
+      float give = smoothstep(0.0,0.42,age);
+      float bow = sin(age*12.0+seed)*exp(-1.32*age);
+      float tilt = (0.32*bow+0.125*seed)*give;
+      mat2 hinge = mat2(cos(tilt),sin(tilt),-sin(tilt),cos(tilt));
+      lp.xz = hinge*lp.xz;
+      ln.xz = hinge*ln.xz;
+      lp.y += give*(0.14*bow+0.055*seed)*lp.z;
+      split = vec3((lane-0.5)*0.84,0.41*bow,seed*0.65)*give;
+    }
+    worldPos = pos4.xyz + quatRotate(q,lp) + split;
+    if (dot(split,split)>0.0) worldPos.y = max(worldPos.y,treeGround(worldPos.xz)+0.01);
     worldNorm = normalize(quatRotate(q, ln));
   } else if (uMode == 4) {
     // Roadside winter shrubs flexing heavily in wind & blast
@@ -208,7 +268,7 @@ void main() {
   // Feathered pine needle cutout shadows!
   if (abs(vMatId - 2.0) < 0.4) {
     float a = texture(uSpruceAlbedo, vUv).a;
-    if (a < 0.36) discard;
+    if (a < 0.34) discard;
   }
 }
 `;
@@ -216,8 +276,22 @@ void main() {
 // =============================================================================
 // SHARED PBR LIGHTING + SHADOW + ATMOSPHERE + SPOTLIGHTS INCLUDE
 // =============================================================================
+export const THERMAL_VISIBILITY = `
+uniform vec2 uHeat;
+uniform sampler2D uHorizon;
+uniform vec4 uHeatBounds;
+float flashVisibility(vec3 p) {
+  vec2 uv = (p.xz-uHeatBounds.xy)/uHeatBounds.zw;
+  vec2 edge = min(uv,1.0-uv)*uHeatBounds.zw;
+  vec4 heights = textureLod(uHorizon,uv,0.0)*63.75;
+  vec4 shade = smoothstep(vec4(p.y-0.65),vec4(p.y+0.9),heights);
+  return 1.0 - dot(shade,vec4(0.23))*smoothstep(0.0,6.0,min(edge.x,edge.y));
+}
+`;
+
 const PBR_LIGHTING_GLSL = /* glsl */ `
 uniform vec3 uCamPos;
+${THERMAL_VISIBILITY}
 uniform vec3 uKeyDir;
 uniform vec3 uKeyColor;
 uniform vec3 uAmbientSky;
@@ -345,7 +419,7 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
       vec3 lDir = -toP / max(d, 0.001);
       float cone = dot(-lDir, normalize(uApcFwd + vec3(0.0, -0.11, 0.0)));
       float spot = smoothstep(0.68, 0.94, cone);
-      float att = spot / (1.0 + 0.022 * d2);
+      float att = spot * (1.0 - smoothstep(980.0,2400.0,d2)) / (1.0 + 0.022 * d2);
       float ndl = max(dot(N, lDir), 0.0);
       vec3 hlCol = vec3(1.0, 0.88, 0.66) * (7.5 * headPow * att);
       color += (albedo / PI + F0 * 0.35) * hlCol * ndl;
@@ -358,7 +432,7 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
     float d2 = dot(toC, toC);
     if (d2 < 900.0) {
       float d = sqrt(d2);
-      float att = 1.0 / (1.0 + 0.08 * d2);
+      float att = (1.0-smoothstep(320.0,900.0,d2)) / (1.0 + 0.08 * d2);
       float ndl = max(dot(N, toC / max(d, 0.001)), 0.15);
       color += albedo * vec3(1.0, 0.48, 0.14) * (uCabinGlow * 4.2 * att * ndl);
     }
@@ -369,7 +443,7 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
     vec3 toS = uSpark0.xyz - wp;
     float d2 = dot(toS, toS);
     if (d2 < 700.0) {
-      float att = 1.0 / (1.0 + 0.07 * d2);
+      float att = (1.0-smoothstep(160.0,700.0,d2)) / (1.0 + 0.07 * d2);
       color += albedo * vec3(0.55, 0.88, 1.0) * (uSpark0.w * 11.0 * att);
     }
   }
@@ -377,7 +451,7 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
     vec3 toS = uSpark1.xyz - wp;
     float d2 = dot(toS, toS);
     if (d2 < 700.0) {
-      float att = 1.0 / (1.0 + 0.07 * d2);
+      float att = (1.0-smoothstep(160.0,700.0,d2)) / (1.0 + 0.07 * d2);
       color += albedo * vec3(0.60, 0.90, 1.0) * (uSpark1.w * 11.0 * att);
     }
   }
@@ -543,8 +617,15 @@ void main() {
   }
 
   if (onRoad > 0.01) {
-    albedo *= clamp(0.98 + (sn1.g + sn2.r - 1.0) * 0.34, 0.6, 1.2);
+    albedo *= mix(1.0, clamp(0.98 + (sn1.g + sn2.r - 1.0) * 0.34, 0.6, 1.2), onRoad);
   }
+
+  // A thin, wet crust appears in the light before the powder moves.
+  float mottling = smoothstep(-0.19,0.2,0.6*(sn1.g-0.5)+0.4*(sn2.r-0.5)+grain);
+  float exposed = flashVisibility(vWorldPos) * (1.0-rockBlend) * (1.0-river);
+  float thaw = uHeat.x * exposed * (0.50+0.50*mottling) * (1.0-0.68*swept);
+  albedo *= mix(vec3(1),vec3(0.54,0.60,0.66),thaw);
+  rough = mix(rough,0.37,thaw*(0.62+0.38*rut));
 
   // Snow darkens as the front strips away the surface.
   if (swept > 0.005) {
@@ -602,6 +683,8 @@ void main() {
   ao *= 1.0 - 0.68*contact*smoothstep(0.6,2.4,dustAge);
 
   vec3 color = evalPBR(vWorldPos, finalN, V, albedo, rough, metal, ao, 0.0);
+  float sheen = pow(max(0.0,dot(reflect(-V,finalN),normalize(uBlastCenter-vWorldPos))),12.0);
+  color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.034+0.74*sheen);
   // As the source lifts, a widening pool of reflected light recedes
   // across the snow. Terrain facing away and dust in contact stay dark.
   vec3 fromSnow = uBlastCenter - vWorldPos;
@@ -650,6 +733,7 @@ out vec3 vWorldPos;
 out vec3 vWorldNorm;
 out vec2 vUv;
 out vec4 vExtra;
+out vec4 vRest;
 
 void main() {
   vec3 wp, wn;
@@ -658,6 +742,15 @@ void main() {
   vWorldNorm = wn;
   vUv = aUv;
   vExtra = aExtra;
+  vec3 rest = (uModel*vec4(aPos,1.0)).xyz;
+  vec3 n = normalize(mat3(uModel)*aNorm);
+  if (uMode == 3) {
+    int part = int(aExtra.y+0.5);
+    vec4 initial = texelFetch(uDynPoseTex,ivec2(3,part),0);
+    rest = texelFetch(uDynPoseTex,ivec2(2,part),0).xyz + quatRotate(initial,aPos);
+    n = quatRotate(initial,aNorm);
+  }
+  vRest = vec4(rest,dot(n,normalize(vec3(0.03,0.23,-1.0))));
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
 `;
@@ -669,6 +762,7 @@ in vec3 vWorldPos;
 in vec3 vWorldNorm;
 in vec2 vUv;
 in vec4 vExtra;
+in vec4 vRest;
 
 uniform sampler2D uSpruceAlbedo;
 uniform sampler2D uSpruceNormSnow;
@@ -712,6 +806,9 @@ void main() {
   float translucency = 0.0;
   vec3 emissive = vec3(0.0);
 
+  float facing = smoothstep(-0.04,0.86,vRest.w);
+  float warmth = uHeat.x * flashVisibility(vRest.xyz + vec3(0,0.95,-0.5));
+
   if (matId == 2) {
     // BOTANICAL SPRUCE BOUGHS: rich deep boreal spruce needles + soft snow drape + live snow stripping!
     vec4 sa = texture(uSpruceAlbedo, vUv);
@@ -724,19 +821,15 @@ void main() {
     float snowMask = smoothstep(0.06, 0.70, sn.a);
     float snowAmt = snowMask * (1.0 - uSnowStrip) * smoothstep(-0.42, 0.32, N.y + 0.42);
     vec3 needleCol = sa.rgb * vec3(0.42, 0.58, 0.44);
+    float dry = warmth * (0.16 + 0.72*facing) * smoothstep(0.05,0.88,vExtra.z + sn.r*0.22);
+    snowAmt *= 1.0-0.79*dry;
+    needleCol = mix(needleCol,vec3(0.115,0.049,0.018)*(0.47+sa.g),dry);
     vec3 snowCol   = vec3(0.80, 0.86, 0.94);
     albedo = mix(needleCol, snowCol, clamp(snowAmt * 1.04, 0.0, 0.88));
-    rough  = mix(0.78, 0.68, snowAmt);
+    rough = mix(0.78,0.68-0.25*dry,snowAmt);
     ao     = 0.56 + 0.44 * vExtra.z;
     translucency = mix(0.84, 0.32, snowAmt);
   } else if (matId == 0) {
-    // Cabin roof snow drifts: strips off organically as blast wave sweeps across cabin (t = 7.86..8.08s)!
-    if (vExtra.w > 0.5) {
-      vec2 uv = vWorldPos.xz;
-      float powder = texture(uBarkNormRough, uv * 0.27).r + 0.6 * texture(uBarkNormRough, uv * 1.5).g;
-      float waveSweep = (uTime - 7.91) * 5.2 - (vWorldPos.z + 38.5) * 0.082 + (powder - 0.8) * 0.7;
-      if (waveSweep > 0.55) discard;
-    }
     albedo = vec3(0.80, 0.85, 0.93);
     rough = 0.74;
     ao = clamp(vExtra.z, 0.45, 1.0);
@@ -756,8 +849,12 @@ void main() {
     albedo = matId == 4 ? la * vec3(0.50, 0.43, 0.37) : la * vec3(0.58, 0.50, 0.42);
     rough = clamp(0.64 + ln.a * 0.28, 0.54, 0.94);
     ao = clamp(vExtra.z, 0.45, 1.0);
-    // Correctly read snowBias from vExtra.w (NOT vExtra.z which is ao!)
-    float snowBias = vExtra.w * (1.0 - smoothstep(7.9, 8.5, uTime) * 0.75);
+    // Snow sticks to the rafters until their local edge starts lifting.
+    float coat = smoothstep(0.16,0.34,vExtra.w);
+    float fleck = texture(uBarkNormRough,vRest.xz*0.26).g-0.5;
+    float loss = smoothstep(7.81,8.14,uTime - (vRest.z+38.5)*0.007 + fleck*0.53);
+    float snowBias = mix(vExtra.w,0.87+1.24*fleck,coat)*(1.0-loss);
+    snowBias *= 1.0-warmth*(0.18+0.57*facing)*(0.84+0.42*fleck);
     float topSnow = smoothstep(0.52, 0.86, N.y) * snowBias;
     albedo = mix(albedo, vec3(0.80, 0.86, 0.93), topSnow);
     rough  = mix(rough, 0.58, topSnow);
@@ -773,8 +870,13 @@ void main() {
     albedo = vec3(0.03, 0.05, 0.08);
     rough  = 0.04;
     metal  = 0.20;
-    float preBreak = 1.0 - smoothstep(7.80, 8.05, uTime);
-    emissive = vec3(1.0, 0.54, 0.14) * (1.85 * preBreak);
+    float preBreak = 1.0 - smoothstep(7.76, 7.89, uTime);
+    vec3 reflection = reflect(-V,N);
+    float edge = pow(1.0-clamp(abs(dot(N,V)),0.0,1.0),3.0);
+    float glint = pow(max(0.0,dot(reflection,uKeyDir)),18.0);
+    vec3 shard = mix(uAmbientGround,uAmbientSky,0.5+0.5*reflection.y)*(1.3+2.6*edge);
+    shard += vec3(1.0,0.76,0.48)*glint*(0.78+uFlashGlow);
+    emissive = mix(shard,vec3(1.0,0.54,0.14)*1.85,preBreak);
   } else if (matId >= 16 && matId <= 18) {
     // The Winter Front carrier stores the original panel paint per triangle.
     float rg = floor(vExtra.z + 0.5);
@@ -782,6 +884,7 @@ void main() {
     vec4 wear = texture(uArmorNormRough, vUv * 0.53);
     vec3 chips = texture(uArmorAlbedo, vUv * 0.55).rgb;
     float frost = smoothstep(0.52, 0.88, N.y) * smoothstep(0.44, 0.69, wear.a + chips.r * 0.27);
+    frost *= 1.0-0.82*warmth;
     frost *= (1.0 - smoothstep(7.86, 8.5, uTime)) * (matId == 16 ? 0.28 : 0.04);
     albedo = mix(pow(paint, vec3(1.95)) * (0.90 + chips * 0.85), vec3(0.76, 0.83, 0.92), frost);
     metal = matId == 18 ? 0.62 : 0.25;
@@ -841,11 +944,15 @@ void main() {
     emissive = vec3(1.0, 0.32, 0.05) * (6.5 * uCabinGlow * pulse);
   }
 
-  // Thermal pyrolysis flash-charring on blast-facing cabin/wood surfaces during Phase 2-3!
-  if (matId == 3 || matId == 4 || matId == 1) {
-    float faceBlast = max(dot(N, normalize(vec3(18.0, 20.0, -780.0) - vWorldPos)), 0.0);
-    float charAmt = smoothstep(3.1, 7.6, uTime) * faceBlast * 0.28;
-    albedo *= (1.0 - charAmt);
+  // Scorch stays locked to the original wood grain as boards tumble.
+  if (matId == 3 || matId == 4 || matId == 1 || matId == 9) {
+    float grain = texture(uBarkNormRough,vUv*vec2(1.3,0.55)).r;
+    float hot = warmth * (0.09+0.91*facing);
+    float charred = smoothstep(0.26,0.87,hot+(grain-0.5)*0.53);
+    albedo *= mix(vec3(1.0),vec3(0.28,0.19,0.14),charred);
+    rough = mix(rough,0.93,charred);
+    float cracks = smoothstep(0.61,0.79,grain);
+    emissive += vec3(1.0,0.235,0.032)*charred*cracks*(0.12+0.8*uHeat.y);
   }
 
   vec3 color = evalPBR(vWorldPos, N, V, albedo, rough, metal, ao, translucency) + emissive;
@@ -904,7 +1011,9 @@ void main() {
     float hit = max(0.0, dt+0.04-duration);
     float kick = 0.18 * smoothstep(0.0,0.16,u) * (1.0 - u);
     float bounce = abs(sin(12.0*hit))*exp(-5.3*hit)*0.085;
-    float ang = (u*(0.55 + 0.45*u)*1.558 + kick - bounce)*aInstMeta.w;
+    float lag = sin(3.141593*u)*(0.48*aHRatio-0.18);
+    float flex = kick*(0.55+1.6*aHRatio) - lag;
+    float ang = (u*(0.55+0.45*u)*1.558 + flex-bounce)*aInstMeta.w;
     float ca = cos(ang), sa = sin(ang);
     float along = dot(rp.xz,away);
     rp.xz += away * (along*(ca-1.0) + rp.y*sa);

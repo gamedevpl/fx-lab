@@ -17,6 +17,7 @@ import {
 } from "./scene.js";
 import { VolumetricSystem } from "./volumetric.js";
 import { ParticleSystem } from "./particles.js";
+import { heatPulse, heatBounds } from "./thermal.js";
 import { createTrackTexture, trackBounds, trackSeconds } from "./tracks.js";
 import { PostProcessor } from "./post.js";
 import { mat4Create, mat4Identity, mat4LookAt, mat4Ortho, mat4Multiply, mat4FromTRS, quatSlerpInto } from "./math.js";
@@ -54,12 +55,17 @@ export class SliceRenderer {
     this.particles = new ParticleSystem(gl, this.heroTrees, this.polesWires.poles, assets.manifest, this.valleyForest.instances);
     this.post = new PostProcessor(gl);
 
-    // 60 Hz Bullet rigid-body pose RGBA32F texture (2 x numParts -> 1 single draw call!)
+    // 60 Hz Bullet rigid-body pose RGBA32F texture (4 x numParts, live and rest -> 1 single draw call!)
     this.numDynParts = assets.bullet.numParts;
-    this.dynPoseBuf = new Float32Array(this.numDynParts * 2 * 4);
+    this.dynPoseBuf = new Float32Array(this.numDynParts * 4 * 4);
+    for (let p = 0; p < this.numDynParts; p++) {
+      const row = assets.bullet.data.subarray(7*p,7*p+7);
+      this.dynPoseBuf.set(row.subarray(0,3),16*p+8);
+      this.dynPoseBuf.set(row.subarray(3),16*p+12);
+    }
     this.dynPoseTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.dynPoseTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2, this.numDynParts, 0, gl.RGBA, gl.FLOAT, this.dynPoseBuf);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, this.numDynParts, 0, gl.RGBA, gl.FLOAT, this.dynPoseBuf);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -218,7 +224,7 @@ export class SliceRenderer {
       }
 
       // Row p: texel (0, p) = pos.xyz, texel (1, p) = quat.xyzw
-      const base = p * 8;
+      const base = p * 16;
       out[base]     = px;
       out[base + 1] = py;
       out[base + 2] = pz;
@@ -230,7 +236,7 @@ export class SliceRenderer {
     }
 
     gl.bindTexture(gl.TEXTURE_2D, this.dynPoseTex);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, this.numDynParts, gl.RGBA, gl.FLOAT, out);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, this.numDynParts, gl.RGBA, gl.FLOAT, out);
   }
 
   _pollGpuTimer() {
@@ -268,6 +274,12 @@ export class SliceRenderer {
     gl.uniform1f(gl.getUniformLocation(prog, "uFlashGlow"), ws.flash1 * 3.0 + ws.flash2 * 2.5 + ws.fireballGlow);
     gl.uniform1f(gl.getUniformLocation(prog, "uTime"), ws.t);
 
+    gl.uniform2fv(gl.getUniformLocation(prog, "uHeat"), heatPulse(ws.t));
+    gl.activeTexture(gl.TEXTURE13);
+    gl.bindTexture(gl.TEXTURE_2D, this.assets.heat.texture);
+    gl.uniform1i(gl.getUniformLocation(prog, "uHorizon"), 13);
+    gl.uniform4fv(gl.getUniformLocation(prog, "uHeatBounds"), heatBounds);
+
     // Local dynamic lights and hull contact shadow
     gl.uniform3fv(gl.getUniformLocation(prog, "uApcPos"), apcState.pos);
     gl.uniform3fv(gl.getUniformLocation(prog, "uApcFwd"), apcState.forward);
@@ -275,7 +287,7 @@ export class SliceRenderer {
 
 
     const embPos = this.assets.manifest.physics.cabinEmberCenter || [-15.3, 22.1, -38.8];
-    const cabinGlow = ws.t < 7.9 ? 1.15 : (0.55 + 1.45 * smoothstep(8.4, 11.2, ws.t));
+    const cabinGlow = 1.15 - 0.6*smoothstep(7.81,7.99,ws.t) + 1.45*smoothstep(8.4,11.2,ws.t);
     gl.uniform3fv(gl.getUniformLocation(prog, "uCabinEmberPos"), embPos);
     gl.uniform1f(gl.getUniformLocation(prog, "uCabinGlow"), cabinGlow);
 
@@ -302,6 +314,8 @@ export class SliceRenderer {
     const uMode = gl.getUniformLocation(prog, "uMode");
     const uTreeP = gl.getUniformLocation(prog, "uTreeParams");
     const uTreeD = gl.getUniformLocation(prog, "uTreeDir");
+    const uAfterSnap = gl.getUniformLocation(prog, "uAfterSnap");
+    const uFlex = gl.getUniformLocation(prog, "uFlex");
     const uSnowStrip = isShadow ? null : gl.getUniformLocation(prog, "uSnowStrip");
 
     // 1) Static Cabin/Barn/Fence Foundations & Surviving Lower Log Walls (mode 0)
@@ -370,6 +384,8 @@ export class SliceRenderer {
       const ldz = -tr.fallDirX * sy + tr.fallDirZ * cy;
       gl.uniform4f(uTreeP, st.calmSway, st.whipAmt, st.fallAngle, tr.breakH);
       gl.uniform4f(uTreeD, ldx, ldz, tr.scale, tr.phase);
+      gl.uniform1f(uAfterSnap, tr.survive ? 0 : t-tr.hitT-tr.snapDelay);
+      gl.uniform4f(uFlex, st.curvature, st.branchKick, st.shear, st.crush);
       if (uSnowStrip) gl.uniform1f(uSnowStrip, st.snowStrip);
       const sm = spMeshes[tr.variant];
       gl.bindVertexArray(sm.vao);
@@ -549,7 +565,7 @@ export class SliceRenderer {
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(x, 0, this.fullW - x, this.fullH);
       }
-      this.particles.render(cam, ws, camWaveT, this.hdrDepthTex);
+      this.particles.render(cam, ws, camWaveT, this.hdrDepthTex, this.assets.heat.texture);
       gl.disable(gl.SCISSOR_TEST);
     }
 
