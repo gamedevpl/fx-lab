@@ -1,3 +1,4 @@
+import { sampleWakeGLSL } from "./wake.js";
 // Polar sky, sparse plume and terrain-following snow shell.
 // Interactive rendering uses temporal reprojection. The offline camera
 // accumulates several subpixel samples over a finite shutter interval.
@@ -196,6 +197,7 @@ float ign(vec2 px, int frame) {
 
 // A single filtered lookup replaces eight hashes for each octave.
 uniform sampler3D uNoise;
+${sampleWakeGLSL}
 float noise3(vec3 p) {
   return textureLod(uNoise, (p + 0.5) / 64.0, 0.0).r;
 }
@@ -339,7 +341,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   uvw.y += crown * smoothstep(0.20,0.45,uvw.y) * lift * 0.21 + 0.031*sweep;
   uvw.xz -= axis * (0.13*sweep);
   uvw.x += 0.019*shoulder * age * (0.5-smoothstep(-0.15,0.1,axis.y));
-  float seedHeat = 1.0 - smoothstep(0.35, 1.40, dt);
+  float seedHeat = 1.0 - smoothstep(0.70, 1.88, dt);
   float cap = smoothstep(0.19, 0.48, uvw.y) * age;
   vec3 flowCoord = plumeCoordinates(axis, uvw.y, dt);
   vec3 curl = vec3(noise3(flowCoord), noise3(flowCoord + 9.4), noise3(flowCoord - 7.1)) - 0.5;
@@ -407,11 +409,13 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float shell = (1.0 - 0.91*cavities) * (0.51 + 0.71*hotPatch);
   float unlit = smoothstep(0.19,0.50,crownY-uvw.y) + 0.25*soot;
   float core = (0.55+0.78*heat) * uIncandescence.x * (1.0-0.63*soot);
-  float rollLight = uIncandescence.y * (band * (1.15*shell + 0.10) +
-                    heat * (0.55 - 0.40*soot)) * (1.0-0.77*foot) * (1.0-0.67*unlit);
+  float rollLight = uIncandescence.y * (band * (0.82*shell + 0.05) +
+                    heat * (0.32 - 0.29*soot)) * (1.0-0.77*foot) * (1.0-0.67*unlit);
   float cracks = vein * age * (1.0-0.80*foot) * (0.37+0.87*band) *
-                 (1.0 - smoothstep(5.8,13.2,dt));
-  float light = edge * (core + rollLight + cracks);
+                 (1.0 - smoothstep(2.2,9.0,dt));
+  // The outside cools first. Light survives in recesses under the curl.
+  float crust = smoothstep(1.48,5.6,dt) * (0.38 + 0.55*soot);
+  float light = edge * (core + (1.0-crust)*rollLight + cracks*0.83);
   return vec2(extinction, mix(light, 1.61*edge, seedHeat));
 }
 
@@ -695,6 +699,44 @@ void main() {
   }
   vec3 blastOrigin = vec3(18.0, 5.1, -780.0);
 
+  // Backtrace the yard volume up to the nearest opaque surface. A heat
+  // channel lights only the bases of the columns, even as the soot travels.
+  if (uTime > 4.75 && vUv.x >= uLayerStart.y) {
+    vec2 span = intersectAABB(uCamPos,invRd,yardMin,yardMin+yardSize);
+    float begin = max(span.x,0.0), end = min(span.y,sceneDist);
+    float stride = max((end-begin)/float(uQuality>1.0 ? 72 : 40),0.21);
+    for (int j=0; j<72; j++) {
+      float d = begin + stride*(float(j)+jitter);
+      if (d>=end || T<0.015) break;
+      vec3 p = uCamPos + rd*d;
+      vec3 uv = (p-yardMin)/yardSize;
+      vec3 clearance = min(uv,1.0-uv)*yardSize;
+      float fade = smoothstep(0.0,3.8,min(clearance.x,min(clearance.y,clearance.z))) *
+                   smoothstep(0.0,0.42,sceneDist-d);
+      vec3 sampleAtP = yardField(uv,uTime);
+      if (max(sampleAtP.x+sampleAtP.y,sampleAtP.z)<0.004) continue;
+      vec3 adv = p-vec3(0.52,2.38,0.7)*uTime;
+      float curl = noise3(adv*1.25);
+      float detail = noise3(adv*3.1+curl*2.7);
+      float mixRate = smoothstep(0.05,0.86,curl*0.72+detail*0.45);
+      float smoke = sampleAtP.r*(0.23+1.23*mixRate);
+      float powder = sampleAtP.b*(0.15+1.05*mixRate);
+      // Hot wisps curl upward from the eaves. As the roof goes the
+      // luminous part dies quickly, leaving the entrained smoke and ash.
+      float flashOut = 1.0-smoothstep(7.72,7.99,uTime)+smoothstep(8.76,10.36,uTime);
+      float ribbons = noise3(adv*vec3(3.9,1.8,4.2)+curl*2.7+detail*0.81);
+      float fuel = sampleAtP.g*flashOut;
+      float ember = smoothstep(0.30,0.70,fuel*(0.14+1.16*ribbons+0.36*curl));
+      float a = 1.0-exp(-(smoke*1.08+powder*0.71+ember)*stride*fade);
+      vec3 tint = mix(vec3(0.040,0.034,0.037),vec3(0.43,0.43,0.46),powder/(smoke+powder+0.001));
+      tint *= (0.50+0.6*curl+0.50*uFireGlow);
+      tint += mix(vec3(1.68,0.12,0.008),vec3(5.2,1.40,0.10),ember)*ember +
+              vec3(0.87,0.16,0.02)*fuel;
+      accumLight += T*a*tint;
+      T *= 1.0-a;
+    }
+  }
+
   // Composite the opposite arc behind the central plume. The first intersection
   // can be an exit if the observer is inside the cylinder.
   vec4 distantWall = vec4(0.0, 0.0, 0.0, 1.0);
@@ -748,7 +790,7 @@ void main() {
       float phaseSky = 0.25 / 3.14159 * (1.0 + 0.45 * cosT);
       // The bowl of light climbs into the cap, then dies back to skylight.
       vec3 corePos = vec3(uBlastCenter.x, uVolMin.y + uPlumeSize.y*413.0, uBlastCenter.z);
-      float spill = 0.82*uIncandescence.x + 0.93*uIncandescence.y + 0.08*uFireGlow;
+      float spill = 0.82*uIncandescence.x + (0.82-0.64*smoothstep(1.8,6.6,dt))*uIncandescence.y + 0.08*uFireGlow;
       float daylight = smoothstep(2.6,10.0,dt);
 
       float condensation = smoothstep(0.37,1.12,dt) * (1.0-smoothstep(2.3,4.33,dt));
@@ -1093,9 +1135,14 @@ export class VolumetricSystem {
     gl.bindTexture(gl.TEXTURE_3D, this.noiseTex);
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uNoise"), 4);
 
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_3D, brickmap.wake.texture);
+    gl.uniform1i(gl.getUniformLocation(this.rayProg, "uWake"), 5);
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uPoolDims"), brickmap.poolDims);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uNumKf"), brickmap.numKf);
-    const blend = plumeBlend(brickmap.motion, (ws.t - 2.8) / 13.7);
+    const age = Math.max(0, Math.min(1, (ws.t - 2.8) / 13.7));
+    // Steepen the rise after the flash and ease into the cold cap.
+    const blend = plumeBlend(brickmap.motion, age + 0.97 * age * (1 - age));
     gl.uniform4iv(gl.getUniformLocation(this.rayProg, "uFrames"), blend.frames);
     gl.uniform4fv(gl.getUniformLocation(this.rayProg, "uWeights"), blend.weights);
     gl.uniform2f(gl.getUniformLocation(this.rayProg, "uPlumeSize"), blend.shape[0], blend.shape[1]);

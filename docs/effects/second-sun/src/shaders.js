@@ -1,3 +1,4 @@
+import { snowGLSL } from "./snow.js";
 // WebGL2 GLSL 300 es shader suite:
 // 1. Directional Shadow Map pass (with feathery spruce needle alpha cutout + Bullet poses)
 // 2. Adaptive Alpine Terrain PBR pass (icy ruts, snow sparkle, frozen river, rocky peaks, APC spotlights)
@@ -67,6 +68,22 @@ uniform vec3 uApcWheels[8];
 uniform float uApcWheelDrop[8];
 // Dynamic Bullet 60Hz pose texture (width=2, height=numParts: x=0 pos.xyz, x=1 quat.xyzw)
 uniform sampler2D uDynPoseTex;
+
+uniform int uLoose;
+void loosePose(int id, vec3 pos, vec3 normal, inout vec3 wp, inout vec3 wn) {
+  int row = uLoose+id;
+  vec4 a = texelFetch(uDynPoseTex,ivec2(0,row),0);
+  if (a.w<=0.0) return;
+  vec4 b = texelFetch(uDynPoseTex,ivec2(1,row),0);
+  vec4 rest = texelFetch(uDynPoseTex,ivec2(2,row),0);
+  vec3 axis = normalize(b.xyz-a.xyz);
+  vec3 right = normalize(cross(vec3(0,1,0),axis)+vec3(0.00001,0,0));
+  vec3 up = cross(axis,right);
+  float sn=sin(rest.w), cs=cos(rest.w);
+  mat3 basis = mat3(right*cs+axis*sn,up,axis*cs-right*sn);
+  wp = mix(wp,(a.xyz+b.xyz)*0.5+basis*(pos-rest.xyz)*b.w,a.w);
+  wn = normalize(mix(wn,basis*normal,a.w));
+}
 
 void deformVertex(
   vec3 inPos, vec3 inNorm, vec4 inExtra,
@@ -138,7 +155,7 @@ void deformVertex(
       float slope = treeGround(wp.xz) - treeGround(uModel[3].xz);
       worldPos.y += slope * smoothstep(0.38,1.48,fallAng);
     }
-    if (isUpper > 1.5 && uAfterSnap > 0.0) {
+    if (isUpper > 1.5 && isUpper < 4.0 && uAfterSnap > 0.0) {
       // Loose sprays peel away from the crown and settle independently.
       float seed = isUpper-2.0;
       float age = max(0.0,uAfterSnap-seed*0.18);
@@ -159,6 +176,8 @@ void deformVertex(
       worldPos = mix(worldPos,free,peel);
     }
     worldNorm = normalize(mat3(uModel) * ln);
+    if (isUpper>=4.0 && uAfterSnap>0.0)
+      loosePose(int(isUpper)-4,inPos,inNorm,worldPos,worldNorm);
   } else if (uMode == 2) {
     // BTR-80 APC: partId 1..8 are independent spinning deep-tread wheels with per-wheel suspension travel!
     int pid = int(inExtra.y + 0.5);
@@ -199,7 +218,7 @@ void deformVertex(
       lp.xy += centre;
       split = vec3(centre.x*5.7+seed*0.52,0.43*seed,1.35*seed+0.69)*burst;
     } else if (inExtra.x == 4.0 && inExtra.z > 1.0) {
-      float lane = inExtra.z-1.0;
+      float lane = fract(inExtra.z);
       float seed = sin(inExtra.y*13.4+lane*40.3);
       float age = max(0.0,uTime-7.88-0.065*seed);
       float give = smoothstep(0.0,0.42,age);
@@ -214,6 +233,8 @@ void deformVertex(
     worldPos = pos4.xyz + quatRotate(q,lp) + split;
     if (dot(split,split)>0.0) worldPos.y = max(worldPos.y,treeGround(worldPos.xz)+0.01);
     worldNorm = normalize(quatRotate(q, ln));
+    if (inExtra.x==4.0 && inExtra.z>=2.0)
+      loosePose(int(inExtra.z)-2,inPos,inNorm,worldPos,worldNorm);
   } else if (uMode == 4) {
     // Roadside winter shrubs flexing heavily in wind & blast
     float h = clamp(lp.y / 1.8, 0.0, 1.0);
@@ -498,6 +519,9 @@ layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec4 aSurf; // onRoad, rut, river, rockMask
 
 uniform mat4 uViewProj;
+uniform float uTime;
+uniform float uWaveRadius;
+${snowGLSL}
 
 out vec3 vWorldPos;
 out vec3 vWorldNorm;
@@ -506,10 +530,16 @@ out vec4 vSurf;
 
 void main() {
   vWorldPos = aPos;
+  float front = uWaveRadius-distance(aPos.xz,vec2(18,-780));
+  float drift = sin(aPos.x*0.57+sin(aPos.z*0.75))+cos(aPos.z*1.14+aPos.x*0.44);
+  float powder = 0.135*exp(-abs(front-3.0-drift*2.7)*0.088)
+               + smoothstep(-1.0,36.0,front)*(0.035*drift-0.048);
+  float field = (1.0-aSurf.z)*(1.0-aSurf.w)*(1.0-0.69*aSurf.x);
+  vWorldPos.y += snowHeight(aPos.xz,uTime) + powder*field;
   vWorldNorm = aNorm;
   vUv = aUv;
   vSurf = aSurf;
-  gl_Position = uViewProj * vec4(aPos, 1.0);
+  gl_Position = uViewProj * vec4(vWorldPos, 1.0);
 }
 `;
 
@@ -521,6 +551,7 @@ in vec3 vWorldNorm;
 in vec2 vUv;
 in vec4 vSurf;
 
+${snowGLSL}
 uniform sampler2D uSnowNormRough;
 uniform highp sampler3D uRelief;
 uniform sampler2D uGrove;
@@ -659,6 +690,14 @@ void main() {
     albedo = mix(albedo,vec3(0.09,0.069,0.058),0.54*mark.y);
     rough = mix(rough,0.48 + 0.24*mark.y, stamp);
     N = normalize(N + vec3(slope.x,0.0,slope.y)*0.43);
+  }
+
+  if (uTime>7.0 && distance(vWorldPos.xz,vec2(0,-38))<80.0) {
+    vec2 p = vWorldPos.xz;
+    float base = snowHeight(p,uTime);
+    vec2 slope = vec2(snowHeight(p+vec2(.125,0),uTime),snowHeight(p+vec2(0,.125),uTime))-base;
+    N = normalize(N-vec3(slope.x,0,slope.y)*6.0);
+    albedo *= 1.0+base*2.85;
   }
 
   // Combine terrain macro normal with micro detail normal
@@ -948,13 +987,26 @@ void main() {
   if (matId == 3 || matId == 4 || matId == 1 || matId == 9) {
     float grain = texture(uBarkNormRough,vUv*vec2(1.3,0.55)).r;
     float hot = warmth * (0.09+0.91*facing);
-    float charred = smoothstep(0.26,0.87,hot+(grain-0.5)*0.53);
+    // Heat travels across the grain at the exposed eaves. Preserve this
+    // burn pattern on the tumbling boards by working in rest space.
+    vec3 eave = vRest.xyz-vec3(-12.2,25.9,-39.2);
+    float ridge = length(eave*vec3(0.38,0.9,0.62)) + 0.62*(grain-0.5);
+    float spread = smoothstep(4.72,7.94,uTime);
+    float burn = spread*(1.0-smoothstep(0.35,1.4,ridge-1.6*spread));
+    float charred = max(burn,smoothstep(0.26,0.87,hot+(grain-0.5)*0.53));
     albedo *= mix(vec3(1.0),vec3(0.28,0.19,0.14),charred);
     rough = mix(rough,0.93,charred);
-    float cracks = smoothstep(0.61,0.79,grain);
+    float cracks = smoothstep(0.54,0.76,grain);
+    float flare = burn*(1.0-smoothstep(7.76,8.35,uTime))*(0.74+0.26*sin(uTime*9.3+vRest.x*4.3));
+    emissive += vec3(1.0,0.21,0.03)*flare*(0.2+3.1*cracks);
     emissive += vec3(1.0,0.235,0.032)*charred*cracks*(0.12+0.8*uHeat.y);
   }
 
+  // Light from the coals reaches nearby surfaces through breaks in the wall.
+  vec3 toCoals = vec3(-9.6,21.42,-32.8)-vWorldPos;
+  float flicker = 0.73+0.15*sin(11.0*uTime)+0.12*sin(7.3*uTime);
+  float glow = smoothstep(8.8,10.55,uTime)*flicker/(1.0+dot(toCoals,toCoals)*0.47);
+  emissive += albedo*vec3(5.1,1.29,0.23)*glow*max(0.0,dot(N,normalize(toCoals)));
   vec3 color = evalPBR(vWorldPos, N, V, albedo, rough, metal, ao, translucency) + emissive;
   color = applyAtmosphere(color, vWorldPos, V);
   fragColor = vec4(color, 1.0);

@@ -1,3 +1,4 @@
+import { bakeWake, uploadWake } from "./wake.js";
 import { refineBodies, refineSpruce } from "./fracture.js";
 import { bakeHeat, uploadHeat } from "./thermal.js";
 import { measurePlume } from "./plume-motion.js";
@@ -61,8 +62,9 @@ function uploadMeshVAO(gl, buf, key) {
 
   // Snow now rides the planks. Drop the fixed drift boxes from both passes.
   if (key === "structSta") iData = iData.filter(i => vData[i*12+8] !== 0 || vData[i*12+11] < 0.5);
-  if (key === "structDyn") [vData,iData] = refineBodies(vData);
-  if (key.startsWith("spruce")) [vData,iData] = refineSpruce(vData,iData);
+  const loose = [];
+  if (key === "structDyn") [vData,iData] = refineBodies(vData,loose);
+  if (key.startsWith("spruce")) [vData,iData] = refineSpruce(vData,iData,loose);
 
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -89,7 +91,7 @@ function uploadMeshVAO(gl, buf, key) {
   gl.bindVertexArray(null);
 
   return {
-    vao, vbo, ebo, numVerts: vData.length/12, numIndices: iData.length,
+    vao, vbo, ebo, loose, numVerts: vData.length/12, numIndices: iData.length,
     vramBytes: vData.byteLength + iData.byteLength,
     diskBytes: buf.byteLength,
   };
@@ -190,12 +192,13 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false
   const total = TEX_LIST.length + MESH_LIST.length + 4;
   const bump = (label) => { done++; onProgress(done / total, label); };
 
-  const [manifest, brickMeta, brickBuf, bulletBuf, thermal] = await Promise.all([
+  const [manifest, brickMeta, brickBuf, bulletBuf, thermal, wake] = await Promise.all([
     fetch(assetURL("assets/scene_manifest.json")).then(r => r.json()).then(x => { bump("manifest"); return x; }),
     fetch(assetURL("assets/cloud_brickmap.json")).then(r => r.json()).then(x => { bump("brickmap meta"); return x; }),
     fetchBuffer("assets/cloud_brickmap.bin").then(x => { bump("OpenVDB sparse brickmap"); return x; }),
     fetchBuffer("assets/bullet_traj.bin").then(x => { bump("60 Hz Bullet trajectories"); return x; }),
     bakeHeat(useWebGPU ? navigator.gpu : null),
+    bakeWake(),
   ]);
 
   const meshBufs = await Promise.all(
@@ -221,6 +224,7 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false
   }
 
   const brickmap = uploadBrickmap3D(gl, brickBuf, brickMeta);
+  brickmap.wake = uploadWake(gl,wake);
   const bullet = parseBulletTraj(bulletBuf);
 
   return {
@@ -237,7 +241,8 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false
       meshDiskBytes: meshDisk,
       brickmapDiskBytes: brickmap.diskBytes,
       bulletDiskBytes: bullet.diskBytes,
-      totalAssetVramBytes: thermal.data.byteLength + meshVram + texVram + brickmap.vramBytes,
+      wakeVramBytes: brickmap.wake.vramBytes,
+      totalAssetVramBytes: brickmap.wake.vramBytes + thermal.data.byteLength + meshVram + texVram + brickmap.vramBytes,
     },
   };
 }

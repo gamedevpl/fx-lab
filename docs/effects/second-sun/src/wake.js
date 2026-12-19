@@ -1,0 +1,197 @@
+// Local yard volume. Cache time slices so that the shutter, split and reverse
+// scrubbing see the same history. One voxel row is one WebGPU copy alignment.
+import { smoothstep } from "./terrain.js";
+
+const width = 64, height = 24, depth = 32, frames = 48;
+const bytes = width * height * depth * 4;
+const stride = 64; // aligned uniform block, in floats
+const start = 4.75, hz = 4;
+const origin = [-32,18,-60], pitch = [0.625,1,1.5];
+
+function forcing() {
+  const values = new Float32Array(frames * stride);
+  for (let frame = 0; frame < frames; frame++) {
+    const t = start + frame/hz;
+    const surge = smoothstep(7.6,8.05,t) * Math.exp(-Math.max(0,t-8.05)*1.95);
+    const roof = smoothstep(4.75,7.35,t)*(1-smoothstep(7.78,8.18,t));
+    const coals = smoothstep(8.15,10.6,t);
+    const dust = smoothstep(7.7,8.18,t)*(1-smoothstep(8.4,9.85,t));
+    const out = values.subarray(frame*stride);
+    out.set([0.24+0.28*Math.sin(t*1.1),0.58-0.44*surge,0.12+3.8*surge,t]);
+    const inject = (i,x,y,z,rate) => {
+      const centre = [x,y,z].map((p,j) => (p-origin[j])/pitch[j]);
+      out.set([...centre,rate*(0.89+0.11*Math.sin(t*7.6+i*45))],4+4*i);
+    };
+    inject(0,-17.2,25.9,-39.4,roof*0.85);
+    inject(1,-11.2,25.8,-40.4,roof*1.05);
+    inject(2,-13,23.5,-35.1,roof*smoothstep(6.1,7.3,t));
+    inject(3,-15.3,22.3,-38.8,coals);
+    inject(4,-9.6,21.5,-32.8,coals*0.72);
+    inject(5,-20.3,21.9,-49,coals*0.43);
+    inject(6,-15,22.6,-34,dust);
+    inject(7,-9,21.9,-41,dust*0.7);
+  }
+  return values;
+}
+
+const kernel = /* wgsl */ `
+struct Step { wind: vec4f, sites: array<vec4f,8> }
+@group(0) @binding(0) var previous: texture_3d<f32>;
+@group(0) @binding(1) var linearFilter: sampler;
+@group(0) @binding(2) var field: texture_storage_3d<rgba8unorm,write>;
+@group(0) @binding(3) var<uniform> stepData: Step;
+
+@compute @workgroup_size(4,4,4)
+fn advect(@builtin(global_invocation_id) id: vec3u) {
+  let p = vec3f(id)+0.5;
+  let wind = stepData.wind;
+  let heat = textureLoad(previous,id,0).g;
+  let drift = vec3f(0.52*sin(p.y*0.75+p.z*0.7-wind.w*2.0),
+                    0.18*cos(p.x*0.6+wind.w)+0.47*heat,
+                    0.26*sin(p.x*0.42-p.y*0.31+wind.w));
+  let uv = (p-wind.xyz-drift)/vec3f(textureDimensions(previous));
+  var q = textureSampleLevel(previous,linearFilter,uv,0.0).rgb*vec3f(0.946,0.52,0.902);
+  for (var i = 0; i < 8; i++) {
+    let site = stepData.sites[i];
+    let d = (p-site.xyz)*vec3f(0.625,1,1.5);
+    let r = dot(d,d);
+    if (i < 6) {
+      let burn = max(0.0,1.0-r*0.29)*site.w;
+      q += vec3f(0.43*burn, burn*burn*1.72, 0);
+    } else {
+      q.b += max(0.0,1.0-r*0.039)*site.w*0.64;
+    }
+  }
+  textureStore(field,id,vec4f(q,0));
+}`;
+
+async function simulateGPU(gpu, params) {
+  const adapter = await gpu.requestAdapter();
+  if (!adapter) return null;
+  const device = await adapter.requestDevice();
+  try {
+    device.pushErrorScope("validation");
+    const size = [width,height,depth];
+    const fields = [0,1].map(() => device.createTexture({
+      size, dimension:"3d", format:"rgba8unorm",
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC
+    }));
+    const linear = device.createSampler({minFilter:"linear",magFilter:"linear"});
+    const input = device.createBuffer({size:params.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(input,0,params);
+    const result = device.createBuffer({size:frames*bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+    const pipeline = await device.createComputePipelineAsync({
+      layout:"auto", compute:{module:device.createShaderModule({code:kernel}),entryPoint:"advect"}
+    });
+    const commands = device.createCommandEncoder();
+    const views = fields.map(tex => tex.createView());
+    for (let i=0; i<frames; i++) {
+      const pass = commands.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0,device.createBindGroup({
+        layout:pipeline.getBindGroupLayout(0),
+        entries:[views[1-i%2],linear,views[i%2],{buffer:input,offset:i*stride*4,size:stride*4}]
+          .map((resource,binding) => ({resource,binding}))
+      }));
+      pass.dispatchWorkgroups(width/4,height/4,depth/4);
+      pass.end();
+      commands.copyTextureToBuffer({texture:fields[i%2]},
+        {buffer:result,offset:i*bytes,bytesPerRow:width*4,rowsPerImage:height},size);
+    }
+    device.queue.submit([commands.finish()]);
+    const error = await device.popErrorScope();
+    if (error) throw error;
+    await result.mapAsync(GPUMapMode.READ);
+    const data = new Uint8Array(result.getMappedRange()).slice();
+    result.unmap();
+    if (!data.some(Boolean)) throw Error("Empty wake volume");
+    return data;
+  } finally { device.destroy(); }
+}
+
+// Same backtrace and source law for browsers without storage textures.
+function simulateCPU(params) {
+  const data = new Uint8ClampedArray(bytes*frames);
+  const row = width*4, slab = row*height;
+  for (let i=1; i<frames; i++) {
+    const prev = data.subarray((i-1)*bytes,i*bytes), next = data.subarray(i*bytes);
+    const f = params.subarray(i*stride), t = f[3];
+    for (let z=0;z<depth;z++) for (let y=0;y<height;y++) {
+      const vx = f[0]+0.52*Math.sin((y+.5)*.75+(z+.5)*.7-t*2);
+      for (let x=0;x<width;x++) {
+        const idx = z*slab+y*row+x*4;
+        const a = Math.min(width-1.001,Math.max(0,x-vx));
+        const b = Math.min(height-1.001,Math.max(0,y-f[1]-.18*Math.cos((x+.5)*.6+t)-.47*prev[idx+1]/255));
+        const c = Math.min(depth-1.001,Math.max(0,z-f[2]-.26*Math.sin((x+.5)*.42-(y+.5)*.31+t)));
+        const base = (a|0)*4+(b|0)*row+(c|0)*slab;
+        const u = a%1, v = b%1, w = c%1;
+        for (let channel=0;channel<3;channel++) {
+          const j = base+channel, k = j+slab;
+          const low = (prev[j]*(1-u)+prev[j+4]*u)*(1-v)+(prev[j+row]*(1-u)+prev[j+row+4]*u)*v;
+          const high = (prev[k]*(1-u)+prev[k+4]*u)*(1-v)+(prev[k+row]*(1-u)+prev[k+row+4]*u)*v;
+          next[idx+channel] = (low*(1-w)+high*w)*(channel===0 ? .946 : channel===1 ? .52 : .902);
+        }
+      }
+    }
+    for (let k=4;k<=32;k+=4) {
+      if (!f[k+3]) continue;
+      const radius = k<28 ? 2 : 5.1;
+      for (let z=0;z<depth;z++) for (let y=0;y<height;y++) {
+        if (Math.abs(y+.5-f[k+1])>radius || Math.abs(z+.5-f[k+2])*1.5>radius) continue;
+        for (let x=0;x<width;x++) {
+          const r = ((x+.5-f[k])*.625)**2+(y+.5-f[k+1])**2+((z+.5-f[k+2])*1.5)**2;
+          const rate = Math.max(0,1-r*(k<28 ? .29 : .039))*f[k+3]*255;
+          const index = z*slab+y*row+x*4;
+          if (k>=28) next[index+2] += .64*rate;
+          else {
+            next[index] += .43*rate;
+            next[index+1] += 1.72*rate*rate/255;
+          }
+        }
+      }
+    }
+  }
+  return new Uint8Array(data.buffer);
+}
+
+export async function bakeWake(gpu = globalThis.navigator?.gpu) {
+  const params = forcing();
+  if (gpu) {
+    try {
+      const data = await simulateGPU(gpu,params);
+      if (data) return {data,backend:"WebGPU"};
+    } catch (error) {
+      console.warn("Second Sun yard smoke using CPU", error);
+    }
+  }
+  return {data:simulateCPU(params),backend:"CPU"};
+}
+
+export function uploadWake(gl,{data,backend}) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D,texture);
+  gl.texStorage3D(gl.TEXTURE_3D,1,gl.RGBA8,width*4,height*4,depth*3);
+  for (let i=0;i<frames;i++) {
+    gl.texSubImage3D(gl.TEXTURE_3D,0,(i%4)*width,(i>>2)%4*height,(i>>4)*depth,
+      width,height,depth,gl.RGBA,gl.UNSIGNED_BYTE,data.subarray(i*bytes,(i+1)*bytes));
+  }
+  for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+    gl.texParameteri(gl.TEXTURE_3D,filter,gl.LINEAR);
+  gl.bindTexture(gl.TEXTURE_3D,null);
+  return {texture,backend,vramBytes:data.byteLength};
+}
+
+// Half-voxel inset prevents bleeding between adjacent time slices.
+export const sampleWakeGLSL = /* glsl */ `
+uniform highp sampler3D uWake;
+const vec3 yardMin = vec3(${origin.join(",")});
+const vec3 yardSize = vec3(${[width,height,depth].map((n,j)=>n*pitch[j]).join(",")});
+vec3 yardSample(vec3 uv, float f) {
+  vec3 voxel = vec3(${width},${height},${depth});
+  vec3 index = vec3(mod(f,4.0),mod(floor(f/4.0),4.0),floor(f/16.0));
+  return textureLod(uWake,(clamp(uv,0.5/voxel,1.0-0.5/voxel)+index)/vec3(4,4,3),0.0).rgb;
+}
+vec3 yardField(vec3 uv, float t) {
+  float f = clamp((t-${start})*${hz}.0,0.0,${frames-1}.0);
+  return mix(yardSample(uv,floor(f)),yardSample(uv,ceil(f)),fract(f));
+}`;

@@ -33,12 +33,14 @@ function pane(face, x, y, part) {
   }
 }
 
-function boards(face,box,x,part) {
+function boards(face,box,x,part,loose) {
   // The paneled roof was a single box per rafter. Cut narrow strips,
   // nick the exposed ends and give each strip a different spring phase.
   const count = Math.ceil(2*x/0.32);
   for (let i=0;i<count;i++) {
     const id = (i+0.5)/count;
+    // Release alternate strips. The rafters retain their baked trajectories.
+    const index = i%2 ? loose.push({part,local:[x*(2*id-1),0,0],length:Math.abs(box[2])*2})-1 : -1;
     const a = part*13.4 + id*40.3;
     for (let offset=0;offset<box.length;offset+=4*stride) {
       const rows = [];
@@ -49,7 +51,7 @@ function boards(face,box,x,part) {
         row[1] += 0.008*Math.cos(a);
         row[2] += 0.064*Math.sin(a+side+row[2]);
         row[6] += id*2.9;
-        row[10] = 1+id;
+        row[10] = index<0 ? 1+id : 2+index+id;
         rows.push(row);
       }
       face(rows);
@@ -57,7 +59,7 @@ function boards(face,box,x,part) {
   }
 }
 
-export function refineBodies(vertices) {
+export function refineBodies(vertices,loose=[]) {
   const {face,finish} = mesh();
   const size = 24*stride;
   for (let i=0;i<vertices.length;i+=size) {
@@ -67,7 +69,7 @@ export function refineBodies(vertices) {
     if (box[8]===6) {
       pane(face,x,y,part);
     } else if (box[8]===4 && x>0.5 && z>1.5 && y<0.15) {
-      boards(face,box,x,part);
+      boards(face,box,x,part,loose);
     } else {
       for (let j=0;j<size;j+=4*stride) {
         face([0,1,2,3].map(k=>box.subarray(j+k*stride,j+(k+1)*stride)));
@@ -79,7 +81,7 @@ export function refineBodies(vertices) {
 
 // Fork secondary sprays out of the midpoint of each primary spruce
 // bough. Keeping the same attachment height avoids swimming at the joint.
-export function refineSpruce(vertices,indices) {
+export function refineSpruce(vertices,indices,loose=[]) {
   const {face,finish} = mesh();
   for (let i=0;i<vertices.length;i+=stride) {
     if (vertices[i+8]!==2 || vertices[i+6]!==0 ||
@@ -91,12 +93,17 @@ export function refineSpruce(vertices,indices) {
     const span = Math.hypot(vertices[i+stride]-vertices[i],vertices[i+stride+2]-vertices[i+2]);
     for (const side of [-1,1]) {
       // Mark a few fragile tips with a per-spray seed shared by all vertices.
-      const fork = upper && Math.sin(i*17+side*2)>0.78 ? 2.5+0.5*Math.sin(i+side) : upper;
+      let fork = upper && Math.sin(i*17+side*2)>0.78 ? 2.5+0.5*Math.sin(i+side) : upper;
       const angle = Math.atan2(z,x)+side*(0.68+0.24*Math.sin(i));
       const len = span*(0.76+0.14*Math.sin(i+side));
       const dx = Math.cos(angle), dz = Math.sin(angle);
       const dip = 0.48+0.30*Math.sin(1.7*i+side);
       const norm = 1/Math.sqrt(1+dip*dip);
+      // Tag one spray per height band for independent ground and object contacts.
+      if (fork>1.5 && !loose.some(b => Math.floor(b.h*8)===Math.floor(h*8))) {
+        fork = 4+loose.push({h,local:[x+dx*len/2,y-len*dip/2,z+dz*len/2],
+          length:len,angle:Math.atan2(dx,dz)})-1;
+      }
       function point(t,s) {
         const w = s*len*(0.27-0.17*t);
         return [x+dx*len*t-dz*w,y-len*t*dip,z+dz*len*t+dx*w,

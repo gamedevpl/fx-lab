@@ -9,7 +9,8 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dest = process.argv[2];
 if (!dest || existsSync(dest)) throw Error('Supply a new output file, e.g. captures/film.mp4');
-const fps = 60, samples = 4;
+const fps = 60, samples = Number(process.env.SHUTTER_SAMPLES ?? 4);
+if (![1,2,4].includes(samples)) throw Error('SHUTTER_SAMPLES must be 1, 2 or 4');
 const viewport = { width: 1920, height: 1080 };
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
@@ -35,6 +36,7 @@ try {
   });
   await page.goto(origin + '/capture.html?paused=1&hud=0&scale=1');
   await page.waitForFunction(() => window.__slice?.ready);
+  console.log('Samples', samples, 'wake', await page.evaluate(() => window.__slice.wakeBackend));
   const frames = await page.evaluate(({fps, viewport}) => {
     const src = document.querySelector('#glCanvas');
     if (src.width !== viewport.width || src.height !== viewport.height) throw Error('Unexpected framebuffer size');

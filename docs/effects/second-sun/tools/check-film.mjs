@@ -1,4 +1,7 @@
 // Check camera clearance, time, terrain contacts and plant motion without a browser.
+import { simulateContacts } from '../src/contacts.js';
+import { bakeSnow } from '../src/snow.js';
+import { bakeWake } from '../src/wake.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { heatPulse, bakeHeat, heatBounds } from '../src/thermal.js';
@@ -31,7 +34,7 @@ for (let frame = 0; frame < duration * fps; frame++) {
     minHeight = Math.min(minHeight, y - terrainH(x,z));
   }
 }
-assert.deepEqual(cuts, [0,123,279,357,495,633]);
+assert.deepEqual(cuts, [0,123,279,357,495,633,795]);
 // A change of lens must not cause a step in simulation speed.
 for (const frame of cuts.slice(1)) {
   const x = frame/fps, dt = 1/600;
@@ -163,12 +166,15 @@ assert(horizon(0,-19).every(y=>y<terrainH(0,-19)));
 assert.deepEqual((await bakeHeat({requestAdapter:async()=>null})).data,print.data);
 console.log('Flash print, exposed road, sheltered yard, adapter fallback');
 
+const meshes = {};
 for (const name of ['structures_dynamic','spruce_v0','spruce_v1','spruce_v2']) {
   const file = readFileSync(new URL('../assets/'+name+'.bin',import.meta.url));
   const size = file.readUInt32LE(8)*12;
   const vertices = new Float32Array(file.buffer,file.byteOffset+16,size);
   const indices = new Uint32Array(file.buffer,file.byteOffset+16+size*4,file.readUInt32LE(12));
-  const [v,i] = name==='structures_dynamic' ? refineBodies(vertices) : refineSpruce(vertices,indices);
+  const loose = [];
+  meshes[name==='structures_dynamic' ? 'structDyn' : 'spruce'+name.at(-1)] = {loose};
+  const [v,i] = name==='structures_dynamic' ? refineBodies(vertices,loose) : refineSpruce(vertices,indices,loose);
   assert(v.every(Number.isFinite) && v.length%12===0);
   assert(i.length%3===0 && i.length>indices.length && i.every(j=>j<v.length/12));
   if (name==='structures_dynamic') {
@@ -180,3 +186,46 @@ for (const name of ['structures_dynamic','spruce_v0','spruce_v1','spruce_v2']) {
   }
 }
 console.log('Valid triangles, retained body IDs and breakaway sprays');
+
+const bytes = readFileSync(new URL('../assets/bullet_traj.bin',import.meta.url));
+const bullet = { numFrames:bytes.readUInt32LE(8), numParts:bytes.readUInt32LE(12),
+  tStart:bytes.readFloatLE(16), fps:bytes.readFloatLE(20),
+  data:new Float32Array(bytes.buffer,bytes.byteOffset+24,(bytes.length-24)/4) };
+const rods = simulateContacts(trees,meshes,bullet);
+assert(rods.count>meshes.structDyn.loose.length && meshes.structDyn.loose.length>0);
+assert(rods.contacts>0 && rods.marks.length>0);
+const samples = new Float32Array(rods.count*16);
+rods.sample(6.5,samples,0);
+assert(samples.every(v=>v===0));
+rods.sample(16.4,samples,0);
+const end = samples.slice();
+for (let i=0;i<end.length;i+=16) {
+  assert.equal(end[i+3],1);
+  for (const j of [i,i+4]) assert(end[j+1]>=terrainH(end[j],end[j+2])-0.001);
+}
+for (let frame=420;frame<900;frame++) {
+  rods.sample(frame/60,samples,0);
+  assert(samples.every(Number.isFinite));
+}
+rods.sample(16.4,samples,0);
+assert.deepEqual(samples,end);
+rods.sample(13.9,samples,0);
+assert(end.every((v,i)=>Math.abs(samples[i]-v)<0.02), 'Loose pieces still sliding at the cache boundary');
+const snow = bakeSnow(rods.marks);
+assert(snow.data.some((v,i)=>i%4===0 && v>120));
+assert(snow.data.some((v,i)=>i%4===2 && v>120));
+console.log(rods.count,'pieces including',meshes.structDyn.loose.length,'boards, snow depressions, lips and reverse seek');
+
+const wake = await bakeWake(null);
+assert.equal(wake.backend,'CPU');
+const stride = wake.data.length/48;
+const maximum = (frame,channel) => {
+  let m = 0;
+  for (let i=frame*stride+channel;i<(frame+1)*stride;i+=4) m=Math.max(m,wake.data[i]);
+  return m;
+};
+assert.equal(maximum(0,0),0);
+assert(maximum(9,1)>128 && maximum(9,2)===0);
+assert(maximum(15,2)>100 && maximum(47,2)<20);
+assert(maximum(47,0)>100 && maximum(47,1)>128);
+console.log('Smoke, heat and transient powder in the fallback volume');

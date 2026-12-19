@@ -227,7 +227,7 @@ async function boot() {
   }
 
   window.__slice = {
-    thermalBackend: assets.heat.backend,
+    wakeBackend: assets.brickmap.wake.backend, thermalBackend: assets.heat.backend,
     ready: true,
     duration: WORLD.DURATION,
     setHudVisible(v) { hudEl.classList.toggle("hidden", !v); },

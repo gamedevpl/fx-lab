@@ -17,11 +17,11 @@ A flash lights the cabin windows. The carrier keeps rolling. Vapour rises from t
 | [![Roof coming apart beside the carrier](../../../media/second-sun/cabin.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=8.53&paused=1) | [![The road seen through falling trees and airborne wreckage](../../../media/second-sun/impact.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=9.39&paused=1) |
 | **8.53 s** · Set **0.25×** and watch the rafters separate. Press **2** to see how far the front has travelled. | **9.39 s** · Switch back to **3**. Watch the tree on the right cross the road and kick up snow when it lands. |
 
-The labels above and the scrubber use **scene time**. Ground and Overlook play 16.5 seconds at normal speed. Film starts at 2.69 s on that clock, slows down at the cabin and accelerates into the last aerial view. The six shots take 15 seconds in total. The first flash lands 0.11 s into the edit.
+The labels above and the scrubber use **scene time**. Ground and Overlook play 16.5 seconds at normal speed. Film starts at 2.69 s on that clock, slows down at the cabin and accelerates into the aerial view before returning to the road. The seven shots take 15 seconds in total. The first flash lands 0.11 s into the edit. The mix holds back the first crack until the front hits the cabin at 6.235 s. At 13.25 s the camera returns to the wreckage.
 
 ## Six layers in FX Lab
 
-Use the tabs below the scene. **Compare** pauses on a shot that shows the selected layer and enables the draggable split. **Play film** on the last tab starts the six-shot edit. You can also pause anywhere and change layers without moving the camera.
+Use the tabs below the scene. **Compare** pauses on a shot that shows the selected layer and enables the draggable split. **Play film** on the last tab starts the seven-shot edit. You can also pause anywhere and change layers without moving the camera.
 
 | Open a comparison | Left | Right |
 | --- | --- | --- |
@@ -72,8 +72,15 @@ This is an art-directed VFX study. The timeline, light and damage are choreograp
 | Compare the flash behind the trees with the view from above. | [Post-processing](src/post.js) · Depth masks the projected glare. The lens recovers separately from the glow under the cap and the light reflected from the snow. |
 | Watch the snow behind the carrier between 3.5 and 6 s. | [Thermal visibility](src/thermal.js) · Four directional sweeps across proxy shapes for the roofs, trees and carrier leave a fixed print. Exposed snow gets darker and glossier. Vapour and refraction fade before the debris settles. |
 | Rewind across the impact. Watch where the tracks turn into a skid. | [Tracks](src/tracks.js) · Eight wheel paths write pressure and first-contact time into a road texture. The tread affects shading and surface normals. The carrier mesh comes from [Winter Front](../winter/README.md). |
-| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. Spruce tips follow a bending trunk, release and settle on the local slope. These secondary pieces have no individual rigid-body collisions. |
-| Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. The live audio follows the listener. The exported cut has a separate [stereo mix](tools/film_sound.py). |
+| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. The trunk bends and tips release. [Contacts](src/contacts.js) takes over 52 boards and 175 spruce sprays at 40 Hz. Each uses two contact spheres joined by a distance constraint. They collide with one another, the ground and simplified boxes for the buildings and carrier. They cannot push the baked bodies back. |
+| Check the fallen crowns in the last road shot. | [Snow](src/snow.js) stores compression and lip height with separate arrival times. The terrain mesh moves under the front and keeps the marks of the contacts. Surface normals carry the fine edges. |
+| Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. Film uses the cabin for impact timing through the cuts. The other cameras use the listener position. The exported cut has a separate [stereo mix](tools/film_sound.py). |
+
+## Smoke over the yard
+
+[Wake](src/wake.js) runs 48 steps of transport through a 64 × 24 × 32 local grid. Each step samples the previous 3D field upstream, adds fresh soot, heat and powder, and lets the channels dissipate at different rates. The flow is prescribed, including lift from hot cells and the gust through the yard. The distant mushroom uses its own sparse volume.
+
+WebGPU runs the steps at load time when available. Two storage textures alternate and a single readback transfers all the slices to a 9 MiB WebGL2 atlas. The volume shader interpolates adjacent steps at display time. A CPU implementation fills the same atlas if WebGPU is unavailable. Press **I** to see the smoke and heat backends in Stats. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
 
 ## Thermal pass
 
@@ -95,14 +102,14 @@ Use a browser with WebGL2 and `EXT_color_buffer_float` for HDR render targets. A
 
 The offline tools use [the capture harness](capture.html) with the same renderer as the public player. This keeps the FX Lab interface out of exported frames.
 
-Run the following from the repository root with Node.js 22 or later. The first check only needs Node. It covers the 900-frame camera path, cloud interpolation, wheel contacts, tree impacts and flash timing.
+Run the following from the repository root with Node.js 22 or later. The first check only needs Node. It covers the 900-frame camera path, cloud interpolation, wheel contacts, tree impacts, contact trajectories, flash timing and the CPU smoke fallback.
 
 ```sh
 cd docs/effects/second-sun
 node tools/check-film.mjs
 ```
 
-For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names.
+For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names. Run `node tools/check-playback.mjs` to check the live Web Audio mix and compare the smoke cache against the CPU path. Add `--require-gpu` to reject a fallback during the comparison.
 
 ```sh
 mkdir -p captures
@@ -113,6 +120,6 @@ ffmpeg -n -i captures/picture.mp4 -i captures/mix.wav \
   -movflags +faststart captures/second-sun.mp4
 ```
 
-[The renderer](tools/render-film.mjs) streams frames directly to FFmpeg. Each 1920×1080 frame combines four shutter samples with a rotated subpixel pattern, full-resolution volumes and up to 176 ray steps through the plume. The encoded film plays at 60 fps regardless of capture speed. The live view uses a smaller volume buffer and temporal reprojection.
+[The renderer](tools/render-film.mjs) streams frames directly to FFmpeg. By default each 1920×1080 frame combines four shutter samples with a rotated subpixel pattern, full-resolution volumes and up to 176 ray steps through the plume. Set `SHUTTER_SAMPLES=2` for a faster preview or `SHUTTER_SAMPLES=1` for a single exposure. The encoded film plays at 60 fps regardless of capture speed. The live view uses a smaller volume buffer and temporal reprojection.
 
 When changing the cut, keep transitions on frame boundaries and update [the sound cues](tools/film_sound.py) and [timing checks](tools/check-film.mjs) together. If the terrain changes, update [the offline terrain function](tools/terrain_shared.py) too. Run `node tools/build-winter-apc.mjs` to rebuild the carrier from the sibling Winter Front geometry.

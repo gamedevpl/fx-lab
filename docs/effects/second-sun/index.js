@@ -245,7 +245,7 @@ export async function createSecondSunEffect(gl, options) {
       ui.update(time, speed, scrubbing, 1000 / frameMs);
     },
     getDebugState() {
-      return { thermalBackend: assets.heat.backend, step, time, mode: camera.mode, speed, position: [...camera.pos], paused: isPaused(),
+      return { wakeBackend: assets.brickmap.wake.backend, thermalBackend: assets.heat.backend, step, time, mode: camera.mode, speed, position: [...camera.pos], paused: isPaused(),
         audio: sound.enabled && !sound.muted, width: renderer.fullW, height: renderer.fullH };
     },
   };

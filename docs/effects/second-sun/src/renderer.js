@@ -1,3 +1,5 @@
+import { simulateContacts } from "./contacts.js";
+import { uploadSnow } from "./snow.js";
 // Complete 5-Pass WebGL2 HDR PBR + 2-Level Sparse Brickmap Volumetric Renderer
 // with hardware GPU timing (EXT_disjoint_timer_query_webgl2) and exact VRAM accounting.
 //
@@ -56,9 +58,11 @@ export class SliceRenderer {
     this.post = new PostProcessor(gl);
 
     // 60 Hz Bullet rigid-body pose RGBA32F texture (4 x numParts, live and rest -> 1 single draw call!)
-    this.numDynParts = assets.bullet.numParts;
+    this.contacts = simulateContacts(this.heroTrees,assets.meshes,assets.bullet);
+    this.snow = uploadSnow(gl,this.contacts.marks);
+    this.numDynParts = assets.bullet.numParts + this.contacts.count;
     this.dynPoseBuf = new Float32Array(this.numDynParts * 4 * 4);
-    for (let p = 0; p < this.numDynParts; p++) {
+    for (let p = 0; p < assets.bullet.numParts; p++) {
       const row = assets.bullet.data.subarray(7*p,7*p+7);
       this.dynPoseBuf.set(row.subarray(0,3),16*p+8);
       this.dynPoseBuf.set(row.subarray(3),16*p+12);
@@ -173,7 +177,7 @@ export class SliceRenderer {
   getTotalVramBytes() {
     return (
       this.assets.stats.totalAssetVramBytes +
-      this.terrain.vramBytes + this.tracks.vramBytes +
+      this.terrain.vramBytes + this.tracks.vramBytes + this.snow.vramBytes +
       this.terrainHeight.vramBytes +
       this.valleyForest.vramBytes +
       this.polesWires.vramBytes +
@@ -235,6 +239,7 @@ export class SliceRenderer {
       out[base + 7] = this._qTmp[3];
     }
 
+    this.contacts.sample(t,out,b.numParts*16);
     gl.bindTexture(gl.TEXTURE_2D, this.dynPoseTex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, this.numDynParts, gl.RGBA, gl.FLOAT, out);
   }
@@ -316,6 +321,8 @@ export class SliceRenderer {
     const uTreeD = gl.getUniformLocation(prog, "uTreeDir");
     const uAfterSnap = gl.getUniformLocation(prog, "uAfterSnap");
     const uFlex = gl.getUniformLocation(prog, "uFlex");
+    const uLoose = gl.getUniformLocation(prog, "uLoose");
+    gl.uniform1i(uLoose,this.assets.bullet.numParts);
     const uSnowStrip = isShadow ? null : gl.getUniformLocation(prog, "uSnowStrip");
 
     // 1) Static Cabin/Barn/Fence Foundations & Surviving Lower Log Walls (mode 0)
@@ -384,6 +391,7 @@ export class SliceRenderer {
       const ldz = -tr.fallDirX * sy + tr.fallDirZ * cy;
       gl.uniform4f(uTreeP, st.calmSway, st.whipAmt, st.fallAngle, tr.breakH);
       gl.uniform4f(uTreeD, ldx, ldz, tr.scale, tr.phase);
+      gl.uniform1i(uLoose,this.assets.bullet.numParts+this.contacts.offsets[tr.idx]);
       gl.uniform1f(uAfterSnap, tr.survive ? 0 : t-tr.hitT-tr.snapDelay);
       gl.uniform4f(uFlex, st.curvature, st.branchKick, st.shear, st.crush);
       if (uSnowStrip) gl.uniform1f(uSnowStrip, st.snowStrip);
@@ -498,6 +506,9 @@ export class SliceRenderer {
     gl.uniform1i(gl.getUniformLocation(this.terrainProg, "uTracks"), 6);
     gl.uniform4fv(gl.getUniformLocation(this.terrainProg, "uTrackBounds"), trackBounds);
     gl.uniform1f(gl.getUniformLocation(this.terrainProg, "uTrackSeconds"), trackSeconds);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D,this.snow.texture);
+    gl.uniform1i(gl.getUniformLocation(this.terrainProg,"uSnowContacts"),7);
     gl.bindVertexArray(this.terrain.vao);
     gl.drawElements(gl.TRIANGLES, this.terrain.numIndices, gl.UNSIGNED_INT, 0);
 

@@ -16,8 +16,8 @@ const layers = [
     "Compare a fixed exposure with the moving iris, glow and lens distortion. Replay to catch the bright flash.",
     "Porównaj stałą ekspozycję z pracą przysłony, poświatą i zniekształceniem obrazu. Powtórz ujęcie, żeby zobaczyć mocny błysk."],
   ["final", "FX", "Second Sun", "Drugie słońce", "Second Sun", "Drugie słońce",
-    "A flash lights the valley. The snow reaches the road seconds later. Switch to Film for six shots, or pause and drag to explore. Split reveals the underlying scene.",
-    "Błysk rozświetla dolinę. Po kilku sekundach śnieg dociera do drogi. Wybierz Film, żeby zobaczyć sześć ujęć, albo zatrzymaj czas i przeciągnij kamerę. Podział odsłania bazową scenę."],
+    "A flash lights the valley. The snow reaches the road seconds later. In Film, listen for the roof to break after the silence. Pause and drag to explore. Split reveals the underlying scene.",
+    "Błysk rozświetla dolinę. Po kilku sekundach śnieg dociera do drogi. W trybie Film włącz dźwięk i posłuchaj, kiedy po ciszy pęka dach. Zatrzymaj czas i przeciągnij kamerę. Podział odsłania bazową scenę."],
 ];
 
 export const secondSunLesson = {

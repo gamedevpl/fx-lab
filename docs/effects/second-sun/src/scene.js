@@ -51,8 +51,8 @@ function seededRng(seed) {
 // 1. ADAPTIVE HIGH-RES TERRAIN MESH (0.40m road ruts -> 2.4km alpine mountains)
 // =============================================================================
 export function buildTerrainMesh(gl) {
-  const NX = 220;
-  const NZ = 260;
+  const NX = 312;
+  const NZ = 396;
 
   // Non-linear X distribution: super dense on road/yard [-52..+52], stretching smoothly to +/-1500m
   const xs = new Float32Array(NX + 1);
@@ -523,13 +523,18 @@ export function buildPolesAndWires(gl, poleInsulators) {
             const halfB = u >= 0.5;
             const anchor = halfB ? b : a;
             const frac = halfB ? (1.0 - u) * 2.0 : u * 2.0; // 0 at insulator, 1 at loose end on snow!
-            const drop = Math.min(1.0, dtSnap * 1.85);
+            const drop = smoothstep(0, 0.65+0.09*w, dtSnap);
             const whip = Math.sin(dtSnap * 8.5 + s * 2.1 + w * 1.7 + frac * 3.8) * Math.exp(-dtSnap * 1.15);
             const origX = mix(a[0], b[0], u);
             const origZ = mix(a[2], b[2], u);
             wx = mix(origX, anchor[0] + (w - 1) * 0.45 * frac + (halfB ? 0.4 : -0.4) * frac, drop) + whip * 1.1 * frac;
             wz = mix(origZ, anchor[2] + (halfB ? 1.8 : 2.4) * frac, drop) + whip * 0.7 * frac;
-            const gh = terrainH(wx, wz);
+            // The loose sections continue to sway in the wind while their
+            // trailing ends draw arcs in the snow.
+            const swing = drop*Math.sin(dtSnap*2.35+s+w*0.41)*Math.exp(-dtSnap*0.22);
+            wx += swing*frac*(1-frac)*4.7;
+            wz += drop*frac*frac*(halfB ? 2.65 : -2.35);
+            const gh = terrainH(wx,wz);
             // Smooth downward hang (strictly monotonic downward from anchor to ground — NEVER loops upward!)
             wy = mix(anchor[1] - 0.5 * frac, gh + 0.05, Math.min(1.0, frac * (0.4 + 0.85 * drop)));
             if (wy < gh + 0.05) wy = gh + 0.05;

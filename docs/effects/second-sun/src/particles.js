@@ -175,6 +175,14 @@ void main() {
       alpha = (1.0 - u) * (0.55 + 0.45 * sin(uTime * 75.0 + seed * 40.0));
       col = mix(vec3(0.45, 0.86, 1.0), vec3(1.0, 0.98, 0.92), 1.0 - u) * 14.0;
     }
+  } else if (kind == 9) {
+    // Paper-light soot flutters down through the thinner, rising sparks.
+    float age = uTime-t0;
+    float u = clamp(age/life,0.0,1.0);
+    pos += vel*age + vec3(0.66*sin(age*2.1+seed*31.0),0.34*cos(age*3.1+seed*21.0),0);
+    alpha = smoothstep(0.0,0.11,u)*(1.0-smoothstep(0.81,1.0,u));
+    alpha *= 0.56+0.39*abs(sin(age*5.7+seed*20.0));
+    col = vec3(0.039,0.028,0.022);
   } else if (kind == 7) {
     // Aftermath Glowing Drifting Embers (7a: aColorSeed.r > 0.7) & Ruined Cabin / APC Smoldering Smoke (7b)!
     if (uTime >= t0) {
@@ -185,8 +193,8 @@ void main() {
       if (isEmber > 0.5) {
         pos += vel * age + vec3(sin(age * 2.4 + seed * 22.0) * 1.4, cos(age * 1.8 + seed * 15.0) * 0.6, sin(age * 1.5 + seed * 9.0) * 1.2);
         float flick = 0.65 + 0.35 * sin(uTime * 14.0 + seed * 51.0);
-        col = vec3(1.0, 0.38 + 0.25 * fract(seed * 7.0), 0.06) * (11.0 * flick);
-        alpha = env * 0.95;
+        col = vec3(1.0, 0.38 + 0.25 * fract(seed * 7.0), 0.06) * (8.0 * flick);
+        alpha = env * 0.86 * (1.0 - 0.68*smoothstep(11.9,15.2,uTime));
       } else {
         float windShear = (1.0 - smoothstep(9.2, 12.2, uTime)) * 4.2;
         pos += vel * age + vec3(sin(age * 1.1 + seed * 11.0) * 0.9 * u + age * 0.8, 0.0, age * (0.55 + windShear));
@@ -264,6 +272,8 @@ void main() {
     float dx = 1.0 - smoothstep(taper * 0.7, taper + 0.08, abs(p.x));
     float dy = 1.0 - smoothstep(0.76, 0.96, abs(p.y));
     shape = dx * dy;
+  } else if (kind == 9) {
+    shape = 1.0-smoothstep(0.46,0.85,abs(p.x)*1.6+abs(p.y));
   } else if (kind == 5) {
     // Sharp angular shattered glass triangle shard!
     float tri = max(abs(p.x) * 1.45 + p.y * 0.65, -p.y * 1.1);
@@ -318,6 +328,14 @@ export class ParticleSystem {
       const y = roof ? terrainH(CABIN_POS.x,CABIN_POS.z)+5.86 : terrainH(x,z)+0.13;
       push(x,y,z,3.06+vapor()*1.85, 0.4+vapor()*1.7,(roof ? 1.65 : 0.38)+vapor()*1.16,
         vapor()*0.8, 1.58+1.57*vapor(),8,0.48+vapor()*0.93,0,vapor(),1,0.92,0.86,0.43);
+    }
+
+    for (let i=0;i<640;i++) {
+      const x = vapor()*33-26, z = -60+vapor()*42;
+      const life = 4+vapor()*3;
+      const height = 3+vapor()*8;
+      push(x,terrainH(x,z)+height,z,9.3+vapor()*5.6,0.8+vapor()*1.7,-height/life,0.26+vapor(),
+        life,9,0.026+vapor()*0.052,0,vapor(),1,1,1,vapor()*6);
     }
 
     // 1) 4,800 Ambient Winter Snowflakes (drifting calmly in Phase 1 -> horizontal blizzard in Phase 4!)

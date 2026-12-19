@@ -1,12 +1,23 @@
-// Procedural Spatial Web Audio Engine (synced strictly to simulation clock, pause & 0.25x slow-mo!).
-// Layers:
-//  1) Polar alpine wind & snow rustle (Phase 1 -> roaring hurricane during Phase 4 -> hollow aftermath wind)
-//  2) Spatialized BTR-80 diesel engine & icy tire crunch (tracks APC 3D position -> stalls on impact!)
-//  3) Eerie silence / EMP electrical hum right at Phase 2 flash (2.80s) -> terrifying deep infrasonic ground tremor during Phase 3 waiting!
-//  4) Physical acoustic shockwave crack + deafening sub-bass detonation roar arriving at exact distance/c_sound!
-//  5) Spatialized wood cracking, snapping spruce trunks, shattering cabin glass, sparking wires & aftermath fire crackle!
+import { filmPose } from "./film.js";
+import { smoothstep, WORLD } from "./terrain.js";
 
-import { clamp, smoothstep, WORLD } from "./terrain.js";
+// Keep the impact at the cabin across lens changes.
+const filmImpact = filmPose(6.235).t;
+
+// The compressor can overshoot when the main crack and glass coincide.
+// Leave normal levels untouched and approach the ceiling smoothly.
+function headroom(ctx) {
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = Float32Array.from({length:2049},(_,i) => {
+    const x = 3*(i/1024-1);
+    const excess = Math.abs(x)-0.58;
+    return excess<=0 ? x : Math.sign(x)*(0.58+0.34*Math.tanh(excess/0.34));
+  });
+  const input = ctx.createGain();
+  input.gain.value = 1/3;
+  input.connect(shaper);
+  return {input,output:shaper};
+}
 
 function makeNoiseBuffer(ctx, seconds = 4.0) {
   const len = Math.floor(ctx.sampleRate * seconds);
@@ -27,6 +38,7 @@ export class SpatialAudioEngine {
     this.enabled = false;
     this.muted = false;
     this.lastT = 0;
+    this.bursts = new Set();
     this.firedEvents = new Set();
     this.nodes = null;
   }
@@ -48,10 +60,12 @@ export class SpatialAudioEngine {
     comp.threshold.value = -10;
     comp.ratio.value = 6;
     master.connect(comp);
-    comp.connect(output || ctx.destination);
+    const limited = headroom(ctx);
+    comp.connect(limited.input);
+    limited.output.connect(output || ctx.destination);
     // Live MediaStreamDestination tap so MediaRecorder captures 100% genuine in-app Web Audio!
     this.streamDest = !output && ctx.createMediaStreamDestination ? ctx.createMediaStreamDestination() : null;
-    if (this.streamDest) comp.connect(this.streamDest);
+    if (this.streamDest) limited.output.connect(this.streamDest);
 
     const noiseBuf = makeNoiseBuffer(ctx, 5.0);
 
@@ -141,6 +155,7 @@ export class SpatialAudioEngine {
   // The host keeps its audio context alive when switching lessons.
   release() {
     if (!this.nodes) return;
+    this._stopBursts();
     for (const loop of this.nodes.loops) loop.stop();
     this.nodes.master.disconnect();
     this.nodes = null;
@@ -156,7 +171,18 @@ export class SpatialAudioEngine {
     }
   }
 
+  _stopBursts() {
+    for (const source of this.bursts) source.stop();
+    this.bursts.clear();
+  }
+
+  _track(source) {
+    this.bursts.add(source);
+    source.onended = () => this.bursts.delete(source);
+  }
+
   resetEvents(startT = 0.0) {
+    this._stopBursts();
     this.firedEvents.clear();
     this.lastT = startT;
   }
@@ -195,6 +221,7 @@ export class SpatialAudioEngine {
       osc.connect(g);
       g.connect(p);
       p.connect(this.nodes.master);
+      this._track(osc);
       osc.start(now);
       osc.stop(now + durScaled + 0.05);
     } else {
@@ -205,6 +232,7 @@ export class SpatialAudioEngine {
       f.connect(g);
       g.connect(p);
       p.connect(this.nodes.master);
+      this._track(src);
       src.start(now, Math.random() * 1.5, durScaled + 0.05);
     }
   }
@@ -227,7 +255,9 @@ export class SpatialAudioEngine {
       L.upX.setValueAtTime(0, now); L.upY.setValueAtTime(1, now); L.upZ.setValueAtTime(0, now);
     }
 
+    if (t < this.lastT) this.resetEvents(t);
     if (!playing || this.muted) {
+      this._stopBursts();
       this.nodes.windGain.gain.setTargetAtTime(0.0, now, 0.05);
       this.nodes.rumGain.gain.setTargetAtTime(0.0, now, 0.05);
       this.nodes.apcGain.gain.setTargetAtTime(0.0, now, 0.05);
@@ -236,50 +266,42 @@ export class SpatialAudioEngine {
       return;
     }
 
-    // If user scrubbed backward, reset discrete one-shot triggers cleanly
-    if (t < this.lastT - 0.1) this.firedEvents.clear();
-
-    // Calculate physical acoustic wave arrival time at active camera!
+    // Other views use the position of the listener.
     const camDistBlast = Math.hypot(cam.pos[0] - WORLD.BLAST_X, cam.pos[2] - WORLD.BLAST_Z);
-    const camWaveT = WORLD.DET_TIME + camDistBlast / WORLD.WAVE_SPEED;
+    const camWaveT = cam.mode === "film" ? filmImpact : WORLD.DET_TIME + camDistBlast / WORLD.WAVE_SPEED;
     const dtWave = t - camWaveT;
 
     // 1) Continuous Arctic Wind -> Deafening Blast Roar -> Eerie Hollow Aftermath Wind
-    const blastRoar = dtWave > -0.15 ? Math.exp(-Math.max(0, dtWave) * 0.65) * smoothstep(-0.15, 0.08, dtWave) : 0.0;
+    const blastRoar = dtWave >= 0 ? Math.exp(-Math.max(0, dtWave) * 0.65) * smoothstep(0.0, 0.045, dtWave) : 0.0;
     const calmWind = 0.065 + 0.025 * Math.sin(t * 0.9);
-    const waitHush = 1.0 - smoothstep(2.8, 3.3, t) * (1.0 - smoothstep(7.2, 8.0, t)) * 0.55;
+    const before = 1 - smoothstep(WORLD.DET_TIME, WORLD.DET_TIME + 0.22, t);
+    const waitHush = dtWave >= 0 ? 1 : before;
     this.nodes.windGain.gain.setTargetAtTime(calmWind * waitHush + blastRoar * 0.85, now, 0.04);
     this.nodes.windLPF.frequency.setTargetAtTime((310 + blastRoar * 1850) * Math.max(0.35, speed), now, 0.05);
 
-    // 2) Infrasonic Ground Tremor (starts building terrifyingly during Phase 3 Waiting -> massive boom!)
-    const preTremor = smoothstep(3.4, camWaveT, t) * 0.34;
     const postThunder = dtWave > 0.0 ? Math.exp(-dtWave * 0.22) * 0.95 : 0.0;
-    this.nodes.rumGain.gain.setTargetAtTime(preTremor + postThunder, now, 0.05);
+    this.nodes.rumGain.gain.setTargetAtTime(postThunder, now, 0.05);
     this.nodes.rumLPF.frequency.setTargetAtTime((62 + postThunder * 135) * Math.max(0.35, speed), now, 0.05);
 
     // 3) Spatialized BTR-80 Diesel Engine (tracks APC -> stalls dead when wave hits at t=7.95s!)
     const apcAlive = t < apcState.hitT + 0.25 ? 1.0 : 0.0;
     this.nodes.apcPanner.setPosition(apcState.pos[0], apcState.pos[1] + 1.5, apcState.pos[2]);
     this.nodes.apcOsc.frequency.setTargetAtTime((48 + Math.sin(t * 3.1) * 3.0) * Math.max(0.35, speed), now, 0.05);
-    this.nodes.apcGain.gain.setTargetAtTime(apcAlive * 0.14, now, 0.06);
+    this.nodes.apcGain.gain.setTargetAtTime(apcAlive * before * 0.14, now, 0.06);
 
     // 4) Aftermath Cabin Hearth & Rubble Fire Crackle
-    const fireLvl = smoothstep(9.5, 11.8, t) * 0.18;
+    const fireLvl = waitHush * smoothstep(9.5, 11.8, t) * 0.18;
     this.nodes.fireGain.gain.setTargetAtTime(fireLvl, now, 0.1);
 
     // Discrete Spatialized Acoustic Events (fired cleanly when simTime crosses trigger!)
     const fireOnce = (id, trigT, fn) => {
+      trigT = Math.max(trigT, camWaveT + (id === "shock" ? 0 : 0.025));
       if (t >= trigT && this.lastT < trigT && !this.firedEvents.has(id)) {
         this.firedEvents.add(id);
         fn();
       }
     };
 
-    // EMP high-frequency electronic snap at t = 2.81s (instant speed-of-light electromagnetic click!)
-    fireOnce("emp", 2.81, () => {
-      this._triggerSpatialBurst([cam.pos[0], cam.pos[1] + 2, cam.pos[2] - 5], 3800, 420, 0.22, 0.28, "spark", speed);
-    });
-    // Cabin windows shatter FIRST at t = 7.85s!
     fireOnce("glass", 7.85, () => {
       this._triggerSpatialBurst([-13.8, 23.0, -35.5], 2600, 5200, 0.65, 0.45, "glass", speed);
     });

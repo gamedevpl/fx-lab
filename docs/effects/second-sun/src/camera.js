@@ -1,4 +1,4 @@
-// Ground Witness, Overlook and the six-shot edit
+// Ground Witness, Overlook and the seven-shot edit
 // plus seamless Free-Cam orbit/WASD fly-around that works while paused or playing
 // and is strictly terrain-clamped so the eye can NEVER clip underground.
 
