@@ -120,6 +120,7 @@ async function boot() {
   replayBtn.onclick = () => {
     audio.init();
     audio.resetEvents();
+    cam.stop();
     simTime = replayStart();
     playing = true;
     renderer.volumetrics.lastTime = -999;

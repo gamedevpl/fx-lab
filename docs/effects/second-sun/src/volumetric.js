@@ -7,6 +7,29 @@ import { sampleWakeGLSL } from "./wake.js";
 import { plumeFlowGLSL } from "./flow.js";
 import { plumeAge, plumeBlend, plumeProgress, plumeBounds } from "./plume-motion.js";
 import { compileProgram } from "./shaders.js";
+import { WORLD } from "./terrain.js";
+
+// At the foot of the plume nearly every ray can encounter lit dust.
+// Keep the history at its normal size. Only the raw pass uses a smaller
+// viewport in motion. At rest, spread a full-detail sample over frames.
+export function cloudTracePlan(cam, time, quality, width, height, still) {
+  const full = { width, height, rows: height, preview: false };
+  if (quality > 1 || time <= WORLD.DET_TIME ||
+      (cam.mode !== "free" && cam.mode !== "orbit")) return full;
+
+  const distance = Math.hypot(cam.pos[0] - WORLD.BLAST_X, cam.pos[2] - WORLD.BLAST_Z);
+  const span = distance * Math.tan(cam.fovDeg * Math.PI / 360);
+  if (span > 520 && distance > 800) return full;
+  if (still) {
+    full.rows = Math.max(1, Math.min(height, Math.floor(36000 / width)));
+    return full;
+  }
+  const rays = span < 300 ? 96000 : 160000;
+  const scale = Math.min(1, Math.sqrt(rays / (width * height)));
+  const w = Math.max(1, Math.floor(width * scale));
+  const h = Math.max(1, Math.floor(height * scale));
+  return { width: w, height: h, rows: h, preview: true };
+}
 
 const FULLSCREEN_VS = /* glsl */ `#version 300 es
 precision highp float;
@@ -213,6 +236,7 @@ uniform vec3 uKeyColor;
 uniform vec3 uAmbientSky;
 uniform int uFrameIdx;
 uniform bool uInspect;
+uniform bool uPreview;
 uniform float uQuality;      // 1.0 = ultra, 0.65 = medium
 
 layout(location=0) out vec4 fragColor; // radiance + transmittance
@@ -926,7 +950,8 @@ void main() {
     float tEnd   = min(boxHit.y, sceneDist);
 
     if (tEnd > tStart + 0.5) {
-      int nSteps = uQuality > 1.0 ? 176 : (uInspect ? int(96.0 * uQuality) : int(mix(40.0, 64.0, uQuality)));
+      float inspectSteps = uPreview ? 56.0 : 96.0;
+      int nSteps = uQuality > 1.0 ? 176 : int(uInspect ? inspectSteps * uQuality : mix(40.0, 64.0, uQuality));
       float stepLen = (tEnd - tStart) / float(nSteps);
       float tCur = tStart + stepLen * jitter;
 
@@ -975,10 +1000,14 @@ void main() {
           float skyOpt = 0.0;
           vec3 toCore  = normalize(corePos - p);
           float coreOpt = 0.0;
-          for (int s = 1; s <= 4; s++) {
-            float sd = 0.6 + float(s * s) * 2.7;
-            skyOpt  += sampleMushroom(p + keyL * sd, dt).x;
-            if (luminous) coreOpt += sampleMushroom(p + toCore * (sd * 0.72), dt).x;
+          // During flight sample each neighbouring pair at its midpoint.
+          // Preserve optical depth so the cap does not brighten on movement.
+          int stride = uPreview ? 2 : 1;
+          for (int s = 1; s <= 4; s += stride) {
+            float tap = float(s) + (uPreview ? 0.5 : 0.0);
+            float sd = 0.6 + tap * tap * 2.7;
+            skyOpt += sampleMushroom(p + keyL * sd, dt).x * float(stride);
+            if (luminous) coreOpt += sampleMushroom(p + toCore * (sd * 0.72), dt).x * float(stride);
           }
 
           float tauSky = skyOpt * 1.17;
@@ -1049,6 +1078,7 @@ precision highp float;
 in vec2 vUv;
 
 uniform sampler2D uCurrVol;
+uniform vec2 uTraceSize;
 uniform sampler2D uHistVol;
 uniform highp sampler2D uPlumeDistance;
 uniform vec3 uCamPos;
@@ -1061,13 +1091,40 @@ uniform bool uFlying;
 out vec4 fragColor;
 
 void main() {
-  vec4 curr = texture(uCurrVol, vUv);
-  if (uBlendAlpha >= 0.99) {
+  // Raw colour and distance share the lower-left preview rect. Clamp
+  // bilinear taps to texel centres so stale pixels cannot leak in.
+  vec2 tx = 1.0 / vec2(textureSize(uCurrVol, 0));
+  vec2 lo = 0.5 * tx, hi = (uTraceSize - 0.5) * tx;
+  vec2 uv = clamp(vUv * uTraceSize * tx, lo, hi);
+  vec4 curr = texture(uCurrVol, uv);
+  if (!uFlying && uBlendAlpha >= 0.99) {
     fragColor = curr;
     return;
   }
 
-  float distanceToSmoke = texture(uPlumeDistance, vUv).r;
+  float distanceToSmoke = texture(uPlumeDistance, uv).r;
+  // Clamp reprojected colour to the current neighbourhood before blending.
+  vec4 nMin = curr, nMax = curr;
+  vec4 filtered = curr * 4.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      if (x == 0 && y == 0) continue;
+      vec4 s = texture(uCurrVol, clamp(uv + vec2(x, y) * tx, lo, hi));
+      nMin = min(nMin, s);
+      nMax = max(nMax, s);
+      filtered += s * ((x == 0 || y == 0) ? 2.0 : 1.0);
+    }
+  }
+  // The first preview after a jump has no valid history. Filter it too.
+  if (uFlying && distanceToSmoke > 0.0) {
+    float weight = uTraceSize.x < float(textureSize(uCurrVol, 0).x)
+      ? .78 : .48 * (1.0 - (nMax.a - nMin.a));
+    curr = mix(curr, filtered / 16.0, weight);
+  }
+  if (uBlendAlpha >= .99) {
+    fragColor = curr;
+    return;
+  }
   float rawD = texture(uSceneDepth, vUv).r;
   float projD = distanceToSmoke > 0.0 ? 1.0 : (rawD >= 0.9999 ? 0.9992 : rawD);
   vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, projD * 2.0 - 1.0, 1.0);
@@ -1085,25 +1142,9 @@ void main() {
     return;
   }
 
-  // Clamp reprojected colour to the current neighbourhood before blending.
-  vec2 tx = 1.0 / vec2(textureSize(uCurrVol, 0));
-  vec4 nMin = curr, nMax = curr;
-  vec4 filtered = curr * 4.0;
-  for (int y = -1; y <= 1; y++) {
-    for (int x = -1; x <= 1; x++) {
-      if (x == 0 && y == 0) continue;
-      vec4 s = texture(uCurrVol, vUv + vec2(x, y) * tx);
-      nMin = min(nMin, s);
-      nMax = max(nMax, s);
-      filtered += s * ((x == 0 || y == 0) ? 2.0 : 1.0);
-    }
-  }
   vec4 hist = clamp(texture(uHistVol, prevUv), nMin, nMax);
-  // A small spatial footprint fills gaps when turning exposes new lobes.
-  // Leave the silhouette and stationary detail to the full history.
   float alpha = uBlendAlpha;
   if (uFlying && distanceToSmoke > 0.0) {
-    curr = mix(curr, filtered / 16.0, .48 * (1.0 - (nMax.a - nMin.a)));
     alpha = mix(.29, 1.0, smoothstep(.12, .55, abs(hist.a-curr.a)));
   }
   fragColor = mix(hist, curr, alpha);
@@ -1204,6 +1245,7 @@ export class VolumetricSystem {
     this.lastTime = -999;
 
     this.stillFrames = 0;
+    this.traceRow = 0;
     this.lastView = new Float32Array(16);
     this.distanceTex = null;
     this.rawTex = null; this.rawFbo = null;
@@ -1286,19 +1328,27 @@ export class VolumetricSystem {
     const exploring = quality <= 1 && (cam.mode === "orbit" || cam.mode === "free");
     const still = exploring && ws.t === this.lastTime &&
       cam.viewProj.every((v,i) => v === this.lastView[i]);
-    this.stillFrames = still ? this.stillFrames + 1 : 0;
+    if (!still) {
+      this.stillFrames = 0;
+      this.traceRow = 0;
+    }
     gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(this.emptyVao);
     // Hold the converged volume exactly while the camera and clock are still.
     if (this.stillFrames >= 16) return this.composite(hdrFbo, fullW, fullH, sceneDepthTex);
     this.lastView.set(cam.viewProj);
-    this.frameIdx++;
+    const trace = cloudTracePlan(cam, ws.t, quality, this.halfW, this.halfH, still);
+    if (this.traceRow === 0) this.frameIdx++;
 
     const {lo:volMin, hi:volMax} = plumeBounds(ws.t-2.8,[18,ws.blastY,-780]);
 
     // 1) March the volume and store its opacity-weighted distance.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.rawFbo);
-    gl.viewport(0, 0, this.halfW, this.halfH);
+    gl.viewport(0, 0, trace.width, trace.height);
+    if (trace.rows < trace.height) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, this.traceRow, trace.width, Math.min(trace.rows, this.halfH - this.traceRow));
+    }
     gl.disable(gl.BLEND);
     gl.useProgram(this.rayProg);
     gl.uniform2f(gl.getUniformLocation(this.rayProg, "uLayerStart"), plume, front);
@@ -1368,8 +1418,18 @@ export class VolumetricSystem {
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uFrameIdx"), this.frameIdx);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uQuality"), quality);
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uInspect"), exploring);
+    gl.uniform1i(gl.getUniformLocation(this.rayProg, "uPreview"), trace.preview);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    if (trace.rows < trace.height) {
+      gl.disable(gl.SCISSOR_TEST);
+      this.traceRow += trace.rows;
+      // Keep presenting the previous complete image until every row is ready.
+      if (this.traceRow < this.halfH) return this.composite(hdrFbo, fullW, fullH, sceneDepthTex);
+      this.traceRow = 0;
+    }
+    if (still) this.stillFrames++;
 
     // 2) Temporal Reprojection Pass -> histFbo[next]
     const prevIdx = this.histIdx;
@@ -1384,6 +1444,7 @@ export class VolumetricSystem {
     gl.useProgram(this.reprojProg);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.rawTex);
     gl.uniform1i(gl.getUniformLocation(this.reprojProg, "uCurrVol"), 0);
+    gl.uniform2f(gl.getUniformLocation(this.reprojProg, "uTraceSize"), trace.width, trace.height);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.histTex[prevIdx]);
     gl.uniform1i(gl.getUniformLocation(this.reprojProg, "uHistVol"), 1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex);

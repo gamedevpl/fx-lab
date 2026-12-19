@@ -11,6 +11,7 @@ import { settlingCues } from "../docs/effects/second-sun/src/location-audio.js";
 import { brushFires, flamePower, yard } from "../docs/effects/second-sun/src/wake.js";
 import { bakeFlame, fireSites } from "../docs/effects/second-sun/src/flame.js";
 import { plumeAge, plumeBounds, plumeProgress, historySeconds } from "../docs/effects/second-sun/src/plume-motion.js";
+import { cloudTracePlan } from "../docs/effects/second-sun/src/volumetric.js";
 import { flowGrid } from "../docs/effects/second-sun/src/flow.js";
 import { terrainH, flightBounds, terrainGrid, meshHeight, WORLD } from "../docs/effects/second-sun/src/terrain.js";
 
@@ -236,6 +237,43 @@ test("free flight stays over the mesh, brakes on blur and can reacquire the plum
   cam.pan(.05,.01);
   cam.update(12,.05,16/9);
   assert(cam.pos[0]<before[0]);
+});
+
+test("finding the plume from inside the smoke backs out along the same bearing", () => {
+  const cam = new CameraController();
+  cam.setFreePose([WORLD.BLAST_X+85,360,WORLD.BLAST_Z-70],0,.2);
+  cam.keys.add("KeyW");
+  cam.focus(12);
+  cam.update(12,.05,16/9);
+  assert.equal(cam.mode,"orbit");
+  assert.equal(cam.keys.size,0);
+  assert.equal(cam.radius,1000);
+  assert.ok(Math.abs(cam.yaw-Math.atan2(85,-70))<1e-6);
+});
+
+test("flight limits live rays and refines paused smoke in complete full-size samples", () => {
+  const cam = new CameraController();
+  cam.setFreePose([18,53,-520],0,0);
+  cam.update(12,0,16/9);
+  for (const [w,h] of [[960,540],[390,844],[1920,1080],[320,180]]) {
+    const live = cloudTracePlan(cam,12,1,w,h,false);
+    assert.ok(live.preview && live.width*live.height<=96000);
+    assert.ok(live.width<=w && live.height<=h && live.rows===live.height);
+    const paused = cloudTracePlan(cam,12,1,w,h,true);
+    assert.deepEqual([paused.width,paused.height,paused.preview],[w,h,false]);
+    assert.ok(paused.rows>=1 && paused.rows*w<=36000);
+  }
+  const full = {width:960,height:540,rows:540,preview:false};
+  assert.deepEqual(cloudTracePlan(cam,12,2,960,540,false),full);
+  assert.deepEqual(cloudTracePlan(cam,0,1,960,540,false),full);
+  for (const mode of ["ground","overlook","film","orbit"]) {
+    cam.setMode(mode);
+    cam.update(12,0,16/9);
+    assert.deepEqual(cloudTracePlan(cam,12,1,960,540,false),full);
+  }
+  cam.setOrbit(.2,.1,610);
+  cam.update(12,0,16/9);
+  assert.ok(cloudTracePlan(cam,12,1,960,540,false).preview);
 });
 
 test("road and overlook keep the crown and valley floor in view after the impact", () => {

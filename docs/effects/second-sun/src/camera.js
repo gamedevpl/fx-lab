@@ -112,8 +112,11 @@ export class CameraController {
     if (this.mode!=="free") this.enterFreeFromCurrent();
     const [x,y,z]=plumeCenter(t).map((value,i)=>value-this.freePos[i]);
     const d=Math.hypot(x,z);
-    if(d<15) {
-      this.setOrbit(this.freeYaw);
+    // A turn in dense smoke only frames more smoke. Back out along the
+    // current bearing when the user explicitly asks to find the plume.
+    const age = Math.max(0, t - WORLD.DET_TIME);
+    if (d < 15 || d < Math.min(420, age * 160)) {
+      this.setOrbit(d < 15 ? this.freeYaw : Math.atan2(-x,-z));
       this.setMode("orbit");
       return;
     }

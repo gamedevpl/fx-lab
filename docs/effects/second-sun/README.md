@@ -53,8 +53,8 @@ Use the tabs below the scene. **Compare** pauses on a shot that shows the select
 | **V** | Cycle through the views in the upper-right camera bar. It stays visible with the info card collapsed. |
 | **1** / **2** / **3** | Ground, Valley or Film at the current scene time |
 | **4** | Orbit the rising cloud. Drag to turn, scroll or pinch to zoom. Pick Front, West, Rear or East to jump around the same frozen moment. |
-| **5** / **F** | Enter free flight from this shot / aim at the plume again |
-| **Space** / **R** | Pause or resume / restart (Free returns to Ground) |
+| **5** / **F** | Enter free flight from this shot / aim at the plume. From inside the cloud, **F** takes you out to Orbit. |
+| **Space** / **R** | Pause or resume / replay from the current camera. Free keeps its position, direction and field of view. Orbit keeps the chosen angle and radius and follows the rising cloud. Press **1** to return to Ground. |
 | **Drag**, **W A S D**, **Q E** | Look around, move, descend or climb in Free. Right-drag to pan. Scroll to fly forward or back. Hold **Shift** for a speed boost. On touchscreens, slide two fingers to pan and pinch to move. |
 | **Jump to → Embers** | Inspect the fallen branches at 21.40 s. Choose Film to see the original camera position. |
 | **Time-Lens** | Give the flash and impact more room on the scrubber for fine adjustments |
@@ -166,6 +166,6 @@ Append `--require-gpu` **after the output path** to require WebGPU for the plume
 
 [The renderer](tools/render-film.mjs) streams frames directly to FFmpeg. By default each 1920×1080 frame combines four shutter samples with a rotated subpixel pattern, full-resolution volumes and up to 176 ray steps through the plume. The command above uses two samples per frame. Set `SHUTTER_SAMPLES=1` for a single exposure. The encoded film plays at 60 fps regardless of capture speed. The live view uses a smaller volume buffer and temporal reprojection.
 
-When you turn in Orbit or Free, the renderer tracks the visible smoke along each ray. It stores the opacity-weighted distance in a half-resolution R16F texture and uses it to locate the same wisp in the previous frame. This keeps the moving image aligned with the crown as it crosses the ridgeline. At rest the samples accumulate for 16 frames, then the renderer reuses that image until the view or scene changes.
+When you turn in Orbit or Free, the renderer tracks the visible smoke along each ray. It stores the opacity-weighted distance in a half-resolution R16F texture and uses it to locate the same wisp in the previous frame. This keeps the moving image aligned with the crown as it crosses the ridgeline. Close to the cloud the dust can fill the entire screen. During flight the renderer traces fewer rays in the same texture and reconstructs the smoke at the history resolution. It leaves the opaque scene at full resolution. When you pause and stop moving, each detailed sample is built in strips over several frames. Only complete samples enter the history. After 16 samples the renderer reuses the result until the view or scene changes.
 
 When changing the cut, keep transitions on frame boundaries and update [the sound cues](tools/film_sound.py) and [timing checks](tools/check-film.mjs) together. If the terrain changes, update [the offline terrain function](tools/terrain_shared.py) too. Run `node tools/build-winter-apc.mjs` to rebuild the carrier from the sibling Winter Front geometry.

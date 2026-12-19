@@ -194,6 +194,20 @@ try {
         stepCaptureFrame(duration);
       };
       const difference = (a,b) => a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0)/a.length;
+      // A partial refinement must never appear in the composite, even if
+      // the camera moves before it finishes. Then check that detail returns.
+      for (const z of [-520,-610]) {
+        window.__slice.setFreePose([18,245,z],0,.3,48);
+        stepCaptureFrame(13);
+        const preview = crown();
+        stepCaptureFrame(13);
+        if (difference(preview,crown()) > .05) throw Error('Partial smoke sample on screen');
+        if (gl.isEnabled(gl.SCISSOR_TEST)) throw Error('Smoke scissor leaked');
+        if (z===-610) {
+          stepCaptureFrame(13);
+          if (difference(preview,crown()) < .1) throw Error('Smoke refinement missing');
+        }
+      }
       orbit(12);
       const farSide = crown();
       for(let i=11;i>0;i--) orbit(i);
@@ -223,6 +237,30 @@ try {
       return {flowBackend,wakeBackend,thermalBackend,opening,cloud:sky(11.9),changed,coals,flicker,orbit:{turn,error,drift}};
     });
   }
+  // Exercise the public player's own restart paths, including a paused
+  // free camera in the dust where each pixel sees the volume.
+  await page.goto(origin+'/second-sun/index.html?cam=free&pose=18,53,-520,.15,.04,52&paused=1&t=12&speed=0.5');
+  await page.waitForFunction(()=>window.FXLAB?.debug()?.position[2]===-520);
+  const pose = () => page.evaluate(()=>{
+    const {position,mode,yaw,pitch,fov,speed} = FXLAB.debug();
+    return JSON.stringify([position,mode,yaw,pitch,fov,speed]);
+  });
+  const start = await pose();
+  for (const action of ['button','key']) {
+    if (action==='button') await page.evaluate(()=>document.getElementById('resetBtn').click());
+    else await page.keyboard.press('r');
+    await page.waitForFunction(()=>!FXLAB.debug().paused && FXLAB.debug().time>0 && FXLAB.debug().time<1);
+    if (await pose()!==start) throw Error('Free camera moved on restart via '+action);
+    await page.keyboard.press('Space');
+    await page.evaluate(()=>{
+      const timeline=document.querySelector('.sun-time input');
+      timeline.value='1';
+      timeline.dispatchEvent(new Event('input'));
+    });
+    await page.waitForFunction(()=>FXLAB.debug().paused && FXLAB.debug().time>22);
+  }
+  await page.keyboard.press('f');
+  await page.waitForFunction(()=>FXLAB.debug().mode==='orbit' && FXLAB.debug().time>22);
   const live = await capture();
   await page.addInitScript(()=>Object.defineProperty(navigator,'gpu',{value:undefined}));
   const fallback = await capture();

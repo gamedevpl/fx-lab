@@ -140,7 +140,7 @@ export async function createSecondSunEffect(gl, options) {
     },
     onReset() {
       if (activating) return;
-      if (camera.mode === "free") setCamera("ground");
+      clearInput();
       seek(start());
       setPaused(false);
       syncUrl();
