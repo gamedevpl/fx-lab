@@ -67,7 +67,7 @@ export function plumeAge(dt) {
     const t = Math.min(1,Math.max(0,x));
     return t*t*(3-2*t);
   };
-  return dt + 1.86*ease((dt-3.85)/3.45)*(1-ease((dt-7.3)/6.35));
+  return dt + 1.41*ease((dt-3.55)/3.68)*(1-ease((dt-7.23)/6.47));
 }
 
 export function plumeProgress(dt) {

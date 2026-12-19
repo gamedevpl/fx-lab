@@ -1,3 +1,4 @@
+import { brushFires } from "./wake.js";
 import { snowGLSL } from "./snow.js";
 // WebGL2 GLSL 300 es shader suite:
 // 1. Directional Shadow Map pass (with feathery spruce needle alpha cutout + Bullet poses)
@@ -342,6 +343,7 @@ uniform vec3 uBlastCenter;
 uniform float uWaveRadius;
 uniform float uCamWaveT;
 uniform float uFlashGlow;
+uniform vec4 uBrush[${brushFires.length}];
 uniform float uTime;
 
 // Dynamic local lights & APC skid-mark coordinates
@@ -472,6 +474,18 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
       float att = (1.0-smoothstep(320.0,900.0,d2)) / (1.0 + 0.08 * d2);
       float ndl = max(dot(N, toC / max(d, 0.001)), 0.15);
       color += albedo * vec3(1.0, 0.48, 0.14) * (uCabinGlow * 4.2 * att * ndl);
+    }
+  }
+
+  // Light from the same five branches that inject heat into the yard.
+  if (uTime>9.0 && abs(wp.x)<28.0 && abs(wp.z+36.0)<37.0) {
+    for (int i=0;i<${brushFires.length};i++) {
+      vec3 toFire = uBrush[i].xyz-wp;
+      float r2 = dot(toFire,toFire);
+      float falloff = (1.0-smoothstep(18.0,66.0,r2))/(1.0+1.62*r2);
+      float diffuse = max(dot(N,toFire)*inversesqrt(r2+0.001),0.0);
+      color += vec3(1.0,0.255,0.038)*uBrush[i].w*falloff*
+               (0.044+albedo*(0.49+2.7*diffuse));
     }
   }
 
@@ -670,7 +684,9 @@ void main() {
   // A thin, wet crust appears in the light before the powder moves.
   float mottling = smoothstep(-0.19,0.2,0.6*(sn1.g-0.5)+0.4*(sn2.r-0.5)+grain);
   float exposed = flashVisibility(vWorldPos) * (1.0-rockBlend) * (1.0-river);
-  float thaw = uHeat.x * exposed * (0.55+0.45*mottling) * (1.0-0.68*swept);
+  float snow = (1.0-rockBlend)*(1.0-river);
+  float nearYard = 1.0-smoothstep(42.0,114.0,length(vWorldPos.xz-vec2(0,-37)));
+  float thaw = uHeat.x * exposed * (0.55+0.45*mottling) * (1.0-0.13*swept);
   // Clumps in the lee of the vehicle keep their diffuse blue-white crust.
   float melt = smoothstep(0.36,0.83,thaw+0.18*(sn1.r-0.5));
   albedo *= mix(vec3(1.0),vec3(0.66,0.71,0.79),melt);
@@ -679,13 +695,40 @@ void main() {
 
   // Snow darkens as the front strips away the surface.
   if (swept > 0.005) {
-    float churnMask = smoothstep(0.22, 0.78, sn1.b * 0.55 + sn2.b * 0.55);
-    float roadAfter = onRoad * swept * (0.36 + 0.48 * churnMask);
-    float valleyChurn = swept * (0.20 + 0.34 * churnMask) * (1.0 - smoothstep(450.0, 950.0, distBlast) * 0.55);
-    float scorch = swept * exp(-distBlast * 0.0042) * 0.88;
-    vec3 dirtySnow = mix(vec3(0.19, 0.17, 0.155), vec3(0.09, 0.08, 0.075), churnMask);
-    albedo = mix(albedo, dirtySnow, clamp(valleyChurn * 0.45 + roadAfter * 0.62 + scorch, 0.0, 0.92));
-    rough  = mix(rough, 0.86, clamp(valleyChurn * 0.5 + roadAfter * 0.75 + scorch, 0.0, 0.92));
+    // Granular slush survives between exposed streaks. Stretch deposits
+    // along the direction of travel and shelter the lee of local obstacles.
+    vec3 breakup = vec3(vWorldPos.xz*vec2(.73,.31),6.2);
+    float broad = textureLod(uRelief,(breakup*.27+3.1*relief)/64.0,0.0).r;
+    float scour = textureLod(uRelief,(breakup+vec3(3.1*broad,1.4*chips,4.0))/64.0,0.0).r;
+    float grit = textureLod(uRelief,(breakup*6.8+1.37*scour)/64.0,0.0).r;
+    float churn = smoothstep(.19,.82,.39*broad+.41*scour+.20*grit+.18*chips);
+    float mantle = swept*snow;
+    float stand = textureLod(uGrove,uvGrove,4.0).g;
+    float basin = 1.0-smoothstep(290.0,790.0,distBlast);
+    float ash = mantle*clamp(.07+.28*basin+.75*stand+.19*shade+
+                  nearYard*(.24+.32*thaw+.22*onRoad)+.51*(churn-.34),0.0,.95);
+    float bare = mantle*smoothstep(.70,1.17,churn+.21*stand+.38*basin+
+                 nearYard*(.34*thaw+.19*onRoad+.12*rut));
+    vec3 deposit = mix(vec3(.185,.156,.132),vec3(.058,.048,.045),churn);
+    albedo = mix(albedo,deposit,ash);
+    albedo = mix(albedo,vec3(.048,.038,.033)*(.53+.81*grit+.44*rdAlb),bare);
+    // Break the churned surface at the scale of grit, frozen clods and
+    // individual flecks of bark. Use world coordinates to keep it still.
+    float clods = textureLod(uRelief,(vWorldPos*10.4+3.1*grit)/64.0,0.0).r;
+    float micro = 1.0-smoothstep(14.0,46.0,length(vWorldPos-uCamPos));
+    vec3 chipUV = vWorldPos*vec3(57.0,23.0,39.0)+3.6*clods;
+    float flakes = mix(.5,textureLod(uRelief,chipUV/64.0,0.0).r,micro);
+    float wet = mantle*nearYard*smoothstep(.37,.84,.48*churn+.27*scour+.25*clods+
+                .41*(grit-.5)+.28*(flakes-.47)+.16*thaw+.056*onRoad);
+    float soils = smoothstep(.17,.61,.41*clods+.32*flakes+.45*grit-.12);
+    albedo = mix(albedo,vec3(.098,.062,.039)*(.39+.75*clods+.74*flakes),wet*soils);
+    float specks = smoothstep(.66,.93,flakes+.47*(clods-.5)+.31*(grit-.5));
+    albedo *= 1.0-nearYard*mantle*micro*specks*(.26+.54*soils);
+    float glossy = mantle*melt*smoothstep(.37,.79,scour+0.24*(grit-.5))*
+                   (1.0-.65*bare);
+    rough = mix(rough,.85,ash*.77);
+    rough = mix(rough,.17,glossy*(1.0-.52*wet));
+    snowN.xz *= 1.0+.61*bare-.66*glossy;
   }
 
   // Contact patches from the rolling and sliding wheels. Compaction changes
@@ -716,7 +759,10 @@ void main() {
     float base = snowHeight(p,uTime);
     vec2 slope = vec2(snowHeight(p+vec2(.125,0),uTime),snowHeight(p+vec2(0,.125),uTime))-base;
     N = normalize(N-vec3(slope.x,0,slope.y)*6.0);
-    albedo *= 1.0+base*2.85;
+    // Pulverised bark and soil outlast the displaced snow at contact.
+    float dent = smoothstep(0.002,0.084,-base);
+    albedo *= (1.0+base*2.85)*(1.0-.61*dent);
+    rough = mix(rough,.43,dent);
   }
 
   // Combine terrain macro normal with micro detail normal
@@ -893,6 +939,18 @@ void main() {
     rough = mix(0.78,0.68-0.25*dry,snowAmt);
     ao     = 0.56 + 0.44 * vExtra.z;
     translucency = mix(0.84, 0.32, snowAmt);
+    float toasted = strip*smoothstep(.18,.79,dry+.52*pocket);
+    // Specks of glowing resin on branches in contact with the fire.
+    if (uTime>9.0) {
+      float coals = 0.0;
+      for (int i=0;i<${brushFires.length};i++) {
+        vec3 rel = uBrush[i].xyz-vWorldPos;
+        coals += uBrush[i].w*(1.0-smoothstep(.45,6.4,dot(rel,rel)));
+      }
+      emissive += vec3(2.6,.38,.017)*coals*smoothstep(.71,.96,pocket+.19*(sa.g-.5));
+    }
+    albedo = mix(albedo,vec3(.039,.023,.013)*(.32+sa.g),toasted);
+    translucency *= 1.0-.75*toasted;
   } else if (matId == 0) {
     albedo = vec3(0.80, 0.85, 0.93);
     rough = 0.74;

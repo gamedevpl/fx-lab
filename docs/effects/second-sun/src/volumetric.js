@@ -173,6 +173,7 @@ uniform vec3 uVolMax;        // World-space AABB max of mushroom volume
 
 // Exact baked 512x512 terrain heightmap texture (matches terrainH triangles to <0.15m everywhere!)
 uniform highp sampler2D uTerrainHeightTex;
+uniform sampler2D uGrove;
 uniform vec4 uHmapBounds;    // (minX, maxX, minZ, maxZ)
 
 uniform float uTime;
@@ -309,14 +310,18 @@ vec3 plumeCoordinates(vec2 axis, float y, float dt) {
   // Confine circulation to a tube. Turning the whole axis through half
   // a revolution pinches many probes onto one radius above the crown.
   float tube = (1.0-smoothstep(0.04,0.265,length(q)))*smoothstep(0.0,0.125,r);
-  float angle = (0.23*phase + spin*0.36*tube)*cap;
+  // Keep rotation local to each fold. A global radial turn makes the
+  // underside slide across the entire cap like a single belt.
+  float offset = dot(axis,vec2(4.9,3.8));
+  float angle = spin*tube*cap*(0.35+0.10*sin(3.7*offset+dt*0.42));
   float c = cos(angle), s = sin(angle);
   vec2 back = mat2(c, s, -s, c) * q;
   float width = 1.0 / (0.91 + 1.74 * uPlumeSize.x) - 0.05 * base;
   float advect = (back.x - q.x) * smoothstep(0.0, 0.17, r);
   vec2 xz = axis * width + axis / max(0.01, r) * max(-r*0.29,advect);
   // Follow the measured lift even in the fast first few frames.
-  float rise = -0.47 * (uPlumeSize.y - 0.13) - 0.0065 * dt;
+  float column = (1.0-smoothstep(0.031,0.145,r))*smoothstep(0.0,0.12,y);
+  float rise = -0.47*(uPlumeSize.y-0.13) - dt*(0.005+0.011*column);
   return vec3(xz.x, y * 0.75 + back.y - q.y + rise, xz.y) * 7.5;
 }
 
@@ -361,7 +366,15 @@ vec2 sampleColumn(vec3 wp, float dt) {
   vec4 flow = readFlow(uvw,dt);
   vec3 carry = flow.xyz*(0.012+0.031*age);
   uvw -= carry;
+  // Advect details up the shaft in world space. Independently curving
+  // filaments cross the join between the baked core and the dust field.
+  float shaft = smoothstep(2.4,6.6,dt)*(1.0-smoothstep(0.24,0.48,uvw.y))*
+                (1.0-smoothstep(.073,.20,length(axis)));
+  vec3 feeder = vec3(wp.x-origin.x,wp.y-dt*18.0,wp.z-origin.z)*vec3(.035,.021,.035);
+  vec2 meander = vec2(noise3(feeder),noise3(feeder+17.1))-.5;
+  uvw.xz += shaft*(meander*.036+vec2(.007,-.009)*sin(feeder.y*2.7));
   vec3 flowCoord = plumeCoordinates(axis-carry.xz,uvw.y,dt);
+  flowCoord.xz += shaft*meander*.32;
   vec3 curl = vec3(noise3(flowCoord), noise3(flowCoord + 9.4), noise3(flowCoord - 7.1)) - 0.5;
   float swirl = noise3(flowCoord * 2.7 + curl * 1.2) - 0.5;
   vec3 folds = flowCoord * 6.7 + curl * 2.6 + swirl * 2.1;
@@ -394,7 +407,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
                + 0.21 * noise3(adv * 6.7 + curl * 3.0);
   float filaments = 1.0 - abs(2.0 * detail - 1.0);
   // Keep a finer scale attached to the rising core through the turn.
-  vec3 coreCoord = vec3(axis.x,uvw.y*0.75-uPlumeSize.y*0.48,axis.y)*7.5;
+  vec3 coreCoord = vec3(axis.x,uvw.y*0.75-uPlumeSize.y*0.48-dt*0.009,axis.y)*7.5;
   vec3 convection = mix(flowCoord,coreCoord,0.32*age)*18.6 + curl*4.8 + swirl*1.65 + billows*1.6;
   float roll = cellular(convection);
   float foam = cellular(convection*2.7 + 3.2*roll + eddies*1.8);
@@ -402,6 +415,8 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float lobe = roll * 0.55 + foam * 0.31 + fleck * 0.14;
   float raw = dens + swirl * 0.31 + billows * 0.17 + (detail - 0.5) * 0.54 - 0.20
             + (lobe - 0.436) * 2.45;
+  float curls = noise3(feeder*1.63+vec3(meander*1.8,swirl)+billows*1.6);
+  raw += shaft*(.76*(curls-.5)+.44*eddies);
   float extinction = smoothstep(0.0, 0.26, raw) * (0.32 + 1.22 * dens + 0.37 * filaments);
   // Taper the ground surge toward the outer edges of the captured volume.
   // Taper irregular wisps before either the warped coordinates or the ray
@@ -449,96 +464,77 @@ vec2 sampleColumn(vec3 wp, float dt) {
 
 // A slow, terrain-following surge underneath the rising column. Its horizontal
 // spread and overturn are independent of both the fast snow front and the bake.
+// The outer material spreads across the valley floor. Farther in,
+// streamers converge on the stem and turn upward, without a raised rim.
 float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
-  float growth = 1.0 - exp(-dt * 0.11);
-  float span = 18.0 + 344.0 * growth;
-  if (h < -8.0 || h > 167.0 || r > span + 123.0) return 0.0;
-  vec2 dir = delta / max(1.0,r);
-  float shelter = smoothstep(5.0,65.0,surface);
-  // Long-lived radial fingers lead the drifting fine dust. Their origins
-  // stay fixed in azimuth as the skirt spreads.
-  float flow = noise3(vec3(dir*4.4, dt*0.047));
-  float fingers = noise3(vec3(dir*8.6, 4.9 + 0.16*r/max(20.0,span)));
-  float tongues = smoothstep(0.34,0.73,0.33*flow+0.67*fingers);
-  float ridge = span * (0.95 + 0.47*(flow-0.5)) - 46.0*shelter;
-  ridge += (24.0*dir.y*dir.y + 71.0*(tongues-0.42)) * smoothstep(0.65,5.0,dt);
-  ridge = min(307.0,ridge);
-  float floorSpread = 1.0 - smoothstep(0.0,52.0,h);
-  ridge += floorSpread * (16.0 + 31.0*flow);
-  float edge = r - ridge;
-  float core = 1.0 - smoothstep(25.0, 130.0, r);
-  float lift = smoothstep(0.7, 5.1, dt);
-  // Coarse eddies expand outwards along the valley, finer ones turn over
-  // near the leading lip. The lowest layer stays pinned to the terrain.
-  float up = h - (5.3*dt + 0.20*edge) * (0.56 + core);
-  vec2 feed = delta / (0.74 + 0.66*growth) - dir * (0.29*span);
-  vec3 q = vec3(feed.x, up, feed.y);
-  float curl = fbm3(q*0.018 + vec3(14.1,-0.2*dt,6.1)) - 0.5;
-  float roll = cellular(q*0.129 + 4.7*curl);
-  float fold = cellular(q*0.336 + 3.2*roll + 2.4*curl);
-  float grain = fbm3(q*0.113 + 2.4*fold + 2.0*curl);
-  float vein = cellular(q*0.79 + 2.7*grain + 3.1*fold);
-  float body = 0.46*roll + 0.25*fold + 0.15*grain + 0.14*vein;
-  float lip = edge - 74.0*curl - 66.0*(body-0.38);
-  float front = 1.0 - smoothstep(-16.0, 25.0, lip);
-  float rise = 0.39 + 0.18*lift + 0.10*shelter;
-  float channel = noise3(vec3(dir*2.9+0.013*delta,0.017*h-0.17*dt));
-  float draw = smoothstep(0.0,0.43,span/300.0) * (1.0-smoothstep(0.34,1.02,r/span));
-  float lobedEdge = smoothstep(-113.0,-22.0,edge) * (1.0-smoothstep(-15.0,35.0,edge));
-  float advancing = smoothstep(0.0,0.52,tongues + 0.20*curl) * lobedEdge;
-  rise *= 0.63 + 0.39*advancing + 0.31*core + 0.58*(channel-0.43);
-  float cap = (6.0 + 51.0*core + 24.0*flow + 88.0*curl + 91.0*(body-0.36)) * rise;
-  cap += (7.0+14.0*advancing) * smoothstep(0.41,0.74,fold) * (0.33 + flow);
-  cap += (10.0*advancing + 14.0*core) * lift;
-  cap += draw*(19.0 + 51.0*smoothstep(0.3,0.76,channel+curl));
-  float lobes = 1.0 - smoothstep(-12.0, 9.0, h - cap + 0.39*max(lip,0.0) - 17.0*(vein-0.40));
-  float wisps = (1.0 - smoothstep(-10.0,56.0,lip)) * (1.0 - smoothstep(0.0,22.0+curl*18.0,h));
-  float detail = noise3(q*0.22 + 2.5*fold + 2.6*curl + 1.8*vein) - 0.5;
-  float shaped = lobes*front*smoothstep(0.30,0.59,body + 0.29*curl + 0.23*(grain-0.5)
-                                            + 0.36*detail + 0.34*(vein-0.40));
-  float veil = (1.0 - smoothstep(5.0,67.0,lip)) * floorSpread *
-               smoothstep(0.20,0.73,grain + 0.5*curl);
-  // Ragged streamers pull out of the settling dust into the stem. They
-  // cross the lower boundary of the baked volume without following its warp.
-  float feedRadius = 35.0 + (70.0+62.0*(channel-0.5))*(1.0-smoothstep(0.0,144.0,h));
-  float root = 1.0 - smoothstep(feedRadius*0.35, feedRadius*1.28,
-                   r + 23.0*curl + 24.0*(grain-0.45));
-  float filament = noise3(vec3(delta*0.069 + 1.8*curl, h*0.029-dt*0.65)) + 0.33*detail;
-  root *= (0.16 + 0.63*smoothstep(0.16,0.82,filament+0.29*curl)) *
-          smoothstep(1.7,4.6,dt) * (1.0-smoothstep(79.0,149.0,h));
-  float strand = draw*smoothstep(0.35,0.85,filament+0.42*curl) *
-                 (1.0-smoothstep(24.0,95.0,h-40.0*(channel-0.5)));
-  return (root + strand*0.11 + shaped*(0.54 + 0.54*advancing + 0.33*core) + 0.018*wisps + 0.058*veil) * smoothstep(-8.0,0.0,h) *
-         (1.0-smoothstep(91.0,123.0,r-span)) *
-         (1.0-smoothstep(122.0,167.0,h)) * (1.0-smoothstep(315.0,375.0,r));
+  float growth = 1.0-exp(-dt*0.117);
+  float span = 15.0+350.0*growth;
+  if (h < -6.0 || h > 199.0 || r > span+112.0) return 0.0;
+  vec2 dir = delta/max(1.0,r);
+  float channel = fbm3(vec3(dir*2.35 + delta*0.0045, 6.7+0.021*dt));
+  float shelter = smoothstep(7.0,76.0,surface);
+  float reach = span*(0.91+0.76*(channel-0.5)+0.085*dir.y-0.25*shelter);
+  float core = 1.0-smoothstep(16.0,158.0,r);
+  float lift = smoothstep(1.1,5.9,dt);
+  float feed = core*lift;
+  // Trace larger folds with the expanding bank. Stretch the smaller
+  // strands vertically and draw their feet inwards along the ground.
+  float pull = smoothstep(3.0,115.0,h);
+  vec2 swept = delta/(0.76+0.83*growth) - dir*span*0.15;
+  vec2 drawn = delta*(1.0+0.68*pull) + dir*(dt*2.7);
+  vec2 xz = mix(swept,drawn,feed);
+  vec3 q = vec3(xz.x,h*(1.0-0.57*feed)-dt*(2.45+5.9*feed),xz.y);
+  float eddy = fbm3(q*0.020+vec3(3.4,0.0,8.2))-0.5;
+  float roll = noise3(q*0.051 + 2.9*eddy);
+  float grit = fbm3(q*0.134 + 2.3*eddy + 1.35*roll);
+  float fray = noise3(q*0.42+3.1*grit+eddy*2.6);
+  float billow = 0.53*roll+0.32*grit+0.15*fray-0.5;
+  float edge = r-reach - 92.0*eddy - 60.0*billow;
+  float spread = 1.0-smoothstep(-85.0,52.0,edge);
+  float apron = 1.0-smoothstep(-140.0,24.0,edge);
+  float height = (9.0+lift*16.0+17.0*apron+63.0*eddy+61.0*billow)*spread;
+  float wisps = exp(-max(0.0,h)*0.092)*(1.0-smoothstep(-24.0,81.0,edge));
+  float bank = spread*(1.0-smoothstep(-15.0,29.0,h-height));
+  float fine = cellular(q*0.213+1.6*grit+3.1*eddy)-0.47;
+  float detail = smoothstep(-0.08,0.205,billow+eddy*0.57+fine*0.34);
+  float dust = bank*(0.004+0.38*detail*detail) + wisps*(0.019+0.049*grit);
+  // A continuous flared skirt connects ground-hugging dust to the dark
+  // core. It broadens in gullies and breaks into vertical ribs on ascent.
+  float flute = fbm3(vec3(drawn*0.039 + 1.6*eddy, h*0.012-dt*0.27));
+  float mature = smoothstep(2.3,6.6,dt);
+  float width = 23.0+10.0*mature+(66.0+89.0*mature)*exp(-max(0.0,h)*0.012);
+  float skirt = 1.0-smoothstep(width*0.38,1.42*width,
+                   r+56.0*(flute-0.5)+43.0*eddy+26.0*billow);
+  float fractures = noise3(vec3(drawn*.168+eddy*2.7,h*.051-dt*.72));
+  float ribs = smoothstep(.34,.80,flute+billow+.44*eddy+.58*(fractures-.5));
+  float tattered = smoothstep(.12,.76,.39*fray+.46*grit+.29*fine+.31*roll);
+  float suck = (0.014+0.53*ribs*ribs)*mix(.19,1.3,tattered);
+  dust += skirt*suck*lift*(.14+.86*mature)*(1.0-smoothstep(107.0,185.0,h));
+  return dust*smoothstep(-6.0,0.0,h)*(1.0-smoothstep(42.0,112.0,r-span))*
+         (1.0-smoothstep(310.0,377.0,r));
 }
 
 vec3 sampleMushroom(vec3 p, float dt) {
   vec2 column = sampleColumn(p,dt);
   vec2 delta = p.xz - uBlastCenter.xz;
   float r = length(delta);
-  float ash = 0.0;
-  float updraft = 0.0;
-  float activeTime = smoothstep(0.4, 2.45, dt);
-  if (activeTime > 0.0 && p.y < 225.0) {
-    float surface = sampleGroundH(p.xz);
-    float h = p.y - surface;
-    float takeover = 0.93 * activeTime * (1.0 - smoothstep(132.0,203.0,p.y));
-    // Retain a tapered hot throat feeding the crown, lose the baked low skirt.
-    float stem = 1.0 - smoothstep(27.0,76.0,r);
-    float fade = 1.0 - smoothstep(44.0,121.0,h);
-    column.x *= 1.0 - takeover * fade * (1.0-0.79*stem);
-    column.x *= 1.0 - smoothstep(55.0,170.0,r) * takeover * fade;
-    ash = takeover * groundSurge(delta,r,surface,h,dt);
-    updraft = smoothstep(13.0,94.0,h) * (1.0 - smoothstep(25.0,95.0,r));
-  }
-  float total = column.x + ash;
-  float powder = ash / max(0.0001,total);
-  // Entrained dust enters the shadow of the column. Its light changes
-  // continuously as it rises, even where the atlas has no smoke samples.
-  return vec3(total, column.y * (1.0-powder), powder * (1.0-updraft));
+  float activeTime = smoothstep(0.42,2.52,dt);
+  if (activeTime <= 0.0 || p.y>260.0) return vec3(column,0.0);
+  float surface = sampleGroundH(p.xz);
+  float h = p.y-surface;
+  float replace = activeTime*(1.0-smoothstep(36.0,155.0,h))*
+                  (1.0-smoothstep(210.0,260.0,p.y));
+  // Remove the flat shelf contained in the original smoke bake. Only
+  // the thin, rising part of the stem overlaps the entrained dust.
+  float stem = 1.0-smoothstep(17.0,78.0,r);
+  column.x *= 1.0-replace*(1.0-0.81*stem);
+  float ash = activeTime*groundSurge(delta,r,surface,h,dt)*
+              (1.0-smoothstep(210.0,260.0,p.y));
+  float total = column.x+ash;
+  float mixDust = mix(ash/max(0.0001,total),1.0,0.66*replace*smoothstep(3.4,6.1,dt));
+  float updraft = smoothstep(0.0,127.0,h)*(1.0-smoothstep(52.0,164.0,r));
+  return vec3(total,column.y*(1.0-mixDust),mixDust*(1.0-0.58*updraft));
 }
-
 
 // HDR ramp from shaded folds to a nearly white centre.
 vec3 blackbodyFire(float temp) {
@@ -752,7 +748,7 @@ void main() {
       float curl = noise3(adv*1.25);
       float detail = noise3(adv*3.1+curl*2.7);
       float mixRate = smoothstep(0.05,0.86,curl*0.72+detail*0.45);
-      float smoke = sampleAtP.r*(0.23+1.23*mixRate);
+      float smoke = sampleAtP.r*(0.19+1.19*mixRate);
       float powder = sampleAtP.b*(0.15+1.05*mixRate);
       // Hot wisps curl upward from the eaves. As the roof goes the
       // luminous part dies quickly, leaving the entrained smoke and ash.
@@ -761,7 +757,7 @@ void main() {
       float fuel = sampleAtP.g*flashOut;
       float ember = smoothstep(0.30,0.70,fuel*(0.14+1.16*ribbons+0.36*curl));
       float a = 1.0-exp(-(smoke*1.08+powder*0.71+ember)*stride*fade);
-      vec3 tint = mix(vec3(0.040,0.034,0.037),vec3(0.43,0.43,0.46),powder/(smoke+powder+0.001));
+      vec3 tint = mix(vec3(0.040,0.034,0.037),mix(vec3(0.43,0.43,0.46),vec3(0.19,0.164,0.15),smoothstep(8.7,11.8,uTime)),powder/(smoke+powder+0.001));
       tint *= (0.50+0.6*curl+0.50*uFireGlow);
       tint += mix(vec3(1.68,0.12,0.008),vec3(5.2,1.40,0.10),ember)*ember +
               vec3(0.87,0.16,0.02)*fuel;
@@ -799,6 +795,48 @@ void main() {
         accumLight += T * layer.rgb;
         T *= layer.a;
       }
+    }
+  }
+
+  // Broken stands throw a moving cloud into the air. Trace only the
+  // near valley, ahead of the plume and behind the detailed yard.
+  if (uTime>4.5 && vUv.x>=uLayerStart.y && T>0.015) {
+    vec2 forest = intersectAABB(uCamPos,invRd,vec3(-736,-15,-831),vec3(736,186,118));
+    float end = min(sceneDist,forest.y);
+    int taps = uQuality>1.0 ? 56 : 28;
+    float ds = clamp((end-forest.x)/float(taps),1.25,28.0);
+    for(int i=0;i<56;i++){
+      float d = forest.x+ds*(float(i)+jitter);
+      if (i>=taps || d>=end || T<0.015) break;
+      vec3 p = uCamPos+rd*d;
+      float radius = length(p.xz-uBlastCenter.xz);
+      float age = (uWaveRadius-radius)/146.0;
+      if(age<0.38 || radius<208.0) continue;
+      float h = p.y-sampleGroundH(p.xz);
+      if(h<0.0 || h>79.0) continue;
+      vec2 wind = vec2(0.55,0.28);
+      vec2 source = p.xz - wind*h;
+      vec2 uv = (source+vec2(768,864))/vec2(1536,1024);
+      float stand = textureLod(uGrove,uv,3.0+min(h*.045,2.4)).g;
+      if(stand<.008) continue;
+      vec3 q = (p-vec3(1.3,3.1,.81)*age)*vec3(.047,.063,.047);
+      float curl = fbm3(q)-.5;
+      float grit = noise3(q*3.4+3.1*curl)-.5;
+      float pocket = noise3(vec3(source*.0105,9.7))*.68+.32*noise3(vec3(source*.033,2.1));
+      float loft = smoothstep(.50,1.47,age);
+      float haze = exp(-h*.064)*exp(-age*.19)*(.42+stand);
+      float charred = smoothstep(.53,.82,pocket+curl*.46);
+      float column = charred*(1.0-smoothstep(age*4.8,age*4.8+14.0,h));
+      float loss = smoothstep(208.0,342.0,radius)*(1.0-smoothstep(129.0,184.0,p.y));
+      loss *= 1.0-smoothstep(69.0,79.0,h);
+      float body = smoothstep(-.21,.25,curl+grit*.48)*stand*loss*loft;
+      body *= mix(.18,1.0,smoothstep(.22,.74,pocket));
+      float opacity = 1.0-exp(-ds*body*(.073*haze+.034*column));
+      vec3 dust = mix(vec3(.185,.155,.137),vec3(.050,.041,.039),charred);
+      float cinders = smoothstep(.664,.841,pocket+.25*grit)*exp(-h*.37);
+      dust += vec3(3.9,.65,.062)*cinders*smoothstep(1.4,4.0,age);
+      accumLight += T*opacity*dust;
+      T *= 1.0-opacity;
     }
   }
 
@@ -891,15 +929,18 @@ void main() {
           float reach = length(p.xz - uBlastCenter.xz);
           float warmth = exp(-reach*0.0039) * (0.10 + 1.31*spill);
           float edgeLight = exp(-tauSky*3.1) + 0.18*exp(-tauSky*0.66);
-          vec3 ashSky = mix(vec3(0.159,0.132,0.115),vec3(0.58,0.54,0.46),
-                            smoothstep(0.0,62.0,p.y)) * (0.043 + 1.13*edgeLight);
-          vec3 ashFire = vec3(1.0,0.345,0.085) * (0.016 + 1.62*bounce + 0.27*edgeLight) * warmth;
-          float contact = smoothstep(1.0,42.0,p.y - sampleGroundH(p.xz));
-          ashSky *= 0.22 + 0.78*contact;
+          float altitude = max(0.0,p.y-sampleGroundH(p.xz));
+          float contact = smoothstep(0.5,26.0,altitude);
+          float open = smoothstep(25.0,231.0,reach+0.4*altitude);
+          vec3 soil = mix(vec3(0.098,0.087,0.084),vec3(0.237,0.229,0.225),contact);
+          vec3 ashSky = mix(lightSky,soil,open*0.78) *
+                        (0.117 + 0.88*edgeLight)*(0.58+0.42*open);
+          vec3 ashFire = vec3(1.0,0.345,0.085) * (0.016 + 0.95*bounce + 0.155*edgeLight) * warmth;
+          ashSky *= 0.42 + 0.58*contact;
           ashFire *= 0.18 + 0.82*contact;
           ashFire += vec3(1.0,0.225,0.024) * 0.49 * exp(-reach*0.012) *
                      contact * (0.15+1.6*edgeLight) * spill;
-          col = mix(col,(ashSky + ashFire) * (0.36 + 0.64*powder),mh.z);
+          col = mix(col,(ashSky + ashFire) * (0.24 + 0.79*powder),mh.z);
           float dist = tCur;
           float haze = 1.0 - exp(-dist * 0.00011);
           vec3 hazeCol = vec3(0.038, 0.062, 0.118) + vec3(0.28, 0.10, 0.025) * uFireGlow * 0.28;
@@ -1125,7 +1166,7 @@ export class VolumetricSystem {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  renderVolumetrics(cam, ws, brickmap, sceneDepthTex, terrainHeightTex, hmapBounds, camWaveT, hdrFbo, fullW, fullH, quality = 1.0, edges = null) {
+  renderVolumetrics(cam, ws, brickmap, sceneDepthTex, terrainHeightTex, hmapBounds, groveTex, camWaveT, hdrFbo, fullW, fullH, quality = 1.0, edges = null) {
     const gl = this.gl;
     this.frameIdx++;
 
@@ -1171,6 +1212,9 @@ export class VolumetricSystem {
     gl.bindTexture(gl.TEXTURE_3D, this.noiseTex);
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uNoise"), 4);
 
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D,groveTex);
+    gl.uniform1i(gl.getUniformLocation(this.rayProg,"uGrove"),7);
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_3D, brickmap.wake.texture);
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uWake"), 5);

@@ -1,4 +1,5 @@
 import { simulateContacts } from "./contacts.js";
+import { brushFires } from "./wake.js";
 import { uploadSnow } from "./snow.js";
 // Complete 5-Pass WebGL2 HDR PBR + 2-Level Sparse Brickmap Volumetric Renderer
 // with hardware GPU timing (EXT_disjoint_timer_query_webgl2) and exact VRAM accounting.
@@ -49,6 +50,8 @@ export class SliceRenderer {
     this.terrainHeight = buildTerrainHeightTex(gl);
     this.valleyForest = buildValleyForest(gl);
     this.heroTrees = buildHeroTrees();
+    this.brushLights = new Float32Array(brushFires.length*4);
+    brushFires.forEach(({x,y,z},i)=>this.brushLights.set([x,y+.32,z],4*i));
     this.polesWires = buildPolesAndWires(gl, assets.manifest.poleInsulators);
     this.shrubs = buildShrubs();
 
@@ -284,6 +287,13 @@ export class SliceRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.assets.heat.texture);
     gl.uniform1i(gl.getUniformLocation(prog, "uHorizon"), 13);
     gl.uniform4fv(gl.getUniformLocation(prog, "uHeatBounds"), heatBounds);
+
+    brushFires.forEach(({time,power},i)=>{
+      const age = ws.t-time;
+      const flicker = .85+.17*Math.sin(13.2*age+i)+.09*Math.sin(21*age);
+      this.brushLights[4*i+3] = power*smoothstep(0,.92,age)*flicker;
+    });
+    gl.uniform4fv(gl.getUniformLocation(prog,"uBrush[0]"),this.brushLights);
 
     // Local dynamic lights and hull contact shadow
     gl.uniform3fv(gl.getUniformLocation(prog, "uApcPos"), apcState.pos);
@@ -560,7 +570,7 @@ export class SliceRenderer {
     if (this.flags.volumetrics && edges?.plume !== 1) {
       this.volumetrics.renderVolumetrics(
         cam, ws, this.assets.brickmap, this.hdrDepthTex,
-        this.terrainHeight.tex, HMAP_BOUNDS, camWaveT,
+        this.terrainHeight.tex, HMAP_BOUNDS, this.valleyForest.shadeTex, camWaveT,
         this.hdrColorOnlyFbo, this.fullW, this.fullH, this.flags.quality, edges
       );
     }

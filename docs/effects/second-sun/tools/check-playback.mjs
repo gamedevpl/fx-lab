@@ -38,7 +38,7 @@ try {
     const heatDiff = print.data.reduce((d,v,j)=>Math.max(d,Math.abs(v-reference.data[j])),0);
     if ((requireGPU && print.backend!=='WebGPU') || heatDiff>1)
       throw Error(JSON.stringify({thermal:print.backend,heatDiff}));
-    const { bakeWake } = await import('./src/wake.js');
+    const { bakeWake, brushFires, yard } = await import('./src/wake.js');
     const { SpatialAudioEngine } = await import('./src/audio.js');
     const { getApcState } = await import('./src/scene.js');
     const { filmPose } = await import('./src/film.js');
@@ -47,6 +47,14 @@ try {
     const avgByteDiff = delta/cpu.data.length;
     if ((requireGPU && wake.backend!=='WebGPU') || avgByteDiff>1)
       throw Error(JSON.stringify({backend:wake.backend,avgByteDiff}));
+
+    // A mostly empty grid can pass the mean even if a small fire is missing.
+    for(const {x,y,z} of brushFires) {
+      const [a,b,c]=[x,y,z].map((p,j)=>Math.floor((p-yard.origin[j])/yard.pitch[j]));
+      const i=4*((((yard.frames-1)*yard.depth+c)*yard.height+b)*yard.width+a);
+      if(wake.data[i+1]<45 || wake.data[i]<24 || Math.abs(cpu.data[i+1]-wake.data[i+1])>4)
+        throw Error('Missing local heat or smoke at '+[x,z]);
+    }
 
     // Suspend on both sides of the impact to drive the actual live mixer.
     const ctx = new OfflineAudioContext(2,48000*8,48000);
@@ -107,6 +115,13 @@ try {
     const stop=turn.suspend(2.2).then(()=>{look(1,false);return turn.resume()});
     const rotated=await turn.startRendering();
     await Promise.all([change,stop]);
+    // Chromium applies scheduled listener and source positions during rendering.
+    if(moving.location.brush.length!==brushFires.length ||
+        moving.location.brush.some((track,i)=>track?.pan.panningModel!=='HRTF' ||
+          Math.abs(track.pan.positionX.value-brushFires[i].x)>.001 ||
+          Math.abs(track.pan.positionZ.value-brushFires[i].z)>.001))
+      throw Error('Detached fire audio '+JSON.stringify(moving.location.brush.map(track=>
+        [track?.pan.panningModel,track?.pan.positionX.value,track?.pan.positionZ.value])));
     moving.release();
     const power=(ch,a,b)=>rotated.getChannelData(ch)
       .subarray(a*48000,b*48000).reduce((sum,v)=>sum+v*v,0);
@@ -115,7 +130,29 @@ try {
     const paused=power(0,2.8,3)+power(1,2.8,3);
     if (!(right>1.08 && left>1.08 && paused<.0001))
       throw Error(JSON.stringify({right,left,paused}));
-    return {road,valley,back,stereo,blast,first,replay,right,left,paused,
+    // Solo the fallen branches. Seeking back before ignition must also
+    // remove their crackle, even though the audio clock keeps advancing.
+    const {LocationAudio}=await import('./src/location-audio.js');
+    const yardMix=new OfflineAudioContext(2,48000*2,48000);
+    const yardAudio=new LocationAudio(yardMix,yardMix.destination,[]);
+    await yardAudio.ready;
+    for(const track of yardAudio.loops) {
+      if(!yardAudio.brush.includes(track)) track.pan.disconnect();
+    }
+    yardMix.listener.setPosition(...filmPose(14.4).position);
+    const seek=t=>yardAudio.update(t,1,getApcState(t),t-8);
+    seek(9);
+    const ignite=yardMix.suspend(.4).then(()=>{seek(15.63);return yardMix.resume()});
+    const rewind=yardMix.suspend(1.3).then(()=>{seek(9);return yardMix.resume()});
+    const fire=await yardMix.startRendering();
+    await Promise.all([ignite,rewind]);
+    yardAudio.dispose();
+    const energy=(a,b)=>[0,1].map(ch=>fire.getChannelData(ch)
+      .subarray(a*48000,b*48000).reduce((sum,v)=>sum+v*v,0));
+    const crackle=energy(.65,1.27);
+    if(!crackle.every(v=>v>.001) || ![...energy(0,.35),...energy(1.8,2)].every(v=>v<1e-6))
+      throw Error('Brush fire sound out of sync '+JSON.stringify(crackle));
+    return {road,valley,back,stereo,blast,first,replay,right,left,paused,crackle,
       backend:wake.backend,avgByteDiff,thermal:print.backend,heatDiff};
   },process.argv.includes('--require-gpu'));
   // Render the same view with and without the compute device. The cold

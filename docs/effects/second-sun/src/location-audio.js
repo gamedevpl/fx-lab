@@ -1,3 +1,4 @@
+import { brushFires } from "./wake.js";
 import { buildHeroTrees, branchPoint, treeContactTime } from "./scene.js";
 import { smoothstep, terrainH, WORLD } from "./terrain.js";
 
@@ -120,6 +121,8 @@ export class LocationAudio {
     this.motor=loop("diesel",spatial(12,[0,0,0]),.834,2200,.11);
     this.tyres=loop("snow",spatial(10,[0,0,0]),.72,3900,.07);
     this.eaves=loop("fire",spatial(12,[-13,25,-36]),1.03,5800,.58);
+    this.brush=brushFires.map(({x,y,z},i)=>
+      loop("fire",spatial(5,[x,y,z]),.74+i*.081,4400,1.12+i*.79));
     this.wind=[-1,1].map(side=>{
       const pan=this.ctx.createStereoPanner();
       pan.pan.value=side*.84;
@@ -150,6 +153,10 @@ export class LocationAudio {
     }
     const burning=smoothstep(3.9,7.44,t)*(1-smoothstep(7.85,8.24,t));
     level(this.eaves,.19*burning*wait+.47*smoothstep(9.58,12.25,t));
+    this.brush.forEach((track,i)=>{
+      const {time,power}=brushFires[i];
+      level(track,.30*power*smoothstep(0,1.2,t-time));
+    });
     for (const side of this.wind) level(side,.06*wait+.11*smoothstep(.6,4.0,dtWave));
   }
 

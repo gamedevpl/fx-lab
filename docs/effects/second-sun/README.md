@@ -19,6 +19,8 @@ A flash lights the cabin windows. The carrier keeps rolling. Vapour rises from t
 
 The labels above and the scrubber use **scene time**. Ground and Overlook play 16.5 seconds at normal speed. Film starts at 2.69 s on that clock, slows down at the cabin and accelerates into the aerial view before returning to the road. The seven shots take 15 seconds in total. The first flash lands 0.11 s into the edit. You can hear the carrier and the creaking eaves before the blast reaches the cabin at 6.235 s. The camera returns to the road at 7.45 s, just before the spruce breaks. At 13.25 s the camera returns to the wreckage.
 
+[![Embers glow among fallen branches beside the tracks in the wet snow. Open the last shot at 15.63 seconds of scene time.](../../../media/second-sun/aftermath.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=15.63&paused=1)
+
 ## Six layers in FX Lab
 
 Use the tabs below the scene. **Compare** pauses on a shot that shows the selected layer and enables the draggable split. **Play film** on the last tab starts the seven-shot edit. You can also pause anywhere and change layers without moving the camera.
@@ -61,6 +63,8 @@ The film compresses the action into 15 seconds. The times below use the scene cl
 | [6.85 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=6.85&paused=1) | Follow the fast snow front through the trees. The darker dust underneath the column stays behind and rolls out in uneven lobes. |
 | [7.10 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=7.1&paused=1) | Watch the glow recede into pockets under the cap, then follow the moving contour against the cloud deck. |
 | [8.40 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=8.4&paused=1) | The trunk on the right bends. The lower branches shed snow before the leader, then the crown lands across the road. |
+| [13.22 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=13.22&paused=1) | Dust follows the valley floor. Near the centre it curls into the stem. Look for pockets of smoke on the forested slopes. |
+| [15.63 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=15.63&paused=1) | Look down at the road. The tyre marks cross patches of wet snow and exposed dirt. Turn toward the burning branches on the right and listen for the crackle. |
 
 ## How the shot works
 
@@ -87,21 +91,23 @@ The road spruce has a sequence of sources along its arc. The contact cache suppl
 
 [Flow](src/flow.js) runs during loading on browsers with a WebGPU adapter. The sparse volumes supply the large shapes and the hot regions. Each of 48 steps carries the previous velocity and smoke density through a 40³ grid. The WGSL kernels trace the flow backwards, add lift and circulation, and use eight Jacobi iterations to reduce divergence.
 
-The centre of the roll varies around the cap, so neighbouring lobes rise and fold over at different times. Near the ground, dust streams into the column. A smooth [time curve](src/plume-motion.js) keeps the crown moving through the slow foreground shot. It depends only on scene time and applies to all cameras.
+The centre of the roll varies around the cap, so neighbouring lobes rise and fold over at different times. The [volume shader](src/volumetric.js) traces dust outward along the terrain and pulls wisps up the stem. The low dust and the column share shadow samples. The light on the dust fades into the shadow of the cap. A smooth [time curve](src/plume-motion.js) keeps the crown moving through the slow foreground shot. It depends only on scene time and applies to all cameras.
 
 One readback packs the history into a 160 × 160 × 120 RGBA8 texture (11.72 MiB). WebGL2 interpolates adjacent steps, displaces the ray samples and mixes the transported smoke into the cloud. Seeking backwards and sampling the shutter reuse the same history. The effect remains tied to the authored sequence.
 
 On a device without WebGPU, the renderer uses the aligned sparse volumes and procedural turbulence directly. Press **I** to see the active paths. Check `FXLAB.debug().flowBackend` in the lab or `__slice.flowBackend` on the capture page.
 
-## Smoke over the yard
+## What the wave leaves behind
 
-[Wake](src/wake.js) runs 48 steps of transport through a 64 × 24 × 32 local grid. Each step samples the previous 3D field upstream, adds fresh soot, heat and powder, and lets the channels dissipate at different rates. The flow is prescribed, including lift from hot cells and the gust through the yard. The spruce falling across the road feeds four low bursts into this grid along its contact line. Smaller pieces throw up particles at the snow dents computed by the contact solver.
+[Wake](src/wake.js) transports smoke, heat and powder through a 64 × 28 × 48 grid around the road. A gust strips the roof. Each nearby falling tree stirs up powder where the crown lands. Five patches of dry branches smoulder after impact. Their positions also drive the lights and spatial audio. The choice of branches and ignition delays is part of the shot design.
 
-WebGPU runs the steps at load time when available. Two storage textures alternate and a single readback transfers all the slices to a 9 MiB WebGL2 atlas. The volume shader interpolates adjacent steps at display time. A CPU implementation fills the same atlas if WebGPU is unavailable. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
+WebGPU runs 48 steps at load time. Two storage textures alternate and a single readback transfers the slices to a 15.75 MiB WebGL2 atlas. The volume shader interpolates adjacent steps during playback. A CPU implementation fills the same atlas if WebGPU is unavailable. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
+
+For the distant forest, [the scene builder](src/scene.js) stores canopy shade and the predicted landing positions of broken crowns in separate texture channels. The renderer follows the terrain under each ray. It uses the second channel to place dust, drifting smoke and scattered embers after the front passes. Sheltered trees only contribute shade.
 
 ## Thermal pass
 
-WebGL2 draws every frame. A WebGPU pass builds a 256 × 512 RGBA8 visibility texture once, while loading the assets. The two heat curves model a lasting surface change and a brief disturbance of the air. This is an artistic approximation.
+WebGL2 draws every frame. A WebGPU pass builds a 256 × 512 RGBA8 visibility texture once, while loading the assets. The two heat curves drive a lasting surface change and a brief disturbance of the air. The exposure mask survives the arrival of the front. The terrain shader mixes wet crust, churned snow, soot and soil using that mask, the surface texture and the imprint of falling debris. It does not calculate melt depth or predict fire spread.
 
 To force CPU visibility, add `?thermal=cpu` to the lab or capture URL. The default WGSL kernel traces four sheared rays per texel and reads the result back once. A missing adapter or failed WebGPU request falls back to the CPU. Inspect `FXLAB.debug().thermalBackend` in the lab or `__slice.thermalBackend` in the capture page. This setting does not change the renderer or the playback clock.
 

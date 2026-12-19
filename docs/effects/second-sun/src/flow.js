@@ -73,8 +73,11 @@ fn transport(@builtin(global_invocation_id) id: vec3u) {
   let phase = p*0.49+vec3f(t*0.52,-t*1.25,t*0.28);
   let shear = sin(phase.yzx+cos(phase.zxy*1.71))*0.085*body;
   let draw = mature*exp(-r*r*0.91)*smoothstep(0.03,0.24,uv.y)*(1.0-smoothstep(0.25,0.47,uv.y));
-  let push = dir*(0.69*level*curl+0.12*injection.r*exp(-uv.y*13.0)-0.25*draw);
-  let force = vec3f(push.x,up-0.64*(ring+0.12)*curl+0.23*draw,push.y);
+  // Inward motion at the foot turns upward in narrow, off-axis streams.
+  let throat = exp(-r*r*2.7)*smoothstep(0.015,0.18,uv.y)*(1.0-smoothstep(0.29,0.54,uv.y));
+  let drawIn = draw*(0.19+0.085*fold);
+  let push = dir*(0.61*level*curl+0.11*injection.r*exp(-uv.y*13.0)-drawIn);
+  let force = vec3f(push.x,up-0.48*(ring+0.12)*curl+0.13*draw+0.34*throat*mature,push.y);
   var velocity = prev.xyz*0.91+force+shear;
   let wall = min(p,vec3f(f32(N))-p);
   velocity *= smoothstep(vec3f(0),vec3f(2.5),wall);

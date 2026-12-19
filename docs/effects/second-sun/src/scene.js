@@ -241,23 +241,11 @@ export function buildValleyForest(gl) {
   const iData = new Uint16Array(inds);
   const instData = new Float32Array(instList);
   // Distant trees extend far beyond the high resolution shadow camera.
-  // Bake soft ambient footprints at 1 m/texel, reusing actual grove positions.
-  const footprints = new Uint8Array(1536 * 1024);
-  for (let i = 0; i < instData.length; i += 8) {
-    const x = instData[i] + 768, z = instData[i+2] + 864;
-    const r = instData[i+3] * 0.41;
-    for (let v = Math.floor(z-r); v < z+r; v++) {
-      for (let u = Math.floor(x-r); u < x+r; u++) {
-        const d2 = ((u+0.5-x)**2 + (v+0.5-z)**2) / (r*r);
-        if (d2 >= 1) continue;
-        const index = v*1536 + u;
-        footprints[index] += (255 - footprints[index]) * (1-d2)**2;
-      }
-    }
-  }
+  // Red is canopy occlusion, green is the footprint of fallen crowns.
+  const footprints = forestFootprints(instData);
   const shadeTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, shadeTex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1536, 1024, 0, gl.RED, gl.UNSIGNED_BYTE, footprints);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, 1536, 1024, 0, gl.RG, gl.UNSIGNED_BYTE, footprints);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -298,6 +286,33 @@ export function buildValleyForest(gl) {
 }
 
 // =============================================================================
+// Match the turn and final lean in FOREST_VS. The volume shader can
+// then loft dust from broken stands without filling every meadow.
+export function forestFootprints(instances) {
+  const pixels = new Uint8Array(1536*1024*2);
+  function stamp(x,z,r,channel) {
+    for(let v=Math.max(0,Math.floor(z-r));v<Math.min(1024,z+r);v++) {
+      for(let u=Math.max(0,Math.floor(x-r));u<Math.min(1536,x+r);u++) {
+        const d2 = ((u+0.5-x)**2+(v+0.5-z)**2)/(r*r);
+        if(d2>=1) continue;
+        const j=2*(v*1536+u)+channel;
+        pixels[j]+=(255-pixels[j])*(1-d2)**2;
+      }
+    }
+  }
+  for(let i=0;i<instances.length;i+=8) {
+    const x=instances[i], z=instances[i+2], h=instances[i+3];
+    stamp(x+768,z+864,h*.41,0);
+    const lean=instances[i+7];
+    if(lean<.77) continue;
+    const spin=.79*(instances[i+6]-.5);
+    const angle=Math.atan2(z-WORLD.BLAST_Z,x-WORLD.BLAST_X)+spin;
+    const reach=.65*h*Math.sin(1.558*lean);
+    stamp(x+768+reach*Math.cos(angle),z+864+reach*Math.sin(angle),h*.63,1);
+  }
+  return pixels;
+}
+
 // 3. HERO FOREGROUND & MIDGROUND BOTANICAL SPRUCES (28 individual trees)
 //    Non-synchronous multi-stage physics: wind sway -> crown whip + snow blast ->
 //    splintered trunk snap -> gravity fall + ground bounce

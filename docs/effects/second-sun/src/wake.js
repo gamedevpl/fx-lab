@@ -1,28 +1,43 @@
 // Local yard volume. Cache time slices so that the shutter, split and reverse
 // scrubbing see the same history. One voxel row is one WebGPU copy alignment.
-import { buildHeroTrees, treeContactTime } from "./scene.js";
+import { branchPoint, buildHeroTrees, treeContactTime } from "./scene.js";
 import { smoothstep, terrainH } from "./terrain.js";
 
-const width = 64, height = 24, depth = 32, frames = 48;
+export const yard = {
+  width:64, height:28, depth:48, frames:48, start:4.75, hz:4,
+  origin:[-32,15,-66], pitch:[1,1,1.5]
+};
+const {width,height,depth,frames,start,hz,origin,pitch} = yard;
 const bytes = width * height * depth * 4;
-const sites = 12;
-const stride = 64; // aligned uniform block, in floats
-const start = 4.75, hz = 4;
-const origin = [-32,18,-60], pitch = [0.625,1,1.5];
+
+// A crown can land across the road from its stump. Deposit the initial
+// powder and subsequent smoulder on the settled shaft, after contact.
+function landing(tree,fraction) {
+  const h = tree.breakH + fraction*(1-tree.breakH);
+  const time = treeContactTime(tree,fraction);
+  const [x,,z] = branchPoint(tree,h,[0,h,0],time+1);
+  return {x,y:terrainH(x,z)+0.58,z,time};
+}
+const trees = buildHeroTrees().filter(t=>!t.survive);
+const impacts = trees.flatMap(tree=>(tree.roadFall ? [.15,.41,.68,.94] : [.64])
+  .map(f=>landing(tree,f))).filter(p=>p.z>-63 && p.z<3 && Math.abs(p.x)<29);
+
+// Only selected dry pockets sustain a flame. The shader lights the same
+// points and the audio graph places a source at each branch.
+export const brushFires = [
+  [2,.41,.58,1.03], [4,.71,1.25,1.05], [6,.39,.62,.75],
+  [15,.30,.34,.65], [20,.73,1.78,.91]
+].map(([id,f,delay,power])=>{
+  const site = landing(trees.find(t=>t.idx===id),f);
+  return {...site,time:site.time+delay,power};
+});
+
+const burnCount = 6+brushFires.length;
+const sites = burnCount+2+impacts.length;
+const stride = Math.ceil((sites+1)/16)*64; // aligned uniform block, in floats
 
 function forcing() {
   const values = new Float32Array(frames * stride);
-  const tree = buildHeroTrees().find(t=>t.roadFall);
-  const impacts = [];
-  if (tree && !tree.survive) {
-    for (let i=8;i<sites;i++) {
-      const f = (i-8+.6)/(sites-8);
-      const d = tree.height*(.052+f*(1-tree.breakH));
-      const x = tree.x + tree.fallDirX*d, z = tree.z + tree.fallDirZ*d;
-      impacts.push({i,x,y:terrainH(x,z)+.47,z,
-        time:treeContactTime(tree,f)});
-    }
-  }
   for (let frame = 0; frame < frames; frame++) {
     const t = start + frame/hz;
     const surge = smoothstep(7.6,8.05,t) * Math.exp(-Math.max(0,t-8.05)*1.95);
@@ -30,7 +45,7 @@ function forcing() {
     const coals = smoothstep(8.15,10.6,t);
     const dust = smoothstep(7.7,8.18,t)*(1-smoothstep(8.4,9.85,t));
     const out = values.subarray(frame*stride);
-    out.set([0.24+0.28*Math.sin(t*1.1),0.58-0.44*surge,0.12+3.8*surge,t]);
+    out.set([0.17+0.17*Math.sin(t*1.1),0.58-0.44*surge,0.12+3.8*surge,t]);
     const inject = (i,x,y,z,rate) => {
       const centre = [x,y,z].map((p,j) => (p-origin[j])/pitch[j]);
       out.set([...centre,rate*(0.89+0.11*Math.sin(t*7.6+i*45))],4+4*i);
@@ -41,12 +56,19 @@ function forcing() {
     inject(3,-15.3,22.3,-38.8,coals);
     inject(4,-9.6,21.5,-32.8,coals*0.72);
     inject(5,-20.3,21.9,-49,coals*0.43);
-    inject(6,-15,22.6,-34,dust);
-    inject(7,-9,21.9,-41,dust*0.7);
-    for (const {i,x,y,z,time} of impacts) {
+    brushFires.forEach(({x,y,z,time,power},j)=>{
+      const age = t-time;
+      const fuel = smoothstep(0,.92,age)*power*(.90+.10*Math.sin(age*3.2));
+      inject(6+j,x,y+.29,z,fuel);
+    });
+    inject(burnCount,-15,22.6,-34,dust);
+    inject(burnCount+1,-9,21.9,-41,dust*0.7);
+    impacts.forEach(({x,y,z,time},j)=>{
       const dt = t-time;
-      inject(i,x,y,z,.82*smoothstep(-.105,.075,dt)*Math.exp(-Math.max(0,dt-.07)*6.5));
-    }
+      const kick = .94*smoothstep(-.105,.075,dt)*Math.exp(-Math.max(0,dt-.07)*6.5);
+      const drift = .10*smoothstep(0,.4,dt)*Math.exp(-Math.max(0,dt)*.61);
+      inject(burnCount+2+j,x,y,z,kick+drift);
+    });
   }
   return values;
 }
@@ -70,13 +92,14 @@ fn advect(@builtin(global_invocation_id) id: vec3u) {
   var q = textureSampleLevel(previous,linearFilter,uv,0.0).rgb*vec3f(0.946,0.52,0.902);
   for (var i = 0; i < ${sites}; i++) {
     let site = stepData.sites[i];
-    let d = (p-site.xyz)*vec3f(0.625,1,1.5);
+    if (site.w<=0.0) { continue; }
+    let d = (p-site.xyz)*vec3f(${pitch.join(",")});
     let r = dot(d,d);
-    if (i < 6) {
+    if (i < ${burnCount}) {
       let burn = max(0.0,1.0-r*0.29)*site.w;
       q += vec3f(0.43*burn, burn*burn*1.72, 0);
     } else {
-      q.b += max(0.0,1.0-r*select(0.039,0.19,i>=8))*site.w*0.64;
+      q.b += max(0.0,1.0-r*select(0.039,0.16,i>=${burnCount+2}))*site.w*0.64;
     }
   }
   textureStore(field,id,vec4f(q,0));
@@ -152,14 +175,16 @@ function simulateCPU(params) {
     }
     for (let k=4;k<=4*sites;k+=4) {
       if (!f[k+3]) continue;
-      const radius = k<28 ? 2 : 5.1;
+      const indexOfSite = k/4-1;
+      const burning = indexOfSite < burnCount;
+      const radius = burning ? 2 : 5.1;
       for (let z=0;z<depth;z++) for (let y=0;y<height;y++) {
-        if (Math.abs(y+.5-f[k+1])>radius || Math.abs(z+.5-f[k+2])*1.5>radius) continue;
+        if (Math.abs(y+.5-f[k+1])>radius || Math.abs(z+.5-f[k+2])*pitch[2]>radius) continue;
         for (let x=0;x<width;x++) {
-          const r = ((x+.5-f[k])*.625)**2+(y+.5-f[k+1])**2+((z+.5-f[k+2])*1.5)**2;
-          const rate = Math.max(0,1-r*(k<28 ? .29 : k>32 ? .19 : .039))*f[k+3]*255;
+          const r = ((x+.5-f[k])*pitch[0])**2+((y+.5-f[k+1])*pitch[1])**2+((z+.5-f[k+2])*pitch[2])**2;
+          const rate = Math.max(0,1-r*(burning ? .29 : indexOfSite>=burnCount+2 ? .16 : .039))*f[k+3]*255;
           const index = z*slab+y*row+x*4;
-          if (k>=28) next[index+2] += .64*rate;
+          if (!burning) next[index+2] += .64*rate;
           else {
             next[index] += .43*rate;
             next[index+1] += 1.72*rate*rate/255;

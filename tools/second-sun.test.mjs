@@ -5,8 +5,22 @@ import { EFFECTS, getEffect } from "../docs/src/catalog.js";
 import { secondSunLesson as lesson, passEdges } from "../docs/effects/second-sun/lesson.js";
 import { lensToTime, timeToLens } from "../docs/effects/second-sun/src/lens-time.js";
 import { CameraController } from "../docs/effects/second-sun/src/camera.js";
-import { getWorldState } from "../docs/effects/second-sun/src/scene.js";
+import { getWorldState, forestFootprints } from "../docs/effects/second-sun/src/scene.js";
 import { WORLD } from "../docs/effects/second-sun/src/terrain.js";
+
+test("a fallen stand emits from the crown while a sheltered tree only casts shade", () => {
+  const footprints = forestFootprints([
+    18, 12, -300, 20, 0, 5, 0.5, 1,
+    60, 12, -300, 20, 0, 5, 0.5, 0.3,
+  ]);
+  const at = (x,z,channel) => footprints[2*((z+864)*1536+x+768)+channel];
+  assert(at(18,-300,0)>230);
+  assert(at(18,-287,1)>230);
+  assert.equal(at(18,-287,0),0);
+  assert(at(60,-300,0)>230);
+  assert.equal(at(60,-287,1),0);
+  assert.equal(at(18,-313,1),0);
+});
 
 const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8");
 

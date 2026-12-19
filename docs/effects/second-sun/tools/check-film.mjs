@@ -3,7 +3,7 @@ import { settleTimber, winterBrush } from '../src/woodland.js';
 import { debrisCues, fallingWood } from '../src/location-audio.js';
 import { simulateContacts } from '../src/contacts.js';
 import { bakeSnow } from '../src/snow.js';
-import { bakeWake } from '../src/wake.js';
+import { bakeWake, brushFires, yard } from '../src/wake.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { heatPulse, bakeHeat, heatBounds } from '../src/thermal.js';
@@ -255,7 +255,24 @@ console.log(rods.count,'pieces including',meshes.structDyn.loose.length,'boards,
 
 const wake = await bakeWake(null);
 assert.equal(wake.backend,'CPU');
-const stride = wake.data.length/48;
+const stride = wake.data.length/yard.frames;
+assert.equal(stride,4*yard.width*yard.height*yard.depth);
+function cell({x,y,z},frame,channel) {
+  const [col,row,layer] = [x,y,z].map((p,j)=>Math.floor((p-yard.origin[j])/yard.pitch[j]));
+  assert(col>=0 && col<yard.width && row>=0 && row<yard.height && layer>=0 && layer<yard.depth);
+  return wake.data[frame*stride+4*((layer*yard.height+row)*yard.width+col)+channel];
+}
+assert(brushFires.some(site=>site.x>8), 'Missing the grove east of the old volume');
+assert(brushFires.some(site=>site.x<0), 'Missing the western edge of the road');
+for (const site of brushFires) {
+  const frame = Math.floor((site.time-yard.start)*yard.hz);
+  assert(site.y-terrainH(site.x,site.z)<1);
+  assert.equal(cell(site,frame-1,1),0,'Heat before the branch has fallen');
+  assert(cell(site,yard.frames-1,1)>45,'Brush fire died too early');
+  assert(cell(site,yard.frames-1,0)>24,'Burning branch without smoke');
+}
+assert(cell(brushFires[0],22,2)>35,'No powder at the crown crossing the road');
+console.log(brushFires.length,'smouldering branches at ground level after impact');
 const maximum = (frame,channel) => {
   let m = 0;
   for (let i=frame*stride+channel;i<(frame+1)*stride;i+=4) m=Math.max(m,wake.data[i]);
