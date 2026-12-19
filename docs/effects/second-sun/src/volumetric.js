@@ -215,7 +215,8 @@ uniform int uFrameIdx;
 uniform bool uInspect;
 uniform float uQuality;      // 1.0 = ultra, 0.65 = medium
 
-out vec4 fragColor; // rgb = in-scattered HDR radiance, a = transmittance (1 = clear, 0 = opaque)
+layout(location=0) out vec4 fragColor; // radiance + transmittance
+layout(location=1) out float plumeDistance;
 
 // Interleaved Gradient Noise (Jimenez) for ultra-clean temporal-reprojected ray jitter
 float ign(vec2 px, int frame) {
@@ -432,7 +433,13 @@ vec2 sampleColumn(vec3 wp, float dt) {
 
   vec2 field = vec2(0.0);
   for (int j = 0; j < 4; ++j) {
-    field += uWeights[j] * sampleBrickKF(uvw, uFrames[j], uRegister[j]);
+    float w = uWeights[j];
+    if (uInspect && j == 1 && uFrames.y == uFrames.w) {
+      // The final three spline taps share one key and registration.
+      field += (w + uWeights.z + uWeights.w) * sampleBrickKF(uvw, uFrames.y, uRegister[1]);
+      break;
+    }
+    field += w * sampleBrickKF(uvw, uFrames[j], uRegister[j]);
   }
   // Keep the sparse high-frequency detail. Carry dense wisps across
   // gaps between source poses and let the rim shade the interior.
@@ -770,6 +777,7 @@ void main() {
   vec3 accumLight = vec3(0.0);
   float T = 1.0;
 
+  plumeDistance = 0.0;
   float dt = uTime - 2.8;
   if (vUv.x < uLayerStart.x || dt <= 0.01) {
     fragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -778,7 +786,7 @@ void main() {
 
   float jitter = ign(gl_FragCoord.xy, uFrameIdx);
   if (uInspect) {
-    jitter = fract(noise3(vec3(mod(gl_FragCoord.xy,64.)-.5,37.)) + float(uFrameIdx)*.618034);
+    jitter = fract(noise3(vec3(mod(gl_FragCoord.xy,64.)-.5,37.)) + float(uFrameIdx & 1023)*.618034);
   }
   if (uQuality > 1.0) {
     jitter = fract(noise3(vec3(mod(gl_FragCoord.xy, 64.0) - 0.5, 37.0)) + float(uFrameIdx) * 0.25);
@@ -918,7 +926,7 @@ void main() {
     float tEnd   = min(boxHit.y, sceneDist);
 
     if (tEnd > tStart + 0.5) {
-      int nSteps = uQuality > 1.0 ? 176 : (uInspect ? 112 : int(mix(40.0, 64.0, uQuality)));
+      int nSteps = uQuality > 1.0 ? 176 : (uInspect ? int(96.0 * uQuality) : int(mix(40.0, 64.0, uQuality)));
       float stepLen = (tEnd - tStart) / float(nSteps);
       float tCur = tStart + stepLen * jitter;
 
@@ -941,6 +949,9 @@ void main() {
       float bank = smoothstep(1.8,4.4,dt) * (1.0-smoothstep(8.7,13.4,dt));
       vec3 bankCol = vec3(.092,.12,.17) + vec3(1.75,.78,.28)*uFireGlow;
 
+      // Weight distance by each sample's visible contribution. The opaque
+      // depth behind a wisp belongs to a different point in the valley.
+      float moment = 0.0, opacitySum = 0.0;
       for (int i = 0; i < 176; i++) {
         if (i >= nSteps || T < 0.015) break;
         vec3 p = uCamPos + rd * tCur;
@@ -1014,12 +1025,15 @@ void main() {
 
           float sigma = dens * 0.285 / growth;
           float stepT = exp(-sigma * stepLen);
-          vec3 integ = col * (1.0 - stepT);
-          accumLight += T * integ;
+          float weight = T * (1.0 - stepT);
+          moment += tCur * weight;
+          opacitySum += weight;
+          accumLight += weight * col;
           T *= stepT;
         }
         tCur += stepLen;
       }
+      if (uInspect && opacitySum > .02) plumeDistance = moment / opacitySum;
     }
   }
 
@@ -1028,7 +1042,7 @@ void main() {
 `;
 
 // =============================================================================
-// 3. TEMPORAL REPROJECTION + NEIGHBORHOOD CLAMPING (butter-smooth jitter removal!)
+// 3. TEMPORAL REPROJECTION + NEIGHBORHOOD CLAMPING
 // =============================================================================
 const VOL_REPROJ_FS = /* glsl */ `#version 300 es
 precision highp float;
@@ -1036,10 +1050,13 @@ in vec2 vUv;
 
 uniform sampler2D uCurrVol;
 uniform sampler2D uHistVol;
+uniform highp sampler2D uPlumeDistance;
+uniform vec3 uCamPos;
 uniform highp sampler2D uSceneDepth;
 uniform mat4 uInvViewProj;
 uniform mat4 uPrevViewProj;
-uniform float uBlendAlpha; // 0.28 during smooth motion, 1.0 on camera cut / scrub!
+uniform float uBlendAlpha;
+uniform bool uFlying;
 
 out vec4 fragColor;
 
@@ -1050,12 +1067,13 @@ void main() {
     return;
   }
 
-  // Reproject approximate volumetric depth (use scene depth capped at 780m for mushroom plane!)
+  float distanceToSmoke = texture(uPlumeDistance, vUv).r;
   float rawD = texture(uSceneDepth, vUv).r;
-  float projD = rawD >= 0.9999 ? 0.9992 : rawD;
-  vec4 clip = vec4(vUv * 2.0 - 1.0, projD * 2.0 - 1.0, 1.0);
-  vec4 wp = uInvViewProj * clip;
-  vec4 prevClip = uPrevViewProj * (wp / wp.w);
+  float projD = distanceToSmoke > 0.0 ? 1.0 : (rawD >= 0.9999 ? 0.9992 : rawD);
+  vec4 wp = uInvViewProj * vec4(vUv * 2.0 - 1.0, projD * 2.0 - 1.0, 1.0);
+  vec3 world = wp.xyz / wp.w;
+  if (distanceToSmoke > 0.0) world = uCamPos + normalize(world - uCamPos) * distanceToSmoke;
+  vec4 prevClip = uPrevViewProj * vec4(world,1.0);
   if (prevClip.w <= 0.) {
     fragColor = curr;
     return;
@@ -1067,19 +1085,28 @@ void main() {
     return;
   }
 
-  // 3x3 neighborhood AABB clamp prevents ghosting during fast shockwave expansion & camera recoil!
+  // Clamp reprojected colour to the current neighbourhood before blending.
   vec2 tx = 1.0 / vec2(textureSize(uCurrVol, 0));
   vec4 nMin = curr, nMax = curr;
+  vec4 filtered = curr * 4.0;
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
       if (x == 0 && y == 0) continue;
       vec4 s = texture(uCurrVol, vUv + vec2(x, y) * tx);
       nMin = min(nMin, s);
       nMax = max(nMax, s);
+      filtered += s * ((x == 0 || y == 0) ? 2.0 : 1.0);
     }
   }
   vec4 hist = clamp(texture(uHistVol, prevUv), nMin, nMax);
-  fragColor = mix(hist, curr, uBlendAlpha);
+  // A small spatial footprint fills gaps when turning exposes new lobes.
+  // Leave the silhouette and stationary detail to the full history.
+  float alpha = uBlendAlpha;
+  if (uFlying && distanceToSmoke > 0.0) {
+    curr = mix(curr, filtered / 16.0, .48 * (1.0 - (nMax.a - nMin.a)));
+    alpha = mix(.29, 1.0, smoothstep(.12, .55, abs(hist.a-curr.a)));
+  }
+  fragColor = mix(hist, curr, alpha);
 }
 `;
 
@@ -1176,6 +1203,9 @@ export class VolumetricSystem {
     this.histIdx = 0;
     this.lastTime = -999;
 
+    this.stillFrames = 0;
+    this.lastView = new Float32Array(16);
+    this.distanceTex = null;
     this.rawTex = null; this.rawFbo = null;
     this.histTex = [null, null]; this.histFbo = [null, null];
     this.vramBytes = 0;
@@ -1204,18 +1234,26 @@ export class VolumetricSystem {
     };
 
     if (this.rawTex) {
+      gl.deleteTexture(this.distanceTex);
       gl.deleteTexture(this.rawTex); gl.deleteFramebuffer(this.rawFbo);
       for (let i = 0; i < 2; i++) { gl.deleteTexture(this.histTex[i]); gl.deleteFramebuffer(this.histFbo[i]); }
     }
 
     const r = makeRT();
     this.rawTex = r.tex; this.rawFbo = r.fbo;
+    this.distanceTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.distanceTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16F, hw, hh);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, this.distanceTex, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     for (let i = 0; i < 2; i++) {
       const h = makeRT();
       this.histTex[i] = h.tex; this.histFbo[i] = h.fbo;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.vramBytes = NOISE_BYTES + 3 * hw * hh * 8; // 3x RGBA16F
+    this.vramBytes = NOISE_BYTES + hw * hh * (3 * 8 + 2); // 3× RGBA16F + R16F
     this.lastTime = -999;
   }
 
@@ -1238,22 +1276,32 @@ export class VolumetricSystem {
 
   renderVolumetrics(cam, ws, brickmap, sceneDepthTex, terrainHeightTex, hmapBounds, groveTex, camWaveT, hdrFbo, fullW, fullH, quality = 1.0, edges = null) {
     const gl = this.gl;
+    const plume = edges?.plume ?? 0, front = edges?.front ?? 0;
+    if (plume !== this.prevPlume || front !== this.prevFront || quality !== this.lastQuality) {
+      this.lastTime = -999;
+    }
+    this.prevPlume = plume;
+    this.prevFront = front;
+    this.lastQuality = quality;
+    const exploring = quality <= 1 && (cam.mode === "orbit" || cam.mode === "free");
+    const still = exploring && ws.t === this.lastTime &&
+      cam.viewProj.every((v,i) => v === this.lastView[i]);
+    this.stillFrames = still ? this.stillFrames + 1 : 0;
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(this.emptyVao);
+    // Hold the converged volume exactly while the camera and clock are still.
+    if (this.stillFrames >= 16) return this.composite(hdrFbo, fullW, fullH, sceneDepthTex);
+    this.lastView.set(cam.viewProj);
     this.frameIdx++;
 
     const {lo:volMin, hi:volMax} = plumeBounds(ws.t-2.8,[18,ws.blastY,-780]);
 
-    // 1) Half-Res Volumetric Raymarch Pass -> rawFbo
+    // 1) March the volume and store its opacity-weighted distance.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.rawFbo);
     gl.viewport(0, 0, this.halfW, this.halfH);
-    gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-
     gl.useProgram(this.rayProg);
-    const plume = edges?.plume ?? 0, front = edges?.front ?? 0;
     gl.uniform2f(gl.getUniformLocation(this.rayProg, "uLayerStart"), plume, front);
-    if (plume !== this.prevPlume || front !== this.prevFront) this.lastTime = -999;
-    this.prevPlume = plume;
-    this.prevFront = front;
     gl.uniformMatrix4fv(gl.getUniformLocation(this.rayProg, "uInvViewProj"), false, cam.invViewProj);
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uCamPos"), cam.pos);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uNear"), cam.near);
@@ -1319,20 +1367,16 @@ export class VolumetricSystem {
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uAmbientSky"), ws.ambientSky);
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uFrameIdx"), this.frameIdx);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uQuality"), quality);
-    // Converge paused, stationary inspections without taxing a moving camera.
-    const still = quality === 1 && (cam.mode === "orbit" || cam.mode === "free") &&
-      ws.t === this.lastTime && cam.viewProj.every((v,i)=>v === cam.prevViewProj[i]);
-    this.stillFrames = still ? Math.min((this.stillFrames || 0)+1,12) : 0;
-    gl.uniform1i(gl.getUniformLocation(this.rayProg, "uInspect"), this.stillFrames >= 2);
+    gl.uniform1i(gl.getUniformLocation(this.rayProg, "uInspect"), exploring);
 
-    gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // 2) Temporal Reprojection Pass -> histFbo[next]
     const prevIdx = this.histIdx;
     const nextIdx = 1 - prevIdx;
     const timeJump = Math.abs(ws.t - this.lastTime) > 0.14;
-    const blendAlpha = quality > 1 || timeJump ? 1.0 : this.stillFrames > 3 ? 1/this.stillFrames : 0.34;
+    const currentWeight = this.stillFrames > 3 ? 1 / this.stillFrames : 0.34;
+    const blendAlpha = quality > 1 || timeJump ? 1.0 : currentWeight;
     this.lastTime = ws.t;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.histFbo[nextIdx]);
@@ -1344,13 +1388,21 @@ export class VolumetricSystem {
     gl.uniform1i(gl.getUniformLocation(this.reprojProg, "uHistVol"), 1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex);
     gl.uniform1i(gl.getUniformLocation(this.reprojProg, "uSceneDepth"), 2);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.distanceTex);
+    gl.uniform1i(gl.getUniformLocation(this.reprojProg, "uPlumeDistance"), 3);
+    gl.uniform3fv(gl.getUniformLocation(this.reprojProg, "uCamPos"), cam.pos);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.reprojProg, "uInvViewProj"), false, cam.invViewProj);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.reprojProg, "uPrevViewProj"), false, cam.prevViewProj);
     gl.uniform1f(gl.getUniformLocation(this.reprojProg, "uBlendAlpha"), blendAlpha);
+    gl.uniform1i(gl.getUniformLocation(this.reprojProg, "uFlying"), exploring && !still);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.histIdx = nextIdx;
+    this.composite(hdrFbo, fullW, fullH, sceneDepthTex);
+  }
 
-    // 3) Depth-Aware Bilateral Upsample Composite onto Full-Res HDR FBO!
+  // 3) Upsample the latest filtered volume over the current opaque scene.
+  composite(hdrFbo, fullW, fullH, sceneDepthTex) {
+    const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, hdrFbo);
     gl.viewport(0, 0, fullW, fullH);
     gl.enable(gl.BLEND);
@@ -1359,7 +1411,7 @@ export class VolumetricSystem {
     gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.ONE);
 
     gl.useProgram(this.compProg);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.histTex[nextIdx]);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.histTex[this.histIdx]);
     gl.uniform1i(gl.getUniformLocation(this.compProg, "uVolTex"), 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sceneDepthTex);
     gl.uniform1i(gl.getUniformLocation(this.compProg, "uSceneDepth"), 1);

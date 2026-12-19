@@ -180,6 +180,32 @@ try {
         if(gl.isContextLost() || gl.getError()) throw Error('Failed to sample road');
         return frame;
       }
+      // Orbit the same frozen crown through the last frame. Compare the
+      // moving frame to the settled image at that exact camera transform.
+      function crown() {
+        const pixels = new Uint8Array(180*100*4);
+        gl.readPixels(220,174,180,100,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        if (gl.getError() || gl.isContextLost()) throw Error('Failed to sample orbit');
+        return pixels.filter((_,i)=>i%4===1);
+      }
+      const {setOrbit,stepCaptureFrame,duration} = window.__slice;
+      const orbit = i => {
+        setOrbit(-2.00993+i*.03,.23266,1000);
+        stepCaptureFrame(duration);
+      };
+      const difference = (a,b) => a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0)/a.length;
+      orbit(12);
+      const farSide = crown();
+      for(let i=11;i>0;i--) orbit(i);
+      orbit(0);
+      const moving = crown();
+      for(let i=0;i<18;i++) orbit(0);
+      const settled = crown();
+      orbit(0);
+      const turn = difference(farSide,settled), error = difference(moving,settled);
+      const drift = difference(settled,crown());
+      if (turn < 1 || error > 8 || drift > .05) throw Error(JSON.stringify({turn,error,drift}));
+
       const opening=sky(.05), first=view(8.22);
       const late=view(window.__slice.filmDuration-.1);
       const prior=view(window.__slice.filmDuration-.26);
@@ -194,7 +220,7 @@ try {
         }
       }
       if(changed>64 || coals<150 || flicker<30) throw Error(JSON.stringify({flowBackend,changed,coals,flicker}));
-      return {flowBackend,wakeBackend,thermalBackend,opening,cloud:sky(11.9),changed,coals,flicker};
+      return {flowBackend,wakeBackend,thermalBackend,opening,cloud:sky(11.9),changed,coals,flicker,orbit:{turn,error,drift}};
     });
   }
   const live = await capture();
@@ -204,7 +230,7 @@ try {
   const control = diff('opening'), plume = diff('cloud');
   const gpu = live.flowBackend==='WebGPU';
   const stats = {flow:live.flowBackend,fallback:fallback.flowBackend,control,plume,
-    rewind:[live.changed,fallback.changed],coals:[live.coals,fallback.coals],
+    orbit:[live.orbit,fallback.orbit], rewind:[live.changed,fallback.changed],coals:[live.coals,fallback.coals],
     flicker:[live.flicker,fallback.flicker]};
   if ((process.argv.includes('--require-gpu') && !gpu) ||
       fallback.flowBackend!=='WebGL2' || fallback.wakeBackend!=='CPU' || fallback.thermalBackend!=='CPU' ||

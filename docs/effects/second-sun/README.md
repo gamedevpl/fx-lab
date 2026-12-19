@@ -166,4 +166,6 @@ Append `--require-gpu` **after the output path** to require WebGPU for the plume
 
 [The renderer](tools/render-film.mjs) streams frames directly to FFmpeg. By default each 1920×1080 frame combines four shutter samples with a rotated subpixel pattern, full-resolution volumes and up to 176 ray steps through the plume. The command above uses two samples per frame. Set `SHUTTER_SAMPLES=1` for a single exposure. The encoded film plays at 60 fps regardless of capture speed. The live view uses a smaller volume buffer and temporal reprojection.
 
+When you turn in Orbit or Free, the renderer tracks the visible smoke along each ray. It stores the opacity-weighted distance in a half-resolution R16F texture and uses it to locate the same wisp in the previous frame. This keeps the moving image aligned with the crown as it crosses the ridgeline. At rest the samples accumulate for 16 frames, then the renderer reuses that image until the view or scene changes.
+
 When changing the cut, keep transitions on frame boundaries and update [the sound cues](tools/film_sound.py) and [timing checks](tools/check-film.mjs) together. If the terrain changes, update [the offline terrain function](tools/terrain_shared.py) too. Run `node tools/build-winter-apc.mjs` to rebuild the carrier from the sibling Winter Front geometry.

@@ -237,6 +237,13 @@ async function boot() {
     setSpeed(s) { speed = s; syncButtons(); },
     setCamera(mode) { cam.setMode(mode); renderer.volumetrics.lastTime = -999; syncButtons(); },
     setFreePose(pos, yaw, pitch, fov = 48) { cam.setFreePose(pos, yaw, pitch, fov); renderer.volumetrics.lastTime = -999; },
+    setOrbit(angle, elevation, radius) {
+      if (cam.mode !== "orbit") {
+        cam.setMode("orbit");
+        renderer.volumetrics.lastTime = -999;
+      }
+      cam.setOrbit(angle, elevation, radius);
+    },
     setQuality(q) { renderer.flags.quality = q; },
     setResolution(w, h) {
       canvas.width = w; canvas.height = h;
