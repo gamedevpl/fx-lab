@@ -39,8 +39,8 @@ export const secondSunLesson = {
       rightTagEn: tabEn, rightTagPl: tabPl,
       action: final ? { id: "film", en: "Play film", pl: "Film" }
                     : { id: "compare", en: "Compare", pl: "Porównaj" },
-      hintEn: "Drag to look · Wheel to fly · V camera · I stats · H hide UI",
-      hintPl: "Przeciągnij, by się rozejrzeć · Rolka przybliża · V kamera · I dane · H ukryj interfejs",
+      hintEn: "Drag to look · Right drag to pan · WASD + QE to fly · F find plume · H hide UI",
+      hintPl: "Przeciągnij, by obrócić · PPM przesuwa · WASD + QE lot · F chmura · H ukryj interfejs",
     };
   }),
 };

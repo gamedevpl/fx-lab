@@ -543,7 +543,9 @@ vec3 applyAtmosphere(vec3 color, vec3 wp, vec3 V) {
 
   color = mix(color, fogCol, fogAmt);
   color = mix(color, dustCol, dustFog);
-  return color;
+  // Match the distant haze to the sky at the far clip, including reverse views.
+  vec3 horizon = vec3(.095,.155,.265)*(1.-uCloudShadow*.35);
+  return mix(color,horizon,smoothstep(2460.,3520.,dist));
 }
 `;
 
@@ -654,7 +656,8 @@ void main() {
   vec3 rockAlb = vec3(0.065, 0.078, 0.1) * (1.0 - relief * 1.65 + chips * 0.5);
   snowAlb *= 1.0 - relief * mix(0.08, 0.5, scree);
   vec2 uvGrove = (vWorldPos.xz + vec2(768,864)) / vec2(1536,1024);
-  float shade = texture(uGrove, uvGrove).r;
+  vec2 groveEdge = min(uvGrove,1.-uvGrove);
+  float shade = texture(uGrove, uvGrove).r*smoothstep(.0,.015,min(groveEdge.x,groveEdge.y));
   snowAlb *= 1.0 - shade * 0.68;
 
   vec3 albedo = mix(snowAlb, rockAlb, rockBlend);

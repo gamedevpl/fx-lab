@@ -115,6 +115,10 @@ export function terrainH(x, z) {
   hills *= 1.0 - 0.81 * smoothstep(150, 1000, sideRise);
   y += (hills + microRoll) * roadKeep + 0.77 * mtnPeaks + 0.58 * flankPeaks + riverCut;
 
+  // The southern pass climbs behind the witness road. Fade out the
+  // road marks before they reach the ridge when looking back up the valley.
+  y += smoothstep(90,1090,z)*(85+161*peakSharp+69*ridge2);
+
   // 5) Cabin + Barn cleared yard terrace on left side (guarantees zero floating foundations!)
   const ydDx = (x - (-15.5)) / 13.5;
   const ydDz = (z - (-44.0)) / 18.5;
@@ -124,7 +128,7 @@ export function terrainH(x, z) {
   y = mix(y, yardTargetY, yardMask);
 
   // 6) Sculpted snowy road surface: icy twin wheel ruts + center snow ridge + plowed snowbanks!
-  const roadActive = 1.0 - smoothstep(-255.0, -330.0, z);
+  const roadActive = roadWeight(z);
   if (roadActive > 0.001 && absU < 8.5) {
     const roadBaseY = baseSlopeY(z);
     // Twin wheel ruts at u = -1.42m and u = +1.42m (plus subtle secondary inner tracks)
@@ -148,6 +152,54 @@ export function terrainH(x, z) {
   return y;
 }
 
+function roadWeight(z) {
+  return (1-smoothstep(-255,-330,z))*(1-smoothstep(220,530,z));
+}
+
+// Keep the original close-up samples, then add progressively wider cells
+// beyond all four edges. Even at the flight limits the mesh outlasts the lens.
+export const flightBounds = { x:1280, back:-2070, front:510, ceiling:790 };
+export const terrainGrid = (() => {
+  const x = [], z = [];
+  for (let i=-156;i<=156;i++) {
+    const u=Math.abs(i/156);
+    x.push(Math.sign(i)*(58*u+320*u**2.5+1180*u**5.2));
+  }
+  for (let j=0;j<=396;j++) {
+    const v=j/396;
+    z.push(44-(140*v+520*v**2.2+1850*v**4.6));
+  }
+  for (let i=1;i<=38;i++) {
+    const edge=1558+41*i+1.6*i*i;
+    x.push(edge);
+    x.unshift(-edge);
+    z.push(-2466-25*i-1.8*i*i);
+  }
+  for (let i=1;i<=110;i++) z.unshift(44+.72*i+.012*i*i+4250*(i/110)**4);
+  return {xs:Float32Array.from(x),zs:Float32Array.from(z)};
+})();
+
+// The analytic surface can dip below a coarse ridge triangle. Match the
+// b-c diagonal used by buildTerrainMesh so a low flying camera stays clear.
+export function meshHeight(x,z) {
+  const {xs,zs}=terrainGrid;
+  function cell(axis,value,ascending) {
+    let a=0, b=axis.length-1;
+    while(b-a>1) {
+      const m=(a+b)>>1;
+      if((axis[m]<value)===ascending) a=m;
+      else b=m;
+    }
+    return a;
+  }
+  const i=cell(xs,x,true), j=cell(zs,z,false);
+  const x0=xs[i],x1=xs[i+1],z0=zs[j],z1=zs[j+1];
+  const u=(x-x0)/(x1-x0),v=(z-z0)/(z1-z0);
+  const b=terrainH(x1,z0), c=terrainH(x0,z1);
+  return u+v<=1 ? terrainH(x0,z0)*(1-u-v)+b*u+c*v :
+    terrainH(x1,z1)*(u+v-1)+b*(1-v)+c*(1-u);
+}
+
 export function terrainNormal(x, z, eps = 0.35) {
   const hL = terrainH(x - eps, z);
   const hR = terrainH(x + eps, z);
@@ -165,7 +217,7 @@ export function surfaceInfo(x, z) {
   const rx = roadCenterX(z);
   const u = x - rx;
   const absU = Math.abs(u);
-  const roadActive = 1.0 - smoothstep(-255.0, -330.0, z);
+  const roadActive = roadWeight(z);
   const onRoad = (1.0 - smoothstep(3.6, 4.9, absU)) * roadActive;
   const rutL = Math.exp(-Math.pow((u + 1.42) / 0.60, 2.0));
   const rutR = Math.exp(-Math.pow((u - 1.42) / 0.60, 2.0));

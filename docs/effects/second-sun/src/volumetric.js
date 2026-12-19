@@ -87,9 +87,19 @@ void main() {
   float coreSun = pow(bCos, 160.0) * (uFlash1 * 38.0 + uFlash2 * 16.0);
   sky += vec3(1.0, 0.95, 0.84) * coreSun;
 
+  // A higher, wind-streaked layer remains visible above the low deck.
+  if (uCamPos.y > 220.0 && rd.y > .025) {
+    vec2 high = uCamPos.xz + rd.xz*((1180.0-uCamPos.y)/rd.y);
+    float cirrus = fbmCloud(high*vec2(.00073,.00165)+vec2(.007*uTime,5.));
+    float opacity = smoothstep(220.,410.,uCamPos.y)*smoothstep(.025,.20,rd.y);
+    vec3 veil = mix(vec3(.016,.03,.066),vec3(.17,.21,.29),cirrus);
+    sky = mix(sky,veil,opacity*smoothstep(.22,.84,cirrus)*.72);
+  }
+
   // Backtrace the underside of the overcast as the column displaces it.
   if (rd.y > 0.010) {
-    float tDeck = (381.0 - uCamPos.y) / rd.y;
+    // Ease out of the underside when flying above the cloud deck.
+    float tDeck = max(40.,381.0 - uCamPos.y) / rd.y;
     if (tDeck > 0.0 && tDeck < 8500.0) {
       vec3 cp = uCamPos + rd * tDeck;
       vec2 rel = cp.xz - vec2(18.0, -780.0);
@@ -146,11 +156,13 @@ void main() {
       cloudCol = mix(cloudCol,darkDeck*(.76+rim*.9),openSky*.77);
       sky += vec3(0.008,0.018,0.045) * (1.0 - partHole) * lift;
       float horizonFade = smoothstep(0.010, 0.11, rd.y) * (1.0 - smoothstep(5750.0, 8500.0, tDeck));
-      sky = mix(sky, cloudCol, cloudCov * horizonFade * 0.99);
+      sky = mix(sky, cloudCol, cloudCov * horizonFade * .99 * (1.-smoothstep(305.,412.,uCamPos.y)));
     }
   }
 
-  fragColor = vec4(sky, 1.0);
+  // Downward rays beyond the terrain far clip meet the same distant haze.
+  float below = smoothstep(.0,.075,-rd.y);
+  fragColor = vec4(mix(sky,horizon*(1.-uCloudShadow*.35),below),1.0);
 }
 `;
 
@@ -200,6 +212,7 @@ uniform vec3 uKeyDir;
 uniform vec3 uKeyColor;
 uniform vec3 uAmbientSky;
 uniform int uFrameIdx;
+uniform bool uInspect;
 uniform float uQuality;      // 1.0 = ultra, 0.65 = medium
 
 out vec4 fragColor; // rgb = in-scattered HDR radiance, a = transmittance (1 = clear, 0 = opaque)
@@ -764,6 +777,9 @@ void main() {
   }
 
   float jitter = ign(gl_FragCoord.xy, uFrameIdx);
+  if (uInspect) {
+    jitter = fract(noise3(vec3(mod(gl_FragCoord.xy,64.)-.5,37.)) + float(uFrameIdx)*.618034);
+  }
   if (uQuality > 1.0) {
     jitter = fract(noise3(vec3(mod(gl_FragCoord.xy, 64.0) - 0.5, 37.0)) + float(uFrameIdx) * 0.25);
   }
@@ -902,7 +918,7 @@ void main() {
     float tEnd   = min(boxHit.y, sceneDist);
 
     if (tEnd > tStart + 0.5) {
-      int nSteps = uQuality > 1.0 ? 176 : int(mix(40.0, 64.0, uQuality));
+      int nSteps = uQuality > 1.0 ? 176 : (uInspect ? 112 : int(mix(40.0, 64.0, uQuality)));
       float stepLen = (tEnd - tStart) / float(nSteps);
       float tCur = tStart + stepLen * jitter;
 
@@ -1040,6 +1056,10 @@ void main() {
   vec4 clip = vec4(vUv * 2.0 - 1.0, projD * 2.0 - 1.0, 1.0);
   vec4 wp = uInvViewProj * clip;
   vec4 prevClip = uPrevViewProj * (wp / wp.w);
+  if (prevClip.w <= 0.) {
+    fragColor = curr;
+    return;
+  }
   vec2 prevUv = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
 
   if (any(lessThan(prevUv, vec2(0.002))) || any(greaterThan(prevUv, vec2(0.998)))) {
@@ -1299,6 +1319,11 @@ export class VolumetricSystem {
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uAmbientSky"), ws.ambientSky);
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uFrameIdx"), this.frameIdx);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uQuality"), quality);
+    // Converge paused, stationary inspections without taxing a moving camera.
+    const still = quality === 1 && (cam.mode === "orbit" || cam.mode === "free") &&
+      ws.t === this.lastTime && cam.viewProj.every((v,i)=>v === cam.prevViewProj[i]);
+    this.stillFrames = still ? Math.min((this.stillFrames || 0)+1,12) : 0;
+    gl.uniform1i(gl.getUniformLocation(this.rayProg, "uInspect"), this.stillFrames >= 2);
 
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1307,7 +1332,7 @@ export class VolumetricSystem {
     const prevIdx = this.histIdx;
     const nextIdx = 1 - prevIdx;
     const timeJump = Math.abs(ws.t - this.lastTime) > 0.14;
-    const blendAlpha = quality > 1 || timeJump ? 1.0 : 0.34;
+    const blendAlpha = quality > 1 || timeJump ? 1.0 : this.stillFrames > 3 ? 1/this.stillFrames : 0.34;
     this.lastTime = ws.t;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.histFbo[nextIdx]);

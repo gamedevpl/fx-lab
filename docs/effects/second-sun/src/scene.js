@@ -5,7 +5,7 @@
 
 import { plumeAge } from "./plume-motion.js";
 import {
-  WORLD, terrainH, terrainNormal, roadCenterX, roadTangent,
+  WORLD, terrainH, terrainGrid, meshHeight, terrainNormal, roadCenterX, roadTangent,
   surfaceInfo, waveArrivalTime, CABIN_POS, clamp, smoothstep, mix, noise2, fbm2,
 } from "./terrain.js";
 
@@ -52,26 +52,8 @@ function seededRng(seed) {
 // 1. ADAPTIVE HIGH-RES TERRAIN MESH (0.40m road ruts -> 2.4km alpine mountains)
 // =============================================================================
 export function buildTerrainMesh(gl) {
-  const NX = 312;
-  const NZ = 396;
-
-  // Non-linear X distribution: super dense on road/yard [-52..+52], stretching smoothly to +/-1500m
-  const xs = new Float32Array(NX + 1);
-  for (let i = 0; i <= NX; i++) {
-    const u = (i / NX) * 2.0 - 1.0; // [-1..1]
-    const au = Math.abs(u);
-    const s = Math.sign(u);
-    const x = s * (58.0 * au + 320.0 * Math.pow(au, 2.5) + 1180.0 * Math.pow(au, 5.2));
-    xs[i] = x;
-  }
-
-  // Non-linear Z distribution: ultra dense on foreground road/cabin [+38..-110], stretching out to -2450m peaks
-  const zs = new Float32Array(NZ + 1);
-  for (let j = 0; j <= NZ; j++) {
-    const v = j / NZ; // [0..1]
-    const z = 44.0 - (140.0 * v + 520.0 * Math.pow(v, 2.2) + 1850.0 * Math.pow(v, 4.6));
-    zs[j] = z;
-  }
+  const {xs,zs}=terrainGrid;
+  const NX=xs.length-1, NZ=zs.length-1;
 
   const numVerts = (NX + 1) * (NZ + 1);
   const vData = new Float32Array(numVerts * 12); // pos(3), norm(3), uv(2), surf(4: onRoad, rut, river, slopeRock)
@@ -178,17 +160,19 @@ export function buildValleyForest(gl) {
     addQuad(pos(0,-1),pos(0,1),pos(1,1),pos(1,-1),dx*.72,.76,dz*.72);
   }
 
-  // Feather the treeline and keep the valley road open.
-  // Sampled seamlessly from z=+45 down to -765 (ZERO straight foreground box edge in Overlook!),
-  // feathered alpine treeline elevation, and organic road/sightline corridor!
+  // Preserve the original stands and seed the far shore and southern pass
+  // from the remaining sequence, so the hero shot keeps its existing canopy.
   const rng = seededRng(90421);
   const instList = [];
-  const TARGET_TREES = 6800;
+  const TARGET_TREES = 8400;
   let attempts = 0;
   while (instList.length < TARGET_TREES * 8 && attempts < 55000) {
     attempts++;
     const u = rng();
-    const z = 45.0 - Math.pow(u, 1.24) * 810.0;
+    const outer=instList.length>=6800*8;
+    const z = !outer ? 45-Math.pow(u,1.24)*810 :
+      u<.54 ? 45+u*720 : -765-(u-.54)*1180;
+    if (outer && rng()<Math.max(smoothstep(225,430,z),smoothstep(-1040,-1300,z))) continue;
     // Wide organic lateral sampling (feathered naturally by terrain elevation + noise treeline, NEVER a straight edge!)
     const maxSpread = mix(287.0, 680.0, smoothstep(20.0, -560.0, z));
     const x = (rng() * 2.0 - 1.0) * maxSpread;
@@ -207,6 +191,7 @@ export function buildValleyForest(gl) {
     // Keep Overlook Cam 2 vantage hillside [68, 72, 16] organically open (no coarse close-up instanced cards right under lens!)
     const ovNoise = 14.0 * noise2(x * 0.04, z * 0.04);
     if (Math.hypot(x - 68.0, z - 16.0) < 58.0 + ovNoise) continue;
+    if (z>45 && Math.abs(x-rx)<11+3*ovNoise) continue;
     if (Math.hypot(x - (-16.5), z - (-44.0)) < 29.0) continue;
 
     // Exclude winding dark frozen valley river channel & Ground Zero center
@@ -233,7 +218,7 @@ export function buildValleyForest(gl) {
     const standing = smoothstep(0.42,0.59,shelter + 0.19*seed);
     const resistance = rng();
     const response = mix(0.97 + 0.03*resistance, 0.13 + 0.34*resistance, standing);
-    instList.push(x, y - 0.22, z, h, yaw, hitT, seed, response);
+    instList.push(x, meshHeight(x,z) - 0.22, z, h, yaw, hitT, seed, response);
   }
 
   const count = instList.length / 8;

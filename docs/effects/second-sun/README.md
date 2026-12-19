@@ -4,7 +4,7 @@
 
 A flash lights the cabin windows. The carrier keeps rolling. Vapour rises from the snow while the trees are still standing. Then the front hits the roof.
 
-**The opening contains a bright flash.** To start after it, open a still below. Playback loops when it reaches the end. Each one takes you into the live WebGL2 scene with playback paused. Drag to move the camera off its mark, then press **Space** to let time run again.
+**The opening contains a bright flash.** To start after it, open a still below. Ground, Valley and Film loop. Orbit and Free hold the last frame for inspection. Press **Space** to play again. Each one takes you into the live WebGL2 scene with playback paused. Drag to move the camera off its mark, then press **Space** to let time run again.
 
 [![A column of smoke rises through a spreading bank of dust in a snowbound valley. Open this shot in the renderer.](../../og-second-sun.jpg)](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=13.22&paused=1)
 
@@ -42,7 +42,7 @@ Use the tabs below the scene. **Compare** pauses on a shot that shows the select
 | [5 · Lens](https://gamedevpl.github.io/fx-lab/second-sun/?step=5&split=1&cam=film&t=3.25&paused=1) | Fixed exposure | Bloom, lens effects, auto exposure and AgX |
 | [6 · Second Sun](https://gamedevpl.github.io/fx-lab/second-sun/?split=1&cam=film&t=5.87&paused=1) | Base scene | All layers |
 
-[The lesson](lesson.js) sets the threshold for each pass. [The player](index.js) feeds both sides the same camera and simulation time. The comparison uses one render of the scene. **Copy link** saves the selected layer, split, camera and, when paused, the exact scene time.
+[The lesson](lesson.js) sets the threshold for each pass. [The player](index.js) feeds both sides the same camera and simulation time. The comparison uses one render of the scene. Try [a paused orbit at 13 s](https://gamedevpl.github.io/fx-lab/second-sun/?cam=orbit&t=13&paused=1) and switch sides to see the backlit rim. **Copy link** saves the selected layer, split, camera and, when paused, the exact scene time.
 
 ## Controls
 
@@ -50,10 +50,12 @@ Use the tabs below the scene. **Compare** pauses on a shot that shows the select
 | --- | --- |
 | **←** / **→** | Previous / next layer |
 | **S** / **E** | Toggle split / open the catalog. In free flight, use the on-screen buttons for these actions. |
-| **V** | Cycle cameras, including free flight |
-| **1** / **2** / **3** | Ground, Overlook or Film at the current scene time |
-| **Space** / **R** | Pause or resume / replay the selected camera |
-| **Drag**, **W A S D**, **Q E** | Look around, move, descend or climb. Hold **Shift** to move faster. The wheel moves along the view direction. |
+| **V** | Cycle through the views in the upper-right camera bar. It stays visible with the info card collapsed. |
+| **1** / **2** / **3** | Ground, Valley or Film at the current scene time |
+| **4** | Orbit the rising cloud. Drag to turn, scroll or pinch to zoom. Pick Front, West, Rear or East to jump around the same frozen moment. |
+| **5** / **F** | Enter free flight from this shot / aim at the plume again |
+| **Space** / **R** | Pause or resume / restart (Free returns to Ground) |
+| **Drag**, **W A S D**, **Q E** | Look around, move, descend or climb in Free. Right-drag to pan. Scroll to fly forward or back. Hold **Shift** for a speed boost. On touchscreens, slide two fingers to pan and pinch to move. |
 | **Jump to → Embers** | Inspect the fallen branches at 21.40 s. Choose Film to see the original camera position. |
 | **Time-Lens** | Give the flash and impact more room on the scrubber for fine adjustments |
 | **I** | Inspect timings and switch shadows, volumes, particles, exposure or high-quality sampling on and off |
@@ -89,7 +91,7 @@ This is an art-directed VFX study. The timeline, light and damage are choreograp
 | Rewind across the impact. Watch where the tracks turn into a skid. | [Tracks](src/tracks.js) · Eight wheel paths write pressure and first-contact time into a road texture. The tread affects shading and surface normals. The carrier mesh comes from [Winter Front](../winter/README.md). |
 | Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. [Woodland](src/woodland.js) adds hanging sprays, tapered stems and bevelled rails. The lower trunk stays stiff as the leader bends. Branch tips lag the trunk, then compress on contact. [Contacts](src/contacts.js) tracks 203 pieces of roof and fence plus 510 detached limbs and sprays at 40 Hz. Each limb inherits the position and velocity of the bending stem at release. Each uses two contact spheres joined by a distance constraint. They collide with one another, the ground and simplified boxes for the buildings and carrier. They cannot push the baked bodies back. Each snapped cable recoils in two sections, with fixed ends at the insulators and a bounce at ground contact. |
 | Check the fallen crowns in the last road shot. | [Snow](src/snow.js) stores compression and lip height with separate arrival times. The terrain mesh moves under the front and keeps the marks of the contacts. Surface normals carry the fine edges. |
-| Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. Film uses the cabin for impact timing through the cuts. The other cameras use the listener position. The film reuses the live location mix and adds [low frequencies and echoes](tools/film_sound.py). |
+| Hold the scene still and switch between the five cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. Film uses the cabin for impact timing through the cuts. The other cameras use the listener position. The film reuses the live location mix and adds [low frequencies and echoes](tools/film_sound.py). |
 
 ## Listening on headphones
 

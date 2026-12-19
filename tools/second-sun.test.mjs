@@ -12,7 +12,7 @@ import { brushFires, flamePower, yard } from "../docs/effects/second-sun/src/wak
 import { bakeFlame, fireSites } from "../docs/effects/second-sun/src/flame.js";
 import { plumeAge, plumeBounds, plumeProgress, historySeconds } from "../docs/effects/second-sun/src/plume-motion.js";
 import { flowGrid } from "../docs/effects/second-sun/src/flow.js";
-import { terrainH, WORLD } from "../docs/effects/second-sun/src/terrain.js";
+import { terrainH, flightBounds, terrainGrid, meshHeight, WORLD } from "../docs/effects/second-sun/src/terrain.js";
 
 test("a broken line recoils from one point and rests on the terrain", () => {
   const a = [7,32,-40], b = [7,32,-8];
@@ -173,6 +173,69 @@ test("the lens recovers before the underside cools and does not pulse again", ()
   }
   assert(prev.underglow === 0 && prev.fireballGlow < 1e-6);
   assert.deepEqual(getWorldState(8), mid);
+});
+
+test("the valley covers the flight envelope beyond the far clip on all four sides", () => {
+  const {xs,zs} = terrainGrid, b = flightBounds;
+  const {far} = new CameraController(null);
+  assert(xs[0] < -b.x-far && xs.at(-1) > b.x+far);
+  assert(zs[0] > b.front+far && zs.at(-1) < b.back-far);
+  assert(xs.every((x,i) => !i || x > xs[i-1]));
+  assert(zs.every((z,i) => !i || z < zs[i-1]));
+  for (const [i,j] of [[4,15],[190,110],[270,342],[359,492]]) {
+    const x=(xs[i]+xs[i+1])/2, z=(zs[j]+zs[j+1])/2;
+    const edge=(terrainH(xs[i+1],zs[j])+terrainH(xs[i],zs[j+1]))/2;
+    assert(Math.abs(meshHeight(x,z)-edge)<1e-6);
+  }
+});
+
+test("orbit tracks the same rising centre from every bearing, including portrait", () => {
+  const cam = new CameraController(null);
+  cam.setMode("orbit");
+  let previous = -Infinity;
+  for (const time of [5,13,18,WORLD.DURATION]) {
+    const heights = [];
+    for (let i=0; i<24; i++) {
+      cam.setOrbit(i*Math.PI/12);
+      cam.update(time,0,i%2 ? 16/9 : 390/844);
+      const [x,y,z] = cam.pos, [dx,dy,dz] = cam.getForward();
+      const depth = Math.hypot(x-WORLD.BLAST_X,z-WORLD.BLAST_Z)/Math.hypot(dx,dz);
+      assert(Math.abs(x+dx*depth-WORLD.BLAST_X)<1e-6);
+      assert(Math.abs(z+dz*depth-WORLD.BLAST_Z)<1e-6);
+      assert(y > meshHeight(x,z));
+      heights.push(y+dy*depth);
+    }
+    assert(Math.max(...heights)-Math.min(...heights)<1e-6);
+    assert(heights[0]>previous);
+    previous=heights[0];
+  }
+  cam.dolly(2);
+  assert.equal(cam.radius,610);
+  cam.dolly(-2);
+  assert.equal(cam.radius,1240);
+});
+
+test("free flight stays over the mesh, brakes on blur and can reacquire the plume", () => {
+  const cam = new CameraController(null);
+  cam.setFreePose([1600,-30,-2800],0,0);
+  cam.update(12,0,16/9);
+  const [x,y,z]=cam.pos;
+  assert.equal(x,flightBounds.x);
+  assert.equal(z,flightBounds.back);
+  assert(y>meshHeight(x,z) && y>terrainH(x,z));
+  cam.setFreePose([-4,66,143],2,-.20);
+  cam.keys.add("KeyW");
+  cam.update(12,.05,16/9);
+  const before = [...cam.pos];
+  assert(before[2] > 143);
+  cam.stop();
+  cam.focus(12);
+  cam.update(12,.05,16/9);
+  assert.deepEqual(cam.pos,before);
+  assert(cam.pitch>0 && Math.abs(cam.yaw)<.05);
+  cam.pan(.05,.01);
+  cam.update(12,.05,16/9);
+  assert(cam.pos[0]<before[0]);
 });
 
 test("road and overlook keep the crown and valley floor in view after the impact", () => {

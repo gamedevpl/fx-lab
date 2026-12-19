@@ -2,13 +2,22 @@
 // plus seamless Free-Cam orbit/WASD fly-around that works while paused or playing
 // and is strictly terrain-clamped so the eye can NEVER clip underground.
 
-import { terrainH, clamp, smoothstep, mix, WORLD } from "./terrain.js";
+import { terrainH, meshHeight, flightBounds, clamp, smoothstep, mix, WORLD } from "./terrain.js";
 import { mat4Create, mat4LookAt, mat4Perspective, mat4Multiply, mat4Invert } from "./math.js";
+
+export const cameraModes = ["ground","overlook","film","orbit","free"];
+
+function plumeCenter(t) {
+  const age=Math.max(0,t-WORLD.DET_TIME);
+  return [WORLD.BLAST_X,68+11.5*age+.43*age*age,WORLD.BLAST_Z];
+}
 
 export class CameraController {
   constructor(canvas) {
     this.canvas = canvas;
-    this.mode = "ground"; // "ground" | "overlook" | "film" | "free"
+    this.mode = "ground";
+    this.setOrbit(Math.PI/2);
+    this.velocity = [0,0,0];
     this.fovDeg = 48.0;
     this.near = 0.25;
     this.far = 3600.0;
@@ -63,43 +72,93 @@ export class CameraController {
     c.addEventListener("contextmenu", (e) => e.preventDefault());
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
-      if (this.mode !== "free") this.enterFreeFromCurrent();
-      const fwd = this.getForward();
-      const step = -Math.sign(e.deltaY) * 2.8;
-      this.freePos[0] += fwd[0] * step;
-      this.freePos[1] += fwd[1] * step;
-      this.freePos[2] += fwd[2] * step;
-      this.clampFreeAboveGround();
+      this.dolly(-clamp(e.deltaY*.0012,-.4,.4));
     }, { passive: false });
 
     window.addEventListener("keydown", (e) => {
       if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
       const k = e.code;
       if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ShiftLeft", "ShiftRight"].includes(k)) {
-        this.keys.add(k);
         if (this.mode !== "free") this.enterFreeFromCurrent();
+        this.keys.add(k);
       }
     });
     window.addEventListener("keyup", (e) => { this.keys.delete(e.code); });
+    window.addEventListener("blur",()=>this.stop());
   }
 
   enterFreeFromCurrent() {
     this.freePos = [this.pos[0], this.pos[1], this.pos[2]];
     this.freeYaw = this.yaw;
     this.freePitch = this.pitch;
-    this.mode = "free";
-    if (this.onModeChange) this.onModeChange("free");
+    this.setMode("free");
   }
 
   clampFreeAboveGround() {
-    const gh = terrainH(this.freePos[0], this.freePos[2]);
-    if (this.freePos[1] < gh + 0.55) this.freePos[1] = gh + 0.55;
-    this.freePos[0] = clamp(this.freePos[0], -420, 420);
-    this.freePos[2] = clamp(this.freePos[2], -650, 220);
-    this.freePos[1] = clamp(this.freePos[1], gh + 0.55, 340);
+    const b=flightBounds, p=this.freePos;
+    p[0]=clamp(p[0],-b.x,b.x);
+    p[2]=clamp(p[2],b.back,b.front);
+    const floor=Math.max(terrainH(p[0],p[2]),meshHeight(p[0],p[2]));
+    p[1]=clamp(p[1],floor+.85,b.ceiling);
+  }
+
+  setOrbit(angle, elevation=.18, radius=1000) {
+    this.azimuth=Math.atan2(Math.sin(angle),Math.cos(angle));
+    this.elevation=clamp(elevation,-.32,1.08);
+    this.radius=clamp(radius,610,1240);
+  }
+
+  focus(t) {
+    if (this.mode!=="free") this.enterFreeFromCurrent();
+    const [x,y,z]=plumeCenter(t).map((value,i)=>value-this.freePos[i]);
+    const d=Math.hypot(x,z);
+    if(d<15) {
+      this.setOrbit(this.freeYaw);
+      this.setMode("orbit");
+      return;
+    }
+    this.freeYaw=Math.atan2(-x,-z);
+    this.freePitch=clamp(Math.atan2(y,d),-1.32,1.38);
+    this.fovDeg=clamp(2*Math.atan((y+this.freePos[1]+24)/d)*180/Math.PI,54,88);
+  }
+
+  // A wheel notch corresponds to a few metres on the road and a much
+  // longer dolly high over the valley. Keep the look target in orbit mode.
+  dolly(amount) {
+    if (this.mode==="orbit") {
+      this.setOrbit(this.azimuth,this.elevation,this.radius*Math.exp(-amount));
+      return;
+    }
+    if (this.mode!=="free") this.enterFreeFromCurrent();
+    const forward=this.getForward(this.freeYaw,this.freePitch);
+    const distance=amount*(23+1.25*this.flightHeight());
+    for (let i=0;i<3;i++) this.freePos[i]+=distance*forward[i];
+    this.clampFreeAboveGround();
+  }
+
+  flightHeight() {
+    const [x,y,z]=this.freePos;
+    return clamp(y-terrainH(x,z),0,330);
+  }
+
+  pan(dx,dy) {
+    if (this.mode!=="free") this.enterFreeFromCurrent();
+    const scale=2*Math.tan(this.fovDeg*Math.PI/360)*(13+this.flightHeight());
+    const sy=Math.sin(this.freeYaw), cy=Math.cos(this.freeYaw);
+    const up=scale*dy*Math.sin(this.freePitch);
+    this.freePos[0]-=scale*dx*cy+up*sy;
+    this.freePos[1]-=scale*dy*Math.cos(this.freePitch);
+    this.freePos[2]+=scale*dx*sy-up*cy;
+    this.clampFreeAboveGround();
+  }
+
+  stop() {
+    this.velocity.fill(0);
+    this.keys.clear();
   }
 
   setMode(m) {
+    this.stop();
     this.mode = m;
     this.hasPrev = false;
     if (m === "free") {
@@ -110,7 +169,9 @@ export class CameraController {
 
   setFreePose(pos, yaw, pitch, fovDeg = 48.0) {
     this.mode = "free";
-    this.freePos = [pos[0], Math.max(terrainH(pos[0], pos[2]) + 0.55, pos[1]), pos[2]];
+    this.stop();
+    this.freePos = [...pos];
+    this.clampFreeAboveGround();
     this.freeYaw = yaw;
     this.freePitch = pitch;
     this.fovDeg = fovDeg;
@@ -200,17 +261,34 @@ export class CameraController {
       this.pitch = 0.02 + lookUp + joltP + .119*late + .070*follow;
       this.roll = joltR;
       this.fovDeg = 54.0 + 23.0*late + 5.8*follow;
+    } else if (this.mode === "orbit") {
+      const [x,y,z]=plumeCenter(simTime);
+      const distance=this.radius*Math.cos(this.elevation);
+      const px=x+Math.sin(this.azimuth)*distance, pz=z+Math.cos(this.azimuth)*distance;
+      const floor=Math.max(terrainH(px,pz),meshHeight(px,pz))+38;
+      const altitude=clamp(y+this.radius*Math.sin(this.elevation),floor,flightBounds.ceiling);
+      this.pos=[px,altitude,pz];
+      this.yaw=this.azimuth;
+      this.pitch=Math.atan2(y-altitude,distance);
+      // Reserve horizontal room for the crown on narrow phone screens.
+      const vertical=66+4*smoothstep(13,WORLD.DURATION,simTime);
+      this.fovDeg=Math.max(vertical,Math.min(108,2*Math.atan(.62/aspect)*180/Math.PI));
+      this.roll=0;
     } else {
-      // Free-Cam WASD/QE movement
-      const speed = (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 36.0 : 12.0) * Math.min(0.08, realDt);
-      const fwd = this.getForward(this.freeYaw, this.freePitch);
-      const right = [Math.cos(this.freeYaw), 0.0, -Math.sin(this.freeYaw)];
-      if (this.keys.has("KeyW")) { this.freePos[0] += fwd[0]*speed; this.freePos[1] += fwd[1]*speed; this.freePos[2] += fwd[2]*speed; }
-      if (this.keys.has("KeyS")) { this.freePos[0] -= fwd[0]*speed; this.freePos[1] -= fwd[1]*speed; this.freePos[2] -= fwd[2]*speed; }
-      if (this.keys.has("KeyD")) { this.freePos[0] += right[0]*speed; this.freePos[2] += right[2]*speed; }
-      if (this.keys.has("KeyA")) { this.freePos[0] -= right[0]*speed; this.freePos[2] -= right[2]*speed; }
-      if (this.keys.has("KeyE")) { this.freePos[1] += speed; }
-      if (this.keys.has("KeyQ")) { this.freePos[1] -= speed; }
+      const dt=clamp(realDt,0,.08);
+      const key=k=>Number(this.keys.has(k));
+      const boost=key("ShiftLeft") || key("ShiftRight");
+      const speed=(boost?3:1)*(12+.64*this.flightHeight());
+      const f=this.getForward(this.freeYaw,this.freePitch);
+      const right=[Math.cos(this.freeYaw),0,-Math.sin(this.freeYaw)];
+      const dir=f.map((a,i)=>a*(key("KeyW")-key("KeyS"))+
+        right[i]*(key("KeyD")-key("KeyA"))+(i===1?key("KeyE")-key("KeyQ"):0));
+      const gain=speed/Math.max(1,Math.hypot(...dir));
+      for(let i=0;i<3;i++) {
+        const velocity=mix(this.velocity[i],gain*dir[i],1-Math.exp(-18*dt));
+        this.velocity[i]=Math.abs(velocity)<.01 ? 0 : velocity;
+        this.freePos[i]+=this.velocity[i]*dt;
+      }
       this.clampFreeAboveGround();
       this.pos[0] = this.freePos[0];
       this.pos[1] = this.freePos[1];

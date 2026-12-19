@@ -1,3 +1,4 @@
+import { cameraBar } from "./camera-bar.js";
 import { WORLD } from "./src/terrain.js";
 import { lensToTime, timeToLens } from "./src/lens-time.js";
 
@@ -10,11 +11,12 @@ const words = {
     "Cienie", "Wolumeny", "Cząstki", "Ekspozycja", "Ultra", "Kamera", "Żar"],
 };
 
-export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing, syncUrl, renderer }) {
+export function createControls({ camera, setCamera, focus, orbit, setSpeed, seek, setScrubbing, syncUrl, renderer }) {
   const style = document.createElement("link");
   style.rel = "stylesheet";
   style.href = new URL("./controls.css", import.meta.url);
   document.head.append(style);
+  const views=cameraBar({camera,setCamera,focus,orbit});
   const panel = document.createElement("div");
   panel.className = "sun-controls";
   panel.innerHTML = `
@@ -23,10 +25,6 @@ export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing
       <output></output>
     </div>
     <div class="sun-tools">
-      <select name="camera" data-aria="19">
-        <option value="ground" data-word="0"></option><option value="overlook" data-word="1"></option>
-        <option value="film" data-word="2"></option><option value="free" data-word="3"></option>
-      </select>
       <select name="jump" data-aria="8">
         <option value="" data-word="8"></option>
         ${[0.8, 2.95, 5.8, 8.15, 14.2].map((t, i) => `<option value="${t}" data-word="${i+9}"></option>`).join("")}
@@ -46,10 +44,9 @@ export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing
     </div>`;
   const find = sel => panel.querySelector(sel);
   const scrub = find('[type="range"]'), time = find("output");
-  const mode = find('[name="camera"]'), jump = find('[name="jump"]'), speed = find('[name="speed"]');
+  const jump = find('[name="jump"]'), speed = find('[name="speed"]');
   const lens = find('[data-word="5"]'), info = find('[data-word="6"]'), details = find(".sun-stats");
   let expanded = false, language;
-  mode.onchange = () => { setCamera(mode.value); mode.blur(); };
   speed.onchange = () => { setSpeed(Number(speed.value)); speed.blur(); };
   jump.onchange = () => {
     if (jump.value) seek(Number(jump.value));
@@ -88,12 +85,19 @@ export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing
     toggleInfo,
     showingStats: () => !details.hidden,
     setVisible(on) {
-      if (on) document.getElementById("hintLine").before(panel);
-      else panel.remove();
+      if (on) {
+        document.getElementById("hintLine").before(panel);
+        document.getElementById("stage").append(views.bar);
+        views.update();
+      } else {
+        panel.remove();
+        views.bar.remove();
+      }
     },
     setLanguage(lang) {
       if (language === lang) return;
       language = lang;
+      views.translate(lang);
       const text = words[lang];
       for (const el of panel.querySelectorAll("[data-word]")) el.textContent = text[el.dataset.word];
       for (const el of panel.querySelectorAll("[data-aria]")) el.setAttribute("aria-label", text[el.dataset.aria]);
@@ -103,7 +107,7 @@ export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing
       if (!scrubbing) scrub.value = expanded ? timeToLens(t) : t / WORLD.DURATION;
       const clock = t.toFixed(2) + " / " + WORLD.DURATION + " s";
       if (time.value !== clock) time.value = clock;
-      if (mode.value !== camera.mode) mode.value = camera.mode;
+      views.update();
       if (Number(speed.value) !== rate) speed.value = String(rate);
       if (!details.hidden) {
         const gpu = renderer.timerExt ? renderer.gpuMsEma.toFixed(1) + " ms" : "–";

@@ -3,12 +3,11 @@ import { passEdges } from "./lesson.js";
 import { createControls } from "./controls.js";
 import { loadAllAssets } from "./src/assets.js";
 import { SpatialAudioEngine } from "./src/audio.js";
-import { CameraController } from "./src/camera.js";
+import { CameraController, cameraModes as cameras } from "./src/camera.js";
 import { duration, filmPose, filmTime, firstFrame } from "./src/film.js";
 import { SliceRenderer } from "./src/renderer.js";
 import { clamp, WORLD } from "./src/terrain.js";
 
-const cameras = ["ground", "overlook", "film", "free"];
 // Scene seconds, independent of the edit clock. Each cue frames the pass in use.
 const cues = [
   ["ground", 1.65], ["film", 13.22], ["film", 5.87],
@@ -31,6 +30,8 @@ export async function createSecondSunEffect(gl, options) {
   let time = 0, speed = 1, step = -1, scale = 0, scrubbing = false;
   let visible = false, frameMs = 16.67, lastFrame = 0, cameraDt = 0, activating = true;
   const pointers = new Map();
+  let wheelTimer, moving = false;
+  const exploring = () => camera.mode==="orbit" || camera.mode==="free";
 
   const start = () => camera.mode === "film" ? firstFrame : 0;
   function seek(t) {
@@ -42,28 +43,32 @@ export async function createSecondSunEffect(gl, options) {
   function setCamera(mode) {
     if (!cameras.includes(mode)) return;
     if (mode === "free") camera.enterFreeFromCurrent();
-    else camera.setMode(mode);
-    camera.keys.clear();
+    else {
+      if(mode==="orbit") camera.setOrbit(Math.PI/2);
+      camera.setMode(mode);
+    }
     renderer.volumetrics.lastTime = -999;
     syncUrl();
   }
 
   const ui = createControls({
     camera, renderer, seek, setCamera, syncUrl,
+    focus() { camera.focus(time); viewChanged(); },
+    orbit(angle) { camera.setOrbit(angle,camera.elevation,camera.radius); viewChanged(); },
     setSpeed(value) { speed = value; syncUrl(); },
     setScrubbing(value) { scrubbing = value; },
   });
 
-  function driveCamera(delta) {
-    if (camera.mode !== "free") setCamera("free");
-    const dir = camera.getForward();
-    for (let i = 0; i < 3; i++) camera.freePos[i] += dir[i] * delta;
-    camera.clampFreeAboveGround();
+  function viewChanged() {
+    renderer.volumetrics.lastTime=-999;
+    syncUrl();
   }
 
   function clearInput() {
+    clearTimeout(wheelTimer);
+    moving=false;
     pointers.clear();
-    camera.keys.clear();
+    camera.stop();
     scrubbing = false;
   }
 
@@ -85,7 +90,12 @@ export async function createSecondSunEffect(gl, options) {
       time = next >= duration ? firstFrame : filmPose(next).t;
     } else {
       time += dt;
-      if (time >= WORLD.DURATION) time = 0;
+      if (time >= WORLD.DURATION) {
+        if (exploring()) {
+          time = WORLD.DURATION;
+          setPaused(true);
+        } else time = 0;
+      }
     }
   }
 
@@ -123,7 +133,8 @@ export async function createSecondSunEffect(gl, options) {
       }
       syncSound();
     },
-    onPause() {
+    onPause(paused) {
+      if(!paused && time>=WORLD.DURATION) seek(start());
       syncSound();
       syncUrl();
     },
@@ -157,10 +168,14 @@ export async function createSecondSunEffect(gl, options) {
     applyUrlParams(params) {
       const mode = params.get("cam");
       if (cameras.includes(mode)) camera.setMode(mode);
+      if (mode === "orbit" && params.has("orbit")) {
+        const orbit=params.get("orbit").split(",").map(Number);
+        if(orbit.length===3 && orbit.every(Number.isFinite)) camera.setOrbit(...orbit);
+      }
       if (mode === "free" && params.has("pose")) {
         const pose = params.get("pose").split(",").map(Number);
         if (pose.length === 6 && pose.every(Number.isFinite)) {
-          camera.setFreePose(pose.slice(0, 3), pose[3], clamp(pose[4], -1.32, 1.38), clamp(pose[5], 20, 90));
+          camera.setFreePose(pose.slice(0, 3), pose[3], clamp(pose[4], -1.32, 1.38), clamp(pose[5], 20, 108));
         }
       }
       const rate = Number(params.get("speed"));
@@ -176,6 +191,9 @@ export async function createSecondSunEffect(gl, options) {
       const result = {};
       if (!useWebGPU) result.thermal = "cpu";
       if (camera.mode !== "ground") result.cam = camera.mode;
+      if (camera.mode==="orbit") {
+        result.orbit=[camera.azimuth,camera.elevation,camera.radius].map(n=>n.toFixed(5)).join(",");
+      }
       if (camera.mode === "free") {
         result.pose = [...camera.freePos, camera.freeYaw, camera.freePitch, camera.fovDeg]
           .map(n => n.toFixed(5)).join(",");
@@ -190,16 +208,21 @@ export async function createSecondSunEffect(gl, options) {
     onKeyDown(ev) {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return false;
       const key = ev.code;
+      if(key==="KeyF") {
+        if(!ev.repeat) { camera.focus(time); viewChanged(); }
+        return true;
+      }
       if (moves.has(key)) {
         // Keep S for split and E for the gallery until the user enters free flight.
         if (camera.mode !== "free") {
           if (!["KeyW", "KeyA", "KeyD", "KeyQ"].includes(key)) return false;
           setCamera("free");
+          if(ev.shiftKey) camera.keys.add("ShiftLeft");
         }
         camera.keys.add(key);
         return true;
       }
-      if (!["Digit1", "Digit2", "Digit3", "KeyV", "KeyH", "KeyI"].includes(key)) return false;
+      if (!["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "KeyV", "KeyH", "KeyI"].includes(key)) return false;
       if (ev.repeat) return true;
       if (key === "KeyV") setCamera(cameras[(cameras.indexOf(camera.mode) + 1) % cameras.length]);
       else if (key === "KeyI") { ui.toggleInfo(); syncUrl(); }
@@ -207,31 +230,47 @@ export async function createSecondSunEffect(gl, options) {
       else setCamera(cameras[Number(key.at(-1)) - 1]);
       return true;
     },
-    onKeyUp(ev) { camera.keys.delete(ev.code); },
-    onPointerDown(x, y, w, h, st, cam, id) {
-      pointers.set(id, [x, y]);
+    onKeyUp(ev) {
+      camera.keys.delete(ev.code);
+      if(!ev.shiftKey) {
+        camera.keys.delete("ShiftLeft");
+        camera.keys.delete("ShiftRight");
+      }
+    },
+    onPointerDown(x,y,w,h,st,cam,id,event) {
+      pointers.set(id,{x,y,pan:event?.button===2 || event?.button===1});
       return true;
     },
-    onPointerMove(x, y, w, h, st, cam, event) {
-      const id = event.pointerId;
-      if (!pointers.has(id)) return false;
-      const [px, py] = pointers.get(id);
-      pointers.set(id, [x, y]);
-      if (pointers.size === 2) {
-        const [u, v] = pointers.get([...pointers.keys()].find(k => k !== id));
-        driveCamera((Math.hypot(x-u, y-v) - Math.hypot(px-u, py-v)) * 55);
+    onPointerMove(x,y,w,h,st,cam,event) {
+      const point=pointers.get(event?.pointerId);
+      if(!point || pointers.size>2) return false;
+      const dx=(x-point.x)*.5*w/h, dy=(y-point.y)*.5;
+      if(pointers.size===2) {
+        const other=[...pointers.values()].find(p=>p!==point);
+        const length=(a,b)=>Math.max(.02,Math.hypot((a-other.x)*w/h,b-other.y));
+        camera.dolly(Math.log(length(x,y)/length(point.x,point.y)));
+        if(camera.mode!=="orbit") camera.pan(.5*dx,.5*dy);
+      } else if(point.pan) {
+        camera.pan(dx,dy);
+      } else if(camera.mode==="orbit") {
+        camera.setOrbit(camera.azimuth-3.5*dx,camera.elevation-2*dy,camera.radius);
       } else {
-        if (camera.mode !== "free") setCamera("free");
-        camera.freeYaw -= (x-px) * innerWidth * 0.0018;
-        camera.freePitch = clamp(camera.freePitch + (y-py) * innerHeight * 0.0016, -1.32, 1.38);
+        if(camera.mode!=="free") setCamera("free");
+        const sensitivity=camera.fovDeg*Math.PI/115;
+        camera.freeYaw-=dx*sensitivity;
+        camera.freePitch=clamp(camera.freePitch+dy*sensitivity,-1.32,1.38);
       }
+      point.x=x;
+      point.y=y;
       return true;
     },
     onPointerUp(id) { pointers.delete(id); syncUrl(); },
-    onWheel(x, y, from, to, w, h, cam) {
-      driveCamera(clamp(Math.log(from/to)*28, -10, 10));
-      cam.dist = 1;
-      syncUrl();
+    onWheel(x,y,from,to,w,h,cam) {
+      camera.dolly(Math.log(from/to));
+      cam.dist=1;
+      // Trackpads can send more events than the browser permits URL writes.
+      clearTimeout(wheelTimer);
+      wheelTimer=setTimeout(syncUrl,120);
     },
     resize(w, h) { renderer.resize(w, h); },
     update(dt, paused) {
@@ -246,13 +285,16 @@ export async function createSecondSunEffect(gl, options) {
       if (lens?.shot !== camera.lens?.shot) renderer.volumetrics.lastTime = -999;
       camera.lens = lens;
       camera.update(time, cameraDt, w / h);
+      const flying=camera.mode==="free" && camera.velocity.some(v=>v!==0);
+      if(moving && !flying) syncUrl();
+      moving=flying;
       const { apcState } = renderer.render(camera, time, passEdges(st, split));
       syncSound();
       sound.update(time, !isPaused() && !scrubbing, speed, camera, apcState);
       ui.update(time, speed, scrubbing, 1000 / frameMs);
     },
     getDebugState() {
-      return { flowBackend: assets.brickmap.flow.backend, wakeBackend: assets.brickmap.wake.backend, thermalBackend: assets.heat.backend, step, time, mode: camera.mode, speed, position: [...camera.pos], paused: isPaused(),
+      return { flowBackend: assets.brickmap.flow.backend, wakeBackend: assets.brickmap.wake.backend, thermalBackend: assets.heat.backend, step, time, mode: camera.mode, speed, position: [...camera.pos], yaw:camera.yaw, pitch:camera.pitch, fov:camera.fovDeg, paused: isPaused(),
         audio: sound.enabled && !sound.muted, width: renderer.fullW, height: renderer.fullH };
     },
   };
