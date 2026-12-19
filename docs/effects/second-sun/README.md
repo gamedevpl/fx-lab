@@ -72,15 +72,23 @@ This is an art-directed VFX study. The timeline, light and damage are choreograp
 | Compare the flash behind the trees with the view from above. | [Post-processing](src/post.js) · Depth masks the projected glare. The lens recovers separately from the glow under the cap and the light reflected from the snow. |
 | Watch the snow behind the carrier between 3.5 and 6 s. | [Thermal visibility](src/thermal.js) · Four directional sweeps across proxy shapes for the roofs, trees and carrier leave a fixed print. Exposed snow gets darker and glossier. Vapour and refraction fade before the debris settles. |
 | Rewind across the impact. Watch where the tracks turn into a skid. | [Tracks](src/tracks.js) · Eight wheel paths write pressure and first-contact time into a road texture. The tread affects shading and surface normals. The carrier mesh comes from [Winter Front](../winter/README.md). |
-| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. The trunk bends and tips release. [Contacts](src/contacts.js) takes over 52 boards and 175 spruce sprays at 40 Hz. Each uses two contact spheres joined by a distance constraint. They collide with one another, the ground and simplified boxes for the buildings and carrier. They cannot push the baked bodies back. |
+| Freeze the cabin halfway through its collapse and fly around it. | [Asset bake](tools/build_scene_assets.py), [scene](src/scene.js) and [particles](src/particles.js) · [Planks and glass](src/fracture.js) follow the original 60 Hz Bullet bodies with procedural break-up. [Woodland](src/woodland.js) adds hanging sprays, tapered stems and bevelled rails. The lower trunk stays stiff as the leader bends. Branch tips lag the trunk, then compress on contact. [Contacts](src/contacts.js) takes over 52 boards, 24 broken rail ends and 175 spruce sprays at 40 Hz. Each uses two contact spheres joined by a distance constraint. They collide with one another, the ground and simplified boxes for the buildings and carrier. They cannot push the baked bodies back. |
 | Check the fallen crowns in the last road shot. | [Snow](src/snow.js) stores compression and lip height with separate arrival times. The terrain mesh moves under the front and keeps the marks of the contacts. Surface normals carry the fine edges. |
 | Hold the scene still and switch between the three cameras. | [Film](src/film.js), [camera](src/camera.js) and [audio](src/audio.js) · All views share one clock. Film uses the cabin for impact timing through the cuts. The other cameras use the listener position. The exported cut has a separate [stereo mix](tools/film_sound.py). |
 
+## How WebGPU moves the plume
+
+[Flow](src/flow.js) runs during loading on browsers with a WebGPU adapter. The sparse volumes supply the large shapes and the hot regions. Each of 48 steps carries the previous velocity and smoke density through a 40³ grid. The WGSL kernels trace the flow backwards, add lift and circulation, and use eight Jacobi iterations to reduce divergence.
+
+One readback packs the history into a 160 × 160 × 120 RGBA8 texture (11.72 MiB). WebGL2 interpolates adjacent steps, displaces the ray samples and mixes the transported smoke into the cloud. Seeking backwards and sampling the shutter reuse the same history. The effect remains tied to the authored sequence.
+
+On a device without WebGPU, the renderer uses the aligned sparse volumes and procedural turbulence directly. Press **I** to see the active paths. Check `FXLAB.debug().flowBackend` in the lab or `__slice.flowBackend` on the capture page.
+
 ## Smoke over the yard
 
-[Wake](src/wake.js) runs 48 steps of transport through a 64 × 24 × 32 local grid. Each step samples the previous 3D field upstream, adds fresh soot, heat and powder, and lets the channels dissipate at different rates. The flow is prescribed, including lift from hot cells and the gust through the yard. The distant mushroom uses its own sparse volume.
+[Wake](src/wake.js) runs 48 steps of transport through a 64 × 24 × 32 local grid. Each step samples the previous 3D field upstream, adds fresh soot, heat and powder, and lets the channels dissipate at different rates. The flow is prescribed, including lift from hot cells and the gust through the yard. The spruce falling across the road feeds four low bursts into this grid along its contact line. Smaller pieces throw up particles at the snow dents computed by the contact solver.
 
-WebGPU runs the steps at load time when available. Two storage textures alternate and a single readback transfers all the slices to a 9 MiB WebGL2 atlas. The volume shader interpolates adjacent steps at display time. A CPU implementation fills the same atlas if WebGPU is unavailable. Press **I** to see the smoke and heat backends in Stats. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
+WebGPU runs the steps at load time when available. Two storage textures alternate and a single readback transfers all the slices to a 9 MiB WebGL2 atlas. The volume shader interpolates adjacent steps at display time. A CPU implementation fills the same atlas if WebGPU is unavailable. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
 
 ## Thermal pass
 
@@ -109,7 +117,7 @@ cd docs/effects/second-sun
 node tools/check-film.mjs
 ```
 
-For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names. Run `node tools/check-playback.mjs` to check the live Web Audio mix and compare the smoke cache against the CPU path. Add `--require-gpu` to reject a fallback during the comparison.
+For the export, stay in that directory. Use Playwright with Chromium, FFmpeg with libx264 and Python 3 with NumPy and SciPy. Set `CHROME_PATH` to use an existing Chromium executable. If Playwright lives outside this project, set `PLAYWRIGHT_MODULE` to the absolute path of its `index.mjs`. Choose unused output names. Run `node tools/check-playback.mjs` to check the live Web Audio mix and compare the smoke cache against the CPU path. The check also compares two sky samples against a replay with WebGPU disabled. Add `--require-gpu` to require both compute passes in the first run.
 
 ```sh
 mkdir -p captures
@@ -119,6 +127,8 @@ ffmpeg -n -i captures/picture.mp4 -i captures/mix.wav \
   -map 0:v -map 1:a -c:v copy -c:a aac -b:a 320k \
   -movflags +faststart captures/second-sun.mp4
 ```
+
+Append `--require-gpu` **after the output path** to enable the WebGPU thermal pass and require WebGPU for the plume, yard and heat calculations. The exporter reports all three paths before encoding.
 
 [The renderer](tools/render-film.mjs) streams frames directly to FFmpeg. By default each 1920×1080 frame combines four shutter samples with a rotated subpixel pattern, full-resolution volumes and up to 176 ray steps through the plume. Set `SHUTTER_SAMPLES=2` for a faster preview or `SHUTTER_SAMPLES=1` for a single exposure. The encoded film plays at 60 fps regardless of capture speed. The live view uses a smaller volume buffer and temporal reprojection.
 

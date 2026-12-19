@@ -26,7 +26,7 @@ export const secondSunLesson = {
   en: "Second Sun", pl: "Drugie słońce", shortEn: "Second Sun", shortPl: "Drugie słońce",
   summaryEn: "Follow a wall of snow across a winter valley. Separate the plume, particles and camera effects. Bright opening flash.",
   summaryPl: "Śledź ścianę śniegu w dolinie. Rozłóż wybuch na chmurę, cząstki i efekty kamery. Na początku mocny błysk.",
-  tags: ["WebGL2", "VFX", "3D", "HDR"],
+  tags: ["WebGL2", "WebGPU", "VFX", "3D", "HDR"],
   isAudioLesson: true, defaultStep: layers.length - 1, defaultSplit: false,
   videoUrl: "https://www.youtube.com/@gamedev_pl", videoLabelKey: "channelLink",
   steps: layers.map(([key, era, tabEn, tabPl, en, pl, noteEn, notePl], i) => {

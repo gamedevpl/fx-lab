@@ -184,14 +184,19 @@ void main() {
     float eyeDepth = 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth,uv).r);
     float scatter = smoothstep(0.0, 0.73, eyeDepth / max(uSource.z, 1.0));
     float onset = smoothstep(0.0, 0.057, uTime - 2.8);
-    float pulse = uFlash1 * 1.21 + uFlash2 * exp(-max(uTime - 3.2, 0.0) * 1.42) * 0.46;
+    float pulse = uFlash1 * 1.74 + uFlash2 * exp(-max(uTime - 3.26, 0.0) * 1.64) * 0.65;
     float corona = exp(-r * mix(10.0, 6.1, onset)) + 2.0 * exp(-r * 27.0);
     float streak = exp(-abs(offset.y) * 130.0 - abs(offset.x) * 4.7);
     vec3 temp = mix(vec3(1.0,0.63,0.28),vec3(1.0,0.95,0.84), min(1.0, 2.7*uFlash1));
     float incident = (0.32 + 12.0 * scatter) * corona + 0.54*streak;
     // Halation moves with the source. Detail returns at the edges first.
     float veil = exp(-r*r * 1.86);
-    glare = pulse * veil + 0.26 * uFlash1 * veil * veil;
+    // The bloom contracts towards the source as the foreground comes back.
+    // Wide scattering comes from the lens, light on snow comes from the scene.
+    float field = 1.0-smoothstep(0.52,1.32,length((uSource.xy-0.5)*vec2(uAspect,1.0)));
+    float persistence = smoothstep(0.0,0.038,uTime-2.8)*exp(-max(0.0,uTime-2.99)*3.95);
+    glare = pulse*veil + field*persistence*(1.9+0.38*veil);
+    hdr += field*persistence*vec3(3.2,3.10,2.77)*(0.58+0.42*scatter);
     hdr += temp * veil * (1.13 * uFlash1 + 0.14 * uFlash2) * (0.32 + scatter);
     hdr += temp * pulse * incident * 4.6;
     hdr *= 1.0 + uFlash1*1.65;
@@ -243,7 +248,7 @@ void main() {
   vec2 vigUv = uv * 2.0 - 1.0;
   float vig = 1.0 - dot(vigUv * vec2(0.42, 0.55), vigUv * vec2(0.42, 0.55)) * 0.40;
   col *= mix(clamp(vig, 0.62, 1.0), 1.0, min(glare, 1.0));
-  col = mix(col,vec3(1.0,0.985,0.946),min(0.74,0.52*glare));
+  col = mix(col,vec3(1.0,0.985,0.946),1.0-exp(-0.88*glare));
 
   // Subtle 35mm fine film grain (prevents 8-bit polar twilight sky banding!)
   float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * 0.012;

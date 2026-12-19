@@ -1,4 +1,5 @@
 // Check camera clearance, time, terrain contacts and plant motion without a browser.
+import { settleTimber, winterBrush } from '../src/woodland.js';
 import { simulateContacts } from '../src/contacts.js';
 import { bakeSnow } from '../src/snow.js';
 import { bakeWake } from '../src/wake.js';
@@ -128,13 +129,16 @@ for (const tree of trees) {
   assert.deepEqual(evalHeroTreeState(tree,tree.hitT-0.1),before);
   if (tree.survive) {
     assert.equal(impactAngle,0);
+    const standing = evalHeroTreeState(tree,landsAt(tree)+.1);
+    assert(Math.abs(standing.branchKick)<.2,'Standing spruce reacts to a false contact');
     assert.equal(evalHeroTreeState(tree,landsAt(tree)).shear,0);
   }
   else {
     let angle = -1;
     for (let k=0;k<=120;k++) {
       const state = evalHeroTreeState(tree,snapAt+tree.fallDuration*k/120);
-      const centre = state.fallAngle+0.5*state.curvature;
+      const centre = state.fallAngle+state.curvature/3;
+      assert(Math.abs(state.curvature)<0.46,'Excessive bending of the detached stem');
       assert(centre>=angle-1e-8 && state.fallAngle<Math.PI/2, 'Crown reversed at '+tree.idx);
       angle = centre;
     }
@@ -145,6 +149,8 @@ for (const tree of trees) {
 }
 assert.equal(getWorldState(WORLD.DET_TIME).flash1,0);
 assert(getWorldState(WORLD.DET_TIME+0.052).flash1 > 0.99);
+assert(getWorldState(WORLD.DET_TIME+0.13).flash1 > 0.99);
+assert(getWorldState(WORLD.DET_TIME+0.45).flash2 > 0.99);
 assert(getWorldState(WORLD.DET_TIME+1).flash1 < 0.005);
 console.log(trees.length,'foreground trees, road impact and flash timing');
 
@@ -191,6 +197,15 @@ const bytes = readFileSync(new URL('../assets/bullet_traj.bin',import.meta.url))
 const bullet = { numFrames:bytes.readUInt32LE(8), numParts:bytes.readUInt32LE(12),
   tStart:bytes.readFloatLE(16), fps:bytes.readFloatLE(20),
   data:new Float32Array(bytes.buffer,bytes.byteOffset+24,(bytes.length-24)/4) };
+const [brush,twigs] = winterBrush();
+assert(brush.every(Number.isFinite) && twigs.every(i=>i<brush.length/12));
+assert.deepEqual(winterBrush()[0],brush);
+const rest = bullet.data.slice();
+settleTimber(bullet);
+assert(bullet.data[66*7+1] < rest[66*7+1]);
+const airborne = 7*bullet.numParts*Math.ceil((8.46-bullet.tStart)*bullet.fps);
+assert(bullet.data.subarray(airborne).every((v,i)=>v===rest[airborne+i]),'Airborne plank poses changed');
+assert(meshes.structDyn.loose.some(board=>board.rail && board.local[2]>0));
 const rods = simulateContacts(trees,meshes,bullet);
 assert(rods.count>meshes.structDyn.loose.length && meshes.structDyn.loose.length>0);
 assert(rods.contacts>0 && rods.marks.length>0);

@@ -114,7 +114,12 @@ def terrain_h(x, z):
         rut_depth = -0.105 * (rut_l + rut_r)
         bank = 0.36 * math.exp(-(((abs_u - 5.3) / 1.15) ** 2)) * (0.75 + 0.45 * noise2(x * 0.25, z * 0.18))
         road_blend = (1.0 - smoothstep(4.2, 7.6, abs_u)) * road_active
-        road_surf_y = road_base_y + center_crown + rut_depth + bank
+        edge = smoothstep(2.4, 4.7, abs_u)
+        drift = noise2(x * 0.67 + 17, z * 0.47)
+        clods = noise2(x * 1.52, z * 1.36)
+        lip = math.exp(-(((abs_u - 4.1 + 0.72 * (drift - 0.5)) / 0.64) ** 2))
+        road_surf_y = (road_base_y + center_crown + rut_depth + bank
+                       + edge * (0.205 * (drift - 0.36) + 0.11 * (clods - 0.34) + 0.18 * lip))
         y = mix(y, road_surf_y, road_blend)
 
     return y

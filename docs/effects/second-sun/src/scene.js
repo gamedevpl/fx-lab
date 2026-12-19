@@ -1,5 +1,5 @@
 // World scene builder & deterministic 5-phase simulation kinematics:
-// adaptive terrain mesh, 28 hero botanical spruces, 2000 instanced valley taiga trees,
+// adaptive terrain mesh, 28 hero botanical spruces, instanced valley taiga trees,
 // 6 creosote utility poles + 18 snapping catenary power wires, BTR-80 APC driving & skid,
 // 60 Hz Bullet rigid-body pose evaluator, and physical lighting/exposure state.
 
@@ -140,46 +140,41 @@ export function buildTerrainMesh(gl) {
 }
 
 // =============================================================================
-// 2. INSTANCED VALLEY TAIGA FOREST (2,000 multi-tiered crossed botanical silhouettes)
+// 2. INSTANCED VALLEY TAIGA FOREST (instanced trunk and radial foliage)
 //    Folds progressively under the advancing Phase 3 shock wall!
 // =============================================================================
 export function buildValleyForest(gl) {
-  // Multi-tiered crossed 3D bough-card silhouette mesh (18 quads = 36 tris per tree, using real spruce_bough_albedo!)
+  // Separate geometry and placement seeds keep every existing tree in place.
   const verts = [];
   const inds = [];
-  const addQuad = (p0, p1, p2, p3, nx, ny, nz, hRatio) => {
+  const addQuad = (p0, p1, p2, p3, nx, ny, nz, stem=false) => {
     const base = verts.length / 9;
     const pts = [
       [p0, [0, 0]], [p1, [1, 0]], [p2, [1, 1]], [p3, [0, 1]],
     ];
     for (const [p, uv] of pts) {
-      verts.push(p[0], p[1], p[2], nx, ny, nz, uv[0], uv[1], hRatio);
+      verts.push(p[0], p[1], p[2], nx, ny, nz, uv[0], uv[1], stem ? -1 : p[1]);
     }
     inds.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
 
-  // Build 4 tiered crossed bough planes + tapered dark trunk strip (natural spruce profile, ZERO flat cones!)
-  const tiers = [
-    { y0: 0.14, y1: 0.44, r0: 0.25, r1: 0.17 },
-    { y0: 0.36, y1: 0.66, r0: 0.21, r1: 0.13 },
-    { y0: 0.58, y1: 0.85, r0: 0.15, r1: 0.08 },
-    { y0: 0.77, y1: 1.02, r0: 0.09, r1: 0.02 },
-  ];
-  for (let ti = 0; ti < tiers.length; ti++) {
-    const tr = tiers[ti];
-    const hR = (tr.y0 + tr.y1) * 0.5;
-    for (let k = 0; k < 3; k++) {
-      const ang = (k / 3.0) * Math.PI + ti * 0.52;
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      const nx = -sa, nz = ca;
-      addQuad(
-        [-ca * tr.r0, tr.y0, -sa * tr.r0],
-        [ ca * tr.r0, tr.y0,  sa * tr.r0],
-        [ ca * tr.r1, tr.y1,  sa * tr.r1],
-        [-ca * tr.r1, tr.y1, -sa * tr.r1],
-        nx, 0.38, nz, hR
-      );
-    }
+  for (const [x,z] of [[1,0],[0,1]]) {
+    addQuad([-.016*x,-.04,-.016*z],[.016*x,-.04,.016*z],
+            [.004*x,.99,.004*z],[-.004*x,.99,-.004*z],z,0,x,true);
+  }
+  const sprig = seededRng(9012);
+  for (let k=0;k<38;k++) {
+    const h = .2 + (k+.87*sprig())*.79/38;
+    const a = k*2.39 + .49*sprig();
+    const length = (.045+.255*(1-h))*(.77+.53*sprig());
+    const drop = length*(.98-.97*h+.27*(sprig()-.5));
+    const dx=Math.cos(a), dz=Math.sin(a);
+    const roll = sprig()-.5;
+    const pos = (t,s) => {
+      const w = length*s*(.42+.42*t);
+      return [t*dx*length-dz*w,h-t*drop+w*roll,t*dz*length+dx*w];
+    };
+    addQuad(pos(0,-1),pos(0,1),pos(1,1),pos(1,-1),dx*.72,.76,dz*.72);
   }
 
   // Feather the treeline and keep the valley road open.
@@ -224,7 +219,7 @@ export function buildValleyForest(gl) {
     const density = smoothstep(0.30, 0.62, macroGrove) * (0.45 + 0.55 * smoothstep(0.22, 0.72, microGap));
     if (rng() > density) continue;
 
-    const h = 11.5 + rng() * 13.5 * (0.65 + 0.35 * altProb);
+    const h = 7.3 + Math.pow(rng(),0.74) * 17.7 * (0.65 + 0.35 * altProb);
     const yaw = rng() * Math.PI * 2.0;
     const hitT = waveArrivalTime(x, z) + (rng() - 0.5) * 0.22;
     const seed = rng();
@@ -403,21 +398,24 @@ export function evalHeroTreeState(tree, t) {
   const load = smoothstep(0, tree.snapDelay+0.035, dt);
   const recoil = Math.max(0,rel);
   const wave = Math.sin(recoil*(10+tree.stiffness*4))*Math.exp(-recoil*3.4);
-  const peak = 0.82/tree.stiffness;
-  const lag = 0.57*Math.sin(Math.PI*u**1.7)/tree.stiffness;
+  // High stiffness below the first whorls. Keep the centre of mass
+  // on one accelerating arc as the stored bend unloads at the break.
+  const peak = 0.31 + 0.09/tree.stiffness;
+  const lag = 0.16*Math.sin(Math.PI*u**1.7)/tree.stiffness;
   const curvature = tree.survive
     ? load * (0.13 + 0.58*Math.exp(-recoil*2.7) + 0.26*wave)
-    : peak*load*(1-release) - lag + 0.12*wave*(1-u);
-  const branchKick = whipAmt + 0.42*wave;
+    : peak*load*(1-release) - lag + 0.046*wave*(1-u);
+  const strike = tree.survive ? 0 : Math.sin(Math.max(0,landed-0.012)*(13+2*tree.stiffness))*Math.exp(-landed*4.4);
+  const branchKick = whipAmt + 0.42*wave + 0.78*strike;
   const snowStrip = smoothstep(-0.012, 0.44, dt);
   const snapped = !tree.survive && rel > 0;
   const shear = snapped ? smoothstep(0,0.27,u) : 0;
-  const crush = snapped ? smoothstep(0.82,1,u) : 0;
+  const crush = snapped ? smoothstep(0.87,1,u)*(1-0.18*strike) : 0;
   const rebound = Math.abs(Math.sin(landed*(10+2*tree.stiffness))) * Math.exp(-landed*5.2);
   // Compensate for the relaxing arc at the hinge. Otherwise the top
   // would reverse direction halfway through a fall, then catch up.
   const roll = (1.522-0.5*peak)*u*(0.50+0.50*u) + 0.5*(peak*release+lag);
-  const fallAngle = snapped ? roll - rebound*0.094 : 0;
+  const fallAngle = snapped ? roll - rebound*0.042 : 0;
   return {calmSway, whipAmt, snowStrip, fallAngle, snapped: Number(snapped),
     curvature, branchKick, shear, crush};
 }
@@ -773,7 +771,7 @@ export function getWorldState(t) {
   // The cut compresses the change from white glare to a shaded crown.
   // Keep the lens, light on the snow and glow inside the plume on separate
   // envelopes. Evaluating by scene time keeps a backward seek identical.
-  const flash1 = smoothstep(0, 0.038, dt) * Math.exp(-Math.max(0, dt - 0.074) * 10);
+  const flash1 = smoothstep(0, 0.038, dt) * Math.exp(-Math.max(0, dt - 0.136) * 7.8);
   const flash2 = smoothstep(0.095, 0.415, dt) * Math.exp(-Math.max(0, dt - 0.55) * 0.85);
   const fireballGlow = smoothstep(0.09, 0.57, dt) *
     (1 - 0.68 * smoothstep(1.6, 6.8, dt)) * (1 - smoothstep(6.8, 12.6, dt));
@@ -795,7 +793,7 @@ export function getWorldState(t) {
     Math.max(38.0, blastCenter[1] - 20.0),
     blastCenter[2] - (-28.0),
   ]);
-  const blastLightStrength = flash1 * 18.0 + flash2 * 26.0 + fireballGlow * 5.8;
+  const blastLightStrength = flash1 * 37.0 + flash2 * 33.0 + fireballGlow * 5.8;
   const sunBlend = smoothstep(0.15, 0.96, blastLightStrength);
 
   const keyDir = vec3Normalize([
@@ -807,7 +805,7 @@ export function getWorldState(t) {
   // Color temperature shifts: crisp polar blue moonlight -> 9500K blinding white -> 3400K molten gold -> 1950K magma ember
   const colMoon = [1.10, 1.36, 1.75];
   const colFlash1 = [1.0, 0.97, 0.90];
-  const colFlash2 = [1.0, 0.74, 0.36];
+  const colFlash2 = [1.0, 0.85, 0.59];
   const colMagma = [1.0, 0.43, 0.155];
 
   const cBlast = [
@@ -826,7 +824,7 @@ export function getWorldState(t) {
   const cloudShadow = smoothstep(7.8, 13.5, t) * 0.62;
 
   // Deep brooding polar blue-hour ambient (concepts/c/05-mushroom.jpg contrast!) -> golden flash bounce -> dark smoky twilight
-  const cloudBounce = clamp(flash1 * 1.15 + flash2 * 1.55 + fireballGlow * 0.38, 0.0, 2.4);
+  const cloudBounce = clamp(flash1 * 1.52 + flash2 * 1.76 + fireballGlow * 0.38, 0.0, 2.4);
   const skylight = 1.0 - smoothstep(0.0, 0.65, dt);
   const ambientSky = [
     (0.12 + 0.17 * skylight + cloudBounce * 0.30) * (1.0 - cloudShadow * 0.45),
@@ -840,7 +838,7 @@ export function getWorldState(t) {
   ];
 
   // Let the horizon come back through the bloom while the valley stays dim.
-  const irisSignal = smoothstep(0.085, 0.42, dt) *
+  const irisSignal = smoothstep(0.145, 0.54, dt) *
     (1.36 * Math.exp(-Math.max(0, dt - 0.43) * 0.98) +
      0.68 * (1 - smoothstep(1.1, 6.25, dt)) + 0.225);
   const exposure = 1.55 / (1.0 + irisSignal * 1.45);

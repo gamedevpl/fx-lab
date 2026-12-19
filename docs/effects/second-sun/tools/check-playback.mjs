@@ -72,6 +72,37 @@ try {
       throw Error(JSON.stringify({quiet,blast,first,replay}));
     return {quiet,blast,first,replay,backend:wake.backend,avgByteDiff};
   },process.argv.includes('--require-gpu'));
+  // Render the same view with and without the compute device. The cold
+  // open is a control for jitter. Only the later sky should change.
+  await page.setViewportSize({width:640,height:360});
+  async function capture() {
+    await page.goto(origin+'/capture.html?paused=1&hud=0&scale=1');
+    await page.waitForFunction(()=>window.__slice?.ready);
+    return page.evaluate(()=>{
+      const {flowBackend, wakeBackend, filmSample} = window.__slice;
+      const gl = document.getElementById('glCanvas').getContext('webgl2');
+      function sky(t) {
+        filmSample(t);
+        const data = new Uint8Array(320*160*4);
+        gl.readPixels(160,180,320,160,gl.RGBA,gl.UNSIGNED_BYTE,data);
+        if (gl.getError() || gl.isContextLost()) throw Error('Failed to sample sky');
+        return Array.from(data.filter((_,i)=>i%16===1));
+      }
+      return {flowBackend,wakeBackend,opening:sky(.05),cloud:sky(11.9)};
+    });
+  }
+  const live = await capture();
+  await page.addInitScript(()=>Object.defineProperty(navigator,'gpu',{value:undefined}));
+  const fallback = await capture();
+  const diff = key=>live[key].reduce((n,v,i)=>n+Number(Math.abs(v-fallback[key][i])>3),0);
+  const control = diff('opening'), plume = diff('cloud');
+  const gpu = live.flowBackend==='WebGPU';
+  const stats = {flow:live.flowBackend,fallback:fallback.flowBackend,control,plume};
+  if ((process.argv.includes('--require-gpu') && !gpu) ||
+      fallback.flowBackend!=='WebGL2' || fallback.wakeBackend!=='CPU' ||
+      (gpu && plume<=control+50) || Math.max(...fallback.cloud)<40)
+    throw Error(JSON.stringify(stats));
+  console.log(stats);
   if (errors.length) throw Error(errors.join('\n'));
   console.log(metrics);
 } finally {

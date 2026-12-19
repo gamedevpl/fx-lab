@@ -93,7 +93,13 @@ export async function createSecondSunEffect(gl, options) {
     defaultCamera: { autoOrbitSpeed: 0, dist: 1, minDist: 0.1, maxDist: 10 },
     supportsSecondaryButtons: true, supportsMultiTouch: true,
     get maxPixels() { return scale ? innerWidth * innerHeight * scale * scale : 2073600; },
-    getTechBadge(index) { return techniques[index]; },
+    getTechBadge(index) {
+      if (assets.brickmap.flow.backend === "WebGPU") {
+        if (index === 1) return "WebGPU · 80³ + 40³";
+        if (index === 5) return "WebGL2 + WebGPU";
+      }
+      return techniques[index];
+    },
     setLanguage: ui.setLanguage,
     setVisible(on) {
       visible = on;
@@ -245,7 +251,7 @@ export async function createSecondSunEffect(gl, options) {
       ui.update(time, speed, scrubbing, 1000 / frameMs);
     },
     getDebugState() {
-      return { wakeBackend: assets.brickmap.wake.backend, thermalBackend: assets.heat.backend, step, time, mode: camera.mode, speed, position: [...camera.pos], paused: isPaused(),
+      return { flowBackend: assets.brickmap.flow.backend, wakeBackend: assets.brickmap.wake.backend, thermalBackend: assets.heat.backend, step, time, mode: camera.mode, speed, position: [...camera.pos], paused: isPaused(),
         audio: sound.enabled && !sound.muted, width: renderer.fullW, height: renderer.fullH };
     },
   };

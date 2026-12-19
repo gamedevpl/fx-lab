@@ -1,3 +1,5 @@
+import { winterBrush, settleTimber } from "./woodland.js";
+import { buildFlow } from "./flow.js";
 import { bakeWake, uploadWake } from "./wake.js";
 import { refineBodies, refineSpruce } from "./fracture.js";
 import { bakeHeat, uploadHeat } from "./thermal.js";
@@ -63,6 +65,7 @@ function uploadMeshVAO(gl, buf, key) {
   // Snow now rides the planks. Drop the fixed drift boxes from both passes.
   if (key === "structSta") iData = iData.filter(i => vData[i*12+8] !== 0 || vData[i*12+11] < 0.5);
   const loose = [];
+  if (key==="shrub") [vData,iData] = winterBrush();
   if (key === "structDyn") [vData,iData] = refineBodies(vData,loose);
   if (key.startsWith("spruce")) [vData,iData] = refineSpruce(vData,iData,loose);
 
@@ -201,6 +204,8 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false
     bakeWake(),
   ]);
 
+  const brickmap = uploadBrickmap3D(gl, brickBuf, brickMeta);
+  const flow = buildFlow(gl,brickmap,brickBuf);
   const meshBufs = await Promise.all(
     MESH_LIST.map(m => fetchBuffer(m.url).then(buf => { bump(m.key); return [m.key, buf]; }))
   );
@@ -223,9 +228,10 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false
     texVram += textures[spec.key].vramBytes;
   }
 
-  const brickmap = uploadBrickmap3D(gl, brickBuf, brickMeta);
+  brickmap.flow = await flow;
   brickmap.wake = uploadWake(gl,wake);
   const bullet = parseBulletTraj(bulletBuf);
+  settleTimber(bullet);
 
   return {
     manifest,
@@ -242,7 +248,8 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = false
       brickmapDiskBytes: brickmap.diskBytes,
       bulletDiskBytes: bullet.diskBytes,
       wakeVramBytes: brickmap.wake.vramBytes,
-      totalAssetVramBytes: brickmap.wake.vramBytes + thermal.data.byteLength + meshVram + texVram + brickmap.vramBytes,
+      flowVramBytes: brickmap.flow.vramBytes,
+      totalAssetVramBytes: brickmap.flow.vramBytes + brickmap.wake.vramBytes + thermal.data.byteLength + meshVram + texVram + brickmap.vramBytes,
     },
   };
 }

@@ -59,3 +59,8 @@ export function plumeBlend(track, progress) {
   });
   return {frames, weights, transform, shape};
 }
+
+export function plumeProgress(dt) {
+  const age = Math.max(0, Math.min(1, dt/13.7));
+  return age+0.97*age*(1-age);
+}

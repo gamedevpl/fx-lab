@@ -1,3 +1,4 @@
+import { addWhorls, timber } from "./woodland.js";
 // Add smaller pieces to the authored meshes once, before VAO upload.
 // Keep their parent IDs so they inherit the original Bullet contacts.
 const stride = 12;
@@ -68,6 +69,8 @@ export function refineBodies(vertices,loose=[]) {
     const part = box[9];
     if (box[8]===6) {
       pane(face,x,y,part);
+    } else if (box[8]===4 && x<0.16 && ((z>0.88 && y<0.09) || (y>0.5 && z<0.12))) {
+      timber(face,x,y,z,part,box[11],loose);
     } else if (box[8]===4 && x>0.5 && z>1.5 && y<0.15) {
       boards(face,box,x,part,loose);
     } else {
@@ -112,10 +115,16 @@ export function refineSpruce(vertices,indices,loose=[]) {
       face([point(0,-1),point(0,1),point(1,1),point(1,-1)]);
     }
   }
+  addWhorls(face,vertices);
   const [v,i] = finish();
   const data = new Float32Array(vertices.length+v.length);
   const elements = new Uint32Array(indices.length+i.length);
   data.set(vertices);
+  // Shorten the crossed leader. Its authored tip extends past the last
+  // whorl and would read as a long spike when the stem falls across camera.
+  for (let k=0;k<vertices.length;k+=stride) {
+    if (data[k+8]===2 && data[k+9]===1) data[k+1]=1+(data[k+1]-1)*.43;
+  }
   data.set(v,vertices.length);
   elements.set(indices);
   elements.set(i.map(index=>index+vertices.length/stride),indices.length);

@@ -1,15 +1,28 @@
 // Local yard volume. Cache time slices so that the shutter, split and reverse
 // scrubbing see the same history. One voxel row is one WebGPU copy alignment.
-import { smoothstep } from "./terrain.js";
+import { buildHeroTrees } from "./scene.js";
+import { smoothstep, terrainH } from "./terrain.js";
 
 const width = 64, height = 24, depth = 32, frames = 48;
 const bytes = width * height * depth * 4;
+const sites = 12;
 const stride = 64; // aligned uniform block, in floats
 const start = 4.75, hz = 4;
 const origin = [-32,18,-60], pitch = [0.625,1,1.5];
 
 function forcing() {
   const values = new Float32Array(frames * stride);
+  const tree = buildHeroTrees().find(t=>t.roadFall);
+  const impacts = [];
+  if (tree && !tree.survive) {
+    for (let i=8;i<sites;i++) {
+      const f = (i-8+.6)/(sites-8);
+      const d = tree.height*(.052+f*(1-tree.breakH));
+      const x = tree.x + tree.fallDirX*d, z = tree.z + tree.fallDirZ*d;
+      impacts.push({i,x,y:terrainH(x,z)+.47,z,
+        time:tree.hitT+tree.snapDelay+tree.fallDuration-.09*(1-f)});
+    }
+  }
   for (let frame = 0; frame < frames; frame++) {
     const t = start + frame/hz;
     const surge = smoothstep(7.6,8.05,t) * Math.exp(-Math.max(0,t-8.05)*1.95);
@@ -30,12 +43,16 @@ function forcing() {
     inject(5,-20.3,21.9,-49,coals*0.43);
     inject(6,-15,22.6,-34,dust);
     inject(7,-9,21.9,-41,dust*0.7);
+    for (const {i,x,y,z,time} of impacts) {
+      const dt = t-time;
+      inject(i,x,y,z,.82*smoothstep(-.105,.075,dt)*Math.exp(-Math.max(0,dt-.07)*6.5));
+    }
   }
   return values;
 }
 
 const kernel = /* wgsl */ `
-struct Step { wind: vec4f, sites: array<vec4f,8> }
+struct Step { wind: vec4f, sites: array<vec4f,${sites}> }
 @group(0) @binding(0) var previous: texture_3d<f32>;
 @group(0) @binding(1) var linearFilter: sampler;
 @group(0) @binding(2) var field: texture_storage_3d<rgba8unorm,write>;
@@ -51,7 +68,7 @@ fn advect(@builtin(global_invocation_id) id: vec3u) {
                     0.26*sin(p.x*0.42-p.y*0.31+wind.w));
   let uv = (p-wind.xyz-drift)/vec3f(textureDimensions(previous));
   var q = textureSampleLevel(previous,linearFilter,uv,0.0).rgb*vec3f(0.946,0.52,0.902);
-  for (var i = 0; i < 8; i++) {
+  for (var i = 0; i < ${sites}; i++) {
     let site = stepData.sites[i];
     let d = (p-site.xyz)*vec3f(0.625,1,1.5);
     let r = dot(d,d);
@@ -59,7 +76,7 @@ fn advect(@builtin(global_invocation_id) id: vec3u) {
       let burn = max(0.0,1.0-r*0.29)*site.w;
       q += vec3f(0.43*burn, burn*burn*1.72, 0);
     } else {
-      q.b += max(0.0,1.0-r*0.039)*site.w*0.64;
+      q.b += max(0.0,1.0-r*select(0.039,0.19,i>=8))*site.w*0.64;
     }
   }
   textureStore(field,id,vec4f(q,0));
@@ -133,14 +150,14 @@ function simulateCPU(params) {
         }
       }
     }
-    for (let k=4;k<=32;k+=4) {
+    for (let k=4;k<=4*sites;k+=4) {
       if (!f[k+3]) continue;
       const radius = k<28 ? 2 : 5.1;
       for (let z=0;z<depth;z++) for (let y=0;y<height;y++) {
         if (Math.abs(y+.5-f[k+1])>radius || Math.abs(z+.5-f[k+2])*1.5>radius) continue;
         for (let x=0;x<width;x++) {
           const r = ((x+.5-f[k])*.625)**2+(y+.5-f[k+1])**2+((z+.5-f[k+2])*1.5)**2;
-          const rate = Math.max(0,1-r*(k<28 ? .29 : .039))*f[k+3]*255;
+          const rate = Math.max(0,1-r*(k<28 ? .29 : k>32 ? .19 : .039))*f[k+3]*255;
           const index = z*slab+y*row+x*4;
           if (k>=28) next[index+2] += .64*rate;
           else {

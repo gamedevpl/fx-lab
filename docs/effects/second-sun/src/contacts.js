@@ -15,13 +15,14 @@ function boardPoint(b,part,t,x,z) {
 }
 
 function releaseBoards(bullet,boards) {
-  return boards.map(({part,local,length},i) => {
-    const t = 8.19+0.32*(0.5+0.5*Math.sin(i*81));
+  return boards.map(({part,local,length,rail},i) => {
+    const t = rail ? 8.14+.09*Math.sin(part*44) : 8.19+0.32*(0.5+0.5*Math.sin(i*81));
     const ends = [-1,1].map(side => {
-      const z = side*length/2;
+      const z = local[2]+side*length/2;
       const p = boardPoint(bullet,part,t,local[0],z);
       const old = boardPoint(bullet,part,t-2/bullet.fps,local[0],z);
       const v = p.map((a,j)=>clamp((a-old[j])*bullet.fps/2,-13,15));
+      if (rail) return point(p,v[0]+side*2.7*Math.cos(part),v[1]+side*3.2,v[2]+3);
       return point(p,v[0]+side*1.6*Math.cos(i),v[1]+1.7,v[2]+2.4);
     });
     return {t,ends,local,length,r:0.105,scale:1,angle:0};

@@ -54,11 +54,11 @@ export class SliceRenderer {
 
     // Build Volumetric, Particle, and Post-Processing subsystems
     this.volumetrics = new VolumetricSystem(gl);
-    this.particles = new ParticleSystem(gl, this.heroTrees, this.polesWires.poles, assets.manifest, this.valleyForest.instances);
+    this.contacts = simulateContacts(this.heroTrees,assets.meshes,assets.bullet);
+    this.particles = new ParticleSystem(gl, this.heroTrees, this.polesWires.poles, assets.manifest, this.valleyForest.instances, this.contacts.marks);
     this.post = new PostProcessor(gl);
 
     // 60 Hz Bullet rigid-body pose RGBA32F texture (4 x numParts, live and rest -> 1 single draw call!)
-    this.contacts = simulateContacts(this.heroTrees,assets.meshes,assets.bullet);
     this.snow = uploadSnow(gl,this.contacts.marks);
     this.numDynParts = assets.bullet.numParts + this.contacts.count;
     this.dynPoseBuf = new Float32Array(this.numDynParts * 4 * 4);

@@ -108,17 +108,19 @@ void deformVertex(
     // h is the attachment height, shared by the limb and its needles.
     float stem = max(0.0,h-breakH);
     float s = stem / (1.0-breakH);
-    float bend = uFlex.x*s;
+    // Concentrate curvature in the slender leader. The thick bole follows
+    // the hinge, the last whorls and sprays are free to lag behind.
+    float bend = uFlex.x*s*s;
     float tangent = fallAng+bend;
     vec2 across = vec2(-fDir.y,fDir.x);
     vec2 centre = vec2(0.0);
     float lift = h;
     if (isUpper > 0.5) {
-      // Integral of the linearly varying tangent, stable at zero curvature.
-      float halfArc = 0.5*bend;
-      float chord = stem*(1.0-halfArc*halfArc/6.0);
+      // Mean tilt of a quadratic tangent, stable at zero curvature.
+      float halfArc = bend/3.0;
+      float chord = stem*(1.0-bend*bend*(2.0/45.0));
       float tilt = fallAng+halfArc;
-      float drop = smoothstep(0.34,1.43,fallAng);
+      float drop = smoothstep(0.69,1.51,fallAng);
       centre = fDir*(chord*sin(tilt)+uFlex.z*0.052)
              + across*(0.026*sin(ph*3.0)*uFlex.z + 0.036*s*s*uFlex.y*sin(ph));
       lift = mix(breakH,0.032,drop) + chord*cos(tilt) - 0.023*uFlex.z*(1.0-drop);
@@ -137,16 +139,19 @@ void deformVertex(
 
     // Independent flutter, swept tips and lateral spread on contact.
     float limb = smoothstep(0.026,0.15,length(inPos.xz));
-    float flex = max(bDist,limb*0.48);
+    float flex = max(bDist*(1.0-0.64*h*h),limb*0.48);
     float phase = ph + h*71.0 + dot(inPos.xz,across)*13.0;
     float flutter = sin(uTime*3.4 + phase + bDist*2.0);
+    float impact = smoothstep(0.86,1.50,fallAng);
+    float recoil = sin(phase+uTime*12.7) * (0.0015*impact+0.019*abs(uFlex.y));
     float wind = uFlex.y*flex*(0.74+0.26*sin(phase-uTime*16.0));
+    lp.y += flex*flex*(recoil - impact*0.014*limb);
     lp.xz += fDir*(wind*0.083) + across*(flex*flutter*(0.0025+0.026*whipAmt));
     lp.y += wind*(0.031+0.033*cos(phase+uTime*12.0));
     if (isUpper > 0.5) {
-      float under = max(0.0,0.018-lp.y);
+      float under = max(0.0,0.014-lp.y);
       lp.xz += across*under*uFlex.w*0.62*sign(dot(inPos.xz,across));
-      lp.y += under*uFlex.w*0.90;
+      lp.y += under*min(1.0,uFlex.w)*0.95;
     }
 
     vec4 wp = uModel * vec4(lp, 1.0);
@@ -235,6 +240,8 @@ void deformVertex(
     worldNorm = normalize(quatRotate(q, ln));
     if (inExtra.x==4.0 && inExtra.z>=2.0)
       loosePose(int(inExtra.z)-2,inPos,inNorm,worldPos,worldNorm);
+    if (inExtra.x==4.0 && inExtra.z<0.0)
+      loosePose(int(-inExtra.z)-1,inPos,inNorm,worldPos,worldNorm);
   } else if (uMode == 4) {
     // Roadside winter shrubs flexing heavily in wind & blast
     float h = clamp(lp.y / 1.8, 0.0, 1.0);
@@ -274,7 +281,7 @@ out float vMatId;
 void main() {
   vec3 wp, wn;
   deformVertex(aPos, aNorm, aExtra, wp, wn);
-  vUv = aUv;
+  vUv = aExtra.x==2.0 ? vec2(aUv.x,1.0-aUv.y) : aUv;
   vMatId = aExtra.x;
   gl_Position = uLightVP * vec4(wp, 1.0);
 }
@@ -289,7 +296,7 @@ void main() {
   // Feathered pine needle cutout shadows!
   if (abs(vMatId - 2.0) < 0.4) {
     float a = texture(uSpruceAlbedo, vUv).a;
-    if (a < 0.34) discard;
+    if (a < 0.29) discard;
   }
 }
 `;
@@ -779,7 +786,7 @@ void main() {
   deformVertex(aPos, aNorm, aExtra, wp, wn);
   vWorldPos = wp;
   vWorldNorm = wn;
-  vUv = aUv;
+  vUv = aExtra.x==2.0 ? vec2(aUv.x,1.0-aUv.y) : aUv;
   vExtra = aExtra;
   vec3 rest = (uModel*vec4(aPos,1.0)).xyz;
   vec3 n = normalize(mat3(uModel)*aNorm);
@@ -851,18 +858,22 @@ void main() {
   if (matId == 2) {
     // BOTANICAL SPRUCE BOUGHS: rich deep boreal spruce needles + soft snow drape + live snow stripping!
     vec4 sa = texture(uSpruceAlbedo, vUv);
-    if (sa.a < 0.34) discard;
+    if (sa.a < 0.29) discard;
     vec4 sn = texture(uSpruceNormSnow, vUv);
     vec3 tn = normalize(sn.rgb * 2.0 - 1.0);
     N = normalize(mix(N, TBN * tn, 0.50));
 
     // Continuous live snow-stripping: soft frost-to-needle blend (eliminates harsh black comic outlines!)
-    float snowMask = smoothstep(0.06, 0.70, sn.a);
-    float snowAmt = snowMask * (1.0 - uSnowStrip) * smoothstep(-0.42, 0.32, N.y + 0.42);
-    vec3 needleCol = sa.rgb * vec3(0.42, 0.58, 0.44);
+    float snowMask = smoothstep(0.04, 0.71, sn.a)*smoothstep(0.15,0.64,sa.a+sn.a*0.27);
+    float pocket = 0.5 + 0.22*sin(vRest.x*3.1+vRest.y*4.4)
+                         + 0.28*sin(vRest.z*5.7-vRest.x*2.7+vRest.y*1.9);
+    float cover = smoothstep(0.06,0.87,pocket + 0.27*N.y);
+    float snowAmt = snowMask * (0.32+0.68*cover) * (1.0 - uSnowStrip*(1.0-0.044*cover))
+                  * smoothstep(-0.68,0.51,N.y+0.34);
+    vec3 needleCol = sa.rgb * vec3(0.68, 0.85, 0.72) + vec3(0.009,0.021,0.015);
     float dry = warmth * (0.16 + 0.72*facing) * smoothstep(0.05,0.88,vExtra.z + sn.r*0.22);
     snowAmt *= 1.0-0.79*dry;
-    needleCol = mix(needleCol,vec3(0.115,0.049,0.018)*(0.47+sa.g),dry);
+    needleCol = mix(needleCol,vec3(0.099,0.056,0.024)*(0.41+sa.g),dry*0.84);
     vec3 snowCol   = vec3(0.80, 0.86, 0.94);
     albedo = mix(needleCol, snowCol, clamp(snowAmt * 1.04, 0.0, 0.88));
     rough = mix(0.78,0.68-0.25*dry,snowAmt);
@@ -887,7 +898,7 @@ void main() {
     N = normalize(mix(N, TBN * normalize(ln.rgb * 2.0 - 1.0), 0.72));
     albedo = matId == 4 ? la * vec3(0.50, 0.43, 0.37) : la * vec3(0.58, 0.50, 0.42);
     rough = clamp(0.64 + ln.a * 0.28, 0.54, 0.94);
-    ao = clamp(vExtra.z, 0.45, 1.0);
+    ao = vExtra.z<0.0 ? 0.92 : clamp(vExtra.z, 0.45, 1.0);
     // Snow sticks to the rafters until their local edge starts lifting.
     float coat = smoothstep(0.16,0.34,vExtra.w);
     float fleck = texture(uBarkNormRough,vRest.xz*0.26).g-0.5;
@@ -915,7 +926,12 @@ void main() {
     float glint = pow(max(0.0,dot(reflection,uKeyDir)),18.0);
     vec3 shard = mix(uAmbientGround,uAmbientSky,0.5+0.5*reflection.y)*(1.3+2.6*edge);
     shard += vec3(1.0,0.76,0.48)*glint*(0.78+uFlashGlow);
-    emissive = mix(shard,vec3(1.0,0.54,0.14)*1.85,preBreak);
+    vec2 frame = vRest.xy*vec2(4.4,1.3);
+    float curtains = 0.58+0.16*sin(frame.x*1.72)+0.21*sin(frame.x+frame.y);
+    float rim = smoothstep(2.8,2.95,uTime)*(1.0-smoothstep(3.26,4.52,uTime));
+    vec3 pane = vec3(1.0,0.48,0.13)*curtains + (0.30+0.5*edge)*shard;
+    pane += vec3(1.0,0.90,0.67)*rim*(6.0+2.0*sin(frame.x*0.15));
+    emissive = mix(shard,pane,preBreak);
   } else if (matId >= 16 && matId <= 18) {
     // The Winter Front carrier stores the original panel paint per triangle.
     float rg = floor(vExtra.z + 0.5);
@@ -996,10 +1012,11 @@ void main() {
     float charred = max(burn,smoothstep(0.26,0.87,hot+(grain-0.5)*0.53));
     albedo *= mix(vec3(1.0),vec3(0.28,0.19,0.14),charred);
     rough = mix(rough,0.93,charred);
-    float cracks = smoothstep(0.54,0.76,grain);
+    float resin = texture(uBarkNormRough,vRest.xz*0.13+vRest.y*0.15).g;
+    float cracks = smoothstep(0.57,0.77,0.63*grain+0.37*resin);
     float flare = burn*(1.0-smoothstep(7.76,8.35,uTime))*(0.74+0.26*sin(uTime*9.3+vRest.x*4.3));
     emissive += vec3(1.0,0.21,0.03)*flare*(0.2+3.1*cracks);
-    emissive += vec3(1.0,0.235,0.032)*charred*cracks*(0.12+0.8*uHeat.y);
+    emissive += vec3(1.0,0.235,0.032)*charred*cracks*(0.05+0.34*uHeat.y);
   }
 
   // Light from the coals reaches nearby surfaces through breaks in the wall.
@@ -1037,7 +1054,11 @@ out float vSnowStrip;
 out float vAO;
 
 void main() {
+  float height = clamp(aPos.y,0.0,1.0);
   vec3 lp = aPos * aInstPosH.w;
+  float width = .77+.55*fract(aInstMeta.z*73.42);
+  lp.xz *= width;
+  lp.xz += height*height*aInstPosH.w*.089*(fract(aInstMeta.zz*vec2(23.4,74.9))-.5);
   float yaw = aInstMeta.x;
   float cy = cos(yaw), sy = sin(yaw);
   vec3 rp = vec3(lp.x * cy - lp.z * sy, lp.y, lp.x * sy + lp.z * cy);
@@ -1050,7 +1071,7 @@ void main() {
   // Direction away from Ground Zero (18, -780)
   vec2 away = normalize(aInstPosH.xz - vec2(18.0, -780.0) + vec2(1e-4));
   // Gentle calm sway before wave -> violent bend & collapse under advancing Phase 3 shock wall!
-  float sway = sin(uTime * 1.6 + aInstMeta.z * 25.0) * 0.14 * aHRatio * (1.0 - smoothstep(-0.1, 0.1, dt));
+  float sway = sin(uTime * 1.6 + aInstMeta.z * 25.0) * 0.14 * height * (1.0 - smoothstep(-0.1, 0.1, dt));
   rp.x += sway;
 
   float landed = 0.0;
@@ -1063,8 +1084,8 @@ void main() {
     float hit = max(0.0, dt+0.04-duration);
     float kick = 0.18 * smoothstep(0.0,0.16,u) * (1.0 - u);
     float bounce = abs(sin(12.0*hit))*exp(-5.3*hit)*0.085;
-    float lag = sin(3.141593*u)*(0.48*aHRatio-0.18);
-    float flex = kick*(0.55+1.6*aHRatio) - lag;
+    float lag = sin(3.141593*u)*(0.22*height-0.085);
+    float flex = kick*(0.55+0.91*height) - lag;
     float ang = (u*(0.55+0.45*u)*1.558 + flex-bounce)*aInstMeta.w;
     float ca = cos(ang), sa = sin(ang);
     float along = dot(rp.xz,away);
@@ -1083,7 +1104,7 @@ void main() {
   vWorldPos = wp;
   vWorldNorm = normalize(rn);
   vUv = aUv;
-  vAO = (0.21 + 0.75 * aHRatio) * (0.6 + 0.4 * aInstMeta.z);
+  vAO = aHRatio<0.0 ? -1.0 : (0.27 + 0.63 * height) * (0.57 + 0.43 * aInstMeta.z);
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
 `;
@@ -1105,7 +1126,7 @@ out vec4 fragColor;
 
 void main() {
   vec4 sa = texture(uSpruceAlbedo, vUv);
-  if (sa.a < 0.34) discard;
+  if (vAO>=0.0 && sa.a < 0.26) discard;
   float snowMask = texture(uSpruceNormSnow, vUv).a * (1.0 - vSnowStrip * 0.84);
 
   vec3 V = normalize(uCamPos - vWorldPos);
@@ -1116,7 +1137,9 @@ void main() {
   vec3 snowCol   = vec3(0.74, 0.82, 0.92);
   vec3 albedo    = mix(needleCol, snowCol, clamp(snowMask * (0.14 + vAO * 0.83), 0.0, 0.83));
 
-  vec3 color = evalPBR(vWorldPos, N, V, albedo, 0.80, 0.0, vAO, 0.19) * (0.35 + vAO * 0.75);
+  if (vAO<0.0) albedo = vec3(.092,.061,.042);
+  float occlusion = vAO<0.0 ? .62 : vAO;
+  vec3 color = evalPBR(vWorldPos, N, V, albedo, 0.80, 0.0, occlusion, 0.19) * (0.35 + occlusion * 0.75);
   color = applyAtmosphere(color, vWorldPos, V);
   fragColor = vec4(color, 1.0);
 }

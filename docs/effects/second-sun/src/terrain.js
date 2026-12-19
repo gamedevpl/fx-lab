@@ -135,7 +135,13 @@ export function terrainH(x, z) {
     // Raised snowbanks along shoulders (|u| ~ 4.9..6.4m)
     const bank = 0.36 * Math.exp(-Math.pow((absU - 5.3) / 1.15, 2.0)) * (0.75 + 0.45 * noise2(x * 0.25, z * 0.18));
     const roadBlend = (1.0 - smoothstep(4.2, 7.6, absU)) * roadActive;
-    const roadSurfY = roadBaseY + centerCrown + rutDepth + bank;
+    // Uneven shoulders, clods from the plough and wind-packed scallops.
+    const edge = smoothstep(2.4,4.7,absU);
+    const drift = noise2(x*0.67+17,z*0.47);
+    const clods = noise2(x*1.52,z*1.36);
+    const lip = Math.exp(-(((absU-4.1+0.72*(drift-.5))/.64)**2));
+    const roadSurfY = roadBaseY + centerCrown + rutDepth + bank
+      + edge*(.205*(drift-.36)+.11*(clods-.34)+.18*lip);
     y = mix(y, roadSurfY, roadBlend);
   }
 

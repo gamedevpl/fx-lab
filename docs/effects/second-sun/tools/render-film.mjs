@@ -34,9 +34,15 @@ try {
   page.on('console', m => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto(origin + '/capture.html?paused=1&hud=0&scale=1');
+  const requireGPU = process.argv.includes('--require-gpu');
+  await page.goto(origin + '/capture.html?paused=1&hud=0&scale=1' + (requireGPU ? '&thermal=webgpu' : ''));
   await page.waitForFunction(() => window.__slice?.ready);
-  console.log('Samples', samples, 'wake', await page.evaluate(() => window.__slice.wakeBackend));
+  const paths = await page.evaluate(() => {
+    const {flowBackend, wakeBackend, thermalBackend} = window.__slice;
+    return {flowBackend, wakeBackend, thermalBackend};
+  });
+  console.log('Samples', samples, paths);
+  if (requireGPU && Object.values(paths).some(v=>v!=='WebGPU')) throw Error('WebGPU capture unavailable');
   const frames = await page.evaluate(({fps, viewport}) => {
     const src = document.querySelector('#glCanvas');
     if (src.width !== viewport.width || src.height !== viewport.height) throw Error('Unexpected framebuffer size');

@@ -3,7 +3,8 @@ import { sampleWakeGLSL } from "./wake.js";
 // Interactive rendering uses temporal reprojection. The offline camera
 // accumulates several subpixel samples over a finite shutter interval.
 
-import { plumeBlend } from "./plume-motion.js";
+import { plumeFlowGLSL } from "./flow.js";
+import { plumeBlend, plumeProgress } from "./plume-motion.js";
 import { compileProgram } from "./shaders.js";
 
 const FULLSCREEN_VS = /* glsl */ `#version 300 es
@@ -198,6 +199,7 @@ float ign(vec2 px, int frame) {
 // A single filtered lookup replaces eight hashes for each octave.
 uniform sampler3D uNoise;
 ${sampleWakeGLSL}
+${plumeFlowGLSL}
 float noise3(vec3 p) {
   return textureLod(uNoise, (p + 0.5) / 64.0, 0.0).r;
 }
@@ -343,7 +345,10 @@ vec2 sampleColumn(vec3 wp, float dt) {
   uvw.x += 0.019*shoulder * age * (0.5-smoothstep(-0.15,0.1,axis.y));
   float seedHeat = 1.0 - smoothstep(0.70, 1.88, dt);
   float cap = smoothstep(0.19, 0.48, uvw.y) * age;
-  vec3 flowCoord = plumeCoordinates(axis, uvw.y, dt);
+  vec4 flow = readFlow(uvw,dt);
+  vec3 carry = flow.xyz*(0.012+0.021*age);
+  uvw -= carry;
+  vec3 flowCoord = plumeCoordinates(axis-carry.xz,uvw.y,dt);
   vec3 curl = vec3(noise3(flowCoord), noise3(flowCoord + 9.4), noise3(flowCoord - 7.1)) - 0.5;
   float swirl = noise3(flowCoord * 2.7 + curl * 1.2) - 0.5;
   vec3 folds = flowCoord * 6.7 + curl * 2.6 + swirl * 2.1;
@@ -362,8 +367,11 @@ vec2 sampleColumn(vec3 wp, float dt) {
   for (int j = 0; j < 4; ++j) {
     field += uWeights[j] * sampleBrickKF(uvw, uFrames[j], uRegister[j]);
   }
-  float dens = field.x;
-  float heat = field.y;
+  // Keep the sparse high-frequency detail. Carry dense wisps across
+  // gaps between source poses and let the rim shade the interior.
+  float entrained = smoothstep(0.06,0.68,flow.a);
+  float dens = field.x + (1.0-field.x)*entrained*(0.19+0.13*age);
+  float heat = field.y*(1.0-0.16*entrained*smoothstep(0.48,1.0,uvw.y));
   if (dens < 0.012) return vec2(0.0);
 
   // Erode thin wisps more than dense cores. The hottest recesses remain
@@ -408,14 +416,17 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float edge = smoothstep(0.008,0.26,dens);
   float shell = (1.0 - 0.91*cavities) * (0.51 + 0.71*hotPatch);
   float unlit = smoothstep(0.19,0.50,crownY-uvw.y) + 0.25*soot;
-  float core = (0.55+0.78*heat) * uIncandescence.x * (1.0-0.63*soot);
+  // A pale incandescent volume fades into the shadow of its rolling cap.
+  // Keep the large light source legible before the darker folds take over.
+  float core = (0.78+0.82*heat) * uIncandescence.x * (1.0-0.39*soot);
   float rollLight = uIncandescence.y * (band * (0.82*shell + 0.05) +
                     heat * (0.32 - 0.29*soot)) * (1.0-0.77*foot) * (1.0-0.67*unlit);
   float cracks = vein * age * (1.0-0.80*foot) * (0.37+0.87*band) *
                  (1.0 - smoothstep(2.2,9.0,dt));
   // The outside cools first. Light survives in recesses under the curl.
   float crust = smoothstep(1.48,5.6,dt) * (0.38 + 0.55*soot);
-  float light = edge * (core + (1.0-crust)*rollLight + cracks*0.83);
+  float cool = smoothstep(3.25,8.35,dt);
+  float light = edge * (core + (1.0-crust)*(1.0-.26*cool)*rollLight + cracks*.74);
   return vec2(extinction, mix(light, 1.61*edge, seedHeat));
 }
 
@@ -847,6 +858,8 @@ void main() {
           vec3 emission = blackbodyFire(heat * (0.90 + 0.13*uIncandescence.x)) * earlyBoost * smoothstep(0.06, 0.30, heat);
           float basin = 1.0 - smoothstep(46.0, 115.0, p.y);
           float body = smoothstep(0.03, 1.14, dens);
+          float white = smoothstep(.22,.85,heat)*uIncandescence.x;
+          emission = mix(emission,vec3(1.0,.91,.72)*emission.r*1.32,white*.82);
           vec3 col = (sky + reflected) * (0.72 + 0.48 * body) * (1.0 - basin * 0.61) + emission;
           col += vec3(1.0,0.24,0.035) * basin * spill * (0.3 + heat) *
                  exp(-length(p.xz-corePos.xz)*0.008 - coreOpt * 0.54);
@@ -1138,11 +1151,13 @@ export class VolumetricSystem {
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_3D, brickmap.wake.texture);
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uWake"), 5);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_3D,brickmap.flow.texture);
+    gl.uniform1i(gl.getUniformLocation(this.rayProg,"uFlow"),6);
+    gl.uniform1i(gl.getUniformLocation(this.rayProg,"uTransport"),brickmap.flow.backend==="WebGPU");
     gl.uniform3fv(gl.getUniformLocation(this.rayProg, "uPoolDims"), brickmap.poolDims);
     gl.uniform1f(gl.getUniformLocation(this.rayProg, "uNumKf"), brickmap.numKf);
-    const age = Math.max(0, Math.min(1, (ws.t - 2.8) / 13.7));
-    // Steepen the rise after the flash and ease into the cold cap.
-    const blend = plumeBlend(brickmap.motion, age + 0.97 * age * (1 - age));
+    const blend = plumeBlend(brickmap.motion, plumeProgress(ws.t-2.8));
     gl.uniform4iv(gl.getUniformLocation(this.rayProg, "uFrames"), blend.frames);
     gl.uniform4fv(gl.getUniformLocation(this.rayProg, "uWeights"), blend.weights);
     gl.uniform2f(gl.getUniformLocation(this.rayProg, "uPlumeSize"), blend.shape[0], blend.shape[1]);

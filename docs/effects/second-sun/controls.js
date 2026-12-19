@@ -108,7 +108,8 @@ export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing
         const gpu = renderer.timerExt ? renderer.gpuMsEma.toFixed(1) + " ms" : "–";
         const smoke = language === "pl" ? "Dym" : "Smoke";
         const heat = language === "pl" ? "Ciepło" : "Heat";
-        const fields = `${smoke} ${renderer.assets.brickmap.wake.backend} · ${heat} ${renderer.assets.heat.backend}`;
+        const column = language === "pl" ? "Chmura" : "Plume";
+        const fields = `${column} ${renderer.assets.brickmap.flow.backend} · ${smoke} ${renderer.assets.brickmap.wake.backend} · ${heat} ${renderer.assets.heat.backend}`;
         details.firstElementChild.textContent = `${fps.toFixed(0)} FPS · GPU ${gpu} · WebGL2 · ${fields} · ${renderer.fullW}×${renderer.fullH} · ${camera.getAGL().toFixed(1)} m AGL · ${(renderer.getTotalVramBytes()/1e6).toFixed(1)} MB · ${renderer.particles.count} pts · ${renderer.assets.bullet.numParts} Bullet · ${renderer.heroTrees.length + renderer.valleyForest.count} 🌲`;
       }
     },

@@ -310,7 +310,7 @@ void main() {
 `;
 
 export class ParticleSystem {
-  constructor(gl, heroTrees, poles, manifest, forest) {
+  constructor(gl, heroTrees, poles, manifest, forest, marks) {
     this.gl = gl;
     this.prog = compileProgram(gl, PARTICLE_VS, PARTICLE_FS, "particles");
     const rng = seededRng(314159);
@@ -441,6 +441,18 @@ export class ParticleSystem {
           lateral*tree.fallDirZ + tree.fallDirX*2, 1.4+impact()*3.5,
           -lateral*tree.fallDirX + tree.fallDirZ*2, 0.65+0.65*impact(),
           3, 0.66+impact()*0.71, 1.48, impact(), 0.86,0.93,1.0,1.0);
+      }
+    }
+
+    // The contact solver timestamps each dent. Small pieces kick up snow
+    // at those same points, including the free halves of the broken rails.
+    const flurry = seededRng(9991);
+    for (const {x,z,t,force} of marks) {
+      if (force>.52 || force<.22 || z< -61 || z>1) continue;
+      const y = terrainH(x,z)+.07;
+      for (let j=0;j<4;j++) {
+        push(x,y,z,t,(flurry()-.5)*4,1.3+flurry()*2,flurry()*2,
+          .38+.39*flurry(),3,force*(.31+flurry()*.75),1.78,flurry(),.8,.89,1,.65);
       }
     }
 
