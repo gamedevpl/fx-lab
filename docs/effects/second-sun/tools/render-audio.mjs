@@ -66,6 +66,7 @@ try {
     return {events,audio};
   });
   if (errors.length || !events.includes("shock") || !events.includes("spruce-2-snap") ||
+      !events.includes('settle-6') || !events.includes('loose-sheet') ||
       !events.some(id=>id.startsWith("impact-")))
     throw Error(JSON.stringify({errors,events}));
   const pcm=Buffer.from(audio,"base64");

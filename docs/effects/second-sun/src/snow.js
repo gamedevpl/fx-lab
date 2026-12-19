@@ -10,7 +10,7 @@ export function bakeSnow(marks) {
   for (let i=1;i<data.length;i+=2) data[i]=255;
   for (const {x,z,t,r,force} of marks) {
     const u = (x-x0)*ppm-.5, v = (z-z0)*ppm-.5;
-    const time = Math.round((t-7)*30);
+    const time = Math.round((t-7)*24);
     const radius = r*ppm;
     for (let y=Math.max(0,Math.ceil(v-radius));y<=Math.min(v+radius,height-1);y++) {
       for (let i=Math.max(0,Math.ceil(u-radius));i<=Math.min(u+radius,width-1);i++) {
@@ -46,6 +46,6 @@ float snowHeight(vec2 p, float t) {
   vec2 edge = min(uv,1.0-uv)*bounds.zw;
   if (t<7.0 || min(edge.x,edge.y)<=0.0) return 0.0;
   vec4 mark = textureLod(uSnowContacts,uv,0.0);
-  vec2 stamp = mark.rb*smoothstep(vec2(-0.02),vec2(0.12),vec2(t-7.0)-mark.ga*8.5);
+  vec2 stamp = mark.rb*smoothstep(vec2(-0.02),vec2(0.12),vec2(t-7.0)-mark.ga*(255.0/24.0));
   return (-0.145*stamp.x + 0.064*stamp.y*(1.0-stamp.x))*smoothstep(0.0,2.0,min(edge.x,edge.y));
 }`;

@@ -48,7 +48,7 @@ export function addWhorls(face,v,loose) {
     const axis = t => t<.52 ? mix(start,mid,t/.52) : mix(mid,end,(t-.52)/.48);
     const weight = 1-h*.64;
     tube(face,mid,axis(.94),len*.017,len*.004,[1,h,.56,upper],4);
-    const count = h<.68 ? 8 : 5;
+    const count = h<.68 ? 10 : 6;
     for (let k=0;k<count;k++) {
       const t = .19+.72*(k+.68*rng())/count;
       const base = axis(t);
@@ -86,12 +86,22 @@ export function addWhorls(face,v,loose) {
       const q = add(p,[Math.cos(a),-lean,Math.sin(a)],length*.54);
       const top = add(q,[Math.cos(a),h*.46-.27,Math.sin(a)],length*.46);
       // Detach the complete fork with all of its needles as one contact body.
-      const shed = upper && level<.93 && Math.sin(i*2.34)>.48 &&
-        !loose.some(b=>b.limb && Math.floor(b.h*13)===Math.floor(level*13));
+      const shed = upper && level<.93 && Math.sin(i*2.34)>.23 &&
+        !loose.some(b=>b.limb && Math.floor(b.h*20)===Math.floor(level*20));
       const tag = shed ? 4+loose.push({h:level,local:mix(p,top,.5),
         length,angle:Math.PI*.5-a,limb:true})-1 : upper;
       tube(face,p,q,.0036,.0019,[1,level,.24,tag],5);
       tube(face,q,top,.0019,.0006,[1,level,.72,tag],5);
+      // A broken lateral keeps its smaller forks attached as it tumbles.
+      if(shed) {
+        for(const sign of [-1,1]) {
+          const d = a+sign*.82;
+          const elbow=add(q,[Math.cos(d),-.31,Math.sin(d)],length*.28);
+          const tip=add(elbow,[Math.cos(d+.37),-.08,Math.sin(d+.37)],length*.24);
+          tube(face,q,elbow,.00155,.00094,[1,level,.57,tag],5);
+          tube(face,elbow,tip,.00094,.00024,[1,level,.84,tag],4);
+        }
+      }
       const count = high ? 7 : 5;
       for (let j=0;j<count;j++) {
         const t = (j+.5*crown())/count;

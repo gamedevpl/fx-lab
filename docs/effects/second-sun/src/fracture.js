@@ -37,19 +37,35 @@ function pane(face, x, y, part) {
 function boards(face,box,x,part,loose) {
   // The paneled roof was a single box per rafter. Cut narrow strips,
   // nick the exposed ends and give each strip a different spring phase.
-  const count = Math.ceil(2*x/0.32);
+  const count = Math.ceil(2*x/0.245);
   for (let i=0;i<count;i++) {
     const id = (i+0.5)/count;
     // Long boards fracture across a shared, chipped seam. Some strips
     // retain a nailed section while the free end separates and spins.
     const a = part*13.4 + id*40.3;
     const half = Math.abs(box[2]);
-    const split = Math.sin(a*3.1)>.05;
+    const split = Math.sin(a*3.1)>-.33;
     const cut = split ? half*.48*Math.sin(a) : half;
     for (const [lo,hi] of split ? [[-half,cut],[cut,half]] : [[-half,half]]) {
       const centre = [x*(2*id-1),0,(lo+hi)/2];
       const index = (lo===cut || (i+part)%3!==0)
         ? loose.push({part,local:centre,length:hi-lo})-1 : -1;
+      // Thin splinters project from one torn end. They share the strip's
+      // rest coordinates and pose so they cast shadows throughout the fall.
+      if(split && hi===cut) {
+        const tag = index<0 ? 1+id : 2+index+id;
+        for(let j=0;j<4;j++) {
+          const seed = a*13.7+j*8.7;
+          const startX = centre[0]+(j-1.5)*x/(count*2);
+          const len = .08+.19*(.5+.5*Math.cos(seed));
+          const y = Math.abs(box[1])*.66*Math.sin(seed);
+          const point=(dx,dy,z,n)=>[startX+dx,y+dy,cut+z,0,n,0,dx+id,z,4,part,tag,0];
+          for (const n of [-1,1]) {
+            face([point(-.018*n,0,-.17,n),point(.017*Math.cos(seed),.026*Math.sin(seed),len,n),
+              point(.019*n,.003,-.17,n)]);
+          }
+        }
+      }
       for (let offset=0;offset<box.length;offset+=4*stride) {
         const rows = [];
         for (let j=offset;j<offset+4*stride;j+=stride) {
@@ -113,7 +129,7 @@ export function refineSpruce(vertices,indices,loose=[]) {
       const dip = 0.48+0.30*Math.sin(1.7*i+side);
       const norm = 1/Math.sqrt(1+dip*dip);
       // Tag one spray per height band for independent ground and object contacts.
-      if (fork>1.5 && !loose.some(b => Math.floor(b.h*8)===Math.floor(h*8))) {
+      if (fork>1.5 && !loose.some(b => Math.floor(b.h*12)===Math.floor(h*12))) {
         fork = 4+loose.push({h,local:[x+dx*len/2,y-len*dip/2,z+dz*len/2],
           length:len,angle:Math.atan2(dx,dz)})-1;
       }

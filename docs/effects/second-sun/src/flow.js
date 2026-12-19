@@ -3,7 +3,9 @@
 // steps so the scrubber, shadows and shutter samples use the same flow.
 import { plumeBlend, plumeProgress } from "./plume-motion.js";
 
-const size = 40, steps = 48, cells = size**3;
+// Use a 4×4×4 atlas, below the minimum WebGL2 3D texture limit.
+export const flowGrid = {size:56, steps:64};
+const {size,steps} = flowGrid, cells = size**3;
 const kernel = /* wgsl */ `
 const N = ${size};
 const dx = vec3i(1,0,0);
@@ -45,6 +47,13 @@ fn source(uv: vec3f) -> vec2f {
   return q;
 }
 
+fn vorticity(p: vec3i) -> vec3f {
+  let x = at(p+dx).xyz-at(p-dx).xyz;
+  let y = at(p+dy).xyz-at(p-dy).xyz;
+  let z = at(p+dz).xyz-at(p-dz).xyz;
+  return 0.5*vec3f(y.z-z.y,z.x-x.z,x.y-y.x);
+}
+
 @compute @workgroup_size(4,4,4)
 fn transport(@builtin(global_invocation_id) id: vec3u) {
   let p = vec3f(id)+0.5;
@@ -70,7 +79,7 @@ fn transport(@builtin(global_invocation_id) id: vec3u) {
   let level = y - mature*(0.39*fold+0.12*off);
   let curl = exp(-2.3*ring*ring-1.42*level*level)*body;
   let up = (0.19*prev.w+0.38*injection.g+0.12*injection.r)*exp(-r*r*0.75);
-  let phase = p*0.49+vec3f(t*0.52,-t*1.25,t*0.28);
+  let phase = uv*19.6+vec3f(t*0.34,-t*0.76,t*0.22);
   let shear = sin(phase.yzx+cos(phase.zxy*1.71))*0.085*body;
   let draw = mature*exp(-r*r*0.91)*smoothstep(0.03,0.24,uv.y)*(1.0-smoothstep(0.25,0.47,uv.y));
   // Inward motion at the foot turns upward in narrow, off-axis streams.
@@ -78,10 +87,18 @@ fn transport(@builtin(global_invocation_id) id: vec3u) {
   let drawIn = draw*(0.19+0.085*fold);
   let push = dir*(0.61*level*curl+0.11*injection.r*exp(-uv.y*13.0)-drawIn);
   let force = vec3f(push.x,up-0.48*(ring+0.12)*curl+0.13*draw+0.34*throat*mature,push.y);
-  var velocity = prev.xyz*0.91+force+shear;
+  // Reinforce the edges of turning eddies lost to trilinear diffusion.
+  // Gradients of the curl length point toward vortex cores.
+  let cell = vec3i(id);
+  let spin = vorticity(cell);
+  let slope = vec3f(length(vorticity(cell+dx))-length(vorticity(cell-dx)),
+                    length(vorticity(cell+dy))-length(vorticity(cell-dy)),
+                    length(vorticity(cell+dz))-length(vorticity(cell-dz)));
+  let turn = cross(slope/max(length(slope),0.0001),spin);
+  var velocity = prev.xyz*0.928 + .78*(force+shear) + turn*.117*mature*body;
   let wall = min(p,vec3f(f32(N))-p);
   velocity *= smoothstep(vec3f(0),vec3f(2.5),wall);
-  let soot = mix(prev.w*0.985,injection.r,0.25+0.23*injection.g-0.12*mature);
+  let soot = mix(prev.w*0.985,injection.r,0.23+0.23*injection.g-0.14*mature);
   textureStore(result,id,vec4f(clamp(velocity,vec3f(-1.55),vec3f(1.55)),soot));
 }
 
@@ -202,7 +219,7 @@ export async function buildFlow(gl,brickmap,buf,gpu = globalThis.navigator?.gpu)
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_3D,texture);
   if (data) {
-    gl.texStorage3D(gl.TEXTURE_3D,1,gl.RGBA8,size*4,size*4,size*3);
+    gl.texStorage3D(gl.TEXTURE_3D,1,gl.RGBA8,size*4,size*4,size*4);
     const bytes = cells*4;
     for (let i=0;i<steps;i++) {
       gl.texSubImage3D(gl.TEXTURE_3D,0,i%4*size,(i>>2)%4*size,(i>>4)*size,
@@ -223,7 +240,7 @@ uniform bool uTransport;
 vec4 flowSlice(vec3 p,float f) {
   vec3 block = vec3(mod(f,4.0),mod(floor(f/4.0),4.0),floor(f/16.0));
   float inset = 0.5/${size}.0;
-  return textureLod(uFlow,(clamp(p,inset,1.0-inset)+block)/vec3(4,4,3),0.0);
+  return textureLod(uFlow,(clamp(p,inset,1.0-inset)+block)/vec3(4,4,4),0.0);
 }
 vec4 readFlow(vec3 uvw,float dt) {
   if (!uTransport) return vec4(0.0);

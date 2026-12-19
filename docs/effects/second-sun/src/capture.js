@@ -311,7 +311,7 @@ async function boot() {
       audio.setMuted(true);
       renderer.volumetrics.lastTime = -999;
 
-      // Warmup 1s before starting exact 0..16.5s continuous measurement pass
+      // Warm up for one second before measuring the full scene.
       await new Promise(r => setTimeout(r, warmupSec * 1000));
       simTime = 0.0;
       playing = true;
@@ -357,7 +357,7 @@ async function boot() {
         bulletPieces: assets.bullet.numParts,
         valleyTrees: renderer.valleyForest.count,
         heroTrees: renderer.heroTrees.length,
-        full_0_165: sliceWin(0.05, 16.45),
+        full: sliceWin(0.05, WORLD.DURATION - .05),
         impact_75_115: sliceWin(7.50, 11.50),
         peak_79_87: sliceWin(7.90, 8.70),
       };
@@ -427,7 +427,7 @@ async function boot() {
       });
 
       rec.start(250);
-      // Wait for full 16.5s continuous real-time playback to complete naturally!
+      // Wait for playback to finish.
       await new Promise((resolve) => {
         const waitEnd = () => {
           if (simTime >= WORLD.DURATION - 0.02 || !playing) resolve();

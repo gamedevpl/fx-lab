@@ -86,8 +86,7 @@ void main() {
   float coreSun = pow(bCos, 160.0) * (uFlash1 * 38.0 + uFlash2 * 16.0);
   sky += vec3(1.0, 0.95, 0.84) * coreSun;
 
-  // Brooding winter overcast cloud deck at y = 381m (visible prominently in BOTH Camera 1 & Camera 2!)
-  // Ignites molten copper-gold around a crisp circular parted hole right where the mushroom punches through (concepts/c/05-mushroom.jpg!)
+  // Backtrace the underside of the overcast as the column displaces it.
   if (rd.y > 0.010) {
     float tDeck = (381.0 - uCamPos.y) / rd.y;
     if (tDeck > 0.0 && tDeck < 8500.0) {
@@ -95,30 +94,38 @@ void main() {
       vec2 rel = cp.xz - vec2(18.0, -780.0);
       float rBlast = length(rel);
 
-      float punchR = smoothstep(2.2, 10.0, dt) * 328.0;
-      float ringWave = exp(-pow(abs(rBlast - max(80.0, dt * 135.0)) / 75.0, 2.0)) * smoothstep(0.3, 1.2, dt) * 0.55;
-
-      vec2 adv = cp.xz * 0.0016 + vec2(uTime * 0.0022, -uTime * 0.0011);
+      vec2 turn = rel/max(rBlast,1.0);
+      vec2 tangent = vec2(-turn.y,turn.x);
+      float sector = vnoise(turn*3.1+vec2(.17,.57));
+      float delayed = max(0.0,dt-1.6*sector);
+      float clearance = smoothstep(2.4,14.7,delayed);
+      float punchR = (325.0+146.0*sector)*clearance;
+      float breakUp = fbmCloud(cp.xz*.0033+turn*sector);
+      float arc = (rBlast+122.0*(breakUp-.5)-delayed*127.0)/107.0;
+      float ringWave = exp(-arc*arc)*smoothstep(0.6,2.1,delayed);
+      float slip = exp(-rBlast*.00151);
+      vec2 push = turn*(clearance*(236.0+breakUp*185.0)+ringWave*61.0);
+      push += tangent*(sector-.47)*290.0*clearance;
+      vec2 adv = (cp.xz-push*slip)*.0016+vec2(uTime*.0022,-uTime*.0011);
       float cBase = fbmCloud(adv);
       float cFine = fbmCloud(adv * 6.8 + vec2(cBase * 3.15, -cBase * 2.85));
       rBlast += (cFine - 0.5) * 220.0;
-      float cloudCov = smoothstep(0.14, 0.64, cBase * 0.65 + cFine * 0.45 + ringWave * 0.35);
+      float cloudCov = smoothstep(0.14, 0.64, cBase * 0.65 + cFine * 0.45 + ringWave * 0.23);
 
-      // Dramatic glowing ring parted around mushroom cap (concepts/c/05-mushroom.jpg!)
+      // A ragged opening follows the updraft.
       float partHole = smoothstep(punchR * 0.57, punchR * 1.24 + 20.0, rBlast);
       cloudCov *= mix(1.0, partHole, smoothstep(2.0, 5.8, dt) * 0.79);
 
-      // Brooding dark arctic storm clouds outside + blazing molten copper-gold ring lip around the parted crater!
+      // Transmitted light falls away across the whole deck.
       float lightFall = exp(-rBlast * 0.00135);
-      float rimGlow   = exp(-pow(abs(rBlast - punchR * 1.06) / 110.0, 2.0)) * smoothstep(1.8, 6.2, dt);
-      float underLit  = (uFlash1 * 2.8 + uFlash2 * 2.4) * (0.25 + 1.65 * lightFall) + uFireGlow * (0.12 * lightFall + rimGlow * 1.4);
+      float rimGlow = exp(-max(0.0,rBlast)*.00285)*smoothstep(1.4,4.6,dt)*(.35+1.35*breakUp);
+      float underLit  = (uFlash1*2.8+uFlash2*2.4)*(.25+1.65*lightFall)+uFireGlow*(.14*lightFall+rimGlow*.91);
 
-      vec2 turn = rel / max(length(rel), 1.0);
       float ripples = fbmCloud(adv * 19.0 + turn * (cFine * 6.1 - uTime * 0.08));
       float vapor = 0.7 * cFine + 0.30 * ripples;
       float thickness = smoothstep(0.27, 0.69, vapor * 0.74 + cBase * 0.26);
       float rim = smoothstep(0.4, 0.67, vapor) - smoothstep(0.53, 0.88, vapor);
-      underLit += rim * rimGlow * smoothstep(6.6, 9.0, dt) * 0.32;
+      underLit += rim * rimGlow * smoothstep(6.6,9.0,dt)*.32*(1.0-smoothstep(9.0,16.0,dt));
       vec3 darkDeck = mix(vec3(0.010, 0.020, 0.044), vec3(0.058, 0.095, 0.165), 1.0 - thickness);
       vec3 goldDeck = mix(vec3(0.95, 0.25, 0.025), vec3(1.0, 0.76, 0.30), clamp(rimGlow * 0.65 + uFlash1 * 0.55, 0.0, 1.0));
       vec3 cloudCol = darkDeck + goldDeck * underLit * (0.16 + 1.15 * (1.0 - thickness * 0.62));
@@ -127,11 +134,15 @@ void main() {
       float lift = smoothstep(3.0, 7.0, dt);
       float boil = fbmCloud(adv * 12.5 + 2.4 * ripples - turn * dt * 0.32);
       float wall = rBlast + 138.0 * (boil - 0.5) - punchR;
-      float litLip = exp(-abs(wall) * 0.014) * lift;
+      float litLip = exp(-abs(wall)*.011)*lift*smoothstep(.23,.72,breakUp+.28*(ripples-.5));
       vec3 reflected = mix(vec3(0.27,0.27,0.36),vec3(1.0,0.32,0.095),0.56+0.38*rim);
       float dusk = smoothstep(4.4, 10.1, dt);
-      cloudCol += litLip * reflected * (0.025 + 1.56 * boil * boil) * (1.0-0.67*dusk);
-      cloudCov = max(cloudCov, smoothstep(-125.0, -18.0, wall) * lift);
+      cloudCol += litLip * reflected * (0.016 + .68 * boil * boil) * (1.0-0.67*dusk);
+      // Let blue sky show through individual gaps after the rim cools.
+      float openSky = smoothstep(7.7,16.3,delayed)*smoothstep(.26,.65,breakUp);
+      cloudCov = max(cloudCov,smoothstep(-125.0,-18.0,wall)*lift*(1.0-.76*openSky));
+      cloudCol += vec3(.16,.18,.23)*ringWave*rim*(.34+thickness);
+      cloudCol = mix(cloudCol,darkDeck*(.76+rim*.9),openSky*.77);
       sky += vec3(0.008,0.018,0.045) * (1.0 - partHole) * lift;
       float horizonFade = smoothstep(0.010, 0.11, rd.y) * (1.0 - smoothstep(5750.0, 8500.0, tDeck));
       sky = mix(sky, cloudCol, cloudCov * horizonFade * 0.99);
@@ -313,7 +324,7 @@ vec3 plumeCoordinates(vec2 axis, float y, float dt) {
   // Keep rotation local to each fold. A global radial turn makes the
   // underside slide across the entire cap like a single belt.
   float offset = dot(axis,vec2(4.9,3.8));
-  float angle = spin*tube*cap*(0.35+0.10*sin(3.7*offset+dt*0.42));
+  float angle = spin*tube*cap*(0.20+0.073*sin(3.7*offset+dt*0.42));
   float c = cos(angle), s = sin(angle);
   vec2 back = mat2(c, s, -s, c) * q;
   float width = 1.0 / (0.91 + 1.74 * uPlumeSize.x) - 0.05 * base;
@@ -321,7 +332,11 @@ vec3 plumeCoordinates(vec2 axis, float y, float dt) {
   vec2 xz = axis * width + axis / max(0.01, r) * max(-r*0.29,advect);
   // Follow the measured lift even in the fast first few frames.
   float column = (1.0-smoothstep(0.031,0.145,r))*smoothstep(0.0,0.12,y);
-  float rise = -0.47*(uPlumeSize.y-0.13) - dt*(0.005+0.011*column);
+  // Smoke in the centre rises past slower, recirculating flanks.
+  float cell = noise3(vec3(axis*9.4,y*3.6-dt*.051))-.5;
+  float rise = -.47*(uPlumeSize.y-.13)-dt*(.004+.005*column);
+  rise += (.019*cell-.003*dt*cell)*column;
+  xz += (axis.yx*vec2(-1,1))*(.063*sin(y*13.0+offset*2.0-dt*.43))*column;
   return vec3(xz.x, y * 0.75 + back.y - q.y + rise, xz.y) * 7.5;
 }
 
@@ -353,7 +368,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   // outer shoulder down through the same coordinates as the hot interior.
   float relativeR = length(axis)/max(0.055,uPlumeSize.x);
   float rim = smoothstep(0.71,1.56,relativeR);
-  float bulge = noise3(vec3(axis*8.6,uvw.y*2.7-dt*0.26))-0.5;
+  float bulge = noise3(vec3(axis*8.6,uvw.y*2.7-dt*0.139))-0.5;
   float rollZone = crown*smoothstep(0.17,0.44,uvw.y);
   uvw.y += rollZone*(0.036*(rim-0.53)+0.075*bulge-0.045*axis.x);
   uvw.xz += axis*rollZone*(0.027+0.098*bulge);
@@ -364,17 +379,26 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float seedHeat = 1.0 - smoothstep(0.70, 1.88, dt);
   float cap = smoothstep(0.19, 0.48, uvw.y) * age;
   vec4 flow = readFlow(uvw,dt);
-  vec3 carry = flow.xyz*(0.012+0.031*age);
+  // Don't stretch small eddies along high velocity gradients at the rim.
+  vec3 carry = flow.xyz*(.011+.017*age)/(1.0+.45*length(flow.xyz));
   uvw -= carry;
   // Advect details up the shaft in world space. Independently curving
   // filaments cross the join between the baked core and the dust field.
   float shaft = smoothstep(2.4,6.6,dt)*(1.0-smoothstep(0.24,0.48,uvw.y))*
                 (1.0-smoothstep(.073,.20,length(axis)));
-  vec3 feeder = vec3(wp.x-origin.x,wp.y-dt*18.0,wp.z-origin.z)*vec3(.035,.021,.035);
+  // Broad plumes entrain slower pockets of air. Break up the stripes
+  // with lateral curls moving at different speeds on either side.
+  vec3 local = wp-origin;
+  float shaftAge = max(0.0,dt-2.4);
+  vec3 feeder = local*vec3(.023,.026,.023);
+  feeder.y -= shaftAge*(.18+.081*cos(local.x*.024+local.z*.011));
   vec2 meander = vec2(noise3(feeder),noise3(feeder+17.1))-.5;
-  uvw.xz += shaft*(meander*.036+vec2(.007,-.009)*sin(feeder.y*2.7));
-  vec3 flowCoord = plumeCoordinates(axis-carry.xz,uvw.y,dt);
-  flowCoord.xz += shaft*meander*.32;
+  float bend = sin(local.y*.038+meander.y*2.6-shaftAge*.58);
+  uvw.xz += shaft*(meander*.048+vec2(.012,-.009)*bend);
+  uvw.y += shaft*(meander.x*.038+.017*bend);
+  float altitude = (samplePos.y-uVolMin.y)/(uVolMax.y-uVolMin.y);
+  vec3 flowCoord = plumeCoordinates(axis-.36*carry.xz,mix(uvw.y,altitude,.65*age),dt);
+  flowCoord += shaft*vec3(meander.x,bend*.37,meander.y)*.319;
   vec3 curl = vec3(noise3(flowCoord), noise3(flowCoord + 9.4), noise3(flowCoord - 7.1)) - 0.5;
   float swirl = noise3(flowCoord * 2.7 + curl * 1.2) - 0.5;
   vec3 folds = flowCoord * 6.7 + curl * 2.6 + swirl * 2.1;
@@ -409,6 +433,9 @@ vec2 sampleColumn(vec3 wp, float dt) {
   // Keep a finer scale attached to the rising core through the turn.
   vec3 coreCoord = vec3(axis.x,uvw.y*0.75-uPlumeSize.y*0.48-dt*0.009,axis.y)*7.5;
   vec3 convection = mix(flowCoord,coreCoord,0.32*age)*18.6 + curl*4.8 + swirl*1.65 + billows*1.6;
+  // Keep the finest lobes round even where the larger shape rolls under.
+  vec3 freeDetail = vec3(axis.x,altitude-.31*uPlumeSize.y-.004*dt,axis.y);
+  convection = mix(convection,freeDetail*119.0+curl*4.8+1.6*swirl,age*.51);
   float roll = cellular(convection);
   float foam = cellular(convection*2.7 + 3.2*roll + eddies*1.8);
   float fleck = cellular(convection*6.37 + foam*2.75);
@@ -481,9 +508,10 @@ float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
   // strands vertically and draw their feet inwards along the ground.
   float pull = smoothstep(3.0,115.0,h);
   vec2 swept = delta/(0.76+0.83*growth) - dir*span*0.15;
-  vec2 drawn = delta*(1.0+0.68*pull) + dir*(dt*2.7);
+  vec2 drawn = delta*(1.0+.44*pull) + dir*(dt*1.85);
+  drawn += vec2(-dir.y,dir.x)*sin(h*.049+channel*5.2-dt*.44)*13.0*pull;
   vec2 xz = mix(swept,drawn,feed);
-  vec3 q = vec3(xz.x,h*(1.0-0.57*feed)-dt*(2.45+5.9*feed),xz.y);
+  vec3 q = vec3(xz.x,h*(1.0-.31*feed)-dt*(1.86+4.0*feed),xz.y);
   float eddy = fbm3(q*0.020+vec3(3.4,0.0,8.2))-0.5;
   float roll = noise3(q*0.051 + 2.9*eddy);
   float grit = fbm3(q*0.134 + 2.3*eddy + 1.35*roll);
@@ -500,15 +528,16 @@ float groundSurge(vec2 delta, float r, float surface, float h, float dt) {
   float dust = bank*(0.004+0.38*detail*detail) + wisps*(0.019+0.049*grit);
   // A continuous flared skirt connects ground-hugging dust to the dark
   // core. It broadens in gullies and breaks into vertical ribs on ascent.
-  float flute = fbm3(vec3(drawn*0.039 + 1.6*eddy, h*0.012-dt*0.27));
+  float flute = fbm3(vec3(drawn*0.039 + 1.6*eddy, h*.024-dt*.171));
   float mature = smoothstep(2.3,6.6,dt);
   float width = 23.0+10.0*mature+(66.0+89.0*mature)*exp(-max(0.0,h)*0.012);
   float skirt = 1.0-smoothstep(width*0.38,1.42*width,
                    r+56.0*(flute-0.5)+43.0*eddy+26.0*billow);
-  float fractures = noise3(vec3(drawn*.168+eddy*2.7,h*.051-dt*.72));
+  float fractures = noise3(vec3(drawn*.168+eddy*2.7,h*.066-dt*.42));
   float ribs = smoothstep(.34,.80,flute+billow+.44*eddy+.58*(fractures-.5));
   float tattered = smoothstep(.12,.76,.39*fray+.46*grit+.29*fine+.31*roll);
-  float suck = (0.014+0.53*ribs*ribs)*mix(.19,1.3,tattered);
+  float puff = noise3(vec3(drawn*.028+eddy,h*.029-dt*.19));
+  float suck = (.012+.34*ribs*ribs+.23*smoothstep(.33,.79,puff+billow))*mix(.19,1.3,tattered);
   dust += skirt*suck*lift*(.14+.86*mature)*(1.0-smoothstep(107.0,185.0,h));
   return dust*smoothstep(-6.0,0.0,h)*(1.0-smoothstep(42.0,112.0,r-span))*
          (1.0-smoothstep(310.0,377.0,r));
@@ -658,15 +687,19 @@ float bankDensity(vec3 p, float age, float punch) {
   float r = length(rel);
   if (r > 367.0) return 0.0;
   vec2 drift = rel * (0.0076 - 0.0026*punch) + vec2(0.066,-0.037)*age;
-  float fold = fbm3(vec3(drift, 11.4)) - 0.5;
+  vec2 normal = rel/max(1.0,r);
+  drift -= normal*(1.34*punch+.18*age);
+  float fold = fbm3(vec3(drift,p.y*.013-age*.048))-.5;
   float fine = noise3(vec3(drift*5.7, p.y*0.05 + fold*2.7)) - 0.5;
   float edge = r + fold*245.0 + fine*63.0;
-  float inner = smoothstep(32.0, 100.0, edge - 223.0*punch);
-  float thickness = p.y - 342.0 - 35.0*punch - fold*64.0 - 16.0*fine;
+  float inner = smoothstep(5.0,113.0,edge-243.0*punch);
+  float thickness = p.y-347.0-34.0*punch-fold*91.0-22.0*fine;
+  float breaks = noise3(vec3(drift*2.9+fold*2.0,p.y*.056-age*.24));
+
   float layer = (1.0 - smoothstep(1.5, 23.0, abs(thickness))) *
                 (1.0 - smoothstep(48.0,60.0,abs(p.y-361.0)));
-  return layer * inner * (1.0-smoothstep(266.0,367.0,r)) *
-         smoothstep(-0.175,0.25,fold+0.42*fine);
+  return layer * inner * (1.0-smoothstep(210.0,366.0,edge)) *
+         smoothstep(.015,.26,fold+.79*fine+.80*(breaks-.51));
 }
 
 // Premultiplied in-scattering and remaining transmittance for one arc of the shell.
@@ -755,11 +788,14 @@ void main() {
       float flashOut = 1.0-smoothstep(7.72,7.99,uTime)+smoothstep(8.76,10.36,uTime);
       float ribbons = noise3(adv*vec3(3.9,1.8,4.2)+curl*2.7+detail*0.81);
       float fuel = sampleAtP.g*flashOut;
-      float ember = smoothstep(0.30,0.70,fuel*(0.14+1.16*ribbons+0.36*curl));
+      float tongue = noise3((p-vec3(.81,3.55,.26)*uTime)*vec3(5.4,1.3,4.7)+detail*1.56);
+      float lick = smoothstep(.34,.75,.50*tongue+.32*curl+.18*ribbons);
+      fuel *= mix(1.0,.38+1.07*lick,smoothstep(9.4,14.3,uTime));
+      float ember = smoothstep(.30,.75,fuel*(.13+1.04*ribbons+.32*curl));
       float a = 1.0-exp(-(smoke*1.08+powder*0.71+ember)*stride*fade);
       vec3 tint = mix(vec3(0.040,0.034,0.037),mix(vec3(0.43,0.43,0.46),vec3(0.19,0.164,0.15),smoothstep(8.7,11.8,uTime)),powder/(smoke+powder+0.001));
       tint *= (0.50+0.6*curl+0.50*uFireGlow);
-      tint += mix(vec3(1.68,0.12,0.008),vec3(5.2,1.40,0.10),ember)*ember +
+      tint += mix(vec3(1.68,0.12,0.008),vec3(4.5,1.15,.082),ember)*ember +
               vec3(0.87,0.16,0.02)*fuel;
       accumLight += T*a*tint;
       T *= 1.0-a;
@@ -831,9 +867,10 @@ void main() {
       loss *= 1.0-smoothstep(69.0,79.0,h);
       float body = smoothstep(-.21,.25,curl+grit*.48)*stand*loss*loft;
       body *= mix(.18,1.0,smoothstep(.22,.74,pocket));
-      float opacity = 1.0-exp(-ds*body*(.073*haze+.034*column));
+      float opacity = 1.0-exp(-ds*body*(.073*haze+.034*column*(1.0+.54*smoothstep(6.0,14.3,age))));
       vec3 dust = mix(vec3(.185,.155,.137),vec3(.050,.041,.039),charred);
-      float cinders = smoothstep(.664,.841,pocket+.25*grit)*exp(-h*.37);
+      float bloom = smoothstep(5.2,12.0,age);
+      float cinders = smoothstep(.664-.083*bloom,.841-.051*bloom,pocket+.25*grit)*exp(-h*.37);
       dust += vec3(3.9,.65,.062)*cinders*smoothstep(1.4,4.0,age);
       accumLight += T*opacity*dust;
       T *= 1.0-opacity;
@@ -864,6 +901,7 @@ void main() {
       vec3 corePos = vec3(uBlastCenter.x, uVolMin.y + uPlumeSize.y*413.0, uBlastCenter.z);
       float spill = 0.82*uIncandescence.x + (0.82-0.64*smoothstep(1.8,6.6,dt))*uIncandescence.y + 0.08*uFireGlow;
       float daylight = smoothstep(2.6,10.0,dt);
+      bool luminous = spill+uFlash2>.0001;
 
       float condensation = smoothstep(0.37,1.12,dt) * (1.0-smoothstep(2.3,4.33,dt));
       vec3 veil = vec3(54.0 + 317.0*(1.0-exp(-0.46*dt)),
@@ -871,15 +909,15 @@ void main() {
                        condensation);
       vec3 mistCol = mix(vec3(0.39,0.42,0.48), vec3(2.62,2.14,1.63), uIncandescence.x);
 
-      float punch = smoothstep(4.3,10.6,dt);
+      float punch = smoothstep(3.3,8.75,dt);
       float bank = smoothstep(1.8,4.4,dt) * (1.0-smoothstep(8.7,13.4,dt));
-      vec3 bankCol = vec3(0.11,0.14,0.17) + vec3(3.2,1.39,0.51)*uFireGlow;
+      vec3 bankCol = vec3(.092,.12,.17) + vec3(1.75,.78,.28)*uFireGlow;
 
       for (int i = 0; i < 176; i++) {
         if (i >= nSteps || T < 0.015) break;
         vec3 p = uCamPos + rd * tCur;
         if (bank > 0.0 && abs(p.y-361.0) < 61.0) {
-          float opacity = 1.0 - exp(-stepLen * 0.023 * bank * bankDensity(p,dt,punch));
+          float opacity = 1.0 - exp(-stepLen * 0.014 * bank * bankDensity(p,dt,punch));
           accumLight += T * opacity * bankCol;
           T *= 1.0-opacity;
         }
@@ -901,7 +939,7 @@ void main() {
           for (int s = 1; s <= 4; s++) {
             float sd = 0.6 + float(s * s) * 2.7;
             skyOpt  += sampleMushroom(p + keyL * sd, dt).x;
-            coreOpt += sampleMushroom(p + toCore * (sd * 0.72), dt).x;
+            if (luminous) coreOpt += sampleMushroom(p + toCore * (sd * 0.72), dt).x;
           }
 
           float tauSky = skyOpt * 1.17;
@@ -913,7 +951,7 @@ void main() {
           vec3 lightSky = mix(vec3(0.135,0.155,0.20), vec3(0.33,0.32,0.33), crest);
           vec3 sky = lightSky * (multiSky * powder + 0.29 * phaseSky) * (0.61 + 0.72*daylight);
           // The upper edges still catch warm light from the torn cloud deck.
-          sky += vec3(0.65,0.32,0.09)*exp(-1.7*tauSky)*crest*(0.21+0.97*daylight);
+          sky += vec3(0.56,0.29,0.099)*exp(-1.7*tauSky)*crest*(0.21+0.86*daylight);
           vec3 reflected = vec3(1.0, 0.245, 0.053) * bounce * (1.21*spill + uFlash2 * 4.5);
           float earlyBoost = 1.10 + uFlash1 * 4.2 + uFlash2 * 2.2;
           vec3 emission = blackbodyFire(heat * (0.90 + 0.13*uIncandescence.x)) * earlyBoost * smoothstep(0.06, 0.30, heat);

@@ -5,8 +5,49 @@ import { EFFECTS, getEffect } from "../docs/src/catalog.js";
 import { secondSunLesson as lesson, passEdges } from "../docs/effects/second-sun/lesson.js";
 import { lensToTime, timeToLens } from "../docs/effects/second-sun/src/lens-time.js";
 import { CameraController } from "../docs/effects/second-sun/src/camera.js";
-import { getWorldState, forestFootprints } from "../docs/effects/second-sun/src/scene.js";
-import { WORLD } from "../docs/effects/second-sun/src/terrain.js";
+import { getWorldState, forestFootprints, wirePoint, wireBreak } from "../docs/effects/second-sun/src/scene.js";
+import { duration, filmPose } from "../docs/effects/second-sun/src/film.js";
+import { settlingCues } from "../docs/effects/second-sun/src/location-audio.js";
+import { brushFires, flamePower, yard } from "../docs/effects/second-sun/src/wake.js";
+import { flowGrid } from "../docs/effects/second-sun/src/flow.js";
+import { terrainH, WORLD } from "../docs/effects/second-sun/src/terrain.js";
+
+test("a broken line recoils from one point and rests on the terrain", () => {
+  const a = [7,32,-40], b = [7,32,-8];
+  const pole = {hitT:8};
+  const snap = wireBreak(pole,pole,0,1);
+  assert(snap > wireBreak(pole,pole,0,0));
+  const point = (u,age,far) => wirePoint(a,b,u,0,1,snap+age,8,age,far);
+  assert.deepEqual(point(.5,0,false), point(.5,0,true));
+  assert.deepEqual(point(0,3,false), a);
+  assert.deepEqual(point(1,3,true), b);
+  assert(point(.5,1.4,false)[2] < point(.5,1.4,true)[2]-5);
+  for (const far of [false,true]) {
+    const [x,y,z] = point(.5,7,far);
+    assert(Math.abs(y-terrainH(x,z)-.036)<.001);
+  }
+});
+
+test("late fire sounds follow the burning wood within the stored history", () => {
+  const end = filmPose(duration).t;
+  assert(end <= yard.start+(yard.frames-1)/yard.hz);
+  const cues = settlingCues();
+  const forks = cues.filter(cue => cue.id.startsWith("settle-"));
+  assert(forks.length >= 2);
+  assert(cues.every(cue => cue.time < end));
+  for (const cue of forks) {
+    const site = brushFires.find(({x,y,z}) => x===cue.pos[0] && y===cue.pos[1] && z===cue.pos[2]);
+    assert(site && cue.time > site.time);
+    assert.equal(flamePower(site,site.time-.001),0);
+    assert(flamePower(site,cue.time) > 0);
+    assert(flamePower(site,end) > 0);
+  }
+});
+
+test("the complete flow cache fits a 4 by 4 by 4 WebGL2 atlas", () => {
+  assert(flowGrid.steps <= 4**3 && flowGrid.size*4 <= 256);
+  assert.equal(flowGrid.size%4,0);
+});
 
 test("a fallen stand emits from the crown while a sheltered tree only casts shade", () => {
   const footprints = forestFootprints([

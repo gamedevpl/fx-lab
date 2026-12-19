@@ -160,7 +160,7 @@ async function runBenchAndLive(port) {
         b720 = await br.evalJS(`window.__slice.runContinuousRealtimeBenchmark("ground", 1.0)`);
         console.log("720p RESULT:", JSON.stringify({
           buf: `${b720.bufW}x${b720.bufH}`, vramMB: b720.vramMB, trees: b720.valleyTrees,
-          full: { fps: b720.full_0_165.avgFps, p95: b720.full_0_165.rafMs.p95, over20: b720.full_0_165.rafMs.over20, gpuAvg: b720.full_0_165.gpuMs.avg },
+          full: { fps: b720.full.avgFps, p95: b720.full.rafMs.p95, over20: b720.full.rafMs.over20, gpuAvg: b720.full.gpuMs.avg },
           impact: { fps: b720.impact_75_115.avgFps, p95: b720.impact_75_115.rafMs.p95, gpuAvg: b720.impact_75_115.gpuMs.avg },
           peak: { fps: b720.peak_79_87.avgFps, p95: b720.peak_79_87.rafMs.p95, gpuAvg: b720.peak_79_87.gpuMs.avg },
           errors: br.errors.length,
@@ -196,7 +196,7 @@ async function runBenchAndLive(port) {
         b1080 = await br.evalJS(`window.__slice.runContinuousRealtimeBenchmark("ground", 1.0)`);
         console.log("1080p RESULT:", JSON.stringify({
           buf: `${b1080.bufW}x${b1080.bufH}`, vramMB: b1080.vramMB, trees: b1080.valleyTrees,
-          full: { fps: b1080.full_0_165.avgFps, p95: b1080.full_0_165.rafMs.p95, over20: b1080.full_0_165.rafMs.over20, gpuAvg: b1080.full_0_165.gpuMs.avg },
+          full: { fps: b1080.full.avgFps, p95: b1080.full.rafMs.p95, over20: b1080.full.rafMs.over20, gpuAvg: b1080.full.gpuMs.avg },
           impact: { fps: b1080.impact_75_115.avgFps, p95: b1080.impact_75_115.rafMs.p95, gpuAvg: b1080.impact_75_115.gpuMs.avg },
           peak: { fps: b1080.peak_79_87.avgFps, p95: b1080.peak_79_87.rafMs.p95, gpuAvg: b1080.peak_79_87.gpuMs.avg },
           errors: br.errors.length,
@@ -223,9 +223,9 @@ async function runBenchAndLive(port) {
 async function runFrameExports(port) {
   const br = await openChrome(1280, 720, `http://127.0.0.1:${port}/capture.html?hud=0&paused=1&scale=1`);
   try {
-    // 1) Overlook Cam 2 (1x, 16.5s @ 30fps = 495 frames)
-    console.log(">>> EXPORT 1/4: Elevated Overlook Cam 2 (1x, 495 frames)...");
-    await capturePipedVideo(br.cdp, br.evalJS, path.join(CAPTURES, "v3-slice-r2-overlook-1x.mp4"), 30, 495, async (f) => {
+    const frameCount = Math.round(await br.evalJS("window.__slice.duration") * 30);
+    console.log(`>>> EXPORT 1/4: Elevated Overlook Cam 2 (1x, ${frameCount} frames)...`);
+    await capturePipedVideo(br.cdp, br.evalJS, path.join(CAPTURES, "v3-slice-r2-overlook-1x.mp4"), 30, frameCount, async (f) => {
       const t = (f / 30.0);
       await br.evalJS(`window.__slice.renderAt(${t.toFixed(4)}, "overlook", ${f === 0 ? 6 : 2})`);
     });

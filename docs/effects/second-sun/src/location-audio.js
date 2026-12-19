@@ -1,4 +1,4 @@
-import { brushFires } from "./wake.js";
+import { brushFires, flamePower } from "./wake.js";
 import { buildHeroTrees, branchPoint, treeContactTime } from "./scene.js";
 import { smoothstep, terrainH, WORLD } from "./terrain.js";
 
@@ -82,6 +82,23 @@ export function debrisCues(marks) {
   }));
 }
 
+// The last dry pockets light along the landed spruce. Keep the crack and
+// the following fall of loose snow together when the listener turns.
+export function settlingCues() {
+  const cues=[];
+  brushFires.forEach(({x,y,z,time},i)=>{
+    if (time<16) return;
+    const pos=[x,y,z], at=time+.73+.16*(i%3);
+    cues.push({id:"settle-"+i,time:at,pos,name:"timber",rate:.79+.08*(i%4),
+      gain:.27,offset:.12+.08*(i%3)});
+    cues.push({id:"sift-"+i,time:at+.23,pos,name:"snow",rate:.64+.11*(i%3),
+      gain:.16,offset:.08});
+  });
+  cues.push({id:"loose-sheet",time:20.98,pos:[-10.4,22.4,-33.5],
+    name:"metal",rate:.68,gain:.185,offset:.23});
+  return cues;
+}
+
 export class LocationAudio {
   constructor(ctx,output,marks) {
     this.ctx=ctx;
@@ -89,7 +106,7 @@ export class LocationAudio {
     this.clips={};
     this.loops=[];
     this.disposed=false;
-    this.cues=[...fallingWood(),...debrisCues(marks)];
+    this.cues=[...fallingWood(),...debrisCues(marks),...settlingCues()];
     this.ready=Promise.all(names.map(async name=>{
       try {
         const sample=await readMono(ctx,name);
@@ -154,10 +171,13 @@ export class LocationAudio {
     const burning=smoothstep(3.9,7.44,t)*(1-smoothstep(7.85,8.24,t));
     level(this.eaves,.19*burning*wait+.47*smoothstep(9.58,12.25,t));
     this.brush.forEach((track,i)=>{
-      const {time,power}=brushFires[i];
-      level(track,.30*power*smoothstep(0,1.2,t-time));
+      level(track,.26*flamePower(brushFires[i],t));
     });
-    for (const side of this.wind) level(side,.06*wait+.11*smoothstep(.6,4.0,dtWave));
+    const returning=smoothstep(.6,5.1,dtWave);
+    this.wind.forEach((side,i)=>{
+      const gust=.102+.052*smoothstep(15,21,t)*(.8+.55*Math.sin(.96*t+i*1.77));
+      level(side,.06*wait+gust*returning);
+    });
   }
 
   oneShot({name,rate,offset,pos,gain},speed) {

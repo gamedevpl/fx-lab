@@ -1,5 +1,5 @@
 // Deterministic Multi-Mass GPU Particle System (100% scrubbable & 0.25x slow-mo safe!).
-// Single instanced WebGL2 draw call with 11 particle classes:
+// Single instanced WebGL2 draw call with 12 particle classes:
 //   0 = Ambient winter snowfall (drifts calmly -> whips into horizontal blizzard streaks on impact!)
 //   1 = Cabin chimney woodsmoke (Phase 1-3)
 //   2 = Thermal pyrolysis roof/wall smoke (Operation Cue flash heating, Phase 2-3 before wave hits!)
@@ -8,9 +8,11 @@
 //   5 = Glinting shattered cabin window glass shards
 //   6 = Power-line snap cyan-white electrical sparks
 //   8 = Backlit vapour above the heat print and the cabin ridge
+//   9, 10, 11 = falling soot, snow clumps and short-lived branch sparks
 //   7 = Aftermath glowing embers, ruined cabin smoke & damaged APC engine wisp
 
-import { getApcState, APC_WHEEL_LOCAL, branchPoint, treeContactTime } from "./scene.js";
+import { brushFires } from './wake.js';
+import { getApcState, wireBreak, APC_WHEEL_LOCAL, branchPoint, treeContactTime } from "./scene.js";
 import { tireContact } from "./tracks.js";
 import { heatPulse, heatBounds } from "./thermal.js";
 import { compileProgram, THERMAL_VISIBILITY } from "./shaders.js";
@@ -108,7 +110,7 @@ void main() {
       float lit = flashVisibility(pos+vec3(0,0.3,0));
       pos += vel*u + vec3(0.55*sin(seed*18.0+4.0*u)*u,0.56*u*u,0.0);
       float envelope = smoothstep(0.0,0.24,u)*(1.0-smoothstep(0.34,1.0,u));
-      alpha = lit*envelope*uHeat.y*(0.077+seed*0.096);
+      alpha = lit*envelope*uHeat.y*(.088+seed*.125);
       size *= 0.66+u;
       col *= uAmbientSky*2.7 + uKeyColor*0.21 + vec3(1.0,0.63,0.34)*uFireGlow*0.58;
     }
@@ -185,6 +187,16 @@ void main() {
       stretch = clamp(1.5 + length(instVel) * 0.22, 1.5, 8.0);
       alpha = (1.0 - u) * (0.55 + 0.45 * sin(uTime * 75.0 + seed * 40.0));
       col = mix(vec3(0.45, 0.86, 1.0), vec3(1.0, 0.98, 0.92), 1.0 - u) * 14.0;
+    }
+  } else if (kind == 11) {
+    float age = uTime-t0;
+    if (age>0.0 && age<life) {
+      float u = age/life;
+      pos += vel*age + vec3(.34*sin(age*4.5+seed*19.0),-.76*age*age,.29*cos(3.2*age+seed*2.1));
+      alpha = smoothstep(.0,.08,u)*(1.0-smoothstep(.26,1.0,u));
+      col = vec3(7.7,1.87*(1.0-u)+.16,.024);
+      velDir=normalize(vel);
+      stretch=2.1-u;
     }
   } else if (kind == 9) {
     // Paper-light soot flutters down through the thinner, rising sparks.
@@ -292,7 +304,7 @@ void main() {
     // Sharp angular shattered glass triangle shard!
     float tri = max(abs(p.x) * 1.45 + p.y * 0.65, -p.y * 1.1);
     shape = 1.0 - smoothstep(0.58, 0.76, tri);
-  } else if (kind == 6 || (kind == 7 && vColor.r > 2.0)) {
+  } else if (kind == 6 || kind == 11 || (kind == 7 && vColor.r > 2.0)) {
     // Glowing spark / molten ember core
     shape = exp(-r2 * 5.2);
   } else if (kind == 0) {
@@ -318,7 +330,7 @@ void main() {
   if (a < 0.003) discard;
 
   // Premultiplied alpha so emissive sparks/embers add cleanly while smoke/debris occlude softly!
-  float isAdditive = (kind == 6 || (kind == 7 && vColor.r > 2.0)) ? 1.0 : 0.0;
+  float isAdditive = (kind == 6 || kind == 11 || (kind == 7 && vColor.r > 2.0)) ? 1.0 : 0.0;
   fragColor = vec4(vColor.rgb * a, isAdditive > 0.5 ? 0.0 : a);
 }
 `;
@@ -346,7 +358,7 @@ export class ParticleSystem {
 
     // Thin ribbons of steam are separated by cool strips in the heat map.
     const steam = seededRng(14083);
-    for (let j=0;j<21;j++) {
+    for (let j=0;j<32;j++) {
       const z = -18-steam()*21, x = roadCenterX(z)+11*(steam()-.5);
       const start = 3.73+steam()*2.2;
       for (let k=0;k<11;k++) {
@@ -356,12 +368,27 @@ export class ParticleSystem {
       }
     }
 
-    for (let i=0;i<640;i++) {
+    for (let i=0;i<1280;i++) {
       const x = vapor()*33-26, z = -60+vapor()*42;
       const life = 4+vapor()*3;
       const height = 3+vapor()*8;
-      push(x,terrainH(x,z)+height,z,9.3+vapor()*5.6,0.8+vapor()*1.7,-height/life,0.26+vapor(),
+      push(x,terrainH(x,z)+height,z,9.3+vapor()*11.85,0.48+vapor()*1.57,-height/life,0.26+vapor(),
         life,9,0.026+vapor()*0.052,0,vapor(),1,1,1,vapor()*6);
+    }
+
+    // Each pocket sheds small clusters at different moments. Give the
+    // nearest broken spruce a final shower when the branch gives way.
+    const sparks = seededRng(8759);
+    for(const {x,y,z,time} of brushFires) {
+      for(let j=0;j<5;j++) {
+        const at = time+.71+j*2.53+sparks()*.81;
+        for(let i=0;i<15;i++) {
+          const u = sparks();
+          push(x+sparks()-.5,y+.2,z+sparks()-.5,at+u*.36,
+            .18+sparks()*1.46,1.1+sparks()*2.9,sparks()-.41,
+            .6+sparks()*1.64,11,.012+.036*sparks(),.3,sparks(),1,.3,.04,0);
+        }
+      }
     }
 
     // 1) 4,800 Ambient Winter Snowflakes (drifting calmly in Phase 1 -> horizontal blizzard in Phase 4!)
@@ -494,9 +521,13 @@ export class ParticleSystem {
     // The contact solver timestamps each dent. Small pieces kick up snow
     // at those same points, including the free halves of the broken rails.
     const flurry = seededRng(9991);
-    for (const {x,z,t,force} of marks) {
+    for (const {x,z,t,force,board} of marks) {
       if (force>.52 || force<.22 || z< -61 || z>1) continue;
       const y = terrainH(x,z)+.07;
+      if(board) for(let j=0;j<7;j++) {
+        push(x,y,z,t,(flurry()-.5)*8,1.7+flurry()*2.1,flurry()*3-1,
+          .46+.37*flurry(),4,.026+flurry()*.065,.54,flurry(),.72,.38,.16,9+12*flurry());
+      }
       for (let j=0;j<4;j++) {
         push(x,y,z,t,(flurry()-.5)*4,1.3+flurry()*2,flurry()*2,
           .38+.39*flurry(),3,force*(.31+flurry()*.75),1.78,flurry(),.8,.89,1,.65);
@@ -581,13 +612,13 @@ export class ParticleSystem {
     for (let s = 0; s < Math.min(4, poles.length - 1); s++) {
       const pA = poles[s], pB = poles[s + 1];
       const mx = 0.5 * (pA.x + pB.x), my = 0.5 * (pA.y + pB.y) + 8.1, mz = 0.5 * (pA.z + pB.z);
-      const snapT = 0.5 * (pA.hitT + pB.hitT) + 0.13;
+
       for (let i = 0; i < 225; i++) {
         const atPole = rng() < 0.45;
         const ox = atPole ? pA.x + (rng() - 0.5) * 1.5 : mx + (rng() - 0.5) * 3.0;
         const oy = atPole ? pA.y + 8.9 : my + (rng() - 0.5) * 1.2;
         const oz = atPole ? pA.z + (rng() - 0.5) * 0.5 : mz + (rng() - 0.5) * 2.0;
-        const t0 = snapT + rng() * 0.42;
+        const t0 = wireBreak(pA,pB,s,i%3) + rng() * 0.29;
         push(
           ox, oy, oz, t0,
           (rng() - 0.5) * 14.0, (rng() - 0.25) * 10.0, 6.0 + rng() * 14.0,

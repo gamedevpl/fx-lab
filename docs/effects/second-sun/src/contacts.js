@@ -4,7 +4,9 @@
 import { terrainH, CABIN_POS, BARN_POS, clamp, smoothstep } from "./terrain.js";
 import { getApcState, branchPoint, treeContactTime } from "./scene.js";
 
-const start = 7, hz = 40, frames = 281;
+const start = 7, hz = 40;
+export const settleTime = 16.5;
+const frames = 1+Math.round((settleTime-start)*hz);
 function boardPoint(b,part,t,x,z) {
   const frame = clamp(Math.round((t-b.tStart)*b.fps),0,b.numFrames-1);
   const i = (frame*b.numParts+part)*7;
@@ -147,10 +149,20 @@ export function simulateContacts(trees,meshes,bullet) {
       }
     }
     for (const p of ends) {
-      const drag = p.supported ? 0.72 : 0.993;
+      // Friction wins over the small horizontal corrections from stacked wood.
+      const speed = Math.hypot(p.x-p.ox,p.z-p.oz);
+      const [a,b]=rods[p.id].ends;
+      const resting = a.supported || b.supported;
+      // Static friction resists the residual correction on a supported pile.
+      if(p.supported && speed<.004 && Math.abs(p.y-p.oy)<.004) {
+        p.x=p.ox;
+        p.z=p.oz;
+        p.y=Math.max(p.y,terrainH(p.x,p.z)+p.r);
+      }
+      const drag = p.supported ? .63*smoothstep(.002,.021,speed) : resting ? .90 : .993;
       p.vx = (p.x-p.ox)*drag;
       p.vz = (p.z-p.oz)*drag;
-      p.vy = p.supported ? (p.vy < -0.035 ? -0.17*p.vy : 0) : (p.y-p.oy)*0.996;
+      p.vy = p.supported ? (p.vy < -0.035 ? -0.17*p.vy : 0) : (p.y-p.oy)*(resting ? .90 : .996);
       const i = (frame*count+p.id)*6+(p===rods[p.id].ends[1]?3:0);
       history[i]=p.x; history[i+1]=p.y; history[i+2]=p.z;
     }

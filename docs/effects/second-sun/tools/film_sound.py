@@ -5,7 +5,8 @@ from scipy import signal
 from scipy.io import wavfile
 
 SR = 48000
-N = SR * 15
+DURATION = 24
+N = SR * DURATION
 rng = np.random.default_rng(763928)
 sound = np.zeros((N, 2))
 tau = 2*np.pi
@@ -58,7 +59,7 @@ if len(sys.argv) != 3:
 world = np.fromfile(sys.argv[1], dtype="<f4").reshape(N, 2)
 assert np.isfinite(world).all()
 assert np.std(world[SR:2*SR]) > .001
-t = clock(15)
+t = clock(DURATION)
 
 # The ridge takes the impact first. A short gap makes the direct hit feel larger.
 for at, power, pan in [(6.235,1,-.24),(6.464,.76,.14),(6.63,.65,-.25),
@@ -106,6 +107,11 @@ for side in (-1,1):
     band(10.49,4.51,.097,47,146,.23,2.13,.77*side)
     band(10.65,4.35,.04,169,570,.26,2.35,.9*side)
     band(12.81+.17*side,2.0,.019,60,159,.16,.68,.69*side)
+    # Each new reflection loses its top end. Let wind and dry timber
+    # take over when the camera drops back between the trees.
+    band(13.45+.21*side, 5.3,.048,38,124,.35,1.81,side*.73)
+    band(15.19-.24*side, 5.6,.035,36,89,.54,1.59,side*.62)
+    band(17.20+.17*side, 4.1,.017,32,72,.32,1.24,side*.57)
 # Open the direct field around the tree's fracture and contact.
 # Air and timber are already positioned by the listener in Web Audio.
 for ch in range(2):
@@ -120,9 +126,9 @@ for ch in range(2):
 # Keep transients above the body of the mix without hard clipping either channel.
 sound = signal.sosfilt(signal.butter(2, 28, btype='highpass',fs=SR,output='sos'),sound,axis=0)
 room = contour(t, [(0,1.04),(6.21,1.04),(6.234,.59),(7.2,.72),
-                   (7.5,1.10),(10.2,1.35),(10.6,.75),(13.2,.74),(13.4,1.04)])
+                   (7.5,1.10),(10.2,1.35),(10.6,.75),(17.26,.74),(17.58,1.10),(22.4,1.12)])
 sound += world*room[:,None]
-sound *= np.minimum(1,t[:,None]/.012) * np.clip((15-t[:,None])/.32,0,1)
+sound *= np.minimum(1,t[:,None]/.012) * np.clip((DURATION-t[:,None])/.32,0,1)
 sound = .73*np.tanh(1.35*sound)
 with open(sys.argv[2], 'xb') as output:
     wavfile.write(output, SR, sound.astype(np.float32))

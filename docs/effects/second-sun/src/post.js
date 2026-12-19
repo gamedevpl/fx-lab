@@ -3,8 +3,8 @@
 // - Authentic Blender/Troy Sobotka AgX Filmic Tonemapping (preserves fiery orange-gold highlights without ugly neon clipping!)
 // - Physical auto-exposure iris, subtle shockwave pressure refraction at impact, and micro film grain.
 
-import { heatPulse } from "./thermal.js";
-import { compileProgram } from "./shaders.js";
+import { heatPulse, heatBounds } from "./thermal.js";
+import { compileProgram, THERMAL_VISIBILITY } from "./shaders.js";
 
 const FULLSCREEN_VS = /* glsl */ `#version 300 es
 precision highp float;
@@ -71,6 +71,7 @@ uniform float uTime;
 uniform mat4 uInvViewProj;
 uniform vec3 uEye;
 uniform float uShimmer;
+${THERMAL_VISIBILITY}
 uniform float uFlash1;
 uniform float uFlash2;
 uniform vec3 uSource;
@@ -153,7 +154,11 @@ void main() {
     layer *= 1.0-smoothstep(25.0,42.0,abs(p.y+39.0));
     float flow = sampleAt.y*5.2-uTime*4.2 + sin(p.x*3.4+uTime*2.4);
     vec2 warp = sin(p*6.4 + flow) + 0.46*sin(p.yx*14.1+flow*2.11);
-    uv += warp*vec2(0.00083,0.00155)*uShimmer*layer*smoothstep(4.0,22.0,travel);
+    // The shimmer breaks up across the cold stripes cast at flash time.
+    float lit = flashVisibility(sampleAt-vec3(0,0.76,0));
+    vec2 wisps = sin(p.yx*3.2+flow*.67+warp*.74);
+    uv += (warp+.44*wisps)*vec2(.00105,.00214)*uShimmer*
+          layer*smoothstep(4.0,22.0,travel)*(.15+.85*lit);
   }
   // Fade the pressure distortion through the optical centre.
   vec3 hdr;
@@ -311,7 +316,7 @@ export class PostProcessor {
     this.vramBytes = vram;
   }
 
-  render(hdrTex, ws, exposureEnabled, camWaveT, depthTex, cam, lensStart = 0) {
+  render(hdrTex, ws, exposureEnabled, camWaveT, depthTex, cam, thermal, lensStart = 0) {
     const lens = cam.lens;
     const gl = this.gl;
     gl.disable(gl.DEPTH_TEST);
@@ -390,6 +395,10 @@ export class PostProcessor {
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uExposure"), expVal);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uInvViewProj"), false, cam.invViewProj);
     gl.uniform3fv(gl.getUniformLocation(this.compProg, "uEye"), cam.pos);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D,thermal);
+    gl.uniform1i(gl.getUniformLocation(this.compProg, "uHorizon"),5);
+    gl.uniform4fv(gl.getUniformLocation(this.compProg, "uHeatBounds"),heatBounds);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uShimmer"), heatPulse(ws.t)[1]);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uTime"), ws.t);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uFlash1"), ws.flash1);

@@ -18,7 +18,7 @@ const browser = await chromium.launch({
   args: ['--mute-audio', '--enable-gpu', ...(process.platform === 'darwin'
     ? ['--use-gl=angle', '--use-angle=metal'] : [])],
 });
-const timeout = setTimeout(() => browser.close(), 30 * 60 * 1000);
+const timeout = setTimeout(() => browser.close(), 50 * 60 * 1000);
 try {
   const page = await browser.newPage({viewport, deviceScaleFactor: 1, serviceWorkers: 'block'});
   const origin = 'http://localhost:55443';

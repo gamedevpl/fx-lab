@@ -9,7 +9,7 @@ export const WORLD = {
   CLOUD_DECK_Y: 381.0,
   DET_TIME: 2.8,      // Phase 2 flash begins at t = 2.80s
   WAVE_SPEED: 146.0,  // m/s shockwave speed (~5.3s travel across 780m -> foreground hit at ~8.1s)
-  DURATION: 16.5,     // Full 5-phase vertical slice duration
+  DURATION: 22.5,     // Scene clock, including the settling debris
 };
 
 export function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }

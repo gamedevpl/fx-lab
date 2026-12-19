@@ -152,6 +152,12 @@ void deformVertex(
     float load = limb*wave*(0.038+0.027*sin(phase-6.1*fall))*flex;
     lp.xz -= fDir*load*ca;
     lp.y += load*sa;
+    // Compress only the tips that rake the ground. Peel the upstream
+    // forks back before the weight of the bole comes down on them.
+    float rake = smoothstep(.4,.99,fall)*smoothstep(.11,.87,bDist);
+    float slap = sin(27.0*fall+phase)*wave;
+    lp.xz += across*flex*(.014*slap+.032*rake*sign(dot(inPos.xz,across)));
+    lp.y += limb*flex*(.021*slap-.017*rake);
     lp.xz += across*limb*(0.029*wave*sin(phase+fall*8.4)+0.011*recoil);
     lp.y += flex*flex*(recoil - impact*0.014*limb);
     lp.xz += fDir*(wind*0.083) + across*(flex*flutter*(0.0025+0.026*whipAmt));
@@ -477,7 +483,7 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
     }
   }
 
-  // Light from the same five branches that inject heat into the yard.
+  // Light from the same branches that inject heat into the yard.
   if (uTime>9.0 && abs(wp.x)<28.0 && abs(wp.z+36.0)<37.0) {
     for (int i=0;i<${brushFires.length};i++) {
       vec3 toFire = uBrush[i].xyz-wp;
@@ -688,10 +694,12 @@ void main() {
   float nearYard = 1.0-smoothstep(42.0,114.0,length(vWorldPos.xz-vec2(0,-37)));
   float thaw = uHeat.x * exposed * (0.55+0.45*mottling) * (1.0-0.13*swept);
   // Clumps in the lee of the vehicle keep their diffuse blue-white crust.
-  float melt = smoothstep(0.36,0.83,thaw+0.18*(sn1.r-0.5));
+  float melt = smoothstep(0.30,0.76,thaw+0.22*(sn1.r-0.5));
   albedo *= mix(vec3(1.0),vec3(0.66,0.71,0.79),melt);
   albedo *= mix(vec3(1),vec3(0.54,0.60,0.66),thaw);
-  rough = mix(rough,0.26,thaw*(0.72+0.28*rut));
+  float slick = melt*smoothstep(.34,.79,sn1.b*.51+sn2.r*.49+.2*rut);
+  rough = mix(rough,.31-.17*slick,thaw*(.72+.28*rut));
+  albedo *= 1.0-.33*slick*nearYard;
 
   // Snow darkens as the front strips away the surface.
   if (swept > 0.005) {
@@ -724,6 +732,9 @@ void main() {
     albedo = mix(albedo,vec3(.098,.062,.039)*(.39+.75*clods+.74*flakes),wet*soils);
     float specks = smoothstep(.66,.93,flakes+.47*(clods-.5)+.31*(grit-.5));
     albedo *= 1.0-nearYard*mantle*micro*specks*(.26+.54*soils);
+    // Fine ash settles over the first deposits, including the tyre marks.
+    float settling = smoothstep(13.2,22.2,uTime)*nearYard*mantle;
+    albedo *= 1.0-.54*settling*smoothstep(.45,.87,flakes+.22*grit);
     float glossy = mantle*melt*smoothstep(.37,.79,scour+0.24*(grit-.5))*
                    (1.0-.65*bare);
     rough = mix(rough,.85,ash*.77);
@@ -789,7 +800,7 @@ void main() {
 
   vec3 color = evalPBR(vWorldPos, finalN, V, albedo, rough, metal, ao, 0.0);
   float sheen = pow(max(0.0,dot(reflect(-V,finalN),normalize(uBlastCenter-vWorldPos))),12.0);
-  color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.012+0.48*sheen*(0.43+0.96*mottling));
+  color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.014+sheen*(0.28+0.51*mottling+0.63*slick));
   // As the source lifts, a widening pool of reflected light recedes
   // across the snow. Terrain facing away and dust in contact stay dark.
   vec3 fromSnow = uBlastCenter - vWorldPos;
@@ -932,7 +943,7 @@ void main() {
                   * smoothstep(-0.68,0.51,N.y+0.34);
     vec3 needleCol = sa.rgb * vec3(0.68, 0.85, 0.72) + vec3(0.009,0.021,0.015);
     float dry = warmth * (0.16 + 0.72*facing) * smoothstep(0.05,0.88,vExtra.z + sn.r*0.22);
-    snowAmt *= 1.0-0.79*dry;
+    snowAmt *= 1.0-.94*dry;
     needleCol = mix(needleCol,vec3(0.099,0.056,0.024)*(0.41+sa.g),dry*0.84);
     vec3 snowCol   = vec3(0.80, 0.86, 0.94);
     albedo = mix(needleCol, snowCol, clamp(snowAmt * 1.04, 0.0, 0.88));
@@ -1052,7 +1063,10 @@ void main() {
     emissive = vec3(1.0, 0.90, 0.68) * (18.0 * side);
   } else if (matId == 12) {
     // BTR-80 Glowing Red Taillights (vivid cinema beacon in polar twilight!)
-    float alive = 1.0 - smoothstep(8.0, 8.6, uTime) * 0.55;
+    float pulse = sin(uTime*24.1)*sin(uTime*9.5+3.1);
+    float fade = smoothstep(16.2,19.5,uTime);
+    float alive = (1.0-smoothstep(8.0,8.6,uTime)*.52)*(1.0-fade);
+    alive *= 1.0-smoothstep(15.8,16.9,uTime)*smoothstep(.0,.42,pulse);
     albedo = vec3(0.4, 0.03, 0.02);
     rough = 0.12;
     emissive = vec3(1.0, 0.07, 0.02) * (13.0 * alive);
@@ -1074,7 +1088,7 @@ void main() {
   // Scorch stays locked to the original wood grain as boards tumble.
   if (matId == 3 || matId == 4 || matId == 1 || matId == 9) {
     float grain = texture(uBarkNormRough,vUv*vec2(1.3,0.55)).r;
-    float hot = warmth * (0.09+0.91*facing);
+    float hot = warmth * (0.064+.936*facing);
     // Heat travels across the grain at the exposed eaves. Preserve this
     // burn pattern on the tumbling boards by working in rest space.
     vec3 eave = vRest.xyz-vec3(-12.2,25.9,-39.2);
@@ -1083,7 +1097,14 @@ void main() {
     float seams = texture(uBarkNormRough,vRest.xz*0.4+vRest.y*0.09).b;
     float burn = spread*(1.0-smoothstep(0.30,1.43,ridge-1.6*spread+0.69*(seams-0.5)));
     float charred = max(burn,smoothstep(0.26,0.87,hot+(grain-0.5)*0.53));
-    albedo *= mix(vec3(1.0),vec3(0.28,0.19,0.14),charred);
+    float soot = smoothstep(8.7,17.4,uTime)*smoothstep(.27,.75,grain+.24*hot);
+    float stain = max(charred,.65*soot);
+    albedo *= mix(vec3(1.0),vec3(.21,.125,.082),stain);
+    // Split fibres follow each plank through its entire trajectory.
+    vec3 fibre = texture(uLogNormRough,vUv*vec2(4.8,1.3)).rgb;
+    float split = smoothstep(.62,.85,fibre.r+.18*grain);
+    albedo *= 1.0-.54*split*(.33+.67*stain);
+    N = normalize(N+TBN*vec3((fibre.xy-.5)*(.17+.37*stain),.07));
     rough = mix(rough,0.93,charred);
     float resin = texture(uBarkNormRough,vRest.xz*0.13+vRest.y*0.15).g;
     float cracks = smoothstep(0.57,0.77,0.63*grain+0.37*resin);

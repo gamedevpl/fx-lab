@@ -241,8 +241,8 @@ async function main() {
       for (const [label, w, h] of [["1280x720", 1280, 720], ["1920x1080", 1920, 1080]]) {
         chrome = await launchChrome(w, h);
         await openSlice(chrome, port);
-        // Full timeline benchmark (165 frames covering 0..16.5s @ 0.1s step + worst-case Phase 4 impact!)
-        const full = await chrome.evalJS(`window.__slice.runLiveBenchmark(0.0, 180, 16.5/180, "ground")`);
+        // Sample the entire scene, including the return to the road.
+        const full = await chrome.evalJS(`window.__slice.runLiveBenchmark(0.0, 180, window.__slice.duration/180, "ground")`);
         const impact = await chrome.evalJS(`window.__slice.runLiveBenchmark(7.5, 110, 4.0/110, "ground")`);
         results[label] = { fullSequence: full, phase4WorstCase: impact };
         console.log(`BENCH ${label} (buf ${full.bufW}x${full.bufH}): full=${full.avgFps} FPS (p95=${full.wallMs.p95}ms, gpu=${full.gpuMs.avg}ms, cpu=${full.cpuMs.avg}ms) | impact=${impact.avgFps} FPS (p95=${impact.wallMs.p95}ms, gpu=${impact.gpuMs.avg}ms) VRAM=${full.vramMB}MB AGL=+${full.camAGL}m`);
@@ -258,10 +258,10 @@ async function main() {
 
       const audioWav = args.audio || null;
 
-      // Video 1: Real-time 1x (16.5s @ 30fps = 495 frames, Camera 1 Ground Witness + synced spatial audio!)
+      const frameCount = Math.round(await chrome.evalJS("window.__slice.duration") * 30);
       await chrome.evalJS(`window.__slice.setCamera("ground")`);
-      await recordVideo(chrome, path.join(CAPTURES_DIR, "v3-slice-realtime-1x.mp4"), 495, 30, async (f) => {
-        const t = (f / 494) * 16.5;
+      await recordVideo(chrome, path.join(CAPTURES_DIR, "v3-slice-realtime-1x.mp4"), frameCount, 30, async (f) => {
+        const t = f / 30;
         await chrome.evalJS(`window.__slice.stepCaptureFrame(${t.toFixed(4)}, "ground")`);
       }, audioWav);
 
@@ -272,10 +272,10 @@ async function main() {
         await chrome.evalJS(`window.__slice.stepCaptureFrame(${t.toFixed(4)}, "ground")`);
       });
 
-      // Video 3: Camera 2 Elevated Flank Overlook of the exact same event (16.5s @ 30fps = 495 frames!)
+      // Use the same scene clock for the second camera.
       await chrome.evalJS(`window.__slice.setCamera("overlook")`);
-      await recordVideo(chrome, path.join(CAPTURES_DIR, "v3-slice-cam2-overlook.mp4"), 495, 30, async (f) => {
-        const t = (f / 494) * 16.5;
+      await recordVideo(chrome, path.join(CAPTURES_DIR, "v3-slice-cam2-overlook.mp4"), frameCount, 30, async (f) => {
+        const t = f / 30;
         await chrome.evalJS(`window.__slice.stepCaptureFrame(${t.toFixed(4)}, "overlook")`);
       });
 

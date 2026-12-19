@@ -4,6 +4,13 @@ import { smoothstep, WORLD } from "./terrain.js";
 
 // Keep the impact at the cabin across lens changes.
 const filmImpact = filmPose(6.235).t;
+// Delayed returns from the left and right slopes, in world directions.
+const returns = [
+  [2.77,-48,19,-28,188,.32],
+  [5.06,56,13,-12,146,.24],
+  [7.71,-67,17,26,121,.19],
+  [10.23,63,22,-39,98,.12]
+];
 
 // The compressor can overshoot when the main crack and glass coincide.
 // Leave normal levels untouched and approach the ceiling smoothly.
@@ -201,7 +208,7 @@ export class SpatialAudioEngine {
     return this.streamDest ? this.streamDest.stream : null;
   }
 
-  _triggerSpatialBurst(pos, freqStart, freqEnd, dur, gainPeak, type = "noise", playbackRate = 1.0) {
+  _triggerSpatialBurst(pos, freqStart, freqEnd, dur, gainPeak, type = "noise", playbackRate = 1.0, attack = .015) {
     if (!this.ctx || !this.nodes || this.muted) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
@@ -209,7 +216,7 @@ export class SpatialAudioEngine {
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.002, gainPeak), now + 0.015);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.002, gainPeak), now + attack);
     g.gain.exponentialRampToValueAtTime(0.0005, now + durScaled);
 
     const f = ctx.createBiquadFilter();
@@ -293,7 +300,7 @@ export class SpatialAudioEngine {
     this.nodes.windGain.gain.setTargetAtTime(calmWind*air + blastRoar*.85, now, .04);
     this.nodes.windLPF.frequency.setTargetAtTime((310 + blastRoar * 1850) * Math.max(0.35, speed), now, 0.05);
 
-    const postThunder = dtWave > 0.0 ? Math.exp(-dtWave * 0.22) * 0.95 : 0.0;
+    const postThunder = dtWave > 0.0 ? Math.exp(-dtWave * 0.162) * 0.95 : 0.0;
     this.nodes.rumGain.gain.setTargetAtTime(postThunder, now, 0.05);
     this.nodes.rumLPF.frequency.setTargetAtTime((62 + postThunder * 135) * Math.max(0.35, speed), now, 0.05);
 
@@ -341,6 +348,12 @@ export class SpatialAudioEngine {
       this._triggerSpatialBurst(cam.pos, 95, 22, 2.4, 0.95, "sub", speed);
       this._triggerSpatialBurst([cam.pos[0], cam.pos[1], cam.pos[2] - 12], 3200, 140, 2.8, 0.92, "noise", speed);
     });
+    for (const [delay,x,y,z,hz,gain] of returns) {
+      fireOnce("ridge-"+delay,camWaveT+delay,()=>{
+        const echo=[cam.pos[0]+x,cam.pos[1]+y,cam.pos[2]+z];
+        this._triggerSpatialBurst(echo,hz,41,3.2,gain,"noise",speed,.24);
+      });
+    }
     for (const cue of this.location.cues) {
       // The grove can reach the ground before the front passes a free camera.
       // Skip distant snaps to keep the near field distinct and limit voices.

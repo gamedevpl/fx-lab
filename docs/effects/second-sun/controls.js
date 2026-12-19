@@ -4,10 +4,10 @@ import { lensToTime, timeToLens } from "./src/lens-time.js";
 const words = {
   en: ["Ground", "Overlook", "Film", "Free", "Speed", "Time-Lens", "Stats", "Scene time",
     "Jump to", "Calm", "Flash", "Approach", "Impact", "Aftermath",
-    "Shadows", "Volumes", "Particles", "Auto exposure", "Ultra", "Camera"],
+    "Shadows", "Volumes", "Particles", "Auto exposure", "Ultra", "Camera", "Embers"],
   pl: ["Droga", "Dolina", "Film", "Wolna", "Tempo", "Lupa czasu", "Dane", "Czas sceny",
     "Skocz do", "Spokój", "Błysk", "Fala", "Uderzenie", "Po wszystkim",
-    "Cienie", "Wolumeny", "Cząstki", "Ekspozycja", "Ultra", "Kamera"],
+    "Cienie", "Wolumeny", "Cząstki", "Ekspozycja", "Ultra", "Kamera", "Żar"],
 };
 
 export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing, syncUrl, renderer }) {
@@ -30,6 +30,7 @@ export function createControls({ camera, setCamera, setSpeed, seek, setScrubbing
       <select name="jump" data-aria="8">
         <option value="" data-word="8"></option>
         ${[0.8, 2.95, 5.8, 8.15, 14.2].map((t, i) => `<option value="${t}" data-word="${i+9}"></option>`).join("")}
+        <option value="21.4" data-word="20"></option>
       </select>
       <select name="speed" data-aria="4">
         <option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option>

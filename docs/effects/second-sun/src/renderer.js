@@ -1,5 +1,5 @@
 import { simulateContacts } from "./contacts.js";
-import { brushFires } from "./wake.js";
+import { brushFires, flamePower } from "./wake.js";
 import { uploadSnow } from "./snow.js";
 // Complete 5-Pass WebGL2 HDR PBR + 2-Level Sparse Brickmap Volumetric Renderer
 // with hardware GPU timing (EXT_disjoint_timer_query_webgl2) and exact VRAM accounting.
@@ -288,10 +288,10 @@ export class SliceRenderer {
     gl.uniform1i(gl.getUniformLocation(prog, "uHorizon"), 13);
     gl.uniform4fv(gl.getUniformLocation(prog, "uHeatBounds"), heatBounds);
 
-    brushFires.forEach(({time,power},i)=>{
-      const age = ws.t-time;
+    brushFires.forEach((site,i)=>{
+      const age = ws.t-site.time;
       const flicker = .85+.17*Math.sin(13.2*age+i)+.09*Math.sin(21*age);
-      this.brushLights[4*i+3] = power*smoothstep(0,.92,age)*flicker;
+      this.brushLights[4*i+3] = flamePower(site,ws.t)*flicker;
     });
     gl.uniform4fv(gl.getUniformLocation(prog,"uBrush[0]"),this.brushLights);
 
@@ -593,7 +593,7 @@ export class SliceRenderer {
     // =========================================================================
     // PASS 5: MULTI-LEVEL KAWASE HDR BLOOM + AGX FILMIC TONEMAPPING -> SCREEN
     // =========================================================================
-    this.post.render(this.hdrColorTex, ws, this.flags.exposure, camWaveT, this.hdrDepthTex, cam, edges?.lens ?? 0);
+    this.post.render(this.hdrColorTex, ws, this.flags.exposure, camWaveT, this.hdrDepthTex, cam, this.assets.heat.texture, edges?.lens ?? 0);
 
     if (gpuQ) {
       gl.endQuery(this.timerExt.TIME_ELAPSED_EXT);

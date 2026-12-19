@@ -139,10 +139,10 @@ try {
     for(const track of yardAudio.loops) {
       if(!yardAudio.brush.includes(track)) track.pan.disconnect();
     }
-    yardMix.listener.setPosition(...filmPose(14.4).position);
+    yardMix.listener.setPosition(...filmPose(21).position);
     const seek=t=>yardAudio.update(t,1,getApcState(t),t-8);
     seek(9);
-    const ignite=yardMix.suspend(.4).then(()=>{seek(15.63);return yardMix.resume()});
+    const ignite=yardMix.suspend(.4).then(()=>{seek(filmPose(21).t);return yardMix.resume()});
     const rewind=yardMix.suspend(1.3).then(()=>{seek(9);return yardMix.resume()});
     const fire=await yardMix.startRendering();
     await Promise.all([ignite,rewind]);
@@ -171,7 +171,26 @@ try {
         if (gl.getError() || gl.isContextLost()) throw Error('Failed to sample sky');
         return Array.from(data.filter((_,i)=>i%16===1));
       }
-      return {flowBackend,wakeBackend,thermalBackend,opening:sky(.05),cloud:sky(11.9)};
+      // Re-render the break over the road after visiting the last shot.
+      // Compare the entire view, including the ground and moving wires.
+      function view(t) {
+        filmSample(t);
+        const frame = new Uint8Array(640*360*4);
+        gl.readPixels(0,0,640,360,gl.RGBA,gl.UNSIGNED_BYTE,frame);
+        if(gl.isContextLost() || gl.getError()) throw Error('Failed to sample road');
+        return frame;
+      }
+      const opening=sky(.05), first=view(8.22);
+      const late=view(window.__slice.filmDuration-.1);
+      const again=view(8.22);
+      let changed=0, coals=0;
+      for(let i=0;i<late.length;i+=4) {
+        if(Math.abs(first[i]-again[i])>2 || Math.abs(first[i+1]-again[i+1])>2 ||
+            Math.abs(first[i+2]-again[i+2])>2) changed++;
+        if(i<640*170*4 && late[i]>140 && late[i]>1.6*late[i+1] && late[i+1]>late[i+2]) coals++;
+      }
+      if(changed>64 || coals<150) throw Error(JSON.stringify({flowBackend,changed,coals}));
+      return {flowBackend,wakeBackend,thermalBackend,opening,cloud:sky(11.9),changed,coals};
     });
   }
   const live = await capture();
@@ -180,7 +199,8 @@ try {
   const diff = key=>live[key].reduce((n,v,i)=>n+Number(Math.abs(v-fallback[key][i])>3),0);
   const control = diff('opening'), plume = diff('cloud');
   const gpu = live.flowBackend==='WebGPU';
-  const stats = {flow:live.flowBackend,fallback:fallback.flowBackend,control,plume};
+  const stats = {flow:live.flowBackend,fallback:fallback.flowBackend,control,plume,
+    rewind:[live.changed,fallback.changed],coals:[live.coals,fallback.coals]};
   if ((process.argv.includes('--require-gpu') && !gpu) ||
       fallback.flowBackend!=='WebGL2' || fallback.wakeBackend!=='CPU' || fallback.thermalBackend!=='CPU' ||
       (gpu && plume<=control+50) || Math.max(...fallback.cloud)<40)

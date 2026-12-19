@@ -4,7 +4,7 @@ import { branchPoint, buildHeroTrees, treeContactTime } from "./scene.js";
 import { smoothstep, terrainH } from "./terrain.js";
 
 export const yard = {
-  width:64, height:28, depth:48, frames:48, start:4.75, hz:4,
+  width:64, height:28, depth:48, frames:72, start:4.75, hz:4,
   origin:[-32,15,-66], pitch:[1,1,1.5]
 };
 const {width,height,depth,frames,start,hz,origin,pitch} = yard;
@@ -26,11 +26,20 @@ const impacts = trees.flatMap(tree=>(tree.roadFall ? [.15,.41,.68,.94] : [.64])
 // points and the audio graph places a source at each branch.
 export const brushFires = [
   [2,.41,.58,1.03], [4,.71,1.25,1.05], [6,.39,.62,.75],
-  [15,.30,.34,.65], [20,.73,1.78,.91]
+  [15,.30,.34,.65], [20,.73,1.78,.91],
+  // The downed road spruce catches progressively farther along the trunk.
+  [2,.57,6.99,.74], [2,.76,9.52,.83], [4,.32,7.55,.93]
 ].map(([id,f,delay,power])=>{
   const site = landing(trees.find(t=>t.idx===id),f);
   return {...site,time:site.time+delay,power};
 });
+
+// One envelope for the volume, surface bounce and spatial crackle.
+export function flamePower({time,power},t) {
+  const age=t-time;
+  return power*smoothstep(0,1.28,age)*(.84+.29*smoothstep(2.4,6.1,age))*
+    (1-.32*smoothstep(6.7,12.5,age));
+}
 
 const burnCount = 6+brushFires.length;
 const sites = burnCount+2+impacts.length;
@@ -45,7 +54,7 @@ function forcing() {
     const coals = smoothstep(8.15,10.6,t);
     const dust = smoothstep(7.7,8.18,t)*(1-smoothstep(8.4,9.85,t));
     const out = values.subarray(frame*stride);
-    out.set([0.17+0.17*Math.sin(t*1.1),0.58-0.44*surge,0.12+3.8*surge,t]);
+    out.set([0.17+0.17*Math.sin(t*1.1)+.26*smoothstep(15.7,21,t),0.58-0.44*surge,0.12+3.8*surge,t]);
     const inject = (i,x,y,z,rate) => {
       const centre = [x,y,z].map((p,j) => (p-origin[j])/pitch[j]);
       out.set([...centre,rate*(0.89+0.11*Math.sin(t*7.6+i*45))],4+4*i);
@@ -54,11 +63,11 @@ function forcing() {
     inject(1,-11.2,25.8,-40.4,roof*1.05);
     inject(2,-13.7+1.6*roof,24.95,-35.7,roof*.68*smoothstep(5.25,7.5,t));
     inject(3,-15.3,22.3,-38.8,coals);
-    inject(4,-9.6,21.5,-32.8,coals*0.72);
+    inject(4,-9.6,21.5,-32.8,coals*(.67+.12*smoothstep(14,19,t)));
     inject(5,-20.3,21.9,-49,coals*0.43);
-    brushFires.forEach(({x,y,z,time,power},j)=>{
-      const age = t-time;
-      const fuel = smoothstep(0,.92,age)*power*(.90+.10*Math.sin(age*3.2));
+    brushFires.forEach((site,j)=>{
+      const {x,y,z,time} = site;
+      const fuel = flamePower(site,t)*(.97+.08*Math.sin((t-time)*3.2));
       inject(6+j,x,y+.29,z,fuel);
     });
     inject(burnCount,-15,22.6,-34,dust);
@@ -212,9 +221,9 @@ export async function bakeWake(gpu = globalThis.navigator?.gpu) {
 export function uploadWake(gl,{data,backend}) {
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_3D,texture);
-  gl.texStorage3D(gl.TEXTURE_3D,1,gl.RGBA8,width*4,height*4,depth*3);
+  gl.texStorage3D(gl.TEXTURE_3D,1,gl.RGBA8,width*4,height*6,depth*3);
   for (let i=0;i<frames;i++) {
-    gl.texSubImage3D(gl.TEXTURE_3D,0,(i%4)*width,(i>>2)%4*height,(i>>4)*depth,
+    gl.texSubImage3D(gl.TEXTURE_3D,0,(i%4)*width,(i>>2)%6*height,Math.floor(i/24)*depth,
       width,height,depth,gl.RGBA,gl.UNSIGNED_BYTE,data.subarray(i*bytes,(i+1)*bytes));
   }
   for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
@@ -230,8 +239,8 @@ const vec3 yardMin = vec3(${origin.join(",")});
 const vec3 yardSize = vec3(${[width,height,depth].map((n,j)=>n*pitch[j]).join(",")});
 vec3 yardSample(vec3 uv, float f) {
   vec3 voxel = vec3(${width},${height},${depth});
-  vec3 index = vec3(mod(f,4.0),mod(floor(f/4.0),4.0),floor(f/16.0));
-  return textureLod(uWake,(clamp(uv,0.5/voxel,1.0-0.5/voxel)+index)/vec3(4,4,3),0.0).rgb;
+  vec3 index = vec3(mod(f,4.0),mod(floor(f/4.0),6.0),floor(f/24.0));
+  return textureLod(uWake,(clamp(uv,0.5/voxel,1.0-0.5/voxel)+index)/vec3(4,6,3),0.0).rgb;
 }
 vec3 yardField(vec3 uv, float t) {
   float f = clamp((t-${start})*${hz}.0,0.0,${frames-1}.0);

@@ -2,7 +2,7 @@ import { WORLD } from "./terrain.js";
 
 // Expand the flash and impact regions of the scrubber.
 export function lensToTime(u) {
-  // Piecewise monotonic mapping [0..1] -> [0..16.5s]
+  // Piecewise monotonic mapping [0..1] -> [0..WORLD.DURATION]
   if (u < 0.14) return (u / 0.14) * 2.75;                       // 0.00..2.75s calm
   if (u < 0.34) return 2.75 + ((u - 0.14) / 0.20) * 1.35;       // 2.75..4.10s FLASH expanded!
   if (u < 0.50) return 4.10 + ((u - 0.34) / 0.16) * 3.55;       // 4.10..7.65s waiting

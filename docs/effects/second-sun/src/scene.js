@@ -468,6 +468,40 @@ export function treeContactTime(tree,fraction) {
 // =============================================================================
 // 4. ROADSIDE UTILITY POLES + LIVE PHYSICAL CATENARY SNAPPING POWER WIRES
 // =============================================================================
+export function wireBreak(a,b,span,line) {
+  return .5*(a.hitT+b.hitT)+.11+line*.055+(span%2)*.04;
+}
+
+// Two independent free ends start at the same sagged point. A travelling
+// kink reaches the insulator after the cut. The loose tip then strikes snow.
+export function wirePoint(a,b,u,s,w,t,hit,age,far) {
+  const phase=s*1.3+w*.9;
+  const sag=4*u*(1-u);
+  const impulse=(t-hit)+.06;
+  const gust=smoothstep(0,.16,impulse)*Math.exp(-Math.max(0,impulse-.19)*2.1);
+  const x=mix(a[0],b[0],u)+sag*(.14*Math.sin(t*2.1+phase)+.85*gust*Math.sin(impulse*28+u*5));
+  const y=mix(a[1],b[1],u)-sag*(1.15+.18*Math.sin(t*1.4+s));
+  const z=mix(a[2],b[2],u)+sag*smoothstep(0,.25,impulse)*1.8;
+  if(age<=0) return [x,y,z];
+  const anchor=far?b:a;
+  const f=2*(far?1-u:u);
+  const dt=Math.max(0,age-.16*(1-f));
+  const run=Math.hypot(a[0]-b[0],a[2]-b[2])*.5*f;
+  const droop=4.905*dt*dt;
+  const turn=Math.min(1.0,droop/Math.max(.15,run));
+  const swing=Math.sin(dt*3.1+phase)*Math.exp(-dt*.77)*f;
+  const arc=Math.sin(dt*8.6+phase+4.4*f)*Math.exp(-dt*1.6)*f;
+  const kick=smoothstep(0,.26,dt);
+  const slide=smoothstep(.35,1.9,dt);
+  const side=(w-1)*1.04+Math.sin(phase*5.7+f*2.8);
+  const px=mix(x,anchor[0]+f*side,slide)+kick*(1.7*arc+1.35*swing);
+  const pz=mix(z,anchor[2]+f*(far?4.7:-3.8),slide)+kick*(2.9*swing+arc);
+  const bottom=terrainH(px,pz)+.036;
+  const bounce=Math.max(0,age-1.22)*6.7;
+  const py=mix(y,anchor[1]-run,turn)+kick*arc*.67;
+  return [px,Math.max(bottom+Math.abs(Math.sin(bounce))*Math.exp(-bounce*.65)*.63*f,py),pz];
+}
+
 export function buildPolesAndWires(gl, poleInsulators) {
   const poleZs = [-5.5, -31.5, -60.5, -92.5, -126.0, -162.0];
   const poles = poleZs.map((z, idx) => {
@@ -479,8 +513,8 @@ export function buildPolesAndWires(gl, poleInsulators) {
     return { idx, x, y, z, yaw, hitT, maxLean: idx === 1 ? 0.42 : (0.16 + (idx % 3) * 0.08), mat: mat4Create() };
   });
 
-  // Dynamic 3D ribbon VBO for 5 spans * 3 wires * 20 segments * 6 verts = 1,800 verts!
-  const SEGS = 20;
+  // Duplicate the cut point so both severed halves retain a full tip.
+  const SEGS = 32;
   const numSpans = poles.length - 1;
   const numWires = numSpans * 3;
   const maxVerts = numWires * SEGS * 6;
@@ -534,8 +568,7 @@ export function buildPolesAndWires(gl, poleInsulators) {
       for (let w = 0; w < 3; w++) {
         const a = poleAnchorWorld(pA, w);
         const b = poleAnchorWorld(pB, w);
-        const snapT = midHit + 0.11 + w * 0.055 + (s % 2) * 0.04;
-        const dtPre = t - (midHit - 0.06);
+        const snapT = wireBreak(pA,pB,s,w);
         const snapped = t > snapT && (s < 3 || w !== 1);
         const dtSnap = Math.max(0.0, t - snapT);
 
@@ -548,48 +581,13 @@ export function buildPolesAndWires(gl, poleInsulators) {
         }
 
         const pts = [];
-        for (let i = 0; i <= SEGS; i++) {
-          const u = i / SEGS;
-          let wx, wy, wz;
-          if (!snapped) {
-            wx = mix(a[0], b[0], u);
-            wy = mix(a[1], b[1], u);
-            wz = mix(a[2], b[2], u);
-            const sag = 4.0 * u * (1.0 - u);
-            const calmWind = Math.sin(t * 2.1 + s * 1.3 + w * 0.9) * 0.14 * sag;
-            const blastWhip = smoothstep(0.0, 0.16, dtPre) * Math.sin(dtPre * 28.0 + u * 5.0) * 0.85 * sag;
-            wx += calmWind + blastWhip;
-            wy -= (1.15 + 0.18 * Math.sin(t * 1.4 + s)) * sag;
-            wz += smoothstep(0.0, 0.25, dtPre) * 1.8 * sag;
-          } else {
-            // Broken ends hang limply straight down from ceramic insulator toward the snow!
-            const halfB = u >= 0.5;
-            const anchor = halfB ? b : a;
-            const frac = halfB ? (1.0 - u) * 2.0 : u * 2.0; // 0 at insulator, 1 at loose end on snow!
-            const drop = smoothstep(0, 0.65+0.09*w, dtSnap);
-            const whip = Math.sin(dtSnap * 8.5 + s * 2.1 + w * 1.7 + frac * 3.8) * Math.exp(-dtSnap * 1.15);
-            const origX = mix(a[0], b[0], u);
-            const origZ = mix(a[2], b[2], u);
-            wx = mix(origX, anchor[0] + (w - 1) * 0.45 * frac + (halfB ? 0.4 : -0.4) * frac, drop) + whip * 1.1 * frac;
-            wz = mix(origZ, anchor[2] + (halfB ? 1.8 : 2.4) * frac, drop) + whip * 0.7 * frac;
-            // The loose sections continue to sway in the wind while their
-            // trailing ends draw arcs in the snow.
-            const swing = drop*Math.sin(dtSnap*2.35+s+w*0.41)*Math.exp(-dtSnap*0.22);
-            wx += swing*frac*(1-frac)*4.7;
-            wz += drop*frac*frac*(halfB ? 2.65 : -2.35);
-            const gh = terrainH(wx,wz);
-            // Smooth downward hang (strictly monotonic downward from anchor to ground — NEVER loops upward!)
-            wy = mix(anchor[1] - 0.5 * frac, gh + 0.05, Math.min(1.0, frac * (0.4 + 0.85 * drop)));
-            if (wy < gh + 0.05) wy = gh + 0.05;
-          }
-          pts.push([wx, wy, wz]);
+        for (let i=0;i<=SEGS;i++) {
+          pts.push(wirePoint(a,b,i/SEGS,s,w,t,midHit,snapped ? dtSnap : 0,i>=SEGS/2));
         }
-
-        // Convert polyline into thin dark camera-facing cable ribbons (skip broken mid-segment gap!)
-        const halfThick = 0.026;
-        for (let i = 0; i < SEGS; i++) {
-          if (snapped && i === SEGS / 2 - 1) continue;
-          const p0 = pts[i], p1 = pts[i + 1];
+        const looseEnd = snapped ? wirePoint(a,b,.5,s,w,t,midHit,dtSnap,false) : null;
+        const halfThick = .026;
+        for (let i=0;i<SEGS;i++) {
+          const p0=pts[i], p1=looseEnd && i===SEGS/2-1 ? looseEnd : pts[i+1];
           const tx = p1[0] - p0[0], ty = p1[1] - p0[1], tz = p1[2] - p0[2];
           const vx = camPos[0] - p0[0], vy = camPos[1] - p0[1], vz = camPos[2] - p0[2];
           // Side = normalize(cross(tangent, viewDir))
@@ -676,6 +674,7 @@ export function getApcState(t) {
     leftHeadlight = 1.0 - smoothstep(0.155, 0.212, dt);
     const flick = Math.sin(t * 23.0) * Math.sin(t * 7.3 + 1.1);
     rightHeadlight = mix(1.0, 0.08 + 0.7 * smoothstep(-0.55,-0.16,flick), smoothstep(0.24,0.31,dt));
+    rightHeadlight *= 1-smoothstep(16.6,19.5,t);
   }
 
   // Fit exact ground plane under ALL 8 tire contact patches!
@@ -821,7 +820,7 @@ export function getWorldState(t) {
   const fireballGlow = smoothstep(0.09, 0.57, dt) *
     (1 - 0.68 * smoothstep(1.6, 6.8, dt)) * (1 - smoothstep(6.8, 12.6, dt));
   const whiteCore = smoothstep(0.0, 0.10, dt) * (1 - smoothstep(0.95, 4.65, dt));
-  const underglow = smoothstep(0.62, 2.8, dt) * (1 - smoothstep(3.24, 8.86, plumeAge(dt)));
+  const underglow = smoothstep(0.62, 2.8, dt) * (1 - smoothstep(3.24, 7.59, dt));
 
   // Rising fireball / mushroom incandescent core altitude
   const riseU = clamp(plumeAge(dt) / 13.7, 0.0, 1.0);

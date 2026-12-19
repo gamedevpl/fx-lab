@@ -1,3 +1,4 @@
+import { flowGrid } from "./src/flow.js";
 import { passEdges } from "./lesson.js";
 import { createControls } from "./controls.js";
 import { loadAllAssets } from "./src/assets.js";
@@ -95,7 +96,7 @@ export async function createSecondSunEffect(gl, options) {
     get maxPixels() { return scale ? innerWidth * innerHeight * scale * scale : 2073600; },
     getTechBadge(index) {
       if (assets.brickmap.flow.backend === "WebGPU") {
-        if (index === 1) return "WebGPU · 80³ + 40³";
+        if (index === 1) return `WebGPU · 80³ + ${flowGrid.size}³`;
         if (index === 5) return "WebGL2 + WebGPU";
       }
       return techniques[index];

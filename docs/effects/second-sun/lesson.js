@@ -4,8 +4,8 @@ const layers = [
     "Follow the carrier. Its shadow moves, but the snow it shielded during the flash stays pale.",
     "Śledź transporter. Jego cień się przesuwa, a śnieg osłonięty w chwili błysku pozostaje jaśniejszy."],
   ["plume", "3D", "Plume", "Chmura", "Inside the fireball", "Wewnątrz kuli ognia",
-    "Watch the glowing folds cool. At 13 s, follow the wisps rising out of the dust at the foot of the column.",
-    "Obserwuj, jak gaśnie żar w fałdach pod koroną. W 13. sekundzie spójrz na smugi pyłu wciągane u podstawy słupa."],
+    "Watch each fold roll over and cool. At 13 s, follow the dust rising into the column while the cloud layer above it breaks apart.",
+    "Zobacz, jak kolejne fałdy dymu zawijają się i stygną. W 13. sekundzie spójrz na pył wciągany do słupa i chmury rozstępujące się nad nim."],
   ["front", "VFX", "Snow front", "Fala śniegu", "A wall of powder", "Ściana śniegu",
     "From above, watch the pale dome flatten and open up. The snow races through the trees while dust gathers around the column.",
     "Spójrz z góry. Jasna kopuła spłaszcza się i rozstępuje. Śnieg przemyka między drzewami, a pył kłębi się u podstawy słupa."],
@@ -16,8 +16,8 @@ const layers = [
     "Compare a fixed exposure with the moving iris, glow and lens distortion. Replay to catch the bright flash.",
     "Porównaj stałą ekspozycję z pracą przysłony, poświatą i zniekształceniem obrazu. Powtórz ujęcie, żeby zobaczyć mocny błysk."],
   ["final", "FX", "Second Sun", "Drugie słońce", "Second Sun", "Drugie słońce",
-    "A flash lights the valley. The snow reaches the road seconds later. Listen for the carrier on the right and the roof breaking on the left. Pause and drag to explore. Split reveals the underlying scene.",
-    "Błysk rozświetla dolinę. Po kilku sekundach śnieg dociera do drogi. Posłuchaj silnika po prawej i trzasku dachu po lewej. Zatrzymaj czas i przeciągnij kamerę. Podział odsłania bazową scenę."],
+    "Watch the road before the flash and again at the end of the film. Listen for the engine on the right, the roof tearing on the left and the wood crackling as the wind returns.",
+    "Porównaj drogę przed błyskiem i na końcu filmu. Posłuchaj silnika po prawej, trzasku dachu po lewej i skwierczącego drewna, gdy wraca wiatr."],
 ];
 
 export const secondSunLesson = {

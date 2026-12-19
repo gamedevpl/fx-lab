@@ -63,11 +63,10 @@ export function plumeBlend(track, progress) {
 // The cloud keeps rising through the slow foreground shot. Use scene time
 // in all lenses so a pause, a cut or a reverse seek cannot change the shape.
 export function plumeAge(dt) {
-  const ease = x => {
-    const t = Math.min(1,Math.max(0,x));
-    return t*t*(3-2*t);
-  };
-  return dt + 1.41*ease((dt-3.55)/3.68)*(1-ease((dt-7.23)/6.47));
+  // Warp the authored smoke clock smoothly as the silhouette grows.
+  // Leave the opening intact, keep lifting through the final shot.
+  const t = Math.max(0,dt-3.5);
+  return dt - .73*(t+9.4*Math.expm1(-t/9.4));
 }
 
 export function plumeProgress(dt) {

@@ -25,16 +25,16 @@
 
 ## Second Sun
 
-[**Play the 15-second cut**](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film) · [**Explore the six layers**](https://gamedevpl.github.io/fx-lab/second-sun/) · [**Code and shot breakdown**](./docs/effects/second-sun/)
+[**Play the 24-second cut**](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film) · [**Explore the six layers**](https://gamedevpl.github.io/fx-lab/second-sun/) · [**Code and shot breakdown**](./docs/effects/second-sun/)
 
-The valley lights up long before the snow reaches the road. Pause the action, leave the film camera and fly between the rafters of the collapsing cabin.
+The valley lights up before the sound reaches the road. Follow the rolling plume above the trees, then return to the [same stretch of road](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=21.4&paused=1) as the fallen branches catch fire. Pause and drag to explore the wreckage.
 
 The opening contains a bright flash. **Click a frame to start paused after the flash.**
 
 <p align="center">
   <a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&amp;t=4.39&amp;paused=1"><img src="./media/second-sun/road.jpg" width="32%" alt="A flash behind the carrier on the forest road"></a>
   <a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&amp;t=5.87&amp;paused=1"><img src="./media/second-sun/valley.jpg" width="32%" alt="A wall of powder travels across the valley"></a>
-  <a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&amp;t=13.22&amp;paused=1"><img src="./docs/thumbs/second-sun.jpg" width="32%" alt="A glowing cloud above a spreading bank of dust"></a>
+  <a href="https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&amp;t=13.22&amp;paused=1"><img src="./docs/thumbs/second-sun.jpg" width="32%" alt="A rolling cloud above a spreading bank of dust"></a>
 </p>
 
 ---
