@@ -1,3 +1,5 @@
+import { WORLD } from "./terrain.js";
+
 // Measure each baked volume in its own coordinates. Exclude the border
 // voxels that are copied into adjacent bricks for trilinear filtering.
 export function measurePlume(indirection, pool, macro, pad, poolW, poolH, frames) {
@@ -60,16 +62,25 @@ export function plumeBlend(track, progress) {
   return {frames, weights, transform, shape};
 }
 
-// The cloud keeps rising through the slow foreground shot. Use scene time
-// in all lenses so a pause, a cut or a reverse seek cannot change the shape.
+// The volume clock drives the internal roll. World-space lift continues even
+// between the last two scans. All cameras must ask for the same coordinates.
+export const historySeconds = 13.7;
+const lifetime = WORLD.DURATION-WORLD.DET_TIME;
 export function plumeAge(dt) {
-  // Warp the authored smoke clock smoothly as the silhouette grows.
-  // Leave the opening intact, keep lifting through the final shot.
-  const t = Math.max(0,dt-3.5);
-  return dt - .73*(t+9.4*Math.expm1(-t/9.4));
+  const phase = Math.max(0, Math.min(1, dt/lifetime));
+  return dt - (lifetime-historySeconds)*phase*phase;
+}
+
+export function plumeBounds(dt, origin) {
+  const s = Math.max(0,dt/lifetime);
+  const reach = 395*(1+.49*s);
+  const height = 590*(1+.63*s*s);
+  // Only the smoke grid expands. The dust and the snow front stay in world space.
+  return {lo:[origin[0]-reach,origin[1]-12,origin[2]-reach],
+          hi:[origin[0]+reach,origin[1]-12+height,origin[2]+reach]};
 }
 
 export function plumeProgress(dt) {
-  const age = Math.max(0, Math.min(1, dt/13.7));
-  return age+0.97*age*(1-age);
+  const age = Math.max(0, Math.min(1, dt/historySeconds));
+  return age+.45*age*(1-age);
 }

@@ -64,7 +64,7 @@ def build_botanical_spruce_bough():
     # High-detail 1024x1024 FEATHERY botanical spruce branch sprite (NOT a solid blob!):
     # Clear open dark-sky gaps between secondary branchlets, fine dark spruce needles,
     # and distinct sculpted snow pads resting on ~45-50% of upper branch spines!
-    W = 1024
+    W = 2048
     rng = np.random.default_rng(779)
     col_img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     snow_img = Image.new("L", (W, W), 0)
@@ -74,7 +74,7 @@ def build_botanical_spruce_bough():
     dh = ImageDraw.Draw(hgt_img)
 
     def draw_shoot(x0, y0, ang, length, width, depth=0):
-        steps = max(12, int(length / 7.5))
+        steps = max(12, int(length / 15))
         cx, cy = x0, y0
         cur_a = ang
         pts = [(cx, cy)]
@@ -95,23 +95,25 @@ def build_botanical_spruce_bough():
                 side = -1 if rng.random() < 0.5 else 1
                 spread = rng.uniform(0.38, 0.88) * side
                 na = cur_a + spread
-                nlen = rng.uniform(14, 30) * (1.0 - 0.30 * u) * (0.78 if depth >= 1 else 1.0)
+                nlen = rng.uniform(27, 62) * (1.0 - 0.30 * u) * (0.78 if depth >= 1 else 1.0)
                 ex = px + math.cos(na) * nlen
                 ey = py + math.sin(na) * nlen
                 ao = 0.52 + 0.48 * u
                 gr = int(np.clip((14 + rng.integers(-4, 10)) * ao, 6, 42))
                 gg = int(np.clip((44 + rng.integers(-10, 20)) * ao, 14, 84))
                 gb = int(np.clip((30 + rng.integers(-6, 14)) * ao, 10, 62))
-                nw = 2 if depth == 0 else 1
+                nw = 4 if depth == 0 else 2
                 dc.line([(px, py), (ex, ey)], fill=(gr, gg, gb, 255), width=nw)
                 hv = int(np.clip(80 + 90 * (1.0 - abs(spread)*0.45) + rng.integers(-20, 20), 40, 200))
                 dh.line([(px, py), (ex, ey)], fill=hv, width=nw)
 
-            # Continuous snow ribbon clinging naturally along the upper face of every shoot & lateral twig!
-            if depth <= 1 and (depth == 0 or u < 0.85):
-                sw = max(4, int((28 if depth == 0 else 18) * (1.0 - 0.55 * u)))
-                ds.line([(cx, cy - 3), (nx, ny - 3)], fill=235, width=sw)
-                dh.line([(cx, cy - 3), (nx, ny - 3)], fill=230, width=sw)
+            # Pockets between twigs retain snow. Tips shed most of it.
+            ridge = 0.53 + 0.22 * math.cos(u * 18 + ang) + 0.23 * math.sin(u * 29 - ang)
+            if depth <= 1 and u < 0.94 and ridge > 0.21:
+                sw = (41 if depth == 0 else 29) * (1.0 - 0.60*u) * ridge
+                pad = (nx-sw, ny-sw-5, nx+sw, ny+sw-5)
+                ds.ellipse(pad, fill=235)
+                dh.ellipse(pad, fill=210)
 
             # Well-spaced secondary shoots leaving genuine dark sky gaps between bough fingers!
             if depth == 0 and 0.10 < u < 0.90 and s % 5 == 0:
@@ -136,7 +138,7 @@ def build_botanical_spruce_bough():
             dc.line([pts[i], pts[i+1]], fill=(52, 36, 26, 255), width=tw)
             dh.line([pts[i], pts[i+1]], fill=165, width=tw)
 
-    draw_shoot(W * 0.5, W * 0.96, -math.pi * 0.5, W * 0.88, width=13, depth=0)
+    draw_shoot(W * 0.5, W * 0.96, -math.pi * 0.5, W * 0.88, width=26, depth=0)
 
     snow_blur = snow_img.filter(ImageFilter.GaussianBlur(radius=3.5))
     snow_np = np.asarray(snow_blur, dtype=np.float32) / 255.0
@@ -151,7 +153,7 @@ def build_botanical_spruce_bough():
     hgt_np = np.asarray(hgt_img.filter(ImageFilter.GaussianBlur(radius=1.2)), dtype=np.float32) / 255.0
     hgt_np = hgt_np * 0.72 + snow_mask * 0.28 + fb * 0.10 * alpha_mask
     norm_img = height_to_normal(hgt_np, strength=4.5, alpha_channel=snow_mask)
-    norm_img = norm_img.resize((512, 512), Image.BILINEAR)
+    norm_img = norm_img.resize((1024, 1024), Image.BILINEAR)
     norm_img.save(os.path.join(ASSETS, "spruce_bough_normal_snow.png"))
 
     prev = col_np[..., :3] * (1.0 - snow_mask[..., None] * 0.92) + np.array([0.88, 0.92, 0.98]) * (snow_mask[..., None] * 0.92)
@@ -163,7 +165,7 @@ def build_botanical_spruce_bough():
     print("TEX_SPRUCE_OK", flush=True)
 
 def build_bark_pbr():
-    W = 512
+    W = 1024
     # Deep vertical conifer bark ridges + horizontal flakes + frost in crevices
     n1 = tileable_fbm(W, base_freq=8, octaves=5, seed=11)
     n2 = tileable_fbm(W, base_freq=16, octaves=4, seed=12)
@@ -171,7 +173,7 @@ def build_bark_pbr():
     y = np.linspace(0, 1, W)[:, None]
     x = np.linspace(0, 1, W)[None, :]
     furrows = 0.5 + 0.5 * np.sin((x * 18.0 + n1 * 2.4) * math.tau)
-    h = np.clip(furrows * 0.55 + n2 * 0.35 + n1 * 0.25, 0, 1)
+    h = np.clip(furrows * 0.53 + tileable_fbm(W, 96, 3, 74) * 0.13 + n2 * 0.24 + n1 * 0.25, 0, 1)
     frost = np.clip((0.36 - h) * 3.0 * n1, 0, 0.55)
     r = np.clip(0.16 + 0.14 * h + frost * 0.55, 0, 1)
     g = np.clip(0.11 + 0.10 * h + frost * 0.60, 0, 1)
@@ -181,7 +183,7 @@ def build_bark_pbr():
     print("TEX_BARK_OK", flush=True)
 
 def build_log_cabin_pbr():
-    W = 1024
+    W = 2048
     # Authentic weathered horizontal round cabin logs (8 courses per tile!) + woodgrain cracks + chinking seams
     n_grain = tileable_fbm(W, base_freq=12, octaves=5, seed=21)
     n_fine  = tileable_fbm(W, base_freq=32, octaves=4, seed=22)
@@ -194,8 +196,11 @@ def build_log_cabin_pbr():
     # Horizontal wood grain & weathered silver-brown per-log tint variation
     log_id = np.floor(y).astype(np.int32)
     tint = (np.sin(log_id * 19.7 + 1.3) * 0.5 + 0.5) * 0.24 - 0.12
-    grain = np.sin((y * 26.0 + n_grain * 4.5) * math.tau) * 0.5 + 0.5
-    h = np.clip(round_h * 0.72 + grain * 0.14 + n_fine * 0.14 - seam * 0.55, 0, 1)
+    veins = y * 18.0 + n_grain * 2.8 + n_fine * 0.4
+    grain = np.sin(veins * math.tau) * 0.5 + 0.5
+    splits = np.clip((grain - 0.86) * 8, 0, 1) * np.clip((n_fine-0.55)*7, 0, 1)
+    tint = tint - 0.14*splits
+    h = np.clip(round_h * 0.72 + grain * 0.14 + n_fine * 0.14 - 0.25*splits - seam * 0.55, 0, 1)
 
     # Weathered silvered-umber log color + pale grey-frost chinking in grooves
     base_r = 0.26 + tint + 0.11 * grain - 0.12 * seam + 0.12 * n_grain * (1.0 - seam)
@@ -208,7 +213,7 @@ def build_log_cabin_pbr():
     b = np.clip(base_b * (1 - lip_frost) + 0.92 * lip_frost, 0, 1)
     Image.fromarray((np.stack([r, g, b], axis=-1) * 255).astype(np.uint8)).save(os.path.join(ASSETS, "log_albedo.jpg"), quality=90)
     rough = np.clip(0.86 - 0.12 * grain - 0.20 * lip_frost, 0.45, 0.96)
-    height_to_normal(h, strength=6.5, alpha_channel=rough).resize((512, 512), Image.BILINEAR).save(os.path.join(ASSETS, "log_normal_rough.png"))
+    height_to_normal(h, strength=6.5, alpha_channel=rough).resize((1024, 1024), Image.BILINEAR).save(os.path.join(ASSETS, "log_normal_rough.png"))
     print("TEX_LOG_OK", flush=True)
 
 def build_snow_road_pbr():
@@ -241,23 +246,25 @@ def build_snow_road_pbr():
     print("TEX_SNOW_ROAD_OK", flush=True)
 
 def build_armor_and_brick_pbr():
-    W = 512
+    W = 2048
     # Weathered military olive-drab painted armor steel (BTR-80 APC) with welded seams & frost dust
     n1 = tileable_fbm(W, base_freq=8, octaves=5, seed=41)
     n2 = tileable_fbm(W, base_freq=24, octaves=3, seed=42)
-    seam = np.zeros((W, W), dtype=np.float32)
-    for k in (0, 128, 256, 384):
-        seam[k:k+3, :] = 1.0
-        seam[:, k:k+3] = 1.0
+    # Chips gather around the painted weld. Avoid a regular grid on small panels.
+    pits = tileable_fbm(W, base_freq=147, octaves=3, seed=43)
+    weld = np.abs(np.arange(W)[:, None] - W*.45 + 6*n2)
+    seam = np.clip((9 - weld) * 0.3, 0, 1)
+    chips = np.clip((pits*0.68 + n2*.32 + .15*seam - 0.69)*14, 0, 1)
     frost = np.clip((n1 - 0.62) * 2.4, 0, 0.55)
-    r = np.clip(0.17 + 0.07 * n1 - 0.05 * seam + frost * 0.55, 0, 1)
-    g = np.clip(0.21 + 0.08 * n1 - 0.06 * seam + frost * 0.58, 0, 1)
-    b = np.clip(0.14 + 0.06 * n1 - 0.04 * seam + frost * 0.65, 0, 1)
+    r = np.clip(0.17 + 0.07 * n1 + .26*chips - 0.05 * seam + frost * 0.55, 0, 1)
+    g = np.clip(0.21 + 0.08 * n1 + .14*chips - 0.06 * seam + frost * 0.58, 0, 1)
+    b = np.clip(0.14 + 0.06 * n1 + .08*chips - 0.04 * seam + frost * 0.65, 0, 1)
     Image.fromarray((np.stack([r, g, b], axis=-1) * 255).astype(np.uint8)).save(os.path.join(ASSETS, "armor_albedo.jpg"), quality=90)
-    h = np.clip(0.5 + 0.25 * n2 - 0.45 * seam, 0, 1)
-    rough = np.clip(0.36 + 0.28 * n1 + 0.25 * frost, 0.20, 0.85)
-    height_to_normal(h, strength=3.6, alpha_channel=rough).save(os.path.join(ASSETS, "armor_normal_rough.png"))
+    h = np.clip(0.5 + 0.24 * n2 + .14 * pits + .24 * seam - .23 * chips, 0, 1)
+    rough = np.clip(0.31 + 0.28 * n1 + .12*pits - .16*chips + 0.25 * frost, 0.20, 0.85)
+    height_to_normal(h, strength=3.6, alpha_channel=rough).resize((1024,1024), Image.BILINEAR).save(os.path.join(ASSETS, "armor_normal_rough.png"))
 
+    W = 512
     # Masonry brick chimney & roof wood shakes
     nb = tileable_fbm(W, base_freq=10, octaves=4, seed=51)
     ys = np.linspace(0, 12.0, W, endpoint=False)[:, None]

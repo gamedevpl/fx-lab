@@ -69,6 +69,7 @@ uniform sampler2D uBloom2;
 uniform float uExposure;
 uniform float uTime;
 uniform mat4 uInvViewProj;
+uniform mat4 uViewProj;
 uniform vec3 uEye;
 uniform float uShimmer;
 ${THERMAL_VISIBILITY}
@@ -130,6 +131,32 @@ float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+// HDR alpha retains the opaque surface gloss through smoke and sparks.
+// Only add a local reflection when a sample crosses visible geometry.
+vec3 localReflection(vec3 wp, vec3 N, vec3 incoming, float strength) {
+  vec3 ray=reflect(incoming,N);
+  float last=-.01;
+  for(int j=1;j<=20;j++) {
+    float stepLength=.056*float(j*j);
+    vec4 clip=uViewProj*vec4(wp+ray*stepLength,1.);
+    if(clip.w<=0.) break;
+    vec2 p=clip.xy/clip.w*.5+.5;
+    float edge=max(abs(p.x-.5),abs(p.y-.5));
+    if(edge>=.5) break;
+    float delta=clip.w-1./mix(4.,1./3600.,textureLod(uDepth,p,0.).r);
+    if(last<0. && delta>=0. && delta<.08+.085*float(j)) {
+      float attenuation=(1.-smoothstep(.40,.5,edge))*(1.-smoothstep(11.,23.,stepLength));
+      vec2 texel=1./vec2(textureSize(uHdrTex,0));
+      vec3 light=textureLod(uHdrTex,p,0.).rgb*.5;
+      light+=.25*(textureLod(uHdrTex,p+texel,0.).rgb+textureLod(uHdrTex,p-texel,0.).rgb);
+      float fresnel=pow(1.-clamp(abs(dot(incoming,N)),0.,1.),3.);
+      return min(light,vec3(3.))*strength*(.20+.80*fresnel)*attenuation;
+    }
+    last=delta;
+  }
+  return vec3(0.);
 }
 
 void main() {
@@ -207,12 +234,19 @@ void main() {
     hdr *= 1.0 + uFlash1*1.65;
   }
 
-  if (uFilm > 0.5) {
+  {
     // Reconstruct eye-space depth from the same projection used for the scene.
     vec2 pixel = 1.0 / vec2(textureSize(uDepth, 0));
     float invZ = mix(4.0, 1.0 / 3600.0, texture(uDepth, uv).r);
     float z = 1.0 / invZ;
-    float coc = min(9.0, abs(invZ * uLens.x - 1.0) * uLens.y);
+    vec4 wp=uInvViewProj*vec4(uv*2.-1.,texture(uDepth,uv).r*2.-1.,1.);
+    vec3 surface=wp.xyz/wp.w;
+    vec3 normal=cross(dFdx(surface),dFdy(surface));
+    float gloss=1.-texture(uHdrTex,uv).a;
+    if(gloss>.03 && z<60. && dot(normal,normal)>1e-14) {
+      hdr+=localReflection(surface,normalize(normal),normalize(surface-uEye),gloss*(1.-smoothstep(35.,60.,z)));
+    }
+    float coc = uFilm>.5 ? min(9.0, abs(invZ * uLens.x - 1.0) * uLens.y) : 0.;
     // Nearby geometry needs soft contact under tires, eaves, needles and debris.
     vec2 d = vec2(0.788, 0.616);
     mat2 spin = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
@@ -221,7 +255,7 @@ void main() {
       float radius = clamp(0.78 / z, 0.002, 0.055);
       for (int i = 0; i < 12; ++i) {
         float r = sqrt((float(i) + 0.5) / 12.0);
-        vec2 delta = d * radius * r * vec2(0.5625, 1.0);
+        vec2 delta = d * radius * r * vec2(1./uAspect, 1.0);
         float a = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv + delta).r);
         float b = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv - delta).r);
         float span = radius * z * r;
@@ -229,7 +263,7 @@ void main() {
         ao += max(0.0, endpoints - 0.06) * (1.0 - smoothstep(0.5, 3.0, max(abs(a), abs(b))));
         d = spin * d;
       }
-      hdr *= exp(-ao * 0.076 * (1.0 - smoothstep(170.0, 260.0, z)));
+      hdr *= exp(-ao * 0.093 * (1.0 - smoothstep(170.0, 260.0, z)));
     }
     if (coc > 0.7 && uShockRefract < 0.25) {
       vec3 sum = hdr;
@@ -394,6 +428,7 @@ export class PostProcessor {
 
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uExposure"), expVal);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uInvViewProj"), false, cam.invViewProj);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uViewProj"), false, cam.viewProj);
     gl.uniform3fv(gl.getUniformLocation(this.compProg, "uEye"), cam.pos);
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D,thermal);

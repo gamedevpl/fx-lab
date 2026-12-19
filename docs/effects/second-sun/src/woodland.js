@@ -64,15 +64,20 @@ export function addWhorls(face,v,loose) {
       function pair(u) {
         const rise = -.94*u*sag - .13*Math.sin(u*Math.PI)+.24*u**4;
         const c = add(base,[axisX*u,rise,axisZ*u],run);
-        const n = norm(cross(side,[axisX,-sag+.9*u*u,axisZ]));
+        const turn=.32*Math.sin(phase+u*2.7);
+        const wing=norm(add(side,[0,1,0],turn));
+        const n = norm(cross(wing,[axisX,-.94*sag-.41*Math.cos(Math.PI*u)+.96*u**3,axisZ]));
         const extent = width*(.74+.28*Math.sin(u*Math.PI));
         return [-1,1].map(s=>[
-          ...add(c,side,s*extent+.084*run*Math.sin(u*4+phase)), ...n,
+          ...add(c,wing,s*extent+.084*run*Math.sin(u*4+phase)), ...n,
           (s+1)*.5,1-u,2,h,t+u*(1-t),upper]);
       }
-      const root = pair(0), joint = pair(.59), tip = pair(1);
-      face([root[0],root[1],joint[1],joint[0]]);
-      face([joint[0],joint[1],tip[1],tip[0]]);
+      let prev=pair(0);
+      for(const u of [.38,.74,1]) {
+        const next=pair(u);
+        face([prev[0],prev[1],next[1],next[0]]);
+        prev=next;
+      }
     }
     // Young leaders fill the gaps between old whorls. Offset each branch
     // axially and rotate it around the stem to avoid a stack of flat disks.

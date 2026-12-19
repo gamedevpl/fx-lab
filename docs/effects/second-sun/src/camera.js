@@ -161,16 +161,17 @@ export class CameraController {
 
       // Follow the crown after the hit. Leave the broken fence in frame as
       // a scale reference while the upper edge clears the cloud bank.
-      const aftermathTilt = smoothstep(8.35, 15.6, simTime) * 0.207;
+      const aftermathTilt = smoothstep(6.7, 15.6, simTime) * 0.207;
+      const follow = smoothstep(17.2, WORLD.DURATION, simTime);
       const widen = smoothstep(10.0, WORLD.DURATION, simTime);
 
       this.pos[0] = x + hitX;
       this.pos[1] = Math.max(groundY + 1.45, y + breathY + hitY);
       this.pos[2] = z;
       this.yaw = -0.024 + breathYaw + hitYaw;
-      this.pitch = 0.068 + aftermathTilt + hitPitch;
+      this.pitch = 0.068 + aftermathTilt + .072*widen + .074*follow + hitPitch;
       this.roll = hitRoll;
-      this.fovDeg = 49.0 + 6.5*widen;
+      this.fovDeg = 49.0 + 25.0*widen + 7.2*follow;
     } else if (this.mode === "overlook") {
       // Camera 2: Elevated Flank Overlook — sweeping wide alpine vista (concepts/c/05-mushroom.jpg framing!)
       // Looks cleanly across cabin, road, APC, forested valley, dark frozen river, craggy peaks & parted overcast cloud deck!
@@ -194,9 +195,11 @@ export class CameraController {
       // Frame the whole vertical mushroom punching through the glowing parted cloud deck!
       const lookUp = smoothstep(7.5, 14.4, simTime) * 0.163;
       this.yaw = 0.08 - smoothstep(0.0, WORLD.DURATION, simTime) * 0.04;
-      this.pitch = 0.02 + lookUp + joltP;
+      const late = smoothstep(10, WORLD.DURATION, simTime);
+      const follow = smoothstep(17.2, WORLD.DURATION, simTime);
+      this.pitch = 0.02 + lookUp + joltP + .119*late + .070*follow;
       this.roll = joltR;
-      this.fovDeg = 54.0;
+      this.fovDeg = 54.0 + 23.0*late + 5.8*follow;
     } else {
       // Free-Cam WASD/QE movement
       const speed = (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 36.0 : 12.0) * Math.min(0.08, realDt);

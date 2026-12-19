@@ -1,10 +1,11 @@
+import { fireGLSL, fireSites } from "./flame.js";
 import { sampleWakeGLSL } from "./wake.js";
 // Polar sky, sparse plume and terrain-following snow shell.
 // Interactive rendering uses temporal reprojection. The offline camera
 // accumulates several subpixel samples over a finite shutter interval.
 
 import { plumeFlowGLSL } from "./flow.js";
-import { plumeAge, plumeBlend, plumeProgress } from "./plume-motion.js";
+import { plumeAge, plumeBlend, plumeProgress, plumeBounds } from "./plume-motion.js";
 import { compileProgram } from "./shaders.js";
 
 const FULLSCREEN_VS = /* glsl */ `#version 300 es
@@ -324,7 +325,7 @@ vec3 plumeCoordinates(vec2 axis, float y, float dt) {
   // Keep rotation local to each fold. A global radial turn makes the
   // underside slide across the entire cap like a single belt.
   float offset = dot(axis,vec2(4.9,3.8));
-  float angle = spin*tube*cap*(0.20+0.073*sin(3.7*offset+dt*0.42));
+  float angle = spin*tube*cap*(0.29+0.083*sin(3.7*offset+dt*0.42));
   float c = cos(angle), s = sin(angle);
   vec2 back = mat2(c, s, -s, c) * q;
   float width = 1.0 / (0.91 + 1.74 * uPlumeSize.x) - 0.05 * base;
@@ -334,7 +335,7 @@ vec3 plumeCoordinates(vec2 axis, float y, float dt) {
   float column = (1.0-smoothstep(0.031,0.145,r))*smoothstep(0.0,0.12,y);
   // Smoke in the centre rises past slower, recirculating flanks.
   float cell = noise3(vec3(axis*9.4,y*3.6-dt*.051))-.5;
-  float rise = -.47*(uPlumeSize.y-.13)-dt*(.004+.005*column);
+  float rise = -.63*(uPlumeSize.y-.13)-dt*(.005+.006*column);
   rise += (.019*cell-.003*dt*cell)*column;
   xz += (axis.yx*vec2(-1,1))*(.063*sin(y*13.0+offset*2.0-dt*.43))*column;
   return vec3(xz.x, y * 0.75 + back.y - q.y + rise, xz.y) * 7.5;
@@ -350,6 +351,9 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float late = smoothstep(4.0, 13.7, dt);
   float top = smoothstep(0.13, 0.49, uvw.y);
   uvw.y *= 1.0 + top * (0.085 * smoothstep(1.5,3.8,dt) - 0.083*smoothstep(3.2,9.0,dt) - late*0.045);
+  // Keep the emerging cap coupled to the ignition, then stretch the stem.
+  float release = smoothstep(.8,2.4,dt)*(1.0-smoothstep(2.4,5.6,dt));
+  uvw.y *= 1.0 + release*.092;
   float age = smoothstep(0.65, 5.2, dt);
   float foot = 1.0 - smoothstep(0.11, 0.30, uvw.y);
   if (foot > 0.0) {
@@ -380,7 +384,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   float cap = smoothstep(0.19, 0.48, uvw.y) * age;
   vec4 flow = readFlow(uvw,dt);
   // Don't stretch small eddies along high velocity gradients at the rim.
-  vec3 carry = flow.xyz*(.011+.017*age)/(1.0+.45*length(flow.xyz));
+  vec3 carry = flow.xyz*(.006+.012*age)/(1.0+.45*length(flow.xyz));
   uvw -= carry;
   // Advect details up the shaft in world space. Independently curving
   // filaments cross the join between the baked core and the dust field.
@@ -389,7 +393,7 @@ vec2 sampleColumn(vec3 wp, float dt) {
   // Broad plumes entrain slower pockets of air. Break up the stripes
   // with lateral curls moving at different speeds on either side.
   vec3 local = wp-origin;
-  float shaftAge = max(0.0,dt-2.4);
+  float shaftAge = max(0.0,uTime-5.2);
   vec3 feeder = local*vec3(.023,.026,.023);
   feeder.y -= shaftAge*(.18+.081*cos(local.x*.024+local.z*.011));
   vec2 meander = vec2(noise3(feeder),noise3(feeder+17.1))-.5;
@@ -420,8 +424,11 @@ vec2 sampleColumn(vec3 wp, float dt) {
   // Keep the sparse high-frequency detail. Carry dense wisps across
   // gaps between source poses and let the rim shade the interior.
   float entrained = smoothstep(0.06,0.68,flow.a);
-  float dens = field.x + (1.0-field.x)*entrained*(0.19+0.29*age);
-  float heat = field.y*(1.0-0.16*entrained*smoothstep(0.48,1.0,uvw.y));
+  float support = smoothstep(.026,.26,flow.a);
+  float coupling = float(uTransport)*smoothstep(.55,1.6,dt);
+  float carried = field.x*(.31+.69*support)+(1.0-field.x)*entrained*.52*smoothstep(.002,.17,field.x);
+  float dens = mix(field.x,carried,coupling);
+  float heat = field.y*mix(1.0,.62+.38*support,coupling)*(1.0-0.16*entrained*smoothstep(0.48,1.0,uvw.y));
   if (dens < 0.012) return vec2(0.0);
 
   // Erode thin wisps more than dense cores. The hottest recesses remain
@@ -737,6 +744,7 @@ vec4 traceFront(vec2 seg, int count, vec3 rd, float jitter, float thickness, flo
   return light;
 }
 
+${fireGLSL}
 void main() {
   vec4 ndc = vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec4 wpFar = uInvViewProj * ndc;
@@ -791,7 +799,7 @@ void main() {
       float tongue = noise3((p-vec3(.81,3.55,.26)*uTime)*vec3(5.4,1.3,4.7)+detail*1.56);
       float lick = smoothstep(.34,.75,.50*tongue+.32*curl+.18*ribbons);
       fuel *= mix(1.0,.38+1.07*lick,smoothstep(9.4,14.3,uTime));
-      float ember = smoothstep(.30,.75,fuel*(.13+1.04*ribbons+.32*curl));
+      float ember = (1.-.86*smoothstep(8.7,11.,uTime))*smoothstep(.30,.75,fuel*(.13+1.04*ribbons+.32*curl));
       float a = 1.0-exp(-(smoke*1.08+powder*0.71+ember)*stride*fade);
       vec3 tint = mix(vec3(0.040,0.034,0.037),mix(vec3(0.43,0.43,0.46),vec3(0.19,0.164,0.15),smoothstep(8.7,11.8,uTime)),powder/(smoke+powder+0.001));
       tint *= (0.50+0.6*curl+0.50*uFireGlow);
@@ -800,6 +808,10 @@ void main() {
       accumLight += T*a*tint;
       T *= 1.0-a;
     }
+  }
+
+  if (uTime>8.7 && vUv.x>=uLayerStart.y && abs(uCamPos.z+38.)<220.) {
+    accumLight+=fireRadiance(uCamPos,rd,invRd,sceneDist,jitter)*mix(.4,1.,T);
   }
 
   // Composite the opposite arc behind the central plume. The first intersection
@@ -898,7 +910,7 @@ void main() {
       float cosT = dot(rd, keyL);
       float phaseSky = 0.25 / 3.14159 * (1.0 + 0.45 * cosT);
       // The bowl of light climbs into the cap, then dies back to skylight.
-      vec3 corePos = vec3(uBlastCenter.x, uVolMin.y + uPlumeSize.y*413.0, uBlastCenter.z);
+      vec3 corePos = vec3(uBlastCenter.x, uVolMin.y + uPlumeSize.y*(uVolMax.y-uVolMin.y)*.70, uBlastCenter.z);
       float spill = 0.82*uIncandescence.x + (0.82-0.64*smoothstep(1.8,6.6,dt))*uIncandescence.y + 0.08*uFireGlow;
       float daylight = smoothstep(2.6,10.0,dt);
       bool luminous = spill+uFlash2>.0001;
@@ -909,7 +921,7 @@ void main() {
                        condensation);
       vec3 mistCol = mix(vec3(0.39,0.42,0.48), vec3(2.62,2.14,1.63), uIncandescence.x);
 
-      float punch = smoothstep(3.3,8.75,dt);
+      float punch = smoothstep(4.0,11.4,dt);
       float bank = smoothstep(1.8,4.4,dt) * (1.0-smoothstep(8.7,13.4,dt));
       vec3 bankCol = vec3(.092,.12,.17) + vec3(1.75,.78,.28)*uFireGlow;
 
@@ -1208,9 +1220,7 @@ export class VolumetricSystem {
     const gl = this.gl;
     this.frameIdx++;
 
-    // Monumental world-space AABB for our 2-level sparse brickmap mushroom cloud (wider XZ canopy + valley base surge!)
-    const volMin = [18.0 - 395.0, ws.blastY - 12.0, -780.0 - 395.0];
-    const volMax = [18.0 + 395.0, ws.blastY + 578.0, -780.0 + 395.0];
+    const {lo:volMin, hi:volMax} = plumeBounds(ws.t-2.8,[18,ws.blastY,-780]);
 
     // 1) Half-Res Volumetric Raymarch Pass -> rawFbo
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.rawFbo);
@@ -1255,6 +1265,10 @@ export class VolumetricSystem {
     gl.uniform1i(gl.getUniformLocation(this.rayProg,"uGrove"),7);
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_3D, brickmap.wake.texture);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_3D,brickmap.fire.texture);
+    gl.uniform1i(gl.getUniformLocation(this.rayProg,"uFire"),8);
+    gl.uniform4fv(gl.getUniformLocation(this.rayProg,"uFlames[0]"),fireSites(ws.t));
     gl.uniform1i(gl.getUniformLocation(this.rayProg, "uWake"), 5);
     gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_3D,brickmap.flow.texture);
@@ -1317,7 +1331,7 @@ export class VolumetricSystem {
     gl.enable(gl.BLEND);
     // Volumetric buffer stores premultiplied radiance (rgb) and transmittance (a):
     // result = vol.rgb + dst.rgb * vol.a
-    gl.blendFunc(gl.ONE, gl.SRC_ALPHA);
+    gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.ONE);
 
     gl.useProgram(this.compProg);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.histTex[nextIdx]);

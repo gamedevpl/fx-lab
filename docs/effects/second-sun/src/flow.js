@@ -1,7 +1,7 @@
 // The sparse volume supplies the large shapes and heat sources. Transport
 // smoke and momentum between them on a coarser Eulerian grid. Cache all
 // steps so the scrubber, shadows and shutter samples use the same flow.
-import { plumeBlend, plumeProgress } from "./plume-motion.js";
+import { historySeconds, plumeBlend, plumeProgress } from "./plume-motion.js";
 
 // Use a 4×4×4 atlas, below the minimum WebGL2 3D texture limit.
 export const flowGrid = {size:56, steps:64};
@@ -13,7 +13,7 @@ const dy = vec3i(0,1,0);
 const dz = vec3i(0,0,1);
 struct Frame {
   frames: vec4f, weights: vec4f, registration: array<vec4f,4>,
-  shape: vec4f, clock: vec4f,
+  shape: vec4f, clock: vec4f, previous: vec4f,
 }
 @group(0) @binding(0) var grid: texture_3d<f32>;
 @group(0) @binding(1) var result: texture_storage_3d<rgba16float,write>;
@@ -60,10 +60,15 @@ fn transport(@builtin(global_invocation_id) id: vec3u) {
   let uv = p/f32(N);
   let t = frame.clock.y;
   let injection = source(uv);
-  // Midpoint backtrace through the previous projected velocities.
-  let halfStep = (p-0.5*at(vec3i(id)).xyz)/f32(N);
+  // Backtrace the bulk displacement in addition to the local eddies.
+  // The bottom of the column stays fixed as the head lifts away.
+  let relXZ = uv.xz - frame.shape.zw;
+  let previousXZ = frame.previous.zw+relXZ*(frame.previous.x/frame.shape.x);
+  let previousY = uv.y*frame.previous.y/frame.shape.y;
+  let departure = mix(uv,vec3f(previousXZ.x,previousY,previousXZ.y),smoothstep(.0,.11,uv.y));
+  let halfStep = departure-0.5*at(vec3i(id)).xyz/f32(N);
   let v = textureSampleLevel(grid,linearFilter,halfStep,0.0).xyz;
-  let prev = textureSampleLevel(grid,linearFilter,(p-v)/f32(N),0.0);
+  let prev = textureSampleLevel(grid,linearFilter,departure-v*.72/f32(N),0.0);
   let rel = uv.xz-frame.shape.zw;
   let r = length(rel)/max(0.055,frame.shape.x);
   let dir = rel/max(length(rel),0.001);
@@ -98,7 +103,13 @@ fn transport(@builtin(global_invocation_id) id: vec3u) {
   var velocity = prev.xyz*0.928 + .78*(force+shear) + turn*.117*mature*body;
   let wall = min(p,vec3f(f32(N))-p);
   velocity *= smoothstep(vec3f(0),vec3f(2.5),wall);
-  let soot = mix(prev.w*0.985,injection.r,0.23+0.23*injection.g-0.14*mature);
+  // Feed from below. New smoke in the crown follows the advected core,
+  // with a small correction against the sparse field to limit diffusion.
+  let seed = 1.0-smoothstep(.35,1.3,t);
+  let feed = (1.0-smoothstep(.19,.51,uv.y))*exp(-r*r);
+  let replenish = max(seed,.047+.26*feed+.09*injection.g);
+  let retain = .68+.313*smoothstep(.002,.21,injection.r);
+  let soot = mix(prev.w*retain, injection.r,replenish);
   textureStore(result,id,vec4f(clamp(velocity,vec3f(-1.55),vec3f(1.55)),soot));
 }
 
@@ -155,14 +166,19 @@ async function simulate(device,brickmap,buf) {
   const readback = device.createBuffer({size:history.size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
   const align = Math.max(256,device.limits.minUniformBufferOffsetAlignment);
   const params = new Float32Array(align*steps/4);
+  let previous;
   for (let i=0;i<steps;i++) {
-    const dt = 13.7*i/(steps-1);
+    const dt = historySeconds*i/(steps-1);
     const b = plumeBlend(motion,plumeProgress(dt));
-    params.set([...b.frames,...b.weights,...b.transform,...b.shape,i,dt,pad,0],i*align/4);
+    params.set([...b.frames,...b.weights,...b.transform,...b.shape,i,dt,pad,0,...(previous ?? b.shape)],i*align/4);
+    previous=b.shape;
   }
   const frames = device.createBuffer({size:params.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(frames,0,params);
   const module = device.createShaderModule({code:kernel});
+  const info = await module.getCompilationInfo();
+  const errors = info.messages.filter(m=>m.type==="error");
+  if (errors.length) throw Error(errors.map(e=>e.lineNum+" "+e.message).join("\n"));
   const [transport,divergence,relax,project] = await Promise.all(
     ["transport","divergence","relax","project"].map(entryPoint =>
       device.createComputePipelineAsync({layout:"auto",compute:{module,entryPoint}})));
@@ -181,7 +197,7 @@ async function simulate(device,brickmap,buf) {
   const div = dispatch(divergence,[predicted,even]);
   const a = dispatch(relax,[even,odd]), b = dispatch(relax,[odd,even]);
   for (let i=0;i<steps;i++) {
-    const frame = {buffer:frames,offset:i*align,size:128};
+    const frame = {buffer:frames,offset:i*align,size:144};
     dispatch(transport,[state,predicted,sampler,pages,bricks,frame])();
     div();
     for (let j=0;j<4;j++) { a(); b(); }
@@ -244,7 +260,7 @@ vec4 flowSlice(vec3 p,float f) {
 }
 vec4 readFlow(vec3 uvw,float dt) {
   if (!uTransport) return vec4(0.0);
-  float frame = clamp(dt/13.7,0.0,1.0)*${steps-1}.0;
+  float frame = clamp(dt/${historySeconds},0.0,1.0)*${steps-1}.0;
   vec4 q = mix(flowSlice(uvw,floor(frame)),flowSlice(uvw,ceil(frame)),fract(frame));
   return vec4((q.xyz-128.0/255.0)*4.0,q.w)*smoothstep(0.34,2.1,dt);
 }`;

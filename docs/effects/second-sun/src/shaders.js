@@ -490,8 +490,11 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
       float r2 = dot(toFire,toFire);
       float falloff = (1.0-smoothstep(18.0,66.0,r2))/(1.0+1.62*r2);
       float diffuse = max(dot(N,toFire)*inversesqrt(r2+0.001),0.0);
-      color += vec3(1.0,0.255,0.038)*uBrush[i].w*falloff*
-               (0.044+albedo*(0.49+2.7*diffuse));
+      vec3 halfFire = normalize(V+normalize(toFire));
+      float sheen = pow(max(dot(N,halfFire),0.),mix(135.,11.,rough));
+      float specular = sheen*(1.-rough)*(1.-rough)*8.0;
+      color += vec3(1.,.30,.046)*uBrush[i].w*falloff*
+               (.044+albedo*(.51+3.1*diffuse)+specular*diffuse);
     }
   }
 
@@ -827,7 +830,7 @@ void main() {
   }
 
   color = applyAtmosphere(color, vWorldPos, V);
-  fragColor = vec4(color, 1.0);
+  fragColor = vec4(color, 1.-.41*slick*nearYard);
 }
 `;
 
@@ -1020,7 +1023,8 @@ void main() {
     float rg = floor(vExtra.z + 0.5);
     vec3 paint = vec3(floor(rg / 256.0) / 255.0, mod(rg, 256.0) / 255.0, vExtra.w);
     vec4 wear = texture(uArmorNormRough, vUv * 0.53);
-    vec3 chips = texture(uArmorAlbedo, vUv * 0.55).rgb;
+    vec3 chips = texture(uArmorAlbedo, vUv * 0.53).rgb;
+    if (matId != 17) N=normalize(mix(N,TBN*normalize(wear.xyz*2.-1.),.65));
     float frost = smoothstep(0.52, 0.88, N.y) * smoothstep(0.44, 0.69, wear.a + chips.r * 0.27);
     frost *= 1.0-0.82*warmth;
     frost *= (1.0 - smoothstep(7.86, 8.5, uTime)) * (matId == 16 ? 0.28 : 0.04);
@@ -1120,7 +1124,8 @@ void main() {
   emissive += albedo*vec3(5.1,1.29,0.23)*glow*max(0.0,dot(N,normalize(toCoals)));
   vec3 color = evalPBR(vWorldPos, N, V, albedo, rough, metal, ao, translucency) + emissive;
   color = applyAtmosphere(color, vWorldPos, V);
-  fragColor = vec4(color, 1.0);
+  float gloss = matId==17 ? .62 : matId==6 ? .42 : matId==16 || matId==18 ? .14 : 0.;
+  fragColor = vec4(color, 1.-gloss);
 }
 `;
 

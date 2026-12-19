@@ -1,5 +1,6 @@
 import { winterBrush, settleTimber } from "./woodland.js";
 import { buildFlow } from "./flow.js";
+import { uploadFlame } from "./flame.js";
 import { bakeWake, uploadWake } from "./wake.js";
 import { refineBodies, refineSpruce } from "./fracture.js";
 import { bakeHeat, uploadHeat } from "./thermal.js";
@@ -229,6 +230,7 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = true)
   }
 
   brickmap.flow = await flow;
+  brickmap.fire = uploadFlame(gl);
   brickmap.wake = uploadWake(gl,wake);
   const bullet = parseBulletTraj(bulletBuf);
   settleTimber(bullet);
@@ -249,7 +251,8 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = true)
       bulletDiskBytes: bullet.diskBytes,
       wakeVramBytes: brickmap.wake.vramBytes,
       flowVramBytes: brickmap.flow.vramBytes,
-      totalAssetVramBytes: brickmap.flow.vramBytes + brickmap.wake.vramBytes + thermal.data.byteLength + meshVram + texVram + brickmap.vramBytes,
+      fireVramBytes: brickmap.fire.vramBytes,
+      totalAssetVramBytes: brickmap.fire.vramBytes + brickmap.flow.vramBytes + brickmap.wake.vramBytes + thermal.data.byteLength + meshVram + texVram + brickmap.vramBytes,
     },
   };
 }

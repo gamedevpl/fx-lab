@@ -9,6 +9,8 @@ import { getWorldState, forestFootprints, wirePoint, wireBreak } from "../docs/e
 import { duration, filmPose } from "../docs/effects/second-sun/src/film.js";
 import { settlingCues } from "../docs/effects/second-sun/src/location-audio.js";
 import { brushFires, flamePower, yard } from "../docs/effects/second-sun/src/wake.js";
+import { bakeFlame, fireSites } from "../docs/effects/second-sun/src/flame.js";
+import { plumeAge, plumeBounds, plumeProgress, historySeconds } from "../docs/effects/second-sun/src/plume-motion.js";
 import { flowGrid } from "../docs/effects/second-sun/src/flow.js";
 import { terrainH, WORLD } from "../docs/effects/second-sun/src/terrain.js";
 
@@ -42,6 +44,47 @@ test("late fire sounds follow the burning wood within the stored history", () =>
     assert(flamePower(site,cue.time) > 0);
     assert(flamePower(site,end) > 0);
   }
+});
+
+test("the crown keeps rising while its base stays planted through the last shot", () => {
+  const origin=[WORLD.BLAST_X,5.1,WORLD.BLAST_Z];
+  const sample = t => {
+    const dt=filmPose(t).t-WORLD.DET_TIME;
+    return {...plumeBounds(dt,origin), progress:plumeProgress(plumeAge(dt))};
+  };
+  const initial=sample(duration-4);
+  let prev=initial;
+  for(let i=1;i<=240;i++) {
+    const next=sample(duration-4+i/60);
+    assert.equal(next.lo[1],initial.lo[1]);
+    assert(next.hi[0]>prev.hi[0] && next.lo[0]<prev.lo[0]);
+    assert(next.hi[1]>prev.hi[1] && next.progress>prev.progress);
+    prev=next;
+  }
+  assert(prev.hi[1]-initial.hi[1]>80);
+  assert(Math.abs(plumeAge(WORLD.DURATION-WORLD.DET_TIME)-historySeconds)<1e-8);
+});
+
+test("detailed flame fronts keep moving and follow the same sites as the crackle", () => {
+  const frames=bakeFlame(), frameSize=32*48*32;
+  assert.equal(frames.length,96*frameSize);
+  assert.deepEqual(frames,bakeFlame());
+  for(let frame=0;frame<96;frame++) {
+    const offset=frame*frameSize;
+    let base=0, head=0;
+    for(let z=0;z<32;z++) for(let x=0;x<32;x++) {
+      const row=offset+z*48*32+x;
+      base+=frames[row+2*32];
+      head+=frames[row+24*32];
+    }
+    assert(head>0 && head<base);
+    if(frame) assert(frames.subarray(offset,offset+frameSize).some((v,i)=>v!==frames[offset-frameSize+i]));
+  }
+  brushFires.forEach((s,i)=>{
+    const start=fireSites(s.time), late=fireSites(s.time+2);
+    assert.equal(start[4*i+3],0);
+    assert.deepEqual(late.slice(4*i,4*i+4),Float32Array.of(s.x,s.y,s.z,flamePower(s,s.time+2)));
+  });
 });
 
 test("the complete flow cache fits a 4 by 4 by 4 WebGL2 atlas", () => {
@@ -142,8 +185,14 @@ test("road and overlook keep the crown and valley floor in view after the impact
       return [cam.pitch - half, cam.pitch + half];
     };
     const [bottom,top] = frame(WORLD.DURATION);
-    // The projected crown reaches about 39 degrees in the final road shot.
-    assert(top > (mode === "ground" ? 0.73 : 0.64));
+    // Leave room above the lifted cap as well as below the broken fence.
+    assert(top > 1.085);
+    // The high camera sees the same cloud at a lower angle. Keep the
+    // horizon and an additional 85 m above the cloud deck visible at 9 s.
+    const [foot,ceiling]=frame(9);
+    const [x,y,z]=cam.pos;
+    const distance=Math.hypot(x-WORLD.BLAST_X,z-WORLD.BLAST_Z);
+    assert(foot<0 && ceiling>Math.atan2(WORLD.CLOUD_DECK_Y+85-y,distance));
     assert(bottom < -0.15);
     const a = frame(12);
     frame(16);

@@ -101,7 +101,7 @@ The road spruce has a sequence of sources along its arc. The contact cache suppl
 
 [Flow](src/flow.js) runs during loading on browsers with a WebGPU adapter. The sparse volumes supply the large shapes and the hot regions. Each of 64 steps carries velocity and smoke density through a 56³ grid. The WGSL kernels trace the flow backwards, add lift and circulation, then use eight Jacobi iterations to reduce divergence. Vorticity confinement helps small rolls survive the interpolation between steps.
 
-The centre of the roll varies around the cap, so neighbouring lobes rise and fold over at different times. The [volume shader](src/volumetric.js) traces dust outward along the terrain and pulls wisps up the stem. The low dust and the column share shadow samples. The light on the dust fades into the shadow of the cap. A smooth [time curve](src/plume-motion.js) keeps the crown moving through the slow foreground shot. It depends only on scene time and applies to all cameras.
+The centre of the roll varies around the cap, so neighbouring lobes rise and fold over at different times. The [volume shader](src/volumetric.js) traces dust outward along the terrain and pulls wisps up the stem. The low dust and the column share shadow samples. The light on the dust fades into the shadow of the cap. Each step maps the new crown back into the previous grid before tracing the local flow. Near the ground the smoke draws inward. Higher up it turns over the rim. A separate [world-space envelope](src/plume-motion.js) raises and widens the column from a fixed base through the final frame. All cameras sample the same motion.
 
 One readback packs the history into a 224 × 224 × 224 RGBA8 texture (42.875 MiB). WebGL2 interpolates adjacent steps, displaces the ray samples and mixes the transported smoke into the cloud. Seeking backwards and sampling the shutter reuse the same history. The effect remains tied to the authored sequence.
 
@@ -109,9 +109,13 @@ On a device without WebGPU, the renderer uses the aligned sparse volumes and pro
 
 ## What the wave leaves behind
 
-[Wake](src/wake.js) transports smoke, heat and powder through a 64 × 28 × 48 grid around the road. A gust strips the roof. Each nearby falling tree stirs up powder where the crown lands. Eight patches of dry branches smoulder after impact. Three catch late, including two along the fallen roadside spruce. Their positions also drive the lights and spatial audio. The choice of branches and ignition delays is part of the shot design.
+[Wake](src/wake.js) transports smoke, heat and powder through a 64 × 28 × 48 grid around the road. A gust strips the roof. Each nearby falling tree stirs up powder where the crown lands. Eight patches of dry branches ignite after impact. Three catch late, including two along the fallen roadside spruce. Their positions also drive the lights and spatial audio. The choice of branches and ignition delays is part of the shot design.
 
 WebGPU runs 72 steps at load time. Two storage textures alternate and a single readback transfers the slices to a 23.625 MiB WebGL2 atlas. The volume shader interpolates adjacent steps during playback. A CPU implementation fills the same atlas if WebGPU is unavailable. Check `FXLAB.debug().wakeBackend` or `__slice.wakeBackend` in the capture harness.
+
+[Flame detail](src/flame.js) comes from a second, smaller volume. At load time the CPU advects heat through a 32 × 48 × 32 grid and stores 96 slices in a 4.5 MiB texture. The WebGL2 ray marcher samples those slices at different times for each fire, overlapping the ends of the loop. The depth buffer cuts the flames off behind the branches. The glow and crackle follow the same ignition curve.
+
+[Material maps](tools/build_pbr_textures.py) give the logs, spruce sprays and carrier 2048 × 2048 colour textures with 1024 × 1024 packed normal maps. The [surface shaders](src/shaders.js) use the fourth channel for roughness or snow cover. [The lens pass](src/post.js) traces short reflections in wet patches, glass and paint, and shades contacts under the wreckage. Only surfaces visible in the frame can appear in these reflections.
 
 For the distant forest, [the scene builder](src/scene.js) stores canopy shade and the predicted landing positions of broken crowns in separate texture channels. The renderer follows the terrain under each ray. It uses the second channel to place dust, drifting smoke and scattered embers after the front passes. Sheltered trees only contribute shade.
 

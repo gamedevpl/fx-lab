@@ -182,15 +182,19 @@ try {
       }
       const opening=sky(.05), first=view(8.22);
       const late=view(window.__slice.filmDuration-.1);
+      const prior=view(window.__slice.filmDuration-.26);
       const again=view(8.22);
-      let changed=0, coals=0;
+      let changed=0, coals=0, flicker=0;
       for(let i=0;i<late.length;i+=4) {
         if(Math.abs(first[i]-again[i])>2 || Math.abs(first[i+1]-again[i+1])>2 ||
             Math.abs(first[i+2]-again[i+2])>2) changed++;
-        if(i<640*170*4 && late[i]>140 && late[i]>1.6*late[i+1] && late[i+1]>late[i+2]) coals++;
+        if(i<640*170*4 && late[i]>140 && late[i]>1.6*late[i+1] && late[i+1]>late[i+2]) {
+          coals++;
+          if (late[i]>190 && Math.abs(late[i+1]-prior[i+1])>20) flicker++;
+        }
       }
-      if(changed>64 || coals<150) throw Error(JSON.stringify({flowBackend,changed,coals}));
-      return {flowBackend,wakeBackend,thermalBackend,opening,cloud:sky(11.9),changed,coals};
+      if(changed>64 || coals<150 || flicker<30) throw Error(JSON.stringify({flowBackend,changed,coals,flicker}));
+      return {flowBackend,wakeBackend,thermalBackend,opening,cloud:sky(11.9),changed,coals,flicker};
     });
   }
   const live = await capture();
@@ -200,7 +204,8 @@ try {
   const control = diff('opening'), plume = diff('cloud');
   const gpu = live.flowBackend==='WebGPU';
   const stats = {flow:live.flowBackend,fallback:fallback.flowBackend,control,plume,
-    rewind:[live.changed,fallback.changed],coals:[live.coals,fallback.coals]};
+    rewind:[live.changed,fallback.changed],coals:[live.coals,fallback.coals],
+    flicker:[live.flicker,fallback.flicker]};
   if ((process.argv.includes('--require-gpu') && !gpu) ||
       fallback.flowBackend!=='WebGL2' || fallback.wakeBackend!=='CPU' || fallback.thermalBackend!=='CPU' ||
       (gpu && plume<=control+50) || Math.max(...fallback.cloud)<40)

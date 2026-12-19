@@ -27,7 +27,7 @@
 
 [**Play the 24-second cut**](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film) · [**Explore the six layers**](https://gamedevpl.github.io/fx-lab/second-sun/) · [**Code and shot breakdown**](./docs/effects/second-sun/)
 
-The valley lights up before the sound reaches the road. Follow the rolling plume above the trees, then return to the [same stretch of road](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=21.4&paused=1) as the fallen branches catch fire. Pause and drag to explore the wreckage.
+The valley lights up before the sound reaches the road. Watch the crown rise while dust rolls along the valley floor. Return to the [same stretch of road](https://gamedevpl.github.io/fx-lab/second-sun/?cam=film&t=21.4&paused=1) as the fallen branches catch fire. Pause and drag to explore the wreckage.
 
 The opening contains a bright flash. **Click a frame to start paused after the flash.**
 

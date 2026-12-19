@@ -5,6 +5,33 @@ import { APC, axles, batch, carrier, primitives } from '../../winter/geometry.js
 function pose(offset) {
   const mesh = batch();
   carrier(mesh, {age:-1, x:0, ramp:0, offset});
+  // Closed ramp in this shot. Hinges, pins and steel grab rails belong to
+  // the carrier, well in front of the original painted plate.
+  const metal=0x5c6557, dark=0x252d27;
+  function fit(shape,x,y,z,w,h,d,col,rz=0,rx=0) {
+    mesh.add(shape,x,y,z+APC[2],w,h,d,col,0,rz,rx,10);
+  }
+  for(const s of [-1,1]) {
+    const z=s*.57;
+    fit("round",-3.49,1.52,z,.041,.65,.041,metal);
+    for(const y of [1.207,1.835]) {
+      fit("round",-3.437,y,z,.058,.134,.058,dark,Math.PI/2);
+      fit("nut",-3.509,y,z,.057,.024,.057,metal,Math.PI/2);
+    }
+    for(const y of [1.25,1.73]) {
+      fit("box",-3.423,y,s*.42,.044,.094,.186,dark);
+      fit("round",-3.454,y,s*.422,.065,.123,.065,metal);
+      fit("nut",-3.451,y,s*.356,.041,.04,.041,metal,Math.PI/2);
+    }
+    fit("round",-3.435,.732,s*.46,.127,.29,.127,metal,0,Math.PI/2);
+    for (const q of [-1,1]) {
+      fit("box",-3.403,.798,s*.46+q*.087,.104,.225,.062,dark);
+    }
+  }
+  for(const y of [1.27,1.335,1.4]) {
+    fit("box",-3.429,y,0,.03,.044,.45,dark);
+    fit("box",-3.452,y+.014,0,.064,.023,.47,metal,0,.0);
+  }
   return mesh.data;
 }
 const idle = pose(0);
