@@ -2,6 +2,7 @@
 // left of it minutes after. Both are built from one outline, so the chimney,
 // the corner by the road and the middle window stay where they were.
 import { CABIN_POS, meshHeight, noise2, fbm2, clamp, mix, smoothstep, roadCenterX, terrainH } from "../scene/terrain.js";
+import { wreckState } from "./carrier.js";
 import { buildHeroTrees } from "../scene/scene.js";
 
 // Metres in the axes of the house: x along the front, z towards the road.
@@ -128,8 +129,41 @@ function masonry(mesh, rand, { x, z, half, from, to, keep = () => true, soot = (
 }
 
 // The same embers locate the residual smoke and the crackle in both ears.
-export const roadsideCoals = [[-4.5,-35.6,.47],[3.4,-39,.91]].map(([x,z,strength]) =>
+export const roadsideCoals = [[-4.5,-35.6,.47],[3.05,-34.2,.91]].map(([x,z,strength]) =>
   ({ position:[x, meshHeight(x,z)+.04, z], strength }));
+
+// The intact vehicle is normally seen from above its wheels. A roll
+// exposes the underside. Build the ribs and axles in its local frame.
+function undercarriage(mesh) {
+  const {hullMat:m,wheelDrops} = wreckState();
+  const axes=[0,4,8].map(i=>[m[i],m[i+1],m[i+2]]);
+  const part=(x,h,z) => add(add(add(Array.from(m.slice(12,15)),axes[0],x),axes[1],h),axes[2],z);
+  const girder=(x,y,z,half) => mesh.box(part(x,y,z),axes,half,10);
+  const rod=(a,b,r) => mesh.beam(a,b,r,r,10,{sides:8,rough:0});
+  for(const x of [-.78,.78]) {
+    girder(x,.31,0,[.074,.12,2.81]);
+    girder(x,.18,0,[.096,.027,2.82]);
+    for(let i=0;i<11;i++) rod(part(x,.16,i*.51-2.55),part(x,.11,i*.51-2.55),.037);
+  }
+  rod(part(0,.27,-2.36),part(0,.27,2.42),.108);
+  for(const [i,z] of [-2.18,-.76,.77,2.26].entries()) {
+    girder(0,.26,z,[.87,.088,.12]);
+    girder(0,.23,z,[.256,.15,.25]);
+    for(let j=0;j<2;j++) {
+      const x=j*2-1;
+      const hub=part(x*1.14,.6,z);
+      hub[1]+=wheelDrops[i*2+j];
+      rod(part(x*.3,.29,z),hub,.074);
+      rod(part(x*.73,.27,z+.42),hub,.04);
+      rod(part(x*.73,.27,z-.42),hub,.04);
+    }
+  }
+  for(const x of [-.43,-.35,.49]) {
+    const bend=part(x-.09,-.07,1.58);
+    rod(part(x,.28,.8),bend,.022);
+    rod(bend,part(x+.04,.3,2.55),.022);
+  }
+}
 
 export function buildRuins(poles = []) {
   const mesh = new Mesh(), rand = random(4101), { half: [hx, hz], base, course, log, chimney } = house;
@@ -305,6 +339,51 @@ export function buildRuins(poles = []) {
       mesh.beam(end(-1),end(1),r,r*(.3+.6*rand()),CHAR,
         {seed:rand()*9, sides:5, rough:.32, jag1:len*.46, step:.3, heat});
     }
+  }
+  undercarriage(mesh);
+  // Collapsed span with its broken cross-arm, insulators and catenaries.
+  const post = (x,z,h) => [x,meshHeight(x,z)+h,z];
+  const basePole=post(6.8,-47.7,-.19), head=post(1.6,-40.2,1.62);
+  const wood = (p,q,r,taper=.69) => mesh.beam(p,q,r,r*taper,CHAR,
+    { seed:rand()*8, jag0:.09, jag1:2.1*r, sides:10, rough:.076, heat });
+  wood(basePole,head,.22);
+  const arm = k => add(head,[.79,.27,.54],k);
+  wood(arm(-2.2),arm(1.67),.081,.94);
+  wood(arm(-1.73),post(-1.16,-40.8,0.),.048);
+  for (const k of [-1.76,-.35,1.39]) {
+    const a=arm(k), pin=add(a,[-.04,.22,-.06]);
+    mesh.beam(a,pin,.054,.047,STONE,{sides:10,seed:rand(),ao:.55});
+    const end=post(-6.2+k,-32.2+rand(),.015);
+    let last=pin;
+    for (let j=1;j<=20;j++) {
+      const t=j/20, p=add(pin,sub(end,pin),t);
+      p[1]=Math.max(meshHeight(p[0],p[2])+.012,p[1]-3.4*t*(1.-t));
+      p[2]+=Math.sin(Math.PI*t)*k*.54;
+      mesh.beam(last,p,.013,.013,CHAR,{sides:5,rough:0,seed:rand()});
+      last=p;
+    }
+  }
+  // Splinter tangles gather against the fallen span and ruined log courses.
+  for(const [x,z,radius] of [[-5,-36,2.1],[-3.4,-45,3.8],[5,-49,3.2],[-8,-31.2,1.7],[.1,-40,1.5],[-10,-35,2.4]]) {
+    for(let i=0;i<42;i++) {
+      const a=rand()*6.28, r=Math.sqrt(rand())*radius;
+      const ax=x+Math.sin(a)*r, az=z+Math.cos(a)*r;
+      const h=(1-r/radius)*.64, size=.025+rand()**2*.126;
+      wood(post(ax,az,-.05),post(ax+rand()*1.23-.63,az+rand()**2*1.8,h*rand()+size*.7),size,.39+rand()*.5);
+    }
+  }
+  // Crushed rafters sit across the surviving corner. Short battens hang
+  // from the exposed ridge, with other ends sunk in the collapsed roof.
+  for(let i=0;i<7;i++) {
+    const t=i/6;
+    const a=toWorld(4.5-2.7*t,2.52-1.98*t,3.2-.17*rand());
+    const b=toWorld(6.7-1.9*t+.88*(rand()-.5),.17+.14*rand(),3.4+3.1*t+1.24*(rand()-.5));
+    wood(a,b,.089+.047*rand(),.76);
+    wood(add(a,sub(b,a),.23),add(a,[-1.28,.19+rand()*.28,.51]),.04,.46);
+  }
+  for(let i=0;i<40;i++) {
+    const x=3.05+1.33*(rand()-.5),z=-34.2+1.12*(rand()-.5);
+    wood(post(x,z,-.064),post(x+rand()-.5,z+.18+rand()*.55,.06+rand()**3*.47),.017+.044*rand());
   }
   const smoke = [[cx + .3, 4.1, cz, .55], [-2.3, .9, -1.2, 1], [2.7, .8, -1.1, .7], [2.0, .5, 3.7, .6]].map(([x, y, z, k]) => [...toWorld(x, y, z), k]);
   for (const { position, strength } of roadsideCoals) smoke.push([...position, strength]);

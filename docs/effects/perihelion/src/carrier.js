@@ -1,6 +1,8 @@
 // The carrier in the wind behind the shock. The air moves at about 1 km/s and
 // pushes on the hull with some 200 psi or more, an estimate from the shock speed. Thirteen
 // tonnes leave the road before the fire arrives.
+import { mat4Create, mat4FromTRS } from "../scene/math.js";
+import { meshHeight } from "../scene/terrain.js";
 import { getApcState } from "../scene/scene.js";
 import { groundZero, range, shockRadius, timeAt } from "./blast.js";
 
@@ -16,6 +18,18 @@ export function carrierPosition({ carrier, tau, above, after, before }) {
   return above || after || before ? getApcState(carrier).pos : carrierState(carrier, tau).pos;
 }
 export const engineRuns = ({ tau, above, after }) => !above && !after && tau < contactAt;
+
+// The last shot returns to the vehicle on its side, half bedded in
+// the verge. Do not extrapolate the brief tumbling shot through minutes.
+export function wreckState() {
+  const x = 3.24, z = -37.20, yaw = .78, roll = -1.88, pitch = -.093;
+  const pos = [x,meshHeight(x,z)+1.21,z], hullMat = mat4Create();
+  mat4FromTRS(hullMat,...pos,yaw,pitch,roll,1,.91,1);
+  return { ...getApcState(7.95), pos, yaw, roll, pitch, hullMat,
+    leftHeadlight:0, rightHeadlight:0, wheelAngle:0,
+    forward:[-hullMat[8],-hullMat[9],-hullMat[10]],
+    wheelDrops:Float32Array.from([-.04,-.08,-.13,-.09,-.08,-.21,-.37,-.42]) };
+}
 
 export function carrierState(time, tau) {
   const state = getApcState(time);

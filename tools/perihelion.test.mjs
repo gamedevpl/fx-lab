@@ -5,7 +5,9 @@ import { getApcState } from "../docs/effects/perihelion/scene/scene.js";
 import { terrainH } from "../docs/effects/perihelion/scene/terrain.js";
 import { roadHeat, fencePost } from "../docs/effects/perihelion/scene/thermal.js";
 import { cloudTop, deckOpening, fireballRadius, groundZero, range, secondPeak, shockAtCabin, shockRadius, timeAt } from "../docs/effects/perihelion/src/blast.js";
-import { carrierPosition, carrierState, engineRuns } from "../docs/effects/perihelion/src/carrier.js";
+import { buildRuins } from "../docs/effects/perihelion/src/farm.js";
+import { hearths } from "../docs/effects/perihelion/src/combustion.js";
+import { carrierPosition, carrierState, engineRuns, wreckState } from "../docs/effects/perihelion/src/carrier.js";
 import { cut, duration, filmPose, firstLight, moment, pictureEnd, secondLight } from "../docs/effects/perihelion/src/film.js";
 import { cuts, cutAt, duration as whole, filmTime, frameCount, frameRate, frameTime, pictureLength } from "../docs/effects/perihelion/src/edit.js";
 import { createPace } from "../docs/effects/perihelion/src/pace.js";
@@ -84,6 +86,27 @@ test("the wide shot holds a growing crown and eases off after the last blow", ()
     const top = Math.atan2(cloudTop(m.tau)-y, Math.hypot(x-groundZero[0],z-groundZero[2]));
     assert(m.fov < 34 && top < m.pitch+m.fov*Math.PI/360);
   }
+});
+
+test("fire sources follow the edit in both directions and go out in the gust", () => {
+  const sources = hearths(buildRuins().smoke);
+  const fuel = t => Array.from(sources(moment(filmTime(t)))).filter((_, i) => i % 4 === 3);
+  const first = fuel(12.6);
+  assert.equal(first.length, 8);
+  assert(first.every(x => Number.isFinite(x) && x > 0));
+  for (const t of [0,6.99,14.4,19,32,41,57,79]) assert(fuel(t).every(x => x === 0));
+  assert(fuel(24).some(x => x > 0));
+  assert(fuel(63).every(x => x > 0));
+  assert.deepEqual(fuel(12.6),first);
+});
+
+test("the burnt carrier stays in the verge with its lights out", () => {
+  const m = wreckState(), [x,y,z] = m.pos;
+  assert.equal(m.leftHeadlight + m.rightHeadlight, 0);
+  assert(m.hullMat[5] < 0 && Math.abs(m.hullMat[1]) > .9);
+  assert(y-terrainH(x,z) > .85 && y-terrainH(x,z) < 1.65);
+  assert(m.wheelDrops.length === 8 && m.hullMat.every(Number.isFinite));
+  assert.deepEqual(m, wreckState());
 });
 
 test("the wind throws the carrier before the fire arrives, without a jump", () => {

@@ -4,10 +4,11 @@ import { SliceRenderer } from "../scene/renderer.js";
 import { getWorldState, HMAP_BOUNDS } from "../scene/scene.js";
 import { WORLD, cabinImpact, clamp, mix, smoothstep } from "../scene/terrain.js";
 import { trackSeconds } from "../scene/tracks.js";
-import { carrierState } from "./carrier.js";
+import { carrierState, wreckState } from "./carrier.js";
 import { FireVolumes } from "./fire.js";
 import { deckOpening, brightness, cloudTop, fireballRadius, groundZero, shockRadius } from "./blast.js";
 import { buildHouse, buildRuins } from "./farm.js";
+import { hearths } from "./combustion.js";
 import { roadHeat } from "../scene/thermal.js";
 import { cuts } from "./edit.js";
 import { fade, moment } from "./film.js";
@@ -48,7 +49,8 @@ export class PerihelionRenderer extends SliceRenderer {
     const ruins = buildRuins(this.polesWires.poles);
     this.ruins = ruins.mesh.upload(gl);
     this.house = buildHouse().mesh.upload(gl);
-    this.volumetrics.smoke = ruins.smoke;
+    this.hearths = hearths(ruins.smoke);
+    this.wreck = wreckState();
     this.volumetrics.horizon = assets.heat.texture;
     this.setTime(0);
   }
@@ -57,6 +59,7 @@ export class PerihelionRenderer extends SliceRenderer {
     this.film = p;
     this.now = moment(p);
     this.volumetrics.state = fireState(this.now);
+    this.volumetrics.hearth = this.hearths(this.now);
   }
 
   sample(t) {
@@ -105,13 +108,13 @@ export class PerihelionRenderer extends SliceRenderer {
     }
     ws.ambientGround = [.022,.036,.072].map((v,i) => v + bounce*[.20,.13,.07][i]);
     ws.burnt = now.home ? 1 : 0;
-    ws.panes = now.before ? 1 : 0;
+    ws.panes = now.before || (road && !now.lit) ? 1 : 0;
     if (now.home) {
       // Grey daylight cannot reach the ground. A dull glow behind the dust
       // comes in low from the valley and draws every edge.
       const low = [.42,.30,-1], l = Math.hypot(...low);
       ws.keyDir = low.map(v => v/l); ws.disc = [0, 5];
-      ws.keyColor = [1.75,1.02,.66]; ws.ambientSky = [.215,.232,.270]; ws.ambientGround = [.030,.026,.026];
+      ws.keyColor = [2.28,1.19,.67]; ws.ambientSky = [.147,.183,.249]; ws.ambientGround = [.015,.014,.017];
       ws.fireballGlow = .02;
     }
     // The eye gives up just before the cut.
@@ -119,8 +122,10 @@ export class PerihelionRenderer extends SliceRenderer {
     const lost = road && !now.back ? 1 + 7*smoothstep(end-.55, end-.05, this.film)**2 : 1;
     // The lens was set for moonlight and needs a moment to close.
     const burn = now.back && now.since > 0 ? 1 + 9*Math.exp(-now.since/.32) + 1.3*Math.exp(-now.since/1.6) : 1;
-    ws.exposure = (now.home ? 3.0 : now.before ? .72 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.4 : 1.28)*light) * lost * fade(this.film)**2;
-    return { ws, apcState: carrierState(now.carrier, now.tau) };
+    ws.exposure = (now.home ? 2.25 : now.before ? .58 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.4 : 1.28)*light) * lost * fade(this.film)**2;
+    const apcState = now.home ? this.wreck : carrierState(now.carrier, now.tau);
+    state.carrier = apcState;
+    return { ws, apcState };
   }
 
   renderFilm(cam, p, edges = null) {
@@ -135,12 +140,19 @@ export class PerihelionRenderer extends SliceRenderer {
     return this.render(cam, this.now.scene, edges);
   }
 
+  _bindCommonPbrUniforms(prog, ...args) {
+    super._bindCommonPbrUniforms(prog, ...args);
+    const gl = this.gl;
+    gl.uniform4fv(gl.getUniformLocation(prog,"uHearth[0]"), this.volumetrics.hearth);
+  }
+
   // The house and its ruins have geometry of their own. At the blow the beams of
   // Second Sun fly out from under its roof, on the paths baked for them.
   _drawSceneMeshes(prog, isShadow, t, apcState, wireInfo) {
     const { gl, now } = this, own = now.home ? this.ruins : this.house, broken = !now.home && now.scene > cabinImpact;
     this.withoutCabin = !broken; this.ownHouse = true;
     if (!now.home) super._drawSceneMeshes(prog, isShadow, t, apcState, wireInfo);
+    else this._drawCarrier(prog, apcState);
     this._bindTreeGround(prog);
     gl.uniform1i(gl.getUniformLocation(prog, "uMode"), broken ? 5 : 0);
     if (!isShadow) gl.uniform1f(gl.getUniformLocation(prog, "uShatter"), broken ? now.scene-cabinImpact : 0);

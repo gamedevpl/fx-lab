@@ -328,6 +328,17 @@ export class SliceRenderer {
     gl.uniform4f(gl.getUniformLocation(prog, "uGroundBounds"), minX, minZ, maxX-minX, maxZ-minZ);
   }
 
+  _drawCarrier(prog, apcState) {
+    const gl = this.gl, m = this.assets.meshes;
+    gl.uniform1i(gl.getUniformLocation(prog,"uMode"), 2);
+    gl.uniformMatrix4fv(gl.getUniformLocation(prog,"uModel"), false, apcState.hullMat);
+    gl.uniform1f(gl.getUniformLocation(prog, "uApcWheelAngle"), apcState.wheelAngle);
+    gl.uniform3fv(gl.getUniformLocation(prog, "uApcWheels"), this.apcWheelsFlat);
+    gl.uniform1fv(gl.getUniformLocation(prog, "uApcWheelDrop"), apcState.wheelDrops);
+    gl.bindVertexArray(m.apc.vao);
+    gl.drawElements(gl.TRIANGLES, m.apc.numIndices, gl.UNSIGNED_INT, 0);
+  }
+
   _drawSceneMeshes(prog, isShadow, t, apcState, wireInfo) {
     this._bindTreeGround(prog);
     const gl = this.gl;
@@ -355,14 +366,7 @@ export class SliceRenderer {
     gl.bindVertexArray(m.structDyn.vao);
     gl.drawElements(gl.TRIANGLES, part(m.structDyn), gl.UNSIGNED_INT, 0);
 
-    // 3) BTR-80 8-Wheeled APC + 8 Independent Suspension Spinning Wheels (mode 2)
-    gl.uniform1i(uMode, 2);
-    gl.uniformMatrix4fv(uModel, false, apcState.hullMat);
-    gl.uniform1f(gl.getUniformLocation(prog, "uApcWheelAngle"), apcState.wheelAngle);
-    gl.uniform3fv(gl.getUniformLocation(prog, "uApcWheels"), this.apcWheelsFlat);
-    gl.uniform1fv(gl.getUniformLocation(prog, "uApcWheelDrop"), apcState.wheelDrops);
-    gl.bindVertexArray(m.apc.vao);
-    gl.drawElements(gl.TRIANGLES, m.apc.numIndices, gl.UNSIGNED_INT, 0);
+    this._drawCarrier(prog, apcState);
 
     // 4) 6 Creosote Utility Poles (matrices already updated in polesWires.updateWires!) (mode 0)
     gl.uniform1i(uMode, 0);

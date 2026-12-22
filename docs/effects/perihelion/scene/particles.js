@@ -386,6 +386,9 @@ void main() {
 
   // Premultiplied alpha so emissive sparks/embers add cleanly while smoke/debris occlude softly!
   float isAdditive = (kind == 6 || kind == 11 || (kind == 7 && vColor.r > 2.0)) ? 1.0 : 0.0;
+  // Noise can push opacity over one in the HDR target. Negative
+  // transmittance would invert the hot background through the smoke.
+  if (isAdditive<.5) a=min(a,.98);
   fragColor = vec4(vColor.rgb * a, isAdditive > 0.5 ? 0.0 : a);
 }
 `;

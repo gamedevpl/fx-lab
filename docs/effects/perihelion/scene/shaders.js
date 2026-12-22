@@ -379,6 +379,7 @@ uniform vec3 uBlastCenter;
 uniform float uPowderRadius;
 uniform float uCamWaveT;
 uniform float uFlashGlow;
+uniform vec4 uHearth[8];
 uniform vec4 uBrush[${brushFires.length}];
 uniform float uTime;
 
@@ -401,7 +402,7 @@ vec3 inHouse(vec3 p) { p-=cabin.xyz; float c=cos(cabin.w), s=sin(cabin.w); retur
 vec3 turnHouse(vec3 v) { float c=cos(cabin.w), s=sin(cabin.w); return vec3(v.x*c-v.z*s,v.y,v.x*s+v.z*c); }
 // One lamp in each room. The middle one is nearest and warmest.
 vec3 lampAt(int i) { return i==0 ? vec3(-3.35,2.35,1.2) : i==1 ? vec3(.62,2.78,1.72) : vec3(3.5,2.2,-.4); }
-vec3 lampColor(int i) { return i==0 ? vec3(1.,.40,.11)*.42 : i==1 ? vec3(1.,.55,.20) : vec3(1.,.36,.09)*.20; }
+vec3 lampColor(int i) { return i==0 ? vec3(1.,.40,.11)*.59 : i==1 ? vec3(1.,.52,.17)*1.78 : vec3(1.,.36,.09)*.32; }
 const vec2 paneHalf=vec2(.58,.57);
 const float paneMiddle=2.32, paneFace=3.25;
 vec3 windowLight(vec3 wp, vec3 N) {
@@ -422,7 +423,7 @@ vec3 windowLight(vec3 wp, vec3 N) {
     if(i==1) sum+=lampColor(1)*smoothstep(.70,.95,n.y)*(1.-smoothstep(.30,.62+.10*(p.z-paneFace),abs(p.x)))
       *(.62*exp(-max(0.,p.z-paneFace)*.62)*smoothstep(.12,.30,p.z-paneFace)*(1.-smoothstep(1.2,1.9,p.y))+.75*exp(-((p.y-1.78)*(p.y-1.78)*49.))*exp(-max(0.,p.z-paneFace)*3.));
   }
-  return sum*uPanes*4.2;
+  return sum*uPanes*7.1;
 }
 const float PI = 3.14159265359;
 
@@ -539,21 +540,30 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   vec3 color = direct + envDiff * (1.0 - metal) + envSpec;
 
   // --- LOCAL DYNAMIC POINT / SPOT LIGHTS ---
-  // 1) BTR-80 Twin Headlights illuminating icy snowy road & snowbanks ahead of the APC!
-  float headPow = uApcLights.x + uApcLights.y;
-  if (headPow > 0.01) {
-    vec3 hlOrigin = uApcPos + vec3(0.0, 1.48, 0.0) + uApcFwd * 3.85;
-    vec3 toP = wp - hlOrigin;
-    float d2 = dot(toP, toP);
-    if (d2 < 2400.0) {
-      float d = sqrt(d2);
-      vec3 lDir = -toP / max(d, 0.001);
-      float cone = dot(-lDir, normalize(uApcFwd + vec3(0.0, -0.11, 0.0)));
-      float spot = smoothstep(0.68, 0.94, cone);
-      float att = spot * (1.0 - smoothstep(980.0,2400.0,d2)) / (1.0 + 0.022 * d2);
-      float ndl = max(dot(N, lDir), 0.0);
-      vec3 hlCol = vec3(1.0, 0.88, 0.66) * (7.5 * headPow * att);
-      color += (albedo / PI + F0 * 0.35) * hlCol * ndl;
+  // Two independent pools on the snow. The low beam is cut off above
+  // the headlamp and rakes the ruts. Wet areas reflect the sources.
+  if (uBurnt<.5 && distance(wp,uApcPos)<47.) {
+    vec3 axle=normalize(cross(uApcFwd,vec3(0.,1.,0.)));
+    for(int i=0;i<2;i++) {
+      float signX=i==0?-1.:1.;
+      vec3 offset=axle*signX*1.04+vec3(0.,1.43,0.);
+      vec3 light=uApcPos+uApcFwd*3.47+offset;
+      vec3 toP=wp-light;
+      float d2=dot(toP,toP)+.01;
+      vec3 dir=toP*inversesqrt(d2);
+      vec3 axis=normalize(uApcFwd+.041*signX*axle-vec3(0.,.094,0.));
+      float cone=dot(dir,axis);
+      float cut=1.-smoothstep(.065,.17,dir.y-uApcFwd.y);
+      float beam=cut*(smoothstep(.84,.98,cone)+1.85*smoothstep(.957,.997,cone));
+      float gloss=pow(max(0.,dot(N,normalize(V-dir))),mix(117.,12.,rough));
+      float power=beam*uApcLights[i]/(1.+d2*.029);
+      color+=vec3(1.,.823,.564)*power*max(0.,dot(N,-dir))*
+              (albedo*4.85+F0*1.65+gloss*(1.-rough)*12.);
+      vec3 tail=uApcPos-uApcFwd*3.53+offset-wp;
+      float rear=dot(tail,uApcFwd);
+      float wet=pow(max(0.,dot(normalize(V+normalize(tail)),N)),18.);
+      float brake=smoothstep(.0,.82,rear)*(1.-smoothstep(7.92,8.35,uTime));
+      color+=vec3(1.,.024,.005)*brake*(.145*albedo+wet*.57)/(1.+dot(tail,tail)*.79);
     }
   }
 
@@ -570,6 +580,21 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   }
 
   color += albedo*windowLight(wp,N);
+
+  // Light cast by the same volumes seen on the road and in the ruin.
+  if ((uBurnt>.5 || uHeat.x>.02) && distance(wp.xz,vec2(0,-38))<45.) {
+    for(int i=0;i<8;i++) {
+      float size=uHearth[i].w;
+      vec3 rel=uHearth[i].xyz+vec3(0.,.39*size,0.)-wp;
+      float d2=dot(rel,rel)+.001;
+      if (d2>48.*size*size) continue;
+      vec3 dir=rel*inversesqrt(d2);
+      float shine=pow(max(0.,dot(N,normalize(dir+V))),mix(102.,9.,rough));
+      float power=size*size/(.35*size*size+d2);
+      vec3 warm=vec3(1.,.204,.023)*power*(1.-smoothstep(18.,48.,d2/(size*size)));
+      color+=warm*((albedo+.009)*(.14+max(0.,dot(N,dir)))*7.5+shine*(1.-rough)*1.8);
+    }
+  }
 
   // Light from the same branches that inject heat into the yard.
   if (uBurnt<.5 && uTime>9.0 && abs(wp.x)<28.0 && abs(wp.z+36.0)<37.0) {
@@ -903,8 +928,9 @@ void main() {
     vec3 h=inHouse(vWorldPos); float edge=length(max(abs(h.xz)-vec2(4.4,3.1),0.));
     float dust=exp(-edge*.55)*(.55+.45*mid);
     albedo*=1.-.62*dust*(1.-.5*ash);
-    float fused=onRoad*smoothstep(.56,.70,mid)*(1.-ash)*.8;
-    rough=mix(.93,.42,fused); metal=0.;
+    float fused=onRoad*smoothstep(.34,.61,mid+.25*small)*(1.-ash*.85);
+    albedo*=1.-.55*fused;
+    rough=mix(.93,.19,fused); metal=0.;
     // The tyre marks survive as faint furrows in the hardened road.
     vec2 uvOld=(p-uTrackBounds.xy)/uTrackBounds.zw;
     if(all(greaterThan(uvOld,vec2(0))) && all(lessThan(uvOld,vec2(1)))) albedo*=1.-.30*textureLod(uTracks,uvOld,0.).r*(1.-ash);
@@ -913,7 +939,7 @@ void main() {
     float hx=textureLod(uRelief,vec3((p+vec2(e,0))*5.3+3.*mid,17.)/64.,0.).r, hz=textureLod(uRelief,vec3((p+vec2(0,e))*5.3+3.*mid,17.)/64.,0.).r;
     float mx=textureLod(uRelief,vec3((comb+vec2(.62*.5,0.))*1.9+7.*warp,9.)/64.,0.).r, mz=textureLod(uRelief,vec3((comb+vec2(0.,.21*.5))*1.9+7.*warp,9.)/64.,0.).r;
     vec2 tip=-(vec2(hx,hz)-small)*(1.5-.8*ash)*(1.-smoothstep(12.,70.,far))-(vec2(mx,mz)-mid)*1.5;
-    N=normalize(vWorldNorm); snowN=normalize(vec3(0.,1.,0.)+vec3(tip.x,0.,tip.y));
+    N=normalize(vWorldNorm); snowN=normalize(vec3(0.,1.,0.)+vec3(tip.x,0.,tip.y)*(1.-.91*fused));
     rockBlend=1.;
   }
 
@@ -943,7 +969,7 @@ void main() {
   float al = abs(dot(dApc, apcF));
   float aw = abs(dot(dApc, apcR));
   float underHull = (1.0 - smoothstep(1.15, 2.05, aw)) * (1.0 - smoothstep(3.05, 4.15, al));
-  ao *= (1.0 - underHull * 0.74 * (1.-uBurnt));
+  ao *= (1.0 - underHull * .81);
   // Contact shadow cast by the slowly expanding ash along the valley floor.
   float dustAge = max(0.0, uTime - 2.8);
   float dustReach = 18.0 + 344.0*(1.0-exp(-dustAge*0.11));
@@ -1409,7 +1435,7 @@ void main() {
     float side = vWorldPos.x > uApcPos.x ? uApcLights.y : uApcLights.x;
     albedo = vec3(0.95, 0.92, 0.85);
     rough = 0.08;
-    emissive = vec3(1.0, 0.90, 0.68) * (18.0 * side);
+    emissive = vec3(1.0, 0.90, 0.68) * (11.8 * side);
   } else if (matId == 12) {
     // BTR-80 Glowing Red Taillights (vivid cinema beacon in polar twilight!)
     float pulse = sin(uTime*24.1)*sin(uTime*9.5+3.1);
@@ -1418,7 +1444,7 @@ void main() {
     alive *= 1.0-smoothstep(15.8,16.9,uTime)*smoothstep(.0,.42,pulse);
     albedo = vec3(0.4, 0.03, 0.02);
     rough = 0.12;
-    emissive = vec3(1.0, 0.07, 0.02) * (13.0 * alive);
+    emissive = vec3(1.0, 0.07, 0.02) * (5.2 * alive*(1.-smoothstep(7.9,8.37,uTime)));
   } else if (matId == 13) {
     // Fresh pale shattered spruce splinter wood exposed right at snap point!
     albedo = vec3(0.78, 0.64, 0.44);
@@ -1481,6 +1507,16 @@ void main() {
     emissive += vec3(1.0,0.201,0.018)*(charred*cracks*(.04+3.1*uHeat.y)+licking*(.25+3.6*split)*uHeat.y);
   }
 
+  if (uBurnt>.5 && matId<20) {
+    vec3 p=vWorldPos;
+    vec2 uv=vec2(p.x+p.z*.42,p.y+p.z*.65);
+    float ash=smoothstep(.35,.91,.44*speck(uv*1.52)+.23*speck(uv*9.)+.36*N.y);
+    float pitting=speck(uv*17.)+.34*speck(uv*36.);
+    albedo=mix(vec3(.016,.014,.014),vec3(.086,.066,.059),smoothstep(.42,.91,pitting));
+    albedo=mix(albedo,vec3(.19,.178,.168),ash);
+    rough=mix(.40,.92,ash); metal=.53*(1.-ash);
+    emissive=vec3(0.);
+  }
   // Light from the coals reaches nearby surfaces through breaks in the wall.
   vec3 toCoals = vec3(-9.6,21.42,-32.8)-vWorldPos;
   float flicker = 0.73+0.15*sin(11.0*uTime)+0.12*sin(7.3*uTime);

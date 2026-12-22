@@ -29,6 +29,16 @@ fn noiseAt(p: vec3f) -> vec4f { return textureSampleLevel(noise, rep, p, 0.); }
 var<private> blur: f32 = 0.;
 fn noiseOf(p: vec3f, period: f32) -> vec4f { return textureSampleLevel(noise, rep, p/period, log2(max(1., blur/period))); }
 fn inBox(p: vec3f) -> vec3f { return (p-v.box.xyz)/(v.box.w*v.cells.xyz); }
+// Project the rising head into the shear over the pass. Use the same
+// mapping for the light probes, emptiness grid and motion history.
+fn spreadOf(clock: f32, y: f32, centre: f32) -> f32 {
+  let cap = smoothstep(.36, .92, y/max(1100.,centre));
+  return 1.+smoothstep(8.,40.,clock)*(.15+.73*cap);
+}
+fn parcel(p: vec3f) -> vec3f {
+  let d = (p.xz-zero.xz)/spreadOf(v.eye.w,p.y,v.crown.y);
+  return vec3f(d.x,p.y,d.y)+vec3f(zero.x,0.,zero.z);
+}
 fn holds(q: vec3f) -> bool { return all(q > vec3f(0.)) && all(q < vec3f(1.)); }
 // 0 the scene, 1 grey smoke, 2 steps per ray, 3 and up: grey left of a line.
 // Grey is stored faint, so it never sways the lens beside it.
@@ -384,6 +394,41 @@ fn passLight(p: vec3f, ray: vec3f, t: f32) -> vec3f {
   let fog = 1.-exp(-t*.000038);
   return mix(albedo*(cool+direct),night(normalize(vec3f(ray.x,.013,ray.z)))+L.rgb*.105,fog);
 }
+// Thin layers at distinct altitudes catch the light before the column
+// breaks through. Integrate along the line of sight, clipped by opaque gas.
+fn veil(ray: vec3f, stop: f32, h: f32, width: f32, depth: f32, age: f32, salt: f32) -> vec4f {
+  if (age <= 0.) { return vec4f(0.); }
+  let axis = vec3f(zero.x+salt*90.,h,zero.z);
+  let span = width*mix(.56,1.,smoothstep(0.,13.,age));
+  let inv = 1./vec3f(span,depth,span*.85);
+  let eye = (v.eye.xyz-axis)*inv;
+  let dir = ray*inv;
+  let a = dot(dir,dir); let b = dot(dir,eye);
+  let disc = b*b-a*(dot(eye,eye)-1.);
+  if (disc <= 0.) { return vec4f(0.); }
+  let lo = max(0.,(-b-sqrt(disc))/a);
+  let hi = min(stop,(-b+sqrt(disc))/a);
+  if (hi<=lo) { return vec4f(0.); }
+  let stepSize = (hi-lo)/11.;
+  var lit = vec3f(0.); var kept = 1.;
+  for (var i=0;i<11;i++) {
+    let at = lo+(f32(i)+.5)*stepSize;
+    let p = v.eye.xyz+ray*at-axis;
+    let r = length(p.xz*inv.xz);
+    let q = p*vec3f(.00041,.0017,.00053)+vec3f(4.7*salt,-age*.009,.019*age);
+    let billow = noiseAt(q);
+    let fray = noiseAt(q*3.1+billow.abr*.53);
+    let seam = p.y/depth+.52*r-.31+.67*(billow.r-.5)+.28*(fray.a-.5)+.16*p.x/span;
+    let layer = saturate(1.-seam*seam*2.7-r*r*.85+(.28*billow.g+.34*fray.g-.33));
+    let rho = layer*layer*smoothstep(.32,.68,billow.b+.67*(fray.r-.5))*smoothstep(.25,.63,r);
+    let opacity = smoothstep(1000.,5600.,at)*(1.-exp(-stepSize*rho*.00178*smoothstep(0.,4.8,age)*exp(-age*.046)));
+    let tint = vec3f(1.,.61,.32)*(.25+.75*fray.b)*(.64-.32*seam);
+    let energy = exp(-1.9*r)*(.54+v.right.w*12.);
+    lit += kept*opacity*(tint*energy+moonLight*4.);
+    kept *= 1.-opacity;
+  }
+  return vec4f(lit,1.-kept);
+}
 fn stars(rd: vec3f) -> vec3f {
   let p = rd*210.; let c = floor(p); if (hash1(c) < .985) { return vec3f(0.); }
   let at = vec3f(hash1(c+3.1),hash1(c+7.7),hash1(c+11.9))*.6+.2; let d = length(fract(p)-at); let size = max(.09, v.mode.w*210.);
@@ -394,7 +439,8 @@ fn stars(rd: vec3f) -> vec3f {
   let uv = (vec2f(id.xy)+.5+v.jitter.xy)/v.size.xy*2.-1.;
   let rd = normalize(v.way.xyz+v.right.xyz*uv.x-v.up.xyz*uv.y); let eye = v.eye.xyz; let dx = v.box.w;
   let dither = fract(52.9829189*fract(dot(vec2f(id.xy)+(v.mode.y%64.)*vec2f(5.588238,7.123456),vec2f(.06711056,.00583715))));
-  let inv = 1./rd; let ta = (v.box.xyz-eye)*inv; let tb = (v.box.xyz+dx*v.cells.xyz-eye)*inv; let lo = min(ta,tb); let hi = max(ta,tb);
+  let pad = (spreadOf(v.eye.w,1e5,v.crown.y)-1.)*.5*dx*v.cells.xyz*vec3f(1.,0.,1.);
+  let inv = 1./rd; let ta = (v.box.xyz-pad-eye)*inv; let tb = (v.box.xyz+dx*v.cells.xyz+pad-eye)*inv; let lo = min(ta,tb); let hi = max(ta,tb);
   let boxIn = max(max(lo.x,lo.y),max(lo.z,0.)); let boxOut = min(hi.x,min(hi.y,hi.z)); let hit = boxOut > boxIn;
   let grey = greyAt((f32(id.x)+.5)/v.size.x);
   let ground = select(1e9, (5.-eye.y)/rd.y, rd.y < -1e-5); var limit = min(ground, 60000.);
@@ -418,36 +464,55 @@ fn stars(rd: vec3f) -> vec3f {
     let near = max(1., t*v.mode.w*1.2); blur = t*v.mode.w*128.;
     var stride = select(max(40., t*.019), max(dx*.70, near), box);
     if (fine) { stride = select(max(29., t*.009), max(dx*.55, near), box); }
-    let p = eye+rd*(t+stride*dither); let q = inBox(p);
+    let p = eye+rd*(t+stride*dither); let local = parcel(p); let q = inBox(local);
     var sigma = 0.; var color = vec3f(0.); var jump = 0.; var bare = false; var free = 0.;
-    if (box) {
+    if (box && !holds(q)) {
+      let off = length(q.xz-clamp(q.xz,vec2f(0.),vec2f(1.)));
+      jump = off*dx*v.cells.x*.6;
+    } else if (box) {
       let f = textureSampleLevel(face, lin, q, 0.);
       glow += through*textureSampleLevel(light, lin, q, 0.).rgb*stride*6e-7;
       if (f.a < 1e-6) { bare = true; jump = max(dx, (textureSampleLevel(gap, lin, q, 0.).x-.8)*2.*dx); if (!grey && rd.y < 0. && p.y > 1800.) { jump = min(jump, max(dx, (p.y-1800.)/-rd.y)); }
-        free = jump; }
+        jump /= 1.+1.2*abs(rd.y)*smoothstep(9.,34.,v.eye.w); free = jump; }
       else {
-        let g = gasAt(p, q, f.xyz); let a = g.smoke*v.fine.z; let b = g.dust*.020; sigma = a+b;
+        let g = gasAt(local, q, f.xyz); let a = g.smoke*v.fine.z; let b = g.dust*.020; sigma = a+b;
         if (sigma > 1e-5) {
           // Fine relief: is there more of it in the way of the light?
           let o = textureSampleLevel(openness, lin, q+f.xyz*1.2/v.cells.xyz, 0.);
           if (grey) {
-            color = vec3f(.78*sqrt(o.y*exp(-coverAt(p+lamp*42., f.xyz)*2.6))+.26*o.z+.02);
+            color = vec3f(.78*sqrt(o.y*exp(-coverAt(local+lamp*42., f.xyz)*2.6))+.26*o.z+.02);
           } else {
             let w = q+f.xyz*2.6/v.cells.xyz; let L = textureSampleLevel(light, lin, w, 0.).rgb; let lean = textureSampleLevel(lightWay, lin, w, 0.).xyz;
             let focus = saturate(length(lean)/max(1e-5, luma(L))); let to = normalize(lean+moonWay*luma(moonLight)*o.x*2.+1e-6);
-            if (through > .3 || gasShade < 0.) { gasShade = coverAt(p+to*42., f.xyz)*2.4; } let cover = gasShade;
+            if (through > .3 || gasShade < 0.) { gasShade = coverAt(local+to*42., f.xyz)*2.4; } let cover = gasShade;
             let direct = mix(1., 2.1*(.85*exp(-cover)+.15*exp(-cover*.15)), .65+.35*focus);
             let tint = mix(vec3f(.50,.30,.20),vec3f(.70,.66,.64),smoothstep(22.,75.,v.eye.w));
             let away = distance(p.xz, zero.xz);
             let albedo = (a*tint+b*mix(vec3f(.46,.34,.25),vec3f(.80,.80,.82),smoothstep(1100.,2300.,away)))/sigma;
             let silver = 1.+4.5*pow(saturate(dot(rd,moonWay)*.5+.5),5.);
             // Light from inside leaks through the folds, while cold ridges hold it back.
-            let old = smoothstep(3.,12.,v.eye.w); let late = smoothstep(22.,38.,v.eye.w);
+            let old = smoothstep(3.,12.,v.eye.w); let late = smoothstep(14.,34.,v.eye.w);
             let leak = mix(1., clamp(1.-3.2*(g.fold+.06), .16, 2.2)*mix(1.5,.42,smoothstep(.12,.62,o.z)), old*.9);
             // The open side has given its heat away, the folds have not.
-            let edgeLight = late*smoothstep(1150.,3200.,p.y);
+            let edgeLight = late*smoothstep(1050.,2600.,p.y);
             let kelvin = 300.+(g.kelvin-300.)*mix(1., mix(1.12+.085*edgeLight,.80+.085*late,smoothstep(.08,.60,o.z)), old);
             color = a/sigma*planck(kelvin)+albedo*(flashAt(away)*.16*exp(-p.y/700.)+L*direct*leak*mix(1.,.42,old)*(1.+1.27*late)+moonLight*(1.+6.2*edgeLight)*clamp(1.-1.8*g.fold,.49,1.56)*(o.x*(.35+.65*exp(-cover))*silver+.22*o.z));
+            // Sunlit ridges and dark seams, with amber light escaping from
+            // the underside of the head after its outer edge has cooled.
+            if (edgeLight > 0.) {
+              let k = (p.y-v.crown.y)/v.crown.w;
+              let rim = pow(1.-abs(clamp(dot(rd,f.xyz),-1.,1.)),2.);
+              let relief = exp(-cover)*(.36+.64*o.x)*(.56+.86*o.z);
+              let contrast = clamp(1.-3.8*g.fold,.23,2.1);
+              let side = saturate(.43-.29*(p.x-zero.x)/v.crown.w+.37*dot(f.xyz,moonWay));
+              let faceLight = (relief*(.19+1.2*rim)+.14*o.x)*(.13+.94*side*side);
+              let silverEdge = vec3f(1.12,1.05,.96)*faceLight*contrast*smoothstep(-.63,.43,k);
+              let window = exp(-pow(abs(k+.14)*2.65,2.))*(1.-o.z*.92);
+              let pocket = smoothstep(.25,1.14,leak)*(.32+.68*contrast);
+              let core = vec3f(1.,.237,.044)*window*mix(.048,1.43,pocket*pocket)*exp(-max(0.,v.eye.w-28.)*.125);
+              let scatter = vec3f(.15,.065,.038)*o.z*exp(-abs(k+.16)*3.)*(.25+.75*contrast);
+              color += edgeLight*(silverEdge*.98+core*.61+scatter);
+            }
           }
         }
       }
@@ -464,7 +529,8 @@ fn stars(rd: vec3f) -> vec3f {
         let flat_ = normalize(vec3f(zero.x-p.x, 0., zero.z-p.z)); let to = normalize(flat_*sqrt(max(.02,1.-L.a*L.a))+vec3f(0.,L.a,0.));
         if (through > .3 || deckShade.x < 0.) { deckShade = vec2f(deckAt(from_+to*110., p, 0.), deckAt(from_+moonWay*110., p, 0.)); }
         let shade = deckShade.x; let moonShade = deckShade.y;
-        let bright = L.rgb*(.125+1.95*exp(-shade*3.5))*(.26+.74*exp(-deep/210.));
+        let reflected = vec3f(.22,.084,.032)*smoothstep(17.,31.,v.eye.w)*exp(-distance(p.xz,zero.xz)*.00031);
+        let bright = (L.rgb+reflected)*(.125+1.95*exp(-shade*3.5))*(.26+.74*exp(-deep/210.));
         var moon = (.18+.95*exp(-moonShade*2.4))*(.25+.75*exp(-deep/200.));
         if (holds(q)) { moon *= textureSampleLevel(openness, lin, q, 0.).x; }
         // From below: thin places let it through, the high heads stay dark.
@@ -506,7 +572,22 @@ fn stars(rd: vec3f) -> vec3f {
     } else { behind = night(vec3f(rd.x,max(rd.y,.012),rd.z))+airAt(rd)+stars(rd)*.28*smoothstep(-.01,.10,rd.y)/(1.+v.right.w*40.); }
     sum += through*behind;
   }
-  if (!grey) { sum += glow; }
+  if (!grey) {
+    sum += glow;
+    let stop = select(seen,limit,through>.6);
+    let age = v.eye.w;
+    let high = veil(rd,stop,3870.+17.*age,3800.,308.,age-12.,1.);
+    let low = veil(rd,stop,2230.+13.*age,4650.,292.,age-5.,-.7);
+    sum = (sum*(1.-high.a)+high.rgb)*(1.-low.a)+low.rgb;
+    let bearing = normalize(v.crown.xyz-eye);
+    let dusk = smoothstep(13.,35.,age)*smoothstep(2000.,9000.,length(v.crown.xyz-eye));
+    let halo = exp(-length(rd-bearing)*6.);
+    let band = exp(-abs(rd.y-.064)*12.);
+    let veilLight = vec3f(.094,.036,.012)*halo+vec3f(.024,.012,.007)*band;
+    let mist = exp(-abs(rd.y+.009)*36.)*smoothstep(8000.,22000.,stop);
+    sum = mix(sum,vec3f(.032,.026,.032),.82*mist*dusk);
+    sum += dusk*veilLight*(.05+.95*through)*smoothstep(4200.,11500.,stop);
+  }
   textureStore(out, id.xy, vec4f(min(sum, vec3f(2000.)), 1.-through));
   if (v.mode.x > 1.5 && v.mode.x < 2.5) { textureStore(out, id.xy, vec4f(vec3f(count/v.fine.w)/greyRange, 1.)); }
   else if (grey) { textureStore(out, id.xy, vec4f(sum/greyRange, 1.-through)); }
@@ -549,8 +630,13 @@ fn carried(uv: vec2f) -> vec3f {
   if (middle < near*1.12) { near = middle; }
   let ndc = uv*2.-1.; let rd = normalize(v.way.xyz+v.right.xyz*ndc.x-v.up.xyz*ndc.y);
   // Where this piece of cloud was in the previous picture. The gas has moved too.
-  let here = v.eye.xyz+rd*near; let q = inBox(here); var moved = vec3f(0.);
-  if (holds(q)) { moved = textureSampleLevel(vel, lin, q, 0.).xyz*v.eye0.w; }
+  let here = v.eye.xyz+rd*near; let q = inBox(parcel(here)); var moved = vec3f(0.);
+  if (holds(q)) { moved = textureSampleLevel(vel, lin, q, 0.).xyz*v.eye0.w;
+    let past = v.eye.w-v.eye0.w;
+    let before = spreadOf(past,here.y-moved.y,v.crown.y-118.*v.eye0.w);
+    let from_ = (parcel(here).xz-zero.xz-moved.xz)*before+zero.xz;
+    moved = vec3f(here.x-from_.x,moved.y,here.z-from_.y);
+  }
   let p = here-moved-v.eye0.xyz; let z = dot(p, v.way0.xyz);
   let was = vec2f(dot(p,v.right0.xyz)/(z*dot(v.right0.xyz,v.right0.xyz)), -dot(p,v.up0.xyz)/(z*dot(v.up0.xyz,v.up0.xyz)))*.5+.5;
   // A sample that fell close to this pixel counts for more.
