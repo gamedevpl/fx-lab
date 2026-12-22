@@ -75,6 +75,11 @@ export async function start(canvas, { quality = "medium", sharpness, film = fals
   const api = {
     device, gas, view, ms, raw, errors, timed, work,
     cut() { restart = true; pace.rest(); }, get scale() { return pace.value; },
+    // Spend at most one part of a gas step per valley frame before a cut.
+    prepare(tau) {
+      if (gas.tau > tau + 1e-4) gas.ignite(release);
+      if (gas.due(tau) > 0) gas.part();
+    },
     // Draws one frame. The picture waits on the last frame during a long jump.
     frame({ tau, pose, grey = false, dt = 1/60, budget = 3, bias = 1, fine, gap, steps = q.steps }) {
       if (gap) pace.frame(gap, timed ? ms.step+ms.light+ms.march+ms.lens : 0);

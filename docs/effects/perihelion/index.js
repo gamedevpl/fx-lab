@@ -215,12 +215,19 @@ export async function createPerihelionEffect(gl, options) {
       camera.lens = w > h ? pose : { ...pose, fov: Math.min(96, wide) };
       camera.update(pose.scene, cameraDt, w/h);
       canvas.hidden = !live;
-      if (live) {
+      if (!film && camera.mode === "film" && e >= pictureLength) {
+        // The title covers the valley. Keep the clock and audio, skip draws and refits.
+        ready = true;
+      } else if (live) {
         const show = grey ? 1 : split.enabled ? 3+split.pos : 0;
         ready = cloud.frame({ tau, grey: show, dt: Math.max(.001, cameraDt), gap: isPaused() || !ready ? 0 : gap, budget: ready ? 3 : 12,
           pose: { position: camera.pos, yaw: camera.yaw, pitch: camera.pitch, fov: camera.fovDeg } }).ready;
       } else {
         ready = true;
+        const next = cuts[index + 1];
+        if (!film && cloud && !isPaused() && !scrubbing && next?.id === "near" && next.start - e < 1) {
+          cloud.prepare(filmPose(next.from).tau);
+        }
         // Only the road needs depth of field.
         if (pose.above || pose.ridge || pose.after || camera.mode !== "film") camera.lens = null;
         const wipe = split.enabled ? split.pos : 0;
