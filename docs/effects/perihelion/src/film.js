@@ -65,11 +65,14 @@ function backPose(p, {tau, carrier}) {
 
 // Trial shot: the whole event from far away. Seconds after 500.
 export const farStart = 500;
-const farClock = curve([[1,0],[2.2,1.6],[4.5,9],[10,62]]);
+// Hold the end of the rise. Keep the impact at the original edit point.
+const farClock = curve([[1,0],[2.2,1.6],[3.75,8],[5.3,18],[7.45,34.28],[8.65,40],[10,43]]);
+const farTilt = curve([[0,-.013],[2.2,-.01],[4.3,.018],[5.8,.071],[7.5,.145],[10,.157]]);
 function farPose(p) {
-  const k = smoothstep(0, 10 + farWait, p - farStart);
-  return { shot:6, position:[mix(-1500, 300, k), mix(1500, 1750, k), mix(12600, 13600, k)],
-    yaw: mix(-.13, .0, k), pitch: mix(.02, .135, k), fov: mix(42, 47, k), focus:0, aperture:0 };
+  const s = p - farStart - farWait, k = smoothstep(-farWait, 10, s);
+  const position = [mix(-1500, 300, k), mix(1500, 1750, k), mix(12600, 13600, k)];
+  const yaw = Math.atan2(position[0]-WORLD.BLAST_X, position[2]-WORLD.BLAST_Z);
+  return { shot:6, position, yaw, pitch: farTilt(s), fov: mix(27,31,smoothstep(4,10,s)), focus:0, aperture:0 };
 }
 
 // The same road, minutes later. Seconds after 600.
@@ -157,7 +160,7 @@ function roadPose(p, {tau, carrier}) {
     pitch -= .021 * Math.cos(hit*530) * jolt;
   }
   return { shot:0, position, yaw, pitch,
-    fov: mix(36, 50, smoothstep(1.5, 6.8, p)) + 6*smoothstep(9, 15, p),
+    fov: mix(36, 50, smoothstep(1.5, 6.8, p)),
     focus: mix(5.4, 11.5, smoothstep(1, 5.8, p)), aperture: mix(1.25, .42, smoothstep(3, 7, p)) };
 }
 

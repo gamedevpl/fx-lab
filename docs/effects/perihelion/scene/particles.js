@@ -8,7 +8,7 @@
 //   4 = Multi-mass flying wood splinters, pine needles, bark & heavy debris (near/mid/far lens parallax!)
 //   5 = Glinting shattered cabin window glass shards
 //   6 = Power-line snap cyan-white electrical sparks
-//   8 = Backlit vapour above the heat print and the cabin ridge
+//   8 = Heat wisps on the trees, fence and moving carrier
 //   9, 10, 11 = falling soot, snow clumps and short-lived branch sparks
 //   7 = Aftermath glowing embers, ruined cabin smoke & damaged APC engine wisp
 
@@ -16,7 +16,8 @@ import { spray } from "./drift.js";
 import { brushFires } from './wake.js';
 import { getApcState, wireBreak, APC_WHEEL_LOCAL, branchPoint, treeContactTime } from "./scene.js";
 import { tireContact } from "./tracks.js";
-import { heatPulse, heatBounds } from "./thermal.js";
+import { house, toWorld } from "../src/farm.js";
+import { heatPulse, heatBounds, fencePost } from "./thermal.js";
 import { compileProgram, THERMAL_VISIBILITY } from "./shaders.js";
 import { terrainH, roadCenterX, waveArrivalTime, CABIN_POS, WORLD } from "./terrain.js";
 
@@ -41,6 +42,8 @@ layout(location = 4) in vec4 aColorSeed; // rgb = base tint, w = spinSpeed
 
 uniform mat4 uViewProj;
 uniform vec3 uCamPos;
+uniform vec3 uHull;
+uniform vec4 uSurface;
 uniform vec3 uCamRight;
 uniform vec3 uCamUp;
 uniform float uTime;
@@ -117,34 +120,38 @@ void main() {
       float face = .35+.65*abs(sin(age*(1.6+2.*fract(seed*9.))+seed*50.));
       col = mix(vec3(.045),vec3(.34,.325,.31),fract(seed*3.9))*(uAmbientSky*1.7+uKeyColor*.20)*face;
     }
-  } else if (kind == 1 || kind == 2) {
-    // Cycling smoke streams: Chimney woodsmoke (1: t < 7.95s) & Operation Cue Pyrolysis smoke (2: 3.1..8.05s)
-    float endT = (kind == 1) ? 7.95 : 8.05;
-    float startT = (kind == 1) ? 0.0 : 3.15;
-    if ((uTime >= startT || kind == 1) && uTime <= endT + 1.2) {
-      float age = mod(uTime - startT + seed * life, life);
-      float u = age / life;
-      // Don't start every smoke trail fully formed on the flash frame.
-      float startup = kind == 2 ? smoothstep(age, age + 0.28, uTime - startT) : 1.0;
-      float env = startup * smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.55, 1.0, u));
-      float shutoff = 1.0 - smoothstep(endT - 0.1, endT + 0.35, uTime);
-      float blowZ = smoothstep(endT - 0.1, endT + 0.35, uTime) * 18.0;
-      pos += vel * age + vec3(sin(age * 1.4 + seed * 12.0) * 0.55 * u + age * 0.45, age * 0.35, blowZ);
-      size *= mix(0.65, 2.8, u);
-      alpha = env * shutoff * (kind == 1 ? (uTime < 0. ? .045 : 0.12) : 0.041);
-      vec3 lit = uAmbientSky * 1.6 + uKeyColor * 0.09 + vec3(1.0, 0.55, 0.22) * uFireGlow * 0.45;
-      col = aColorSeed.rgb * lit;
-    }
-  } else if (kind == 8) {
-    // Thin lift followed by lateral drift. Emission only on the exposed side.
-    if (uTime > t0 && uTime < t0+life) {
-      float u = (uTime-t0)/life;
-      float lit = flashVisibility(pos+vec3(0,0.3,0));
-      pos += vel*u + vec3(0.55*sin(seed*18.0+4.0*u)*u,0.56*u*u,0.0);
-      float envelope = smoothstep(0.0,0.24,u)*(1.0-smoothstep(0.34,1.0,u));
-      alpha = lit*envelope*uHeat.y*(.088+seed*.125);
-      size *= 0.66+u;
-      col *= uAmbientSky*2.7 + uKeyColor*0.21 + vec3(1.0,0.63,0.34)*uFireGlow*0.58;
+  } else if (kind == 1) {
+    float age = mod(uTime + seed*life,life), u = age/life;
+    float turn = smoothstep(7.86,8.3,uTime);
+    pos += vel*age + vec3(sin(age*1.4+seed*12.)*.55*u+age*.45,age*.35,turn*18.);
+    size *= mix(.65,2.8,u);
+    alpha = smoothstep(0.,.14,u)*(1.-smoothstep(.55,1.,u))*(1.-turn)*(uTime<0. ? .045 : .12);
+    col *= uAmbientSky*1.6 + uKeyColor*.09 + vec3(1.,.55,.22)*uFireGlow*.45;
+  } else if (kind == 2 || kind == 8) {
+    // At local arrival freeze the birth clock and carry away the whole ribbon.
+    float gust=max(0.,uTime-t0);
+    if(uTime>3. && gust<1.32 && uSurface.w>0.) {
+      float clock=min(t0,uTime), u=fract(seed+(clock-3.)/life);
+      float born=clock-u*life;
+      if(aProps.z>0.) pos+=uHull;
+      float lit=.68+.32*flashVisibility(pos+vec3(0.,.32,-.25));
+      vec3 pull=normalize(uSurface.xyz-pos);
+      float fuel = fract(abs(aOriginT0.x*2.35+aOriginT0.z*1.17));
+      float swirl=aOriginT0.x*3.+aOriginT0.z+u*5.-clock*2.7;
+      float flutter=sin(swirl)+.18*sin(2.4*swirl+13.*seed);
+      vec3 tangent=vec3((.2+.3*u)*flutter+.21*sin(pos.z),vel.y*(.93-.54*u),0.)+pull*vel.x*(.60+.84*u);
+      pos+=u*tangent;
+      pos-=pull*(gust*(vel.z+u*7.));
+      pos.xy+=gust*vec2(.45*flutter,.56+u);
+      velDir=normalize(tangent+vec3(.24*cos(swirl),.16,0.)-pull*smoothstep(0.,.18,gust)*6.);
+      stretch=1.65+.65*u+1.7*gust;
+      size*=(.37+u*1.87+.58*gust)*(.85+.3*fract(17.*seed));
+      float phase=smoothstep(aColorSeed.w,aColorSeed.w+.63,born);
+      float tail=smoothstep(0.,.095,u)*(1.-smoothstep(.44,1.,u));
+      alpha=lit*phase*tail*(1.-smoothstep(.14,1.3,gust))*(kind==2?.64:mix(.51,.91,fuel))*smoothstep(.07,.53,uHeat.x);
+      float burn = smoothstep(.18,.75,fuel+.14*sin(clock*4.6+fuel*29.));
+      float flame=burn*(1.-smoothstep(.022,.276,u))*smoothstep(.40,.98,uHeat.x)*(1.-smoothstep(0.,.22,gust));
+      col=col*(.46+.33*u+.25*flutter)+vec3(6.,1.04,.065)*flame*(.75+.25*sin(14.*swirl));
     }
   } else if (kind == 3) {
     // Asynchronous Per-Tree Crown Snow-Blast Plumes (white billowing powder blasted off pine boughs!)
@@ -270,6 +277,11 @@ void main() {
   } else if (kind != 0) {
     alpha *= smoothstep(1.6, 4.2, camDist);
   }
+  if (uSurface.w > .1) {
+    if (kind == 0) alpha *= 1.-.86*uHeat.x;
+    alpha *= smoothstep(-2.,6.,distance(pos,uSurface.xyz)-uSurface.w)
+            *smoothstep(4.,15.,distance(uCamPos,uSurface.xyz)-uSurface.w);
+  }
   // Long after the fire only a few sparks still leave the heaps.
   if (uBurnt > .5 && kind != 0) alpha = kind == 7 && aColorSeed.r > .7 && fract(seed*77.7) < .05 && distance(aOriginT0.xz,vec2(-13.8,-37.5)) < 6. ? alpha*1.6 : 0.;
   if (alpha < 0.004) {
@@ -292,10 +304,6 @@ void main() {
     upA    = (-uCamRight * sr + uCamUp * cr) * size;
   }
 
-  if (kind == 8) {
-    rightA = uCamRight*size*1.72;
-    upA = uCamUp*size*0.66;
-  }
   vec3 wp = pos + rightA * aCorner.x + upA * aCorner.y;
   vUv = aCorner * 0.5 + 0.5;
   vColor = vec4(col, alpha);
@@ -311,6 +319,7 @@ in vec2 vUv;
 in vec4 vColor;
 in float vKind;
 uniform highp sampler2D uSceneZ;
+uniform highp sampler3D uTurbulence;
 uniform vec2 uClip;
 uniform float uBurnt;
 in float vSeed;
@@ -352,6 +361,12 @@ void main() {
     vec2 q = p + (vSeed - 0.5) * vec2(p.y*p.y, -p.x*p.x) * 0.45;
     float falloff = max(0.0, 1.0 - dot(q, q));
     shape = falloff * falloff * falloff;
+    if (kind==2 || kind==8 || kind==3 || kind==12) {
+      vec3 uvw = vec3(p*vec2(.07,.12), vSeed);
+      float curl = textureLod(uTurbulence, uvw, 0.).r;
+      float detail = textureLod(uTurbulence, uvw.yxz*2.7+curl*.04, 0.).r;
+      shape *= .16+1.45*smoothstep(.22,.8,.67*curl+.33*detail);
+    }
   }
 
   // The colour-only target permits sampling the opaque depth even at
@@ -361,7 +376,7 @@ void main() {
   if (kind == 1 || kind == 2 || kind == 3 || kind == 12 || kind == 8 || (kind == 7 && vColor.r <= 2.0)) {
     float depth = 1.0 / mix(uClip.x, uClip.y, z);
     float gap = depth - 1.0 / gl_FragCoord.w;
-    shape *= smoothstep(0.0, kind == 8 ? 0.24 : kind == 3 ? 0.62 : 0.94, gap);
+    shape *= smoothstep(0.0, (kind == 8 || kind == 2) ? 0.18 : kind == 3 ? 0.62 : 0.94, gap);
   }
   float a = vColor.a * shape * (1.0 - smoothstep(0.81,1.0,max(abs(p.x),abs(p.y))));
   if (a < 0.003) discard;
@@ -384,27 +399,40 @@ export class ParticleSystem {
     };
 
     const vapor = seededRng(2802);
-    for (let i=0;i<1150;i++) {
-      const roof = i<205;
-      const z = roof ? CABIN_POS.z-1.6*vapor() : -10-vapor()*63;
-      const x = roof ? CABIN_POS.x+9*(vapor()-0.5) : roadCenterX(z)+(vapor()-0.5)*29;
-      const y = roof ? terrainH(CABIN_POS.x,CABIN_POS.z)+5.86 : terrainH(x,z)+0.13;
-      push(x,y,z,3.06+vapor()*3.32, 0.4+vapor()*1.7,(roof ? 1.65 : 0.38)+vapor()*1.16,
-        vapor()*0.8, 1.58+1.57*vapor(),8,0.48+vapor()*0.93,0,vapor(),1,0.92,0.86,0.43);
+    // One plume per source, with stratified phases along its centreline.
+    const plume = ([x,y,z], size, reach, kind=8, moving=false) => {
+      const n = kind===2 ? 19 : 14;
+      const arrival = moving ? 7.95 : waveArrivalTime(x,z,y);
+      const start = 3.64+vapor()*1.28, life=1.25+vapor()*.85;
+      const drift=reach*(.62+vapor()*.56), rise=reach*(.61+vapor()*.47);
+      const wind=10+vapor()*6;
+      const soot=.070+.19*vapor();
+      for (let j=0;j<n;j++) {
+        push(x,y,z,arrival,drift,rise,wind,life,kind,size,+moving,(j+.23*vapor())/n,
+          soot,soot*.84,soot*.76,start);
+      }
+    };
+    for(let i=0;i<8;i++) {
+      const [x,y,z]=fencePost(i);
+      const offset=i===7 ? 0 : (vapor()-.5)*3.;
+      plume([x,y+(i%3===0 ? 1.21 : .96),z+offset],.21+.19*vapor(),1.92+1.58*vapor());
     }
-
-    // Thin ribbons of steam are separated by cool strips in the heat map.
-    const steam = seededRng(14083);
-    for (let j=0;j<32;j++) {
-      const z = -18-steam()*21, x = roadCenterX(z)+11*(steam()-.5);
-      const start = 3.73+steam()*2.2;
-      for (let k=0;k<11;k++) {
-        push(x+steam()*.41,terrainH(x,z)+.065,z+steam()*.72,start+.1*k,
-          .46+steam()*.55,.36+steam()*.66,.23,1.24+steam()*.72,
-          8,.39+steam()*.46,0,steam(),.91,.95,1,.41);
+    for(let i=0;i<24;i++) {
+      const z=house.roof[1]*(2*vapor()-1);
+      const y=house.ridge-(house.ridge-house.eave)*Math.abs(z)/house.roof[1];
+      plume(toWorld(i<12 ? house.roof[0] : house.roof[0]*(2*vapor()-1),y+.08,z),.38,3.8,2);
+    }
+    for (const tree of heroTrees) {
+      if (tree.z < -76 || tree.z > -13) continue;
+      for(let j=0;j<4;j++) {
+        const h=.24+.62*vapor();
+        plume([tree.x,tree.y+tree.height*h,tree.z-tree.height*.11*(1-h)],.57,3.54);
       }
     }
-
+    for(const side of [-1,1]) {
+      for (const z of [-2.38,-1.05,1.05,2.38]) plume([side*1.5,.9,z],.29,1.87,8,true);
+      plume([side*1.1,1.68,-2.45],.36,2.8,8,true);
+    }
     for (let i=0;i<1280;i++) {
       const x = vapor()*33-26, z = -60+vapor()*42;
       const life = 4+vapor()*3;
@@ -443,17 +471,6 @@ export class ParticleSystem {
         chim[0] + (rng() - 0.5) * 0.35, chim[1] + rng() * 0.2, chim[2] + (rng() - 0.5) * 0.35,
         0.0, (rng() - 0.5) * 0.3, 1.4 + rng() * 0.9, (rng() - 0.5) * 0.3,
         4.2 + rng() * 2.5, 1, 0.42 + rng() * 0.32, 0.2, rng(), 0.56, 0.62, 0.72, (rng() - 0.5) * 0.6
-      );
-    }
-
-    // 3) 480 Thermal Pyrolysis Smoke off Flash-Heated Cabin Roof/Walls (Operation Cue detail, Phase 2-3!)
-    const pyroPts = manifest.physics.cabinPyrolysisPts || [[-14.0, 25.6, -39.5]];
-    for (let i = 0; i < 480; i++) {
-      const pt = pyroPts[i % pyroPts.length];
-      push(
-        pt[0] + (rng() - 0.5) * 2.6, pt[1] + (rng() - 0.5) * 0.5, pt[2] + (rng() - 0.5) * 2.2,
-        3.15, (rng() - 0.5) * 0.4, 1.1 + rng() * 1.1, (rng() - 0.5) * 0.4,
-        2.6 + rng() * 1.8, 2, 0.48 + rng() * 0.45, 0.2, rng(), 0.72, 0.70, 0.68, (rng() - 0.5) * 0.8
       );
     }
 
@@ -734,7 +751,7 @@ export class ParticleSystem {
     this.vramBytes = instData.byteLength + quadVerts.byteLength;
   }
 
-  render(cam, ws, camWaveT, depthTex, horizon, paths) {
+  render(cam, ws, camWaveT, depthTex, horizon, paths, turbulence, hull) {
     const gl = this.gl;
     // Extract camera right & up directly from column-major view matrix rows 0 & 1!
     const v = cam.view;
@@ -756,10 +773,15 @@ export class ParticleSystem {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D,paths);
     gl.uniform1i(gl.getUniformLocation(this.prog,"uPaths"),2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_3D,turbulence);
+    gl.uniform1i(gl.getUniformLocation(this.prog,"uTurbulence"),3);
+    gl.uniform4fv(gl.getUniformLocation(this.prog,"uSurface"),ws.fireSurface ?? [0,0,0,0]);
+    gl.uniform3fv(gl.getUniformLocation(this.prog,"uHull"),hull);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D,horizon);
     gl.uniform1i(gl.getUniformLocation(this.prog,"uHorizon"),1);
-    gl.uniform2fv(gl.getUniformLocation(this.prog,"uHeat"),heatPulse(ws.t));
+    gl.uniform2fv(gl.getUniformLocation(this.prog,"uHeat"),ws.heat ?? heatPulse(ws.t));
     gl.uniform4fv(gl.getUniformLocation(this.prog,"uHeatBounds"),heatBounds);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,depthTex);

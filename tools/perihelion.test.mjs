@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { getApcState } from "../docs/effects/perihelion/scene/scene.js";
 import { terrainH } from "../docs/effects/perihelion/scene/terrain.js";
-import { cloudTop, fireballRadius, range, secondPeak, shockAtCabin, shockRadius, timeAt } from "../docs/effects/perihelion/src/blast.js";
+import { roadHeat, fencePost } from "../docs/effects/perihelion/scene/thermal.js";
+import { cloudTop, deckOpening, fireballRadius, groundZero, range, secondPeak, shockAtCabin, shockRadius, timeAt } from "../docs/effects/perihelion/src/blast.js";
 import { carrierPosition, carrierState, engineRuns } from "../docs/effects/perihelion/src/carrier.js";
 import { cut, duration, filmPose, firstLight, moment, pictureEnd, secondLight } from "../docs/effects/perihelion/src/film.js";
 import { cuts, cutAt, duration as whole, filmTime, frameCount, frameRate, frameTime, pictureLength } from "../docs/effects/perihelion/src/edit.js";
@@ -29,6 +30,45 @@ test("the fire reaches the carrier after the shock and before the cut", () => {
   const fire = timeAt(range(carrier), fireballRadius);
   assert(fire > shockAtCabin+.05);
   assert(fire < moment(cut-.01).tau);
+});
+
+test("heat precedes the wind, vapour disperses, the wet print stays", () => {
+  assert.deepEqual(roadHeat(0), [0,0]);
+  const early = roadHeat(.05), front = roadHeat(shockAtCabin);
+  assert(early[0] > 0 && early[1] > 0 && early[0] < front[0]);
+  assert(front[1] > .85 && roadHeat(.25)[1] < .6*front[1]);
+  assert.deepEqual(roadHeat(.31), [1,0]);
+  let last = 0;
+  for (const tau of steps(0,.35)) {
+    const [wet, vapour] = roadHeat(tau);
+    assert(wet >= last && wet <= 1 && vapour >= 0 && vapour <= 1);
+    last = wet;
+  }
+  for (let i=0; i<8; i++) {
+    const [x,y,z] = fencePost(i);
+    assert.equal(y, terrainH(x,z));
+    assert(Math.abs(range([x,y,z])-range(getApcState(7.95).pos)) < 20);
+  }
+});
+
+test("the cloud deck keeps opening as the column rises", () => {
+  assert.equal(deckOpening(-1),0);
+  assert.equal(deckOpening(0),0);
+  assert(deckOpening(2.2) < deckOpening(10)*.6);
+  assert(deckOpening(18) > deckOpening(10)+200);
+  assert(deckOpening(43) < 2650);
+});
+
+test("the wide shot holds a growing crown and eases off after the last blow", () => {
+  const view = t => filmPose(filmTime(t));
+  const rate = t => view(t+.25).tau - view(t).tau;
+  assert(rate(58) > 0 && rate(58) < .55*rate(54));
+  for (const t of steps(54,58.48,80)) {
+    const m = view(t);
+    const [x,y,z] = m.position;
+    const top = Math.atan2(cloudTop(m.tau)-y, Math.hypot(x-groundZero[0],z-groundZero[2]));
+    assert(m.fov < 34 && top < m.pitch+m.fov*Math.PI/360);
+  }
 });
 
 test("the wind throws the carrier before the fire arrives, without a jump", () => {

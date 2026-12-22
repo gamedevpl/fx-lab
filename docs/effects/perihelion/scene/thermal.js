@@ -1,6 +1,6 @@
 // Frozen visibility of the flash in the clearing. A rolling horizon per
 // light direction leaves a cool print even after an occluder moves away.
-import { BARN_POS, CABIN_POS, terrainH, WORLD, smoothstep } from "./terrain.js";
+import { BARN_POS, CABIN_POS, roadCenterX, terrainH, WORLD, smoothstep } from "./terrain.js";
 import { buildHeroTrees, getApcState } from "./scene.js";
 
 export const heatBounds = [-32, -104, 64, 128];
@@ -9,6 +9,24 @@ const scale = width / heatBounds[2];
 // Offsets in 64ths of a cell. Four different heights and horizontal
 // shears give the cast shadow a penumbra which widens away from the caster.
 const rays = [[-4,14],[1,8],[3,19],[7,12]];
+
+// The road and the reverse use the same event time. The old valley clock
+// only drives the baked debris. Seeking never has to integrate heat again.
+export function roadHeat(tau) {
+  const film = smoothstep(.001, .042, tau);
+  const soak = smoothstep(.032, .188, tau);
+  const crust = .32*film + .52*soak + .16*smoothstep(.19, .28, tau);
+  const steam = (.38*film + .62*smoothstep(.025,.146,tau)) *
+    (1-.76*smoothstep(.204,.261,tau)) * (1-smoothstep(.267,.30,tau));
+  return [crust, steam];
+}
+
+// Post positions along the bent verge of the baked fence.
+export function fencePost(i) {
+  const z = -26.1 - i*3.9, x = roadEdge(z);
+  return [x, terrainH(x,z), z];
+}
+const roadEdge = z => roadCenterX(z) - 5.96;
 
 export function heatPulse(t) {
   const age = t - WORLD.DET_TIME;
@@ -42,6 +60,10 @@ export function blockers(carrierTime = WORLD.DET_TIME) {
       const along = Math.abs(x*s+z*c);
       return along < d && Math.abs(x*c-z*s) < w ? top - 0.58*along : 0;
     });
+  }
+  for (let i=0;i<12;i++) {
+    const [x,y,z] = fencePost(i);
+    stamp(x,z,.19,()=>y+1.50);
   }
   const {pos,hullMat:m} = getApcState(carrierTime);
   stamp(pos[0],pos[2],5,(x,z) =>

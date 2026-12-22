@@ -1,13 +1,15 @@
 // The Second Sun scene under a different sun. Terrain, trees, wreckage and
 // lens are shared. Light, sky, fire and the view above the clouds are new.
 import { SliceRenderer } from "../scene/renderer.js";
-import { getWorldState } from "../scene/scene.js";
+import { getWorldState, HMAP_BOUNDS } from "../scene/scene.js";
 import { WORLD, cabinImpact, clamp, mix, smoothstep } from "../scene/terrain.js";
 import { trackSeconds } from "../scene/tracks.js";
 import { carrierState } from "./carrier.js";
 import { FireVolumes } from "./fire.js";
-import { brightness, cloudTop, fireballRadius, groundZero, shockRadius } from "./blast.js";
+import { deckOpening, brightness, cloudTop, fireballRadius, groundZero, shockRadius } from "./blast.js";
 import { buildHouse, buildRuins } from "./farm.js";
+import { roadHeat } from "../scene/thermal.js";
+import { cuts } from "./edit.js";
 import { fade, moment } from "./film.js";
 
 const blend = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
@@ -37,17 +39,17 @@ function burning({ above, ridge, back, lit, tau }) {
     cloud: [ring * (1150 + 15*tau), Math.max(1, tube), height, 2.5*Math.log1p(tau/7)],
     glow: [(lit ? 1 : 0) * clamp(1.04*Math.exp(-tau/17) + .04*(1-smoothstep(45, 90, tau)), 0, 1),
       smoothstep(6, 26, tau), smoothstep(1.2, 34, tau)],
-    hole: 5200 * (1 - Math.exp(-Math.max(0, shock-450) / 5200)) };
+    hole: above ? deckOpening(tau) : 5200 * (1 - Math.exp(-Math.max(0, shock-450) / 5200)) };
 }
 
 export class PerihelionRenderer extends SliceRenderer {
   constructor(gl, assets) {
     super(gl, assets, FireVolumes);
-    this.particleCount = this.particles.count;
     const ruins = buildRuins(this.polesWires.poles);
     this.ruins = ruins.mesh.upload(gl);
     this.house = buildHouse().mesh.upload(gl);
     this.volumetrics.smoke = ruins.smoke;
+    this.volumetrics.horizon = assets.heat.texture;
     this.setTime(0);
   }
 
@@ -71,6 +73,15 @@ export class PerihelionRenderer extends SliceRenderer {
     ws.flash2 = now.lit ? .05*smoothstep(.06, .22, now.tau) * (1-smoothstep(.23, .29, now.tau)) : 0;
     // From the ridge the whole ball is in view and needs no spark in its middle.
     if (now.ridge) { ws.flash1 *= 1-smoothstep(.012, .045, now.tau); ws.flash2 = 0; }
+    const road = !now.ridge && !now.after && !now.before && !now.above;
+    if (road) {
+      ws.heat = roadHeat(now.tau);
+      ws.fireSurface = ball;
+      state.heat = ws.heat;
+      // The glare of the initial point yields to the resolved disc.
+      ws.flash1 *= 1-smoothstep(.014,.047,now.tau);
+      ws.flash2 = 0;
+    }
     ws.fireballGlow = .9*light;
 
     const sun = smoothstep(.004, .10, light);
@@ -104,7 +115,8 @@ export class PerihelionRenderer extends SliceRenderer {
       ws.fireballGlow = .02;
     }
     // The eye gives up just before the cut.
-    const lost = now.ridge || now.after || now.back || now.before ? 1 : 1 + 7*smoothstep(17.1, 18.5, this.film)**2;
+    const end = cuts[0].length;
+    const lost = road && !now.back ? 1 + 7*smoothstep(end-.55, end-.05, this.film)**2 : 1;
     // The lens was set for moonlight and needs a moment to close.
     const burn = now.back && now.since > 0 ? 1 + 9*Math.exp(-now.since/.32) + 1.3*Math.exp(-now.since/1.6) : 1;
     ws.exposure = (now.home ? 3.0 : now.before ? .72 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.4 : 1.28)*light) * lost * fade(this.film)**2;
@@ -117,8 +129,6 @@ export class PerihelionRenderer extends SliceRenderer {
     // Tyre marks store the carrier's clock. Convert it to the scene clock.
     // Before the first shot nobody has driven here yet.
     this.trackSpan = this.now.before ? 1e6 : trackSeconds * this.now.scene / Math.max(.1, this.now.carrier);
-    // Nothing solid this small survives inside the fire.
-    this.particles.count = Math.round(this.particleCount * (this.now.ridge || this.now.after || this.now.back || this.now.before ? 1 : 1 - smoothstep(15.1, 16.5, p)));
     // A megaton leaves no tree standing on the southern pass.
     this.gl.useProgram(this.forestProg);
     this.gl.uniform1f(this.gl.getUniformLocation(this.forestProg, "uFell"), this.now.ridge || this.now.after ? .96 : 0);
@@ -162,7 +172,7 @@ export class PerihelionRenderer extends SliceRenderer {
     const ws = { ...getWorldState(0), t: this.film, flash1: 0, flash2: 0, waveRadius: 0,
       exposure: 1.9 / (1 + 5.2*key) * open * fade(this.film)**2 };
     this.volumetrics.renderSky(cam, ws);
-    this.volumetrics.renderVolumetrics(cam, ws, null, this.hdrDepthTex, null, null, null,
+    this.volumetrics.renderVolumetrics(cam, ws, null, this.hdrDepthTex, this.terrainHeight.tex, HMAP_BOUNDS, null,
       this.terrain.valley.tex, 0, this.hdrColorOnlyFbo, this.fullW, this.fullH, this.flags.quality);
     this.post.render(this.hdrColorTex, ws, true, 1e6, this.hdrDepthTex, cam, this.assets.heat.texture);
     return { ws, apcState: null };

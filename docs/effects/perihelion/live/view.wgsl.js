@@ -196,7 +196,7 @@ fn deckAt(born: vec3f, p: vec3f, detail: f32) -> f32 {
   if (h < -.1 || h > 1.05) { clearance = max(0., born.y-m.x-1.05*(m.y-m.x)); return 0.; }
   var body = (1.05-h*.55-.55*smoothstep(.55,1.15,h))*smoothstep(-.10,.10,h);
   let wide = length((born-zero)*vec3f(1.,.8,1.))+(m.z-.5)*3600.+(m.w-.55)*900.-v.state.z;
-  if (v.state.z > 1. && wide < -1150.) { clearance = max(60., (-wide-1150.)*.3); return 0.; }
+  if (v.state.z > 900. && wide < -1450.) { clearance = max(60., (-wide-1450.)*.3); return 0.; }
   let c = noiseAt(born*vec3f(1.,1.25,1.)/1500.);
   body -= (1.-c.g)*.78*smoothstep(-.1,.75,h);
   if (body <= 0.) { clearance = 25.; return 0.; }
@@ -208,18 +208,35 @@ fn deckAt(born: vec3f, p: vec3f, detail: f32) -> f32 {
     // Only the edge itself needs its fine tatters.
     if (detail < 0.) { r += 310.; }
     if (detail > 0. && off > -900. && off < 2700.) { r += (noiseOf(born, 410.).g-.5)*620.*detail; }
-    rim = 1.-smoothstep(300., 2300., r-v.state.z);
-    open = smoothstep(v.state.z-500., v.state.z+700., r); body -= .55*(1.-open);
+    let part = smoothstep(0.,900.,v.state.z);
+    rim = part*(1.-smoothstep(300., 2300., r-v.state.z));
+    open = mix(1.,smoothstep(v.state.z-640., v.state.z+860., r),part);
+    body -= .31*(1.-open);
     // The underside of the rim hangs in shreds. A flat one would cut a straight edge.
     if (rim > .01 && h < .75) { body *= mix(1., smoothstep(.0, .62, h+.9*(c.b-.42)), rim); }
     if (open < .01) { clearance = 60.; }
   }
   return saturate(body*mix(3.2,1.7,rim))*open;
 }
-// The shock runs over the clouds as a wave: it lifts them, then lets them sink.
-fn ripple(p: vec3f) -> f32 {
-  let d = distance(p.xz, zero.xz)-v.state.w; let wide = 260.+.03*v.state.w;
-  return -110.*exp(-d*d/(wide*wide))+70.*exp(-(d+2.4*wide)*(d+2.4*wide)/(2.*wide*wide));
+// Trace a sample back into the original deck. A lifted crest leaves a
+// trough. The ragged lip continues to roll after the front has moved on.
+fn backTraceDeck(p: vec3f) -> vec3f {
+  if (v.state.z < .1) { return vec3f(0.); }
+  let u = p.xz-zero.xz; let radius = length(u); let dir = u/max(1.,radius);
+  let w = 260.+.028*v.state.w;
+  if (radius > v.state.z+3300. && abs(radius-v.state.w) > 5.*w) { return vec3f(0.); }
+  let field = noiseAt(vec3f(u/2850.,.26));
+  let billow = field.g-.5;
+  let crest = (radius-v.state.w+410.*billow)/w;
+  let lead = exp(-crest*crest);
+  let wake = exp(-.58*(crest+2.25)*(crest+2.25));
+  let angle = (radius-v.state.z+910.*billow)/540.;
+  let lift = exp(-.46*angle*angle)*smoothstep(320.,1700.,v.state.z);
+  let roll = sin(angle*1.7+v.eye.w*.34+field.b*5.);
+  let shear = (p.y-790.)*.002;
+  let wind = dir*(96.*lead+lift*(150.*shear+82.*roll))+vec2f(dir.y,-dir.x)*lift*billow*230.;
+  let height = (151.*lead-76.*wake)*(.86+.62*billow)+lift*(78.+74.*roll+80.*billow);
+  return vec3f(-wind.x,-height,-wind.y);
 }
 `;
 export const mapCode = shared + /* wgsl */`
@@ -335,7 +352,7 @@ fn stars(rd: vec3f) -> vec3f {
   // The deck is a slab. Leave it out for the grey check.
   var deckIn = 1e9; var deckOut = 1e9;
   if (!grey) {
-    let a = (1230.-eye.y)*inv.y; let b = (330.-eye.y)*inv.y; deckIn = max(0., min(a,b)); deckOut = max(a,b); if (deckOut <= 0.) { deckIn = 1e9; deckOut = 1e9; }
+    let a = (1660.-eye.y)*inv.y; let b = (180.-eye.y)*inv.y; deckIn = max(0., min(a,b)); deckOut = max(a,b); if (deckOut <= 0.) { deckIn = 1e9; deckOut = 1e9; }
   }
   let lamp = normalize(vec3f(-.62,.62,.48));
   let haze = night(normalize(vec3f(rd.x,.012,rd.z)))+airAt(rd); let above = night(vec3f(0.,.4,0.))*.8;
@@ -348,8 +365,8 @@ fn stars(rd: vec3f) -> vec3f {
       t = next+.5; fine = false; continue;
     }
     let near = max(1., t*v.mode.w*1.2); blur = t*v.mode.w*128.;
-    var stride = select(max(40., t*.025), max(dx*.70, near), box);
-    if (fine) { stride = select(max(30., t*.013), max(dx*.55, near), box); }
+    var stride = select(max(40., t*.019), max(dx*.70, near), box);
+    if (fine) { stride = select(max(29., t*.009), max(dx*.55, near), box); }
     let p = eye+rd*(t+stride*dither); let q = inBox(p);
     var sigma = 0.; var color = vec3f(0.); var jump = 0.; var bare = false; var free = 0.;
     if (box) {
@@ -377,15 +394,16 @@ fn stars(rd: vec3f) -> vec3f {
             let old = smoothstep(3.,12.,v.eye.w); let late = smoothstep(22.,38.,v.eye.w);
             let leak = mix(1., clamp(1.-3.2*(g.fold+.06), .16, 2.2)*mix(1.5,.42,smoothstep(.12,.62,o.z)), old*.9);
             // The open side has given its heat away, the folds have not.
-            let kelvin = 300.+(g.kelvin-300.)*mix(1., mix(1.12,.80+.09*late,smoothstep(.08,.60,o.z)), old);
-            color = a/sigma*planck(kelvin)+albedo*(flashAt(away)*.16*exp(-p.y/700.)+L*direct*leak*mix(1.,.42,old)*(1.+.6*late)+moonLight*(o.x*(.35+.65*exp(-cover))*silver+.22*o.z));
+            let edgeLight = late*smoothstep(1150.,3200.,p.y);
+            let kelvin = 300.+(g.kelvin-300.)*mix(1., mix(1.12+.05*edgeLight,.80+.09*late,smoothstep(.08,.60,o.z)), old);
+            color = a/sigma*planck(kelvin)+albedo*(flashAt(away)*.16*exp(-p.y/700.)+L*direct*leak*mix(1.,.42,old)*(1.+.85*late)+moonLight*(1.+5.2*edgeLight)*(o.x*(.35+.65*exp(-cover))*silver+.22*o.z));
           }
         }
       }
     }
     if (!grey && p.y < 1800. && sigma < .03 && (slab || p.y > 330.)) {
       var from_ = p; if (holds(q)) { from_ += textureSampleLevel(born, lin, q, 0.).xyz; }
-      from_.y += ripple(p);
+      from_ += backTraceDeck(p);
       let d = deckAt(from_, p, select(-1., 1., fine));
       // Slopes of the cloud tops are gentle, so the way down is a safe way ahead.
       if (box) { jump = min(max(jump, 1.), max(34., clearance*1.5)); } else { jump = clearance*1.7; }
@@ -395,7 +413,7 @@ fn stars(rd: vec3f) -> vec3f {
         let flat_ = normalize(vec3f(zero.x-p.x, 0., zero.z-p.z)); let to = normalize(flat_*sqrt(max(.02,1.-L.a*L.a))+vec3f(0.,L.a,0.));
         if (through > .3 || deckShade.x < 0.) { deckShade = vec2f(deckAt(from_+to*110., p, 0.), deckAt(from_+moonWay*110., p, 0.)); }
         let shade = deckShade.x; let moonShade = deckShade.y;
-        let bright = L.rgb*(.30+1.5*exp(-shade*2.6))*(.35+.65*exp(-deep/260.));
+        let bright = L.rgb*(.19+1.58*exp(-shade*3.1))*(.26+.74*exp(-deep/210.));
         var moon = (.18+.95*exp(-moonShade*2.4))*(.25+.75*exp(-deep/200.));
         if (holds(q)) { moon *= textureSampleLevel(openness, lin, q, 0.).x; }
         // From below: thin places let it through, the high heads stay dark.
@@ -408,7 +426,7 @@ fn stars(rd: vec3f) -> vec3f {
       if (!fine) { fine = true; if (stride > dx) { continue; } }
       // Cloud without fire in it is coarser than the grid of the fire. What lies
       // behind a nearly solid front hardly shows, so it is read in longer steps.
-      if (bare) { stride = max(stride, min(max(30., t*.013), free)); }
+      if (bare) { stride = max(stride, min(max(29., t*.009), free)); }
       stride *= 1.+1.1*smoothstep(.55, .95, 1.-through);
       let kept = exp(-sigma*stride);
       if (!grey) { color = mix(color, haze, 1.-exp(-pow(t*.000045,1.7))); }

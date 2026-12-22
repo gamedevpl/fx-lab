@@ -46,6 +46,11 @@ export function timeAt(radius, curve) {
   return (lo + hi) / 2;
 }
 
+// Radius of the thinning overcast. Keep opening after the front has gone by.
+export function deckOpening(tau) {
+  return tau <= 0 ? 0 : -900*Math.expm1(-tau/1.5)-1750*Math.expm1(-tau/9);
+}
+
 export const groundZero = [WORLD.BLAST_X, terrainH(WORLD.BLAST_X, WORLD.BLAST_Z), WORLD.BLAST_Z];
 export const range = ([x, y, z]) => Math.hypot(x-groundZero[0], y-groundZero[1], z-groundZero[2]);
 export const cabinRange = range([CABIN_POS.x, terrainH(CABIN_POS.x, CABIN_POS.z), CABIN_POS.z]);

@@ -1572,12 +1572,12 @@ export class VolumetricSystem {
   }
 
   // 2) Temporal Reprojection Pass -> histFbo[next]
-  resolve(cam, time, trace, quality, flying, hdrFbo, fullW, fullH, sceneDepthTex) {
+  resolve(cam, time, trace, quality, flying, hdrFbo, fullW, fullH, sceneDepthTex, movingWeight=.34) {
     const gl = this.gl;
     const prevIdx = this.histIdx;
     const nextIdx = 1 - prevIdx;
     const timeJump = Math.abs(time - this.lastTime) > 0.14;
-    const currentWeight = this.stillFrames > 3 ? 1 / this.stillFrames : 0.34;
+    const currentWeight = this.stillFrames > 3 ? 1 / this.stillFrames : movingWeight;
     const blendAlpha = quality > 1 || timeJump ? 1.0 : currentWeight;
     this.lastTime = time;
 

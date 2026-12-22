@@ -2,7 +2,7 @@
 // the previous ones, so the full size costs little.
 import * as code from "./view.wgsl.js";
 import { helpers } from "./gas.js";
-import { shockRadius } from "../src/blast.js";
+import { deckOpening, shockRadius } from "../src/blast.js";
 
 const names = ["instant","medium","shape","gather","map","spill","march","settle","shrink","grow","meter"];
 const step = (a, b, x) => { const k = Math.min(1, Math.max(0, (x-a)/(b-a))); return k*k*(3-2*k); };
@@ -85,7 +85,7 @@ export async function createView(device, gas, format) {
       device.queue.writeBuffer(info, 0, new Float32Array([
         ...cam.eye, tau, ...cam.right, flash(tau), ...cam.up, tau <= 0 ? 0 : 1-step(.8, 3, tau), ...cam.way, heat(tau),
         ...gas.grid, ...cells, gas.steps ? Math.max(0, gas.tau-tau) : 0, ...small, ...size,
-        a, b, tau <= 0 ? 0 : 2450*(1-Math.exp(-tau/1.1)), tau <= 0 ? -5000 : shockRadius(tau),
+        a, b, deckOpening(tau), tau <= 0 ? -5000 : shockRadius(tau),
         +o.grey, frame % 4096, restart ? 1 : 0, cam.pixel/small[1], halton(2), halton(3), o.bias ?? 1, Math.min(.1, o.dt),
         ...was.eye, passed, ...was.right, 0, ...was.up, 0, ...was.way, 0,
         18, crown[0], -780, crown[1], ...(o.fine ?? [800, 300]), 1/22, o.steps ?? 150]));

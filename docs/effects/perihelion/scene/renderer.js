@@ -287,7 +287,7 @@ export class SliceRenderer {
     gl.uniform1f(gl.getUniformLocation(prog, "uFlashGlow"), ws.flash1 * 3.0 + ws.flash2 * 2.5 + ws.fireballGlow);
     gl.uniform1f(gl.getUniformLocation(prog, "uTime"), ws.t);
 
-    gl.uniform2fv(gl.getUniformLocation(prog, "uHeat"), heatPulse(ws.t));
+    gl.uniform2fv(gl.getUniformLocation(prog, "uHeat"), ws.heat ?? heatPulse(ws.t));
     gl.activeTexture(gl.TEXTURE13);
     gl.bindTexture(gl.TEXTURE_2D, this.assets.heat.texture);
     gl.uniform1i(gl.getUniformLocation(prog, "uHorizon"), 13);
@@ -599,7 +599,7 @@ export class SliceRenderer {
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(x, 0, this.fullW - x, this.fullH);
       }
-      this.particles.render(cam, ws, camWaveT, this.hdrDepthTex, this.assets.heat.texture, this.assets.brickmap.wake.trajectories);
+      this.particles.render(cam, ws, camWaveT, this.hdrDepthTex, this.assets.heat.texture, this.assets.brickmap.wake.trajectories, this.volumetrics.noiseTex, apcState.pos);
       gl.disable(gl.SCISSOR_TEST);
     }
 

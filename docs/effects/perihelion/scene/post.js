@@ -446,7 +446,7 @@ export class PostProcessor {
     gl.bindTexture(gl.TEXTURE_2D,thermal);
     gl.uniform1i(gl.getUniformLocation(this.compProg, "uHorizon"),5);
     gl.uniform4fv(gl.getUniformLocation(this.compProg, "uHeatBounds"),heatBounds);
-    gl.uniform1f(gl.getUniformLocation(this.compProg, "uShimmer"), heatPulse(ws.t)[1]);
+    gl.uniform1f(gl.getUniformLocation(this.compProg, "uShimmer"), (ws.heat ?? heatPulse(ws.t))[1]);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uTime"), ws.t);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uFlash1"), ws.flash1);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uFlash2"), ws.flash2);

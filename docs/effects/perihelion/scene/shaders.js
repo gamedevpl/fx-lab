@@ -450,7 +450,9 @@ float sampleShadowPCF(vec3 wp, vec3 N) {
   if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 0.999) {
     return 1.0;
   }
-  vec2 texel = vec2(1.0 / 2048.0);
+  // A larger light fills shadows. Contact remains dark near the blocker.
+  float breadth = smoothstep(48.,286.,uDisc.y)*uDisc.x;
+  vec2 texel = vec2((1.+breadth*2.7)/2048.);
   float occ = 0.0;
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
@@ -460,7 +462,7 @@ float sampleShadowPCF(vec3 wp, vec3 N) {
   }
   vec3 edge = min(proj, 1.0 - proj);
   float inset = min(min(edge.x, edge.y), edge.z);
-  return mix(1.0, occ / 9.0, smoothstep(0.012, 0.095, inset));
+  return mix(1.0, occ / 9.0, (1.-.34*breadth)*smoothstep(0.012, 0.095, inset));
 }
 
 // Sweeping mushroom cap shadow projected down onto the winter valley floor in Phase 5!
@@ -523,7 +525,13 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   vec3 envSpecCol = mix(uAmbientGround * 1.1, uAmbientSky * 2.2, skyH);
   // Horizon fireball specular reflection ONLY on smooth ice/glass/steel (NEVER a bright stripe on matte snow!)
   float smoothRefl = pow(clamp(1.0 - rough, 0.0, 1.0), 2.4);
-  float fireRefl = pow(max(dot(R, normalize(uBlastCenter - wp)), 0.0), mix(6.0, 38.0, 1.0 - rough));
+  // The reflection grows with the angular extent of the exposed surface.
+  float radius = max(0.,(uDisc.y-5.)/.38);
+  float span = min(.995, radius/range);
+  float rim = sqrt(1.-span*span);
+  float blur = .022+.38*rough*rough;
+  float fireRefl = smoothstep(rim-blur,rim+blur,dot(R,radial));
+  envSpecCol += incident*fireRefl*(.16+.38*span)*sh*smoothRefl;
   envSpecCol += vec3(1.0, 0.58, 0.22) * fireRefl * uFlashGlow * sh * smoothRefl * 0.85;
   vec3 Fenv = F_Schlick(NdotV, F0);
   vec3 envSpec = envSpecCol * Fenv * (1.0 - rough * 0.85) * matteSnowDamp * ao;
@@ -786,14 +794,21 @@ void main() {
   float exposed = flashVisibility(vWorldPos) * (1.0-rockBlend) * (1.0-river);
   float snow = (1.0-rockBlend)*(1.0-river);
   float nearYard = 1.0-smoothstep(42.0,114.0,length(vWorldPos.xz-vec2(0,-37)));
-  float thaw = uHeat.x * exposed * (0.55+0.45*mottling) * (1.0-0.13*swept);
+  // Saturate the wheel ruts first. Patches in the lee stay dry.
+  vec2 streakUV = vWorldPos.xz*vec2(.34,.094);
+  float crust = textureLod(uRelief,vec3(streakUV,1.3)/64.,0.).r;
+  float slush = textureLod(uRelief,(vec3(streakUV*4.75,5.6)+crust*3.1)/64.,0.).r;
+  float thaw = uHeat.x * exposed * clamp(.57+.25*mottling+.22*rut+.69*(crust-.45)+.39*(slush-.5),.23,1.) * (1.-.13*swept);
   // Clumps in the lee of the vehicle keep their diffuse blue-white crust.
   float melt = smoothstep(0.30,0.76,thaw+0.22*(sn1.r-0.5));
   albedo *= mix(vec3(1.0),vec3(0.66,0.71,0.79),melt);
-  albedo *= mix(vec3(1),vec3(0.54,0.60,0.66),thaw);
+  albedo *= mix(vec3(1),vec3(.29,.33,.36),min(1.,thaw*1.22));
   float slick = melt*smoothstep(.34,.79,sn1.b*.51+sn2.r*.49+.2*rut);
   rough = mix(rough,.31-.17*slick,thaw*(.72+.28*rut));
-  albedo *= 1.0-.33*slick*nearYard;
+  float sleet = smoothstep(.16,.62,thaw+.19*(grain-.5)) * (1.-swept)*nearYard;
+  albedo *= 1.0-.31*slick*nearYard-.23*sleet;
+  rough = mix(rough, .21+.14*sn1.g, sleet*.79);
+  snowN.xz *= 1.-.42*sleet;
 
   // Snow darkens as the front strips away the surface.
   if (swept > 0.005) {
@@ -932,6 +947,8 @@ void main() {
   ao *= 1.0 - 0.68*contact*smoothstep(0.6,2.4,dustAge);
 
   vec3 color = evalPBR(vWorldPos, finalN, V, albedo, rough, metal, ao, 0.0);
+  float water = nearYard*sleet*smoothstep(.22,.82,.41*slush+.59*crust+.22*rut+.28*(melt-.5));
+  color *= 1.-water*vec3(.57,.53,.45);
   float sheen = pow(max(0.0,dot(reflect(-V,finalN),normalize(uBlastCenter-vWorldPos))),12.0);
   color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.014+sheen*(0.28+0.51*mottling+0.63*slick));
   // A low veil of suspended powder joins the distant column to the snow.
@@ -944,10 +961,16 @@ void main() {
   // View-dependent crystalline snow micro-sparkle in near foreground (within 65m)!
   float camDist = length(vWorldPos - uCamPos);
   if (camDist < 70.0 && rockBlend < 0.3 && river < 0.2) {
-    vec2 cell = floor(vWorldPos.xz * 26.0);
-    float h = hash12(cell + floor(V.xz * 12.0));
-    float spk = smoothstep(0.995, 0.999, h) * (1.0 - camDist / 70.0) * (1.0 - swept * 0.7);
-    color += uKeyColor * spk * 0.43;
+    // Never light an entire square texel. Subpixel ice averages into the BRDF.
+    vec2 grid = vWorldPos.xz*38.;
+    vec2 cell = floor(grid);
+    float h = hash12(cell);
+    vec2 centre = .21+.58*vec2(fract(27.5*h),fract(46.7*h));
+    vec2 q = fract(grid)-centre;
+    float fleck = 1.-smoothstep(.002,.041,dot(q,q));
+    float glint = smoothstep(.89,.99,h)*(.55+.45*sin(44.*V.x+36.*h));
+    float dry = 1.-smoothstep(.11,.56,thaw+.72*swept);
+    color += min(uKeyColor,vec3(3.))*fleck*glint*.36*dry*(1.-smoothstep(7.,23.,camDist));
   }
 
   color = applyAtmosphere(color, vWorldPos, V);
@@ -1228,15 +1251,18 @@ void main() {
     float snowAmt = snowMask * (0.32+0.68*cover) * (1.0 - strip*(1.0-0.044*cover))
                   * smoothstep(-0.68,0.51,N.y+0.34);
     vec3 needleCol = sa.rgb * vec3(0.68, 0.85, 0.72) + vec3(0.009,0.021,0.015);
-    float dry = warmth * (0.16 + 0.72*facing) * smoothstep(0.05,0.88,vExtra.z + sn.r*0.22);
-    snowAmt *= 1.0-.94*dry;
+    float dry = warmth * (0.32 + 0.91*facing) * smoothstep(0.05,0.88,vExtra.z + sn.r*0.22);
+    dry = clamp(dry+.37*uHeat.x*smoothstep(.22,.77,pocket+facing*.31),0.,1.);
+    snowAmt *= 1.0-smoothstep(.03,.83,dry);
     needleCol = mix(needleCol,vec3(0.099,0.056,0.024)*(0.41+sa.g),dry*0.84);
     vec3 snowCol   = vec3(0.80, 0.86, 0.94);
     albedo = mix(needleCol, snowCol, clamp(snowAmt * 1.04, 0.0, 0.88));
     rough = mix(0.78,0.68-0.25*dry,snowAmt);
     ao     = 0.56 + 0.44 * vExtra.z;
     translucency = mix(0.84, 0.32, snowAmt);
-    float toasted = strip*smoothstep(.18,.79,dry+.52*pocket);
+    float resin = smoothstep(.48,.79,dry+.21*(sn.g-.5))*smoothstep(.55,.88,pocket);
+    emissive += vec3(1.48,.21,.023)*resin*uHeat.y*(1.-strip)*smoothstep(.36,.82,sa.r+sn.g*.53);
+    float toasted = max(resin,strip*smoothstep(.18,.79,dry+.52*pocket));
     // Specks of glowing resin on branches in contact with the fire.
     if (uTime>9.0) {
       float coals = 0.0;
@@ -1306,7 +1332,8 @@ void main() {
     vec3 chips = texture(uArmorAlbedo, vUv * 0.53).rgb;
     if (matId != 17) N=normalize(mix(N,TBN*normalize(wear.xyz*2.-1.),.65));
     float frost = smoothstep(0.52, 0.88, N.y) * smoothstep(0.44, 0.69, wear.a + chips.r * 0.27);
-    frost *= 1.0-0.82*warmth;
+    float bake = uHeat.x*(.10+.59*facing+.31*max(0.,N.y));
+    frost *= 1.-smoothstep(.07,.46,bake+.12*(chips.g-.5));
     frost *= (1.0 - smoothstep(.02,.58,uTime-${cabinImpact})) * (matId == 16 ? 0.28 : 0.04);
     // A replaced panel in grey-blue primer, the rest in matte olive.
     float primer = smoothstep(1.25,1.7,paint.b/max(.02,paint.r));
@@ -1318,15 +1345,18 @@ void main() {
       // Run-off below the edges, road slush on the lower hull and the wheels.
       float runs = smoothstep(.52,.86,speck(vec2(vLocal.z*.83+vLocal.x*.6,vLocal.y*.075)));
       coat *= 1.-.42*runs*(1.-dark);
-      float low = smoothstep(1.75,.35,vLocal.y+.55*(mud-.5)), slush = low*smoothstep(.22,.70,mud+.25*low);
+      float low = 1.-smoothstep(.35,1.75,vLocal.y+.55*(mud-.5)), slush = low*smoothstep(.22,.70,mud+.25*low);
       coat = mix(coat,vec3(.088,.076,.064)*(.6+.8*mud),slush*mix(.80,.42,dark));
       coat = mix(coat,vec3(.52,.56,.62),smoothstep(.62,.86,mud)*low*mix(.38,.55,dark));
       float bared = smoothstep(.80,.93,chips.r+.55*(worn-.5))*(1.-dark)*(1.-slush);
       coat = mix(coat,vec3(.036,.034,.032),bared*.75);
     }
     albedo = mix(coat, vec3(0.76, 0.83, 0.92), frost);
+    float blister = smoothstep(.20,.62,bake+.31*(worn-.5)+.19*(chips.g-.5));
+    albedo *= mix(vec3(1.),vec3(.39,.26,.18),blister);
     metal = matId == 18 ? 0.55 : 0.04;
     rough = matId == 17 ? 0.095 : mix(.58 + wear.a * 0.30,.92,dark);
+    if(matId!=17) rough = mix(rough,.26+.19*worn,clamp(.19+1.34*bake,0.,.93)*(1.-blister));
     ao = clamp((vWorldPos.y - uApcPos.y) * 0.54, 0.45, 1.0);
     if (matId == 17) {
       vec3 reflected = reflect(-V, N);
@@ -1387,10 +1417,26 @@ void main() {
 
   else if (matId >= 20) farm(matId, V, TBN, N, albedo, rough, ao, translucency, emissive);
 
+  if (matId>=20 && uBurnt<.5 && uHeat.x>.0) {
+    float seam = speck(vRest.xz*.87+vRest.y*vec2(1.2,.1));
+    float hot = warmth*(.28+.58*facing+.14*max(0.,N.y));
+    if (matId==25) {
+      float liquid = smoothstep(.06,.48,hot+.25*(seam-.5));
+      albedo *= 1.-.66*liquid;
+      rough = mix(rough,.18,liquid);
+      if (hot>.38+.35*seam && vRest.y>cabin.y+1.4) discard;
+    } else if (matId==20 || matId==23 || matId==26) {
+      float scorch = smoothstep(.12,.50,hot+.21*(seam-.5));
+      albedo *= mix(vec3(1.),vec3(.23,.095,.041),scorch);
+      float fire = smoothstep(.58,.8,seam)*smoothstep(.17,.55,hot);
+      emissive += vec3(3.2,.44,.038)*fire*(1.-smoothstep(-.01,.22,uShatter));
+    }
+  }
+
   // Scorch stays locked to the original wood grain as boards tumble.
   if (matId == 3 || matId == 4 || matId == 1 || matId == 9) {
     float grain = texture(uBarkNormRough,vUv*vec2(1.3,0.55)).r;
-    float hot = warmth * (0.064+.936*facing);
+    float hot = max(warmth * (.26+.74*facing),.42*uHeat.x*max(.2,N.y));
     // Heat travels across the grain at the exposed eaves. Preserve this
     // burn pattern on the tumbling boards by working in rest space.
     vec3 eave = vRest.xyz-vec3(-12.2,25.9,-39.2);
@@ -1412,7 +1458,7 @@ void main() {
     float cracks = smoothstep(0.57,0.77,0.63*grain+0.37*resin);
     float flare = burn*(1.0-smoothstep(7.76,8.35,uTime))*(0.74+0.26*sin(uTime*9.3+vRest.x*4.3));
     emissive += vec3(1.0,0.21,0.03)*flare*(0.2+3.1*cracks);
-    emissive += vec3(1.0,0.235,0.032)*charred*cracks*(0.05+0.34*uHeat.y);
+    emissive += vec3(1.0,0.235,0.032)*charred*cracks*(.04+2.6*uHeat.y);
   }
 
   // Light from the coals reaches nearby surfaces through breaks in the wall.
