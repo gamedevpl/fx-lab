@@ -11,7 +11,7 @@ export const stepAfter = clock => isLate(clock) ? 1.5*stepLength : stepLength;
 const period = 3;                  // seconds until a set of fine billows starts afresh
 const levels = 5;
 const wide = curve([[0,3500],[release,3500],[8,3900],[18,4700],[42,6300],[62,8000],[90,9800]], 1);
-export const settings = { lift:13, kick:200, ring:1.1, rough:.4, stir:1.5, churn:3, cooling:.065, dust:.8, seed:.12, lean:[.08,.03] };
+export const settings = { lift:9.6, kick:172, ring:1.1, rough:.58, stir:1.75, churn:3.72, cooling:.065, dust:.8, seed:.12, lean:[.08,.03] };
 
 export function helpers(device) {
   const volume = (size, format = "rgba16float", mipLevelCount = 1) => device.createTexture({ dimension:"3d", size, format, mipLevelCount,
@@ -77,10 +77,13 @@ export async function createGas(device, cells) {
   let grid = cornerAt(0);
   const groupsOf = n => n.map(v => Math.ceil(v/4));
   function run(pass, name, group, n = cells) { pass.setPipeline(pipes[name]); pass.setBindGroup(0, group); pass.dispatchWorkgroups(...groupsOf(n)); }
+  // Grid diffusion and the size of resolved eddies change the late rise.
+  // Match the medium grid's plume without changing the initial impulse.
+  const liftScale = cells[0] === 96 ? 1.33 : cells[0] === 160 ? 1.18 : 1;
   function write(before, after, dt, again, at = clock) {
     const k = settings;
     device.queue.writeBuffer(info, 0, new Float32Array([...before, ...after, dt, at, size, k.seed, ...cells, 0,
-      k.lift, k.kick, k.ring, k.rough, k.stir, k.churn, k.cooling, k.dust, ...again, ...k.lean]));
+      k.lift*liftScale, k.kick, k.ring, k.rough, k.stir, k.churn, k.cooling, k.dust, ...again, ...k.lean]));
   }
   function relax(pass, i, times) {
     const n = [grids[i][0]/2, grids[i][1], grids[i][2]];

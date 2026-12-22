@@ -3,6 +3,7 @@
 import { VolumetricSystem } from "../scene/volumetric.js";
 import { THERMAL_VISIBILITY } from "../scene/shaders.js";
 import { heatBounds } from "../scene/thermal.js";
+import { runupGLSL } from "./runup.js";
 import { combustionGLSL } from "./combustion.js";
 import { vapourGLSL } from "./vapour.js";
 import { valleyGLSL } from "../scene/valley.js";
@@ -319,6 +320,7 @@ void afterwind(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float tran
 }
 
 ${combustionGLSL}
+${runupGLSL}
 uniform vec3 uRig;
 uniform vec3 uForward;
 uniform vec2 uBeams;
@@ -380,8 +382,7 @@ void road(vec3 rd,float sceneT) {
       float height=3.5+min(34.,behind*.13);
       float y=(p.y-ground)/height;
       // A low fast powder sheet runs ahead of the darker, rolling apron.
-      float apron=uAway<.5 ? smoothstep(.053,.151,uTau)*smoothstep(8.,70.,t)*(1.-smoothstep(.204,.271,uTau)) : 0.;
-      if(y>1.5 && (apron<=.001 || p.y-ground>80.)) continue;
+      if(y>1.5) continue;
       vec3 q=vec3(p.x,p.y*1.3,p.z)*.115-normalize(rel)*uTau*vec3(380.,220.,380.);
       float puff=fbm3(q)*.62+lobes(q*.41+7.)*.52;
       float body=smoothstep(.30,.78,puff+.34-.62*y)*smoothstep(0.,16.,behind);
@@ -394,17 +395,9 @@ void road(vec3 rd,float sceneT) {
       // Dirty lower layers roll past the carrier while the wall is still distant.
       float grit=smoothstep(.18,.73,strip)*exp(-abs(p.y-ground)*.26)*smoothstep(4.,44.,behind);
       sigma*=1.+1.8*grit;
-      float bank=0.;
-      if(apron>.001) {
-        vec3 roll=vec3(p.x*.061,(p.y-95.*uTau)*.070,(r-uBall.w)*.031);
-        float breaks=fbm3(roll+vec3(puff,strip,.25));
-        float head=(.19+1.12*breaks+.46*puff)*min(29.,behind*.55);
-        bank=apron*smoothstep(0.,20.,behind)*(1.-smoothstep(.21,1.42,(p.y-ground)/max(1.,head)));
-        sigma+=bank*(.012+.052*smoothstep(.30,.65,breaks));
-      }
+      sigma*=mix(1.-.69*smoothstep(.048,.151,uTau),1.,uAway);
       float stepT=exp(-sigma*stride);
       vec3 light=mix(vec3(1.),vec3(.22,.13,.09),grit)*lamp*(1.17*exp(-toFire*.0062)+.20)*(.23+.87*puff)+vec3(.030,.046,.078);
-      light=mix(light,vec3(.039,.032,.030)+vec3(.56,.25,.079)*(.08+puff*puff)*(1.-.85*bank),bank);
       sum+=trans*(1.-stepT)*light;
       seen+=trans*(1.-stepT)*t; weight+=trans*(1.-stepT);
       trans*=stepT;
@@ -412,6 +405,7 @@ void road(vec3 rd,float sceneT) {
     }
   }
 
+  runup(rd,sceneT,jitter,sum,trans,seen,weight);
   if(uRidge>0. && trans>.02) ridgeSky(rd,sceneT,jitter,lamp,power,sum,trans,seen,weight);
   span=sphere(rd,uBall.w*1.07+4.);
   if(uRidge<.5 && uBall.w>2. && span.y>span.x && trans>.02) {
@@ -957,6 +951,7 @@ export class FireVolumes extends VolumetricSystem {
     gl.uniform1i(at("uValley"), 1);
     gl.uniform2f(at("uDisc"), 0, 1);
     gl.uniform1f(at("uShock"), s.shock);
+    gl.uniform1f(at("uDebrisRadius"),s.debris ?? 0);
     gl.uniform1f(at("uSnow"), s.snow);
     gl.uniform1f(at("uAfter"), s.after);
     gl.uniform1f(at("uIce"), s.ice);

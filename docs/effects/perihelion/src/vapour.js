@@ -37,9 +37,12 @@ void mist(vec3 rd,float stop,float jitter,vec3 lamp,inout vec3 sum,inout float t
     float hot=flashVisibility(vec3(p.x,ground+.08,p.z));
     float bed=smoothstep(-.08,.10,h)*(1.-smoothstep(.85,2.4,h/lift));
     float plume=hot*bed*density*uHeat.y*smoothstep(0.,3.,gap);
-    float sigma=plume*mix(.126,.065,gust);
+    float boiling=uAway*smoothstep(.005,.067,uTau)*(1.-gust);
+    float sheet=exp(-h*4.8)*bed*hot*smoothstep(.38,.75,roll+.5*(veil-.5));
+    float sigma=plume*mix(.126+.088*boiling,.065,gust)+.54*boiling*sheet;
     float gain=trans*(1.-exp(-stepLen*sigma));
-    sum+=gain*lit*(.5+.72*veil);
+    vec3 backlight=vec3(2.34,1.05,.34)*boiling*(.21+1.17*sheet)*(.53+.66*roll);
+    sum+=gain*(lit*(.5+.72*veil)+backlight);
     seen+=gain*sampleT; weight+=gain;
     trans-=gain;
   }

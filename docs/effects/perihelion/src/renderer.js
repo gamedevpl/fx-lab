@@ -8,6 +8,7 @@ import { carrierState, wreckState } from "./carrier.js";
 import { FireVolumes } from "./fire.js";
 import { deckOpening, brightness, cloudTop, fireballRadius, groundZero, shockRadius } from "./blast.js";
 import { buildHouse, buildRuins } from "./farm.js";
+import { debrisRadius } from "./runup.js";
 import { hearths } from "./combustion.js";
 import { roadHeat } from "../scene/thermal.js";
 import { cuts } from "./edit.js";
@@ -80,6 +81,7 @@ export class PerihelionRenderer extends SliceRenderer {
     if (road) {
       ws.heat = roadHeat(now.tau);
       ws.fireSurface = ball;
+      state.debris = ws.debris = debrisRadius(r,state.shock);
       state.heat = ws.heat;
       // The glare of the initial point yields to the resolved disc.
       ws.flash1 *= 1-smoothstep(.014,.047,now.tau);
@@ -103,7 +105,8 @@ export class PerihelionRenderer extends SliceRenderer {
     ws.ambientSky = blend([.29,.363,.46], [.10,.145,.215], sun).map((v,i) => v + bounce*[.52,.29,.13][i]);
     if (now.back) {
       // Everything in view faces the fire: hard light, long shadows, little fill.
-      ws.keyColor = ws.keyColor.map(v => v*mix(1, 2.7, sun));
+      const glare = smoothstep(.009,.051,now.tau)*sun;
+      ws.keyColor = ws.keyColor.map((v,i) => v*mix(1,2.7,sun)*mix(1,[1.58,1.27,1.03][i],glare));
       ws.ambientSky = ws.ambientSky.map(v => v*mix(1, .42, sun));
     }
     ws.ambientGround = [.022,.036,.072].map((v,i) => v + bounce*[.20,.13,.07][i]);
@@ -143,6 +146,7 @@ export class PerihelionRenderer extends SliceRenderer {
   _bindCommonPbrUniforms(prog, ...args) {
     super._bindCommonPbrUniforms(prog, ...args);
     const gl = this.gl;
+    gl.uniform1f(gl.getUniformLocation(prog,"uDebrisRadius"),this.volumetrics.state.debris ?? 0);
     gl.uniform4fv(gl.getUniformLocation(prog,"uHearth[0]"), this.volumetrics.hearth);
   }
 

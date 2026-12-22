@@ -1,5 +1,6 @@
 // Deterministic Multi-Mass GPU Particle System (100% scrubbable & 0.25x slow-mo safe!).
-// Single instanced WebGL2 draw call with 13 particle classes:
+// Single instanced WebGL2 draw call with 14 particle classes:
+//   13 = earth lifted by the rolling front
 //   12 = Yard powder following cached flow trajectories
 //   0 = Ambient winter snowfall (drifts calmly -> whips into horizontal blizzard streaks on impact!)
 //   1 = Cabin chimney woodsmoke (Phase 1-3)
@@ -44,6 +45,7 @@ uniform mat4 uViewProj;
 uniform vec3 uCamPos;
 uniform vec3 uHull;
 uniform vec4 uSurface;
+uniform float uDebrisRadius;
 uniform vec3 uCamRight;
 uniform vec3 uCamUp;
 uniform float uTime;
@@ -74,7 +76,17 @@ void main() {
   float stretch = 1.0;
   vec3 velDir = vec3(0.0, 1.0, 0.0);
 
-  if (kind == 12) {
+  if (kind == 13) {
+    // Each clod starts at the same advancing edge as the displaced terrain.
+    float age=uDebrisRadius-distance(pos.xz,uSurface.xz)+t0;
+    float u=clamp(age/life,0.,1.);
+    float lift=u*(1.-u);
+    pos+=vec3(vel.x*u,vel.y*lift,vel.z*u);
+    velDir=normalize(vec3(vel.x,vel.y*(1.-2.*u),vel.z));
+    stretch=1.42+.59*seed;
+    alpha=.96*smoothstep(0.,.11,u)*(1.-smoothstep(.56,.98,u));
+    col+=vec3(1.,.51,.19)*(.32+.45*seed)*u*u;
+  } else if (kind == 12) {
     int index = int(aOriginT0.x);
     float elapsed = uTime - texelFetch(uPaths,ivec2(index,0),0).w;
     float f = clamp(elapsed*${spray.hz}.,0.,${spray.steps-1}.);
@@ -134,7 +146,7 @@ void main() {
       float clock=min(t0,uTime), u=fract(seed+(clock-3.)/life);
       float born=clock-u*life;
       if(aProps.z>0.) pos+=uHull;
-      float lit=.52+.48*flashVisibility(pos+vec3(0.,.45,-.5));
+      float lit=.35+.65*flashVisibility(pos+vec3(0.,.45,-.5));
       vec3 pull=normalize(uSurface.xyz-pos);
       float fuel = fract(abs(aOriginT0.x*2.35+aOriginT0.z*1.17));
       float swirl=aOriginT0.x*3.+aOriginT0.z+u*5.-clock*2.7;
@@ -150,10 +162,10 @@ void main() {
       float tail=smoothstep(0.,.095,u)*(1.-smoothstep(.44,1.,u));
       alpha=lit*phase*tail*(1.-smoothstep(.14,1.3,gust))*(kind==2?.64:mix(.51,.91,fuel))*smoothstep(.07,.53,uHeat.x);
       float burn = smoothstep(.09,.54,fuel+.15*sin(clock*4.6+fuel*29.));
-      float flame=burn*(1.-smoothstep(.055,.38,u))*smoothstep(.21,.75,uHeat.x)*(1.-smoothstep(.01,.19,gust));
+      float flame=burn*(1.-smoothstep(.13,.5,u))*smoothstep(.09,.57,uHeat.x)*(1.-smoothstep(.01,.19,gust));
       float ribbon=.65+.35*sin(2.9*swirl+11.*fuel);
-      col=col*(.37+.39*u+.23*flutter)+vec3(10.,1.63,.092)*flame*ribbon;
-      alpha*=1.24+.36*ribbon;
+      col=col*(.37+.39*u+.23*flutter)+mix(vec3(8.7,.98,.008),vec3(19.,5.6,.46),fuel)*flame*ribbon;
+      alpha*=.85+.43*ribbon+.3*flame;
     }
   } else if (kind == 3) {
     // Asynchronous Per-Tree Crown Snow-Blast Plumes (white billowing powder blasted off pine boughs!)
@@ -285,7 +297,7 @@ void main() {
             *smoothstep(4.,15.,distance(uCamPos,uSurface.xyz)-uSurface.w);
   }
   // Long after the fire only a few sparks still leave the heaps.
-  if (uBurnt > .5 && kind != 0) alpha = kind == 7 && aColorSeed.r > .7 && fract(seed*77.7) < .05 && distance(aOriginT0.xz,vec2(-13.8,-37.5)) < 6. ? alpha*1.6 : 0.;
+  if (uBurnt > .5 && kind != 0) alpha = kind == 7 && aColorSeed.r > .7 && fract(seed*77.7) < .105 && distance(aOriginT0.xz,vec2(-13.8,-37.5)) < 6. ? alpha*1.6 : 0.;
   if (alpha < 0.004) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vColor = vec4(0.0);
@@ -341,7 +353,7 @@ void main() {
     float dx = 1.0 - smoothstep(taper * 0.7, taper + 0.08, abs(p.x));
     float dy = 1.0 - smoothstep(0.76, 0.96, abs(p.y));
     shape = dx * dy;
-  } else if (kind == 10) {
+  } else if (kind == 10 || kind == 13) {
     float edge = length(p*vec2(1.0,1.33))+0.12*sin(7.4*p.x+vSeed*17.0)*cos(6.7*p.y);
     shape = 1.0-smoothstep(0.55,0.86,edge);
   } else if (kind == 9) {
@@ -404,6 +416,13 @@ export class ParticleSystem {
       list.push(ox, oy, oz, t0, vx, vy, vz, life, kind, size, drag, seed, r, g, b, spin);
     };
 
+    const soil = seededRng(716);
+    for(let i=0;i<1650;i++) {
+      const x=soil()*46-22, z=-46-155*soil(), size=soil()**3;
+      const duration=17+24*soil();
+      push(x,terrainH(x,z),z,1+soil()*8,(soil()-.5)*8,5+soil()*19,
+           duration*(.72+.6*soil()),duration,13,.043+.216*size,0,soil(),.038,.021,.014,0);
+    }
     const vapor = seededRng(2802);
     // One plume per source, with stratified phases along its centreline.
     const plume = ([x,y,z], size, reach, kind=8, moving=false) => {
@@ -435,8 +454,8 @@ export class ParticleSystem {
     }
     for (const tree of heroTrees) {
       if (tree.z < -76 || tree.z > -13) continue;
-      for(let j=0;j<10;j++) {
-        const h=.19+.71*vapor(), az=j*2.4, r=tree.height*(1-h)*(.075+.078*vapor());
+      for(let j=0;j<19;j++) {
+        const h=.09+.82*vapor(), az=j*2.4, r=tree.height*(1-h)*(.075+.078*vapor());
         plume([tree.x+Math.sin(az)*r,tree.y+tree.height*h,tree.z+Math.cos(az)*r-.24],.42+.4*vapor(),3.4+1.6*vapor());
       }
     }
@@ -787,6 +806,7 @@ export class ParticleSystem {
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_3D,turbulence);
     gl.uniform1i(gl.getUniformLocation(this.prog,"uTurbulence"),3);
+    gl.uniform1f(gl.getUniformLocation(this.prog,"uDebrisRadius"),ws.debris ?? 0);
     gl.uniform4fv(gl.getUniformLocation(this.prog,"uSurface"),ws.fireSurface ?? [0,0,0,0]);
     gl.uniform3fv(gl.getUniformLocation(this.prog,"uHull"),hull);
     gl.activeTexture(gl.TEXTURE1);

@@ -5,6 +5,7 @@ import { getApcState } from "../docs/effects/perihelion/scene/scene.js";
 import { terrainH } from "../docs/effects/perihelion/scene/terrain.js";
 import { roadHeat, fencePost } from "../docs/effects/perihelion/scene/thermal.js";
 import { cloudTop, deckOpening, fireballRadius, groundZero, range, secondPeak, shockAtCabin, shockRadius, timeAt } from "../docs/effects/perihelion/src/blast.js";
+import { debrisRadius } from "../docs/effects/perihelion/src/runup.js";
 import { buildRuins } from "../docs/effects/perihelion/src/farm.js";
 import { hearths } from "../docs/effects/perihelion/src/combustion.js";
 import { carrierPosition, carrierState, engineRuns, wreckState } from "../docs/effects/perihelion/src/carrier.js";
@@ -25,6 +26,17 @@ test("the fireball stays between the two published maxima and trails the shock",
   assert(Math.abs(shockRadius(37)-9.5*1609) < 200);
   assert(Math.abs(secondPeak-.87) < .01);
   assert.equal(cloudTop(18), 3219);
+});
+
+test("the rolling earth front separates from the fire but stays behind the first gust", () => {
+  let prev = 0;
+  for (const t of steps(.042, .30, 250)) {
+    const ball = fireballRadius(t), gust = shockRadius(t);
+    const lip = debrisRadius(ball, gust);
+    assert(lip > prev && lip >= ball && lip <= gust + 1e-6);
+    if (t > .15) assert(lip > ball + 5 && lip < gust);
+    prev = lip;
+  }
 });
 
 test("the fire reaches the carrier after the shock and before the cut", () => {
@@ -80,12 +92,20 @@ test("the wide shot holds a growing crown and eases off after the last blow", ()
   const view = t => filmPose(filmTime(t));
   const rate = t => view(t+.25).tau - view(t).tau;
   assert(rate(58) > 0 && rate(58) < .55*rate(54));
+  let previous = 1, start;
   for (const t of steps(54,58.48,80)) {
     const m = view(t);
     const [x,y,z] = m.position;
     const top = Math.atan2(cloudTop(m.tau)-y, Math.hypot(x-groundZero[0],z-groundZero[2]));
     assert(m.fov < 34 && top < m.pitch+m.fov*Math.PI/360);
+    if (t < 57) continue;
+    const row = .5 - .5*Math.tan(top - m.pitch)/Math.tan(m.fov*Math.PI/360);
+    start ??= row;
+    assert(row < previous && row > .05);
+    previous = row;
   }
+  assert(start - previous > .025);
+  assert(Math.abs(view(58.48).tau - 42) < .1);
 });
 
 test("fire sources follow the edit in both directions and go out in the gust", () => {

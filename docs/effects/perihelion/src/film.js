@@ -66,13 +66,13 @@ function backPose(p, {tau, carrier}) {
 // Trial shot: the whole event from far away. Seconds after 500.
 export const farStart = 500;
 // Hold the end of the rise. Keep the impact at the original edit point.
-const farClock = curve([[1,0],[1.94,1.6],[3.3,8.5],[5.3,21],[7.45,34.28],[8.65,38],[10,40.5]]);
-const farTilt = curve([[0,-.013],[2.2,-.01],[4.3,.014],[5.8,.085],[7.5,.134],[10,.156]]);
+const farClock = curve([[1,0],[1.94,1.6],[3.3,8.5],[5.3,21],[7.45,34.28],[8.65,38.5],[10,42]]);
+const farTilt = curve([[0,-.013],[2.2,-.01],[4.3,.014],[5.8,.073],[7.5,.113],[10,.133]]);
 function farPose(p) {
   const s = p - farStart - farWait, k = smoothstep(-farWait, 10, s);
   const position = [mix(-1500, 300, k), mix(1500, 1750, k), mix(12600, 13600, k)];
   const yaw = Math.atan2(position[0]-WORLD.BLAST_X, position[2]-WORLD.BLAST_Z);
-  return { shot:6, position, yaw, pitch: farTilt(s), fov: mix(22.7,28.8,smoothstep(3,10,s)), focus:0, aperture:0 };
+  return { shot:6, position, yaw, pitch: farTilt(s), fov: mix(22.7,28.3,smoothstep(3.2,8.35,s)), focus:0, aperture:0 };
 }
 
 // The same road, minutes later. Seconds after 600.

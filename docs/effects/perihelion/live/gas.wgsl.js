@@ -141,8 +141,8 @@ export const sharpenCode = sim + travel + /* wgsl */`
   let shoulder = smoothstep(10.,26.,tau)*smoothstep(1650.,3500.,p.y)
                *saturate(g.z*1.8)*(1.-smoothstep(39.,53.,tau));
   let spread = p.xz-zero.xz;
-  let flare = shoulder*dt*12.2*spread/max(550.,length(spread));
-  v += vec3f(flare.x,-.012*shoulder*dt*max(0.,v.y),flare.y);
+  let flare = shoulder*dt*4.8*spread/max(550.,length(spread));
+  v += vec3f(flare.x,-.004*shoulder*dt*max(0.,v.y),flare.y);
   // The real flow breaks into eddies far smaller than a cell. Their push on the
   // smallest eddies the grid can hold is put in by hand, strongest at the skin.
   if (g.z+g.w > .01) {

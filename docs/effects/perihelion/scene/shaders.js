@@ -476,6 +476,16 @@ float mushroomCapShadow(vec3 wp) {
   return 1.0 - shadowDisc * uCloudShadow * 0.72;
 }
 
+float coalCell(vec2 p) {
+  vec3 v=fract(p.xyx*vec3(.1031,.1030,.0973));
+  v+=dot(v,v.yzx+33.33);
+  return fract((v.x+v.y)*v.z);
+}
+float coalField(vec2 p) {
+  vec2 i=floor(p), f=smoothstep(vec2(0),vec2(1),fract(p));
+  return mix(mix(coalCell(i),coalCell(i+vec2(1,0)),f.x),
+             mix(coalCell(i+vec2(0,1)),coalCell(i+1.),f.x),f.y);
+}
 vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, float ao, float translucency) {
   vec3 F0 = mix(vec3(0.04), albedo, metal);
   // Keep the yard in its fine shadow map. Across the valley the moving
@@ -592,7 +602,17 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
       float shine=pow(max(0.,dot(N,normalize(dir+V))),mix(102.,9.,rough));
       float power=size*size/(.35*size*size+d2);
       vec3 warm=vec3(1.,.204,.023)*power*(1.-smoothstep(18.,48.,d2/(size*size)));
-      color+=warm*((albedo+.009)*(.14+max(0.,dot(N,dir)))*7.5+shine*(1.-rough)*1.8);
+      float flicker=.88+.16*sin(17.*uTime+float(i)*13.)+.12*cos(24.2*uTime+float(i)*3.);
+      color+=warm*flicker*((albedo+.009)*(.17+max(0.,dot(N,dir)))*10.4+shine*(1.-rough)*2.1);
+      // A clinker bed, with orange fissures between the black crusts.
+      if(uBurnt>.5 && d2<2.9*size*size) {
+        vec2 uv=wp.xz*4.6+wp.y*vec2(.91,2.72);
+        float crack=coalField(uv);
+        float chip=coalField(uv*4.+.72*crack);
+        float seam=1.-smoothstep(.011,.09,abs(crack+.5*chip-.75));
+        float kindling=1.-smoothstep(.22,1.83,d2/(size*size)+.83*(crack-.5));
+        color+=vec3(2.1,.139,.002)*kindling*seam*chip*chip*flicker;
+      }
     }
   }
 
@@ -678,6 +698,7 @@ layout(location = 3) in vec4 aSurf; // onRoad, rut, river, rockMask
 uniform mat4 uViewProj;
 uniform float uTime;
 uniform float uPowderRadius;
+uniform float uDebrisRadius;
 ${valleyGLSL}
 ${driftGLSL}
 ${snowGLSL}
@@ -697,6 +718,11 @@ void main() {
                + smoothstep(-1.0,36.0,front)*(0.035*drift-0.048);
   float field = (1.0-aSurf.z)*(1.0-aSurf.w)*(1.0-0.69*aSurf.x);
   vWorldPos.y += snowHeight(aPos.xz,uTime) + powder*field;
+  // The travelling ridge lifts loose material while the road is stripped.
+  float lip=uDebrisRadius-distance(aPos.xz,basinOrigin)-1.12*drift;
+  float roll=exp(-abs(lip+1.9)*.39)*(.59+.22*drift);
+  vWorldPos.y+=(1.-aSurf.w)*(1.-aSurf.z)*smoothstep(128.,390.,uDebrisRadius)*
+                (roll-.14*smoothstep(-1.,3.,lip));
   vWorldNorm = aNorm;
   vUv = aUv;
   vSurf = aSurf;
@@ -981,7 +1007,11 @@ void main() {
   float water = nearYard*sleet*smoothstep(.22,.82,.41*slush+.59*crust+.22*rut+.28*(melt-.5));
   color *= 1.-water*vec3(.57,.53,.45);
   float sheen = pow(max(0.0,dot(reflect(-V,finalN),normalize(uBlastCenter-vWorldPos))),12.0);
-  color += vec3(1.0,0.51,0.23)*uHeat.y*thaw*(0.014+sheen*(0.28+0.51*mottling+0.63*slick));
+  // Steam catches direct light in the open. The shadow of the hull
+  // stays cold even as the tyre tracks go dark and glossy.
+  float wetBed=smoothstep(.17,.68,thaw+.44*(slush-.52))*nearYard;
+  color*=1.-wetBed*vec3(.50,.62,.65);
+  color+=vec3(1.,.51,.19)*uHeat.y*thaw*(.027+sheen*(.45+.61*mottling+.83*slick));
   // A low veil of suspended powder joins the distant column to the snow.
   float drift = texture(uRelief, vec3(vWorldPos.xz*0.00052, dustAge*0.003)).r;
   float groundMist = 1.0-smoothstep(dustReach*0.77,dustReach+165.0,
@@ -1292,10 +1322,18 @@ void main() {
     rough = mix(0.78,0.68-0.25*dry,snowAmt);
     ao     = 0.56 + 0.44 * vExtra.z;
     translucency = mix(0.84, 0.32, snowAmt);
-    float resin = smoothstep(.41,.78,dry+.23*(sn.g-.5))*smoothstep(.24,.81,pocket+.18*facing);
+    // Burn a whole bough from the exposed tips towards the trunk.
+    float flash = flashVisibility(vRest.xyz+vec3(0.,.29,-.32));
+    float spears = .46*sn.r+.28*pocket+.26*sa.g;
+    float ignition = smoothstep(.15,.55,uHeat.x+.3*(spears-.48));
+    float resin = ignition*(.29+.71*flash)*smoothstep(.04,.63,pocket+.25*facing+.26*spears);
     float scorch = smoothstep(.43,.79,dry+.16*(sa.g-.5));
     float fireTip = smoothstep(.21,.64,sa.r+sn.g*.48+.11*sin(vRest.y*3.-uTime*6.));
-    emissive += vec3(4.6,.68,.054)*resin*uHeat.y*(1.-.83*strip)*fireTip;
+    float lacing = coalField(vRest.xy*vec2(4.,2.9)+vRest.zz*.93-uTime*vec2(.31,1.3));
+    float flame = resin*uHeat.y*(1.-.87*strip)*(.12+.94*fireTip);
+    flame*=smoothstep(.20,.65,lacing+.14*(spears-.5));
+    emissive += mix(vec3(1.81,.118,.008),vec3(14.7,2.93,.107),smoothstep(.29,.83,lacing+.24*sn.b))*flame;
+    albedo *= 1.-.69*ignition;
     albedo *= 1.-.65*scorch;
     float toasted = max(resin,strip*smoothstep(.18,.79,dry+.52*pocket));
     // Specks of glowing resin on branches in contact with the fire.
@@ -1396,7 +1434,9 @@ void main() {
       albedo=mix(albedo,vec3(.13,.129,.114),chipsEdge*(.09+.31*blister)*(1.-dark));
       albedo=mix(albedo,vec3(.013,.010,.009)*(.41+scale),soot*.81);
       N=normalize(N+TBN*vec3(wear.xy-.5,0.)*(.25+.36*blister));
-      emissive+=vec3(2.4,.28,.012)*dark*soot*chipsEdge*uHeat.y;
+      float sear=smoothstep(.22,.62,bake+.35*(scale-.5)+.22*(chips.g-.5));
+      float sidewall=dark+(.94-.83*dark)*chipsEdge;
+      emissive+=vec3(5.6,.71,.023)*sear*sidewall*uHeat.y*(.31+.69*chipsEdge);
     }
     metal = matId == 18 ? 0.55 : 0.04;
     rough = matId == 17 ? 0.095 : mix(.58 + wear.a * 0.30,.92,dark);
@@ -1473,8 +1513,8 @@ void main() {
     } else if (matId==20 || matId==23 || matId==26) {
       float scorch = smoothstep(.12,.50,hot+.21*(seam-.5));
       albedo *= mix(vec3(1.),vec3(.23,.095,.041),scorch);
-      float fire = smoothstep(.58,.8,seam)*smoothstep(.17,.55,hot);
-      emissive += vec3(3.2,.44,.038)*fire*(1.-smoothstep(-.01,.22,uShatter));
+      float fire = smoothstep(.27,.75,seam)*smoothstep(.10,.43,hot);
+      emissive += vec3(6.7,1.03,.024)*fire*(1.-smoothstep(-.01,.22,uShatter));
     }
   }
 
@@ -1649,6 +1689,11 @@ void main() {
   if (vAO<0.0) albedo = mix(vec3(.092,.061,.042),vec3(.020,.018,.017),uBurnt);
   float occlusion = vAO<0.0 ? .62 : vAO;
   vec3 color = evalPBR(vWorldPos, N, V, albedo, 0.80, 0.0, occlusion, 0.19) * (0.35 + occlusion * 0.75);
+  if(uHeat.y>.0 && uBurnt<.5 && vAO>=0.) {
+    float hot=coalField(vWorldPos.xy*.45+vWorldPos.zz*.35);
+    float branch=smoothstep(.27,.86,sa.g+.32*hot);
+    color+=vec3(3.6,.66,.041)*smoothstep(.24,.73,uHeat.x)*uHeat.y*branch*(1.-vSnowStrip);
+  }
   color = applyAtmosphere(color, vWorldPos, V);
   fragColor = vec4(color, 1.0);
 }

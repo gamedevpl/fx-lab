@@ -32,12 +32,18 @@ fn inBox(p: vec3f) -> vec3f { return (p-v.box.xyz)/(v.box.w*v.cells.xyz); }
 // Project the rising head into the shear over the pass. Use the same
 // mapping for the light probes, emptiness grid and motion history.
 fn spreadOf(clock: f32, y: f32, centre: f32) -> f32 {
-  let cap = smoothstep(.36, .92, y/max(1100.,centre));
-  return 1.+smoothstep(8.,40.,clock)*(.15+.73*cap);
+  let cap = smoothstep(.68, 1.04, y/max(1100.,centre));
+  return 1.+smoothstep(9.,36.,clock)*(.23+.64*cap);
 }
 fn parcel(p: vec3f) -> vec3f {
   let d = (p.xz-zero.xz)/spreadOf(v.eye.w,p.y,v.crown.y);
   return vec3f(d.x,p.y,d.y)+vec3f(zero.x,0.,zero.z);
+}
+// Condensation becomes visible in dilute pockets as the head cools.
+// Keep extinction in the lighting volume and primary rays in step.
+fn opacityOf(density: f32) -> f32 {
+  let cool = smoothstep(13.,35.,v.eye.w);
+  return smoothstep(.10-.062*cool,.46-.19*cool,density);
 }
 fn holds(q: vec3f) -> bool { return all(q > vec3f(0.)) && all(q < vec3f(1.)); }
 // 0 the scene, 1 grey smoke, 2 steps per ray, 3 and up: grey left of a line.
@@ -102,7 +108,7 @@ export const mediumCode = shared + /* wgsl */`
 @group(0) @binding(5) var out: texture_storage_3d<rgba16float, write>;
 @compute @workgroup_size(4,4,4) fn main(@builtin(global_invocation_id) id: vec3u) {
   let g = textureSampleLevel(gas, lin, (vec3f(id)+.5)/vec3f(textureDimensions(out)), 0.);
-  let smoke = smoothstep(.10,.46,g.z)*v.fine.z; let dust = smoothstep(.05,.50,g.w)*.020;
+  let smoke = opacityOf(g.z)*v.fine.z; let dust = smoothstep(.05,.50,g.w)*.020;
   let glow = planck(300.+(v.way.w-300.)*pow(saturate(1.5*g.y*(1.-.35*dust/.02*(1.-g.z))),.8));
   textureStore(out, id, vec4f(glow*smoke/max(1e-6,smoke+dust), smoke+dust));
 }`;
@@ -315,10 +321,10 @@ fn gasAt(p: vec3f, q: vec3f, normal: vec3f) -> Gas {
     let a = p+textureSampleLevel(set2, lin, q, 0.).xyz+vec3f(911.,373.,547.); let n = noiseOf(a, v.fine.x); let m = noiseOf(a+n.a*.30*v.fine.y, v.fine.y);
     big += n.g*v.state.y; small += (m.g*.55+m.b*.45)*v.state.y;
   }
-  let s = textureSampleLevel(gas, lin, q-normal*(.182*v.fine.x*big+.25*v.fine.y*small)/(v.box.w*v.cells.xyz), 0.);
+  let s = textureSampleLevel(gas, lin, q-normal*(.27*v.fine.x*big+.34*v.fine.y*small)/(v.box.w*v.cells.xyz), 0.);
   if (s.z+s.w < .004) { return g; }
   let rough = .55*big+.45*small;
-  g.smoke = smoothstep(.10,.46,s.z+.30*small*smoothstep(0.,.15,s.z));
+  g.smoke = opacityOf(s.z+.30*small*smoothstep(0.,.15,s.z));
   g.dust = smoothstep(.05,.50,s.w+rough*.8*smoothstep(0.,.10,s.w));
   // Folds let the inside show. Ridges have met the cold air.
   let hot = 1.5*s.y; let crust = 1.5+2.2*smoothstep(5.,16.,v.eye.w); let heat = hot*(1.-crust*(rough+.05)*(1.-smoothstep(.45,1.15,hot)));
@@ -421,7 +427,7 @@ fn veil(ray: vec3f, stop: f32, h: f32, width: f32, depth: f32, age: f32, salt: f
     let seam = p.y/depth+.52*r-.31+.67*(billow.r-.5)+.28*(fray.a-.5)+.16*p.x/span;
     let layer = saturate(1.-seam*seam*2.7-r*r*.85+(.28*billow.g+.34*fray.g-.33));
     let rho = layer*layer*smoothstep(.32,.68,billow.b+.67*(fray.r-.5))*smoothstep(.25,.63,r);
-    let opacity = smoothstep(1000.,5600.,at)*(1.-exp(-stepSize*rho*.00178*smoothstep(0.,4.8,age)*exp(-age*.046)));
+    let opacity = smoothstep(1000.,5600.,at)*(1.-exp(-stepSize*rho*.00092*smoothstep(0.,4.8,age)*exp(-age*.046)));
     let tint = vec3f(1.,.61,.32)*(.25+.75*fray.b)*(.64-.32*seam);
     let energy = exp(-1.9*r)*(.54+v.right.w*12.);
     lit += kept*opacity*(tint*energy+moonLight*4.);
@@ -507,11 +513,11 @@ fn stars(rd: vec3f) -> vec3f {
               let side = saturate(.43-.29*(p.x-zero.x)/v.crown.w+.37*dot(f.xyz,moonWay));
               let faceLight = (relief*(.19+1.2*rim)+.14*o.x)*(.13+.94*side*side);
               let silverEdge = vec3f(1.12,1.05,.96)*faceLight*contrast*smoothstep(-.63,.43,k);
-              let window = exp(-pow(abs(k+.14)*2.65,2.))*(1.-o.z*.92);
+              let window = exp(-pow(abs(k+.16)*3.65,2.))*(1.-o.z*.92);
               let pocket = smoothstep(.25,1.14,leak)*(.32+.68*contrast);
               let core = vec3f(1.,.237,.044)*window*mix(.048,1.43,pocket*pocket)*exp(-max(0.,v.eye.w-28.)*.125);
               let scatter = vec3f(.15,.065,.038)*o.z*exp(-abs(k+.16)*3.)*(.25+.75*contrast);
-              color += edgeLight*(silverEdge*.98+core*.61+scatter);
+              color += edgeLight*(silverEdge*1.25+core*.47+scatter*.65);
             }
           }
         }
@@ -576,14 +582,14 @@ fn stars(rd: vec3f) -> vec3f {
     sum += glow;
     let stop = select(seen,limit,through>.6);
     let age = v.eye.w;
-    let high = veil(rd,stop,3870.+17.*age,3800.,308.,age-12.,1.);
-    let low = veil(rd,stop,2230.+13.*age,4650.,292.,age-5.,-.7);
+    let high = veil(rd,stop,3770.+13.*age,3400.,412.,age-20.,1.);
+    let low = veil(rd,stop,2290.+10.*age,4250.,407.,age-8.,-.7);
     sum = (sum*(1.-high.a)+high.rgb)*(1.-low.a)+low.rgb;
     let bearing = normalize(v.crown.xyz-eye);
     let dusk = smoothstep(13.,35.,age)*smoothstep(2000.,9000.,length(v.crown.xyz-eye));
     let halo = exp(-length(rd-bearing)*6.);
     let band = exp(-abs(rd.y-.064)*12.);
-    let veilLight = vec3f(.094,.036,.012)*halo+vec3f(.024,.012,.007)*band;
+    let veilLight = vec3f(.041,.015,.006)*halo+vec3f(.017,.010,.008)*band;
     let mist = exp(-abs(rd.y+.009)*36.)*smoothstep(8000.,22000.,stop);
     sum = mix(sum,vec3f(.032,.026,.032),.82*mist*dusk);
     sum += dusk*veilLight*(.05+.95*through)*smoothstep(4200.,11500.,stop);
