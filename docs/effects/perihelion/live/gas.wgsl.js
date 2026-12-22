@@ -138,10 +138,10 @@ export const sharpenCode = sim + travel + /* wgsl */`
   v.y += dt*s.push.x*lift*(1.+1.2*saturate(lift));
   // Let the shoulders turn outwards as the crown cools. The narrow
   // ascending core continues to feed it. Project the velocity as usual.
-  let shoulder = smoothstep(13.,29.,tau)*smoothstep(1650.,3500.,p.y)
+  let shoulder = smoothstep(10.,26.,tau)*smoothstep(1650.,3500.,p.y)
                *saturate(g.z*1.8)*(1.-smoothstep(39.,53.,tau));
   let spread = p.xz-zero.xz;
-  let flare = shoulder*dt*5.6*spread/max(550.,length(spread));
+  let flare = shoulder*dt*12.2*spread/max(550.,length(spread));
   v += vec3f(flare.x,-.012*shoulder*dt*max(0.,v.y),flare.y);
   // The real flow breaks into eddies far smaller than a cell. Their push on the
   // smallest eddies the grid can hold is put in by hand, strongest at the skin.

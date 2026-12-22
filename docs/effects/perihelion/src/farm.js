@@ -127,6 +127,10 @@ function masonry(mesh, rand, { x, z, half, from, to, keep = () => true, soot = (
   }
 }
 
+// The same embers locate the residual smoke and the crackle in both ears.
+export const roadsideCoals = [[-4.5,-35.6,.47],[3.4,-39,.91]].map(([x,z,strength]) =>
+  ({ position:[x, meshHeight(x,z)+.04, z], strength }));
+
 export function buildRuins(poles = []) {
   const mesh = new Mesh(), rand = random(4101), { half: [hx, hz], base, course, log, chimney } = house;
   const ground = (x, z) => meshHeight(x, z) - house.yard; // above the yard
@@ -289,8 +293,21 @@ export function buildRuins(poles = []) {
       mesh.beam([x, y, z], [x + l*Math.sin(a), y + l*(.2 + .8*rand()), z + l*Math.cos(a)], .035, .012, CHAR, { seed: rand()*9, sides: 5, rough: .1, step: .3 });
     }
   }
+  // Debris fans interrupt the tracks. Keep a damp, darker path down the middle.
+  for (const [x0, z0] of [[-3.1,-34.5],[3.4,-39],[-2.2,-48],[1.3,-32.8]]) {
+    for (let i=0; i<104; i++) {
+      const x=x0+(rand()-.5)*5, z=z0+(rand()-.5)*7, a=rand()*Math.PI;
+      const r=.009+.065*rand()**3, len=r*(1.4+rand()**4*12);
+      const end=sign=>{
+        const u=x+sign*Math.cos(a)*len, v=z+sign*Math.sin(a)*len;
+        return [u,meshHeight(u,v)+r*.45,v];
+      };
+      mesh.beam(end(-1),end(1),r,r*(.3+.6*rand()),CHAR,
+        {seed:rand()*9, sides:5, rough:.32, jag1:len*.46, step:.3, heat});
+    }
+  }
   const smoke = [[cx + .3, 4.1, cz, .55], [-2.3, .9, -1.2, 1], [2.7, .8, -1.1, .7], [2.0, .5, 3.7, .6]].map(([x, y, z, k]) => [...toWorld(x, y, z), k]);
-  for (const [x, z, k] of [[-21.5,-59,.8],[12.2,-38,.45]]) smoke.push([x, terrainH(x, z) + .3, z, k]);
+  for (const { position, strength } of roadsideCoals) smoke.push([...position, strength]);
   return { mesh, smoke: Float32Array.from(smoke.flat()) };
 }
 

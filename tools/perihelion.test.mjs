@@ -51,6 +51,21 @@ test("heat precedes the wind, vapour disperses, the wet print stays", () => {
   }
 });
 
+test("the reverse shot reaches the lens in its final fraction of a second", () => {
+  const end = cuts[2].start;
+  const clearance = time => {
+    const m = filmPose(filmTime(time));
+    return range(m.position)-fireballRadius(m.tau);
+  };
+  assert(clearance(end-.5) > 16);
+  assert(clearance(end-1/frameRate) < 0);
+});
+
+test("late smoke does not jump back to the height of the deck", () => {
+  assert.equal(cloudTop(150),16093);
+  assert.equal(cloudTop(moment(610).tau),cloudTop(150));
+});
+
 test("the cloud deck keeps opening as the column rises", () => {
   assert.equal(deckOpening(-1),0);
   assert.equal(deckOpening(0),0);
@@ -229,6 +244,30 @@ test("the same instant puts the carrier in the same place in every look", () => 
   let was = true;
   for (const p of steps(0, 17.4, 2000)) { const on = engineRuns(moment(p)); assert(was || !on); was = on; }
   assert.equal(was, false);
+});
+
+test("the spatial mix follows the visible embers and keeps local sounds ahead of the blow", async () => {
+  const { Sound } = await import("../docs/effects/perihelion/src/sound.js");
+  const { roadsideCoals } = await import("../docs/effects/perihelion/src/farm.js");
+  const sound = new Sound(silentContext(), {}, {});
+  const events = [], positions = new Map();
+  sound.shot = (name, level, point, options) => {
+    if (options?.group === "before") events.push([name, sound.edit, point]);
+  };
+  sound.blow = () => events.push(["shock",sound.edit]);
+  sound.set = (track, level, point) => { if (level > 0) positions.set(track,point); };
+  for (const cut of [cuts[0],cuts[1]]) {
+    events.length=0;
+    for (let frame=0; frame<cut.length*frameRate; frame++) {
+      sound.edit=cut.start+frameTime(frame);
+      sound.update(filmPose(filmTime(sound.edit)));
+    }
+    const local=events.find(e=>e[0]==="embers-2");
+    assert(local && local[2].every(Number.isFinite));
+    assert(local[1] < events.find(e=>e[0]==="shock")[1]);
+  }
+  sound.update(filmPose(604));
+  roadsideCoals.forEach(({position},i)=>assert.deepEqual(positions.get(sound.embers[i][0]),position));
 });
 
 test("the whole edit is heard with five blows and radio cut by the light", async () => {

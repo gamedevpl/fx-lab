@@ -29,7 +29,7 @@ export const closeStart = 200;
 const closeClock = curve([[0,2.2],[1.5,4.4],[4,10],[6.5,18],[9,29]], 1);
 // The crown climbs through a still frame and outgrows it for half a second.
 // Then the lens catches up and holds the whole outline while it is still hot.
-const closeTilt = curve([[0,-.10],[3,-.078],[5,-.009],[5.6,.022],[6.4,.205],[7.5,.378],[9,.552]], .17);
+const closeTilt = curve([[0,-.10],[3,-.078],[5,.006],[5.6,.083],[6.4,.218],[7.5,.378],[9,.552]], .17);
 function closePose(p, {tau}) {
   const s = p - closeStart, k = smoothstep(0, 10, s), ahead = smoothstep(3, 11, s);
   const position = [mix(-900, 420, k), mix(1180, 1300, k), mix(3300, 2750, ahead)];
@@ -49,7 +49,7 @@ function afterPose(p) {
 
 // Trial shot: the same road with the back to the blast. Seconds after 400.
 export const backStart = 400;
-const backClock = curve([[1,0],[1.8,.004],[3.2,.045],[5.2,shockAtCabin-.010],[7.0,.232],[8.4,.268]]);
+const backClock = curve([[1,0],[1.8,.004],[3.2,.045],[5.2,shockAtCabin-.010],[6.6,.216],[7.8,.238],[8.4,.288]]);
 const backEye = [.9, terrainH(.9, -55) + 1.25, -55];
 function backPose(p, {tau, carrier}) {
   const s = p - backStart - backWait, k = smoothstep(-backWait, 8, s);
@@ -66,13 +66,13 @@ function backPose(p, {tau, carrier}) {
 // Trial shot: the whole event from far away. Seconds after 500.
 export const farStart = 500;
 // Hold the end of the rise. Keep the impact at the original edit point.
-const farClock = curve([[1,0],[2.2,1.6],[3.75,8],[5.3,18],[7.45,34.28],[8.65,40],[10,43]]);
-const farTilt = curve([[0,-.013],[2.2,-.01],[4.3,.018],[5.8,.071],[7.5,.145],[10,.157]]);
+const farClock = curve([[1,0],[1.94,1.6],[3.3,8.5],[5.3,21],[7.45,34.28],[8.65,38],[10,40.5]]);
+const farTilt = curve([[0,-.013],[2.2,-.01],[4.3,.014],[5.8,.085],[7.5,.144],[10,.157]]);
 function farPose(p) {
   const s = p - farStart - farWait, k = smoothstep(-farWait, 10, s);
   const position = [mix(-1500, 300, k), mix(1500, 1750, k), mix(12600, 13600, k)];
   const yaw = Math.atan2(position[0]-WORLD.BLAST_X, position[2]-WORLD.BLAST_Z);
-  return { shot:6, position, yaw, pitch: farTilt(s), fov: mix(27,31,smoothstep(4,10,s)), focus:0, aperture:0 };
+  return { shot:6, position, yaw, pitch: farTilt(s), fov: mix(22.7,26.8,smoothstep(3,10,s)), focus:0, aperture:0 };
 }
 
 // The same road, minutes later. Seconds after 600.

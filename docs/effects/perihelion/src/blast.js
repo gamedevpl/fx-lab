@@ -83,6 +83,7 @@ export function brightness(tau) {
 // Height of the cloud top after Glasstone & Dolan, table 2.12, in metres.
 const rise = [[0,0],[4,950],[10,1950],[18,3219],[42,6437],[66,9656],[150,16093]];
 export function cloudTop(tau) {
+  if (tau >= rise.at(-1)[0]) return rise.at(-1)[1];
   const i = clamp(rise.findIndex(([t]) => t >= tau), 1, rise.length-1);
   const [a, p] = rise[i-1], [b, q] = rise[i];
   return mix(p, q, clamp((tau-a)/(b-a), 0, 1));

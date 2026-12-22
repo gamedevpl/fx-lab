@@ -235,7 +235,7 @@ fn backTraceDeck(p: vec3f) -> vec3f {
   let roll = sin(angle*1.7+v.eye.w*.34+field.b*5.);
   let shear = (p.y-790.)*.002;
   let wind = dir*(96.*lead+lift*(150.*shear+82.*roll))+vec2f(dir.y,-dir.x)*lift*billow*230.;
-  let height = (151.*lead-76.*wake)*(.86+.62*billow)+lift*(78.+74.*roll+80.*billow);
+  let height = (192.*lead-91.*wake)*(.91+.76*billow)+lift*(112.+86.*roll+125.*billow);
   return vec3f(-wind.x,-height,-wind.y);
 }
 `;
@@ -305,7 +305,7 @@ fn gasAt(p: vec3f, q: vec3f, normal: vec3f) -> Gas {
     let a = p+textureSampleLevel(set2, lin, q, 0.).xyz+vec3f(911.,373.,547.); let n = noiseOf(a, v.fine.x); let m = noiseOf(a+n.a*.30*v.fine.y, v.fine.y);
     big += n.g*v.state.y; small += (m.g*.55+m.b*.45)*v.state.y;
   }
-  let s = textureSampleLevel(gas, lin, q-normal*(.153*v.fine.x*big+.202*v.fine.y*small)/(v.box.w*v.cells.xyz), 0.);
+  let s = textureSampleLevel(gas, lin, q-normal*(.182*v.fine.x*big+.25*v.fine.y*small)/(v.box.w*v.cells.xyz), 0.);
   if (s.z+s.w < .004) { return g; }
   let rough = .55*big+.45*small;
   g.smoke = smoothstep(.10,.46,s.z+.30*small*smoothstep(0.,.15,s.z));
@@ -335,6 +335,55 @@ fn spillAt(p: vec3f) -> vec4f {
   let past = min(1., 29000./max(r,1.)); return vec4f(l.rgb*past*past, l.a);
 }
 fn hash1(p0: vec3f) -> f32 { var p = fract(p0*.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+// The southern pass stays in world space while the cloud deck moves.
+// Two irregular spurs frame the valley, with bare rock on steep faces.
+fn passHeight(xz: vec2f) -> f32 {
+  let a = noiseAt(vec3f(xz/10200.,.34));
+  let b = noiseAt(vec3f(xz/3100.,.86));
+  let axis = xz.y-6420.+.21*xz.x+650.*(a.a-.5);
+  let west = length(vec2f((xz.x+2660.)*.83,axis));
+  let east = length(vec2f((xz.x-2720.)*.88,axis+380.));
+  let spur = length(vec2f((xz.x-1710.)*.94,axis+1480.));
+  let crest = max(0.,max(1.-west/2310.,max(.85-east/2080.,.70-spur/1510.)));
+  let crags = .42-abs(b.b-.48)*2.1;
+  return 120.+crest*(1690.+620.*(a.g-.5)+410.*(b.a-.5)+124.*crags);
+}
+fn passHit(eye: vec3f, rd: vec3f, end: f32) -> f32 {
+  let a = (vec3f(-5400.,0.,2250.)-eye)/rd;
+  let b = (vec3f(5400.,2750.,10500.)-eye)/rd;
+  let lo = min(a,b); let hi = max(a,b);
+  var t = max(0.,max(lo.x,max(lo.y,lo.z)));
+  let stop = min(end,min(hi.x,min(hi.y,hi.z)));
+  for (var i=0; i<42 && t<stop; i++) {
+    let p = eye+t*rd; let gap = p.y-passHeight(p.xz);
+    if (gap<=0.) {
+      var dt = 38.;
+      for (var j=0; j<5; j++) {
+        let q = eye+rd*t;
+        t += select(-dt,dt,q.y>passHeight(q.xz)); dt *= .5;
+      }
+      return max(0.,t);
+    }
+    t += max(52.,gap*.52);
+  }
+  return 1e9;
+}
+fn passLight(p: vec3f, ray: vec3f, t: f32) -> vec3f {
+  let d = vec2f(23.,0.);
+  let slope = vec3f(passHeight(p.xz-d)-passHeight(p.xz+d),46.,passHeight(p.xz-d.yx)-passHeight(p.xz+d.yx));
+  let faults = noiseAt(p*vec3f(1.,.51,1.4)/1150.);
+  let grit = noiseAt(p/320.);
+  let n = normalize(slope+vec3f(faults.r-.5,(grit.a-.5)*.51,faults.b-.5)*29.);
+  let snow = smoothstep(.49,.81,n.y+.47*(faults.g-.5)+.28*(grit.a-.5));
+  let albedo = mix(vec3f(.061,.069,.083),vec3f(.84,.9,1.),snow)*(.61+.66*grit.g);
+  let r = length(p.xz-zero.xz); let L = spillAt(p);
+  let toward = normalize(vec3f(zero.x,clamp(v.crown.y,500.,4900.),zero.z)-p);
+  let edge = pow(1.-saturate(dot(n,-ray)),3.);
+  let direct = (.09+1.6*saturate(dot(n,toward))+.56*edge)*(L.rgb*1.9+flashAt(r)*.82);
+  let cool = moonLight*(.145+.77*saturate(dot(n,moonWay)));
+  let fog = 1.-exp(-t*.000038);
+  return mix(albedo*(cool+direct),night(normalize(vec3f(ray.x,.013,ray.z)))+L.rgb*.105,fog);
+}
 fn stars(rd: vec3f) -> vec3f {
   let p = rd*210.; let c = floor(p); if (hash1(c) < .985) { return vec3f(0.); }
   let at = vec3f(hash1(c+3.1),hash1(c+7.7),hash1(c+11.9))*.6+.2; let d = length(fract(p)-at); let size = max(.09, v.mode.w*210.);
@@ -348,7 +397,9 @@ fn stars(rd: vec3f) -> vec3f {
   let inv = 1./rd; let ta = (v.box.xyz-eye)*inv; let tb = (v.box.xyz+dx*v.cells.xyz-eye)*inv; let lo = min(ta,tb); let hi = max(ta,tb);
   let boxIn = max(max(lo.x,lo.y),max(lo.z,0.)); let boxOut = min(hi.x,min(hi.y,hi.z)); let hit = boxOut > boxIn;
   let grey = greyAt((f32(id.x)+.5)/v.size.x);
-  let ground = select(1e9, (5.-eye.y)/rd.y, rd.y < -1e-5); let limit = min(ground, 60000.);
+  let ground = select(1e9, (5.-eye.y)/rd.y, rd.y < -1e-5); var limit = min(ground, 60000.);
+  var peak = 1e9;
+  if (!grey) { peak = passHit(eye,rd,limit); limit = min(limit,peak); }
   // The deck is a slab. Leave it out for the grey check.
   var deckIn = 1e9; var deckOut = 1e9;
   if (!grey) {
@@ -395,8 +446,8 @@ fn stars(rd: vec3f) -> vec3f {
             let leak = mix(1., clamp(1.-3.2*(g.fold+.06), .16, 2.2)*mix(1.5,.42,smoothstep(.12,.62,o.z)), old*.9);
             // The open side has given its heat away, the folds have not.
             let edgeLight = late*smoothstep(1150.,3200.,p.y);
-            let kelvin = 300.+(g.kelvin-300.)*mix(1., mix(1.12+.05*edgeLight,.80+.09*late,smoothstep(.08,.60,o.z)), old);
-            color = a/sigma*planck(kelvin)+albedo*(flashAt(away)*.16*exp(-p.y/700.)+L*direct*leak*mix(1.,.42,old)*(1.+.85*late)+moonLight*(1.+5.2*edgeLight)*(o.x*(.35+.65*exp(-cover))*silver+.22*o.z));
+            let kelvin = 300.+(g.kelvin-300.)*mix(1., mix(1.12+.085*edgeLight,.80+.085*late,smoothstep(.08,.60,o.z)), old);
+            color = a/sigma*planck(kelvin)+albedo*(flashAt(away)*.16*exp(-p.y/700.)+L*direct*leak*mix(1.,.42,old)*(1.+1.27*late)+moonLight*(1.+6.2*edgeLight)*clamp(1.-1.8*g.fold,.49,1.56)*(o.x*(.35+.65*exp(-cover))*silver+.22*o.z));
           }
         }
       }
@@ -413,7 +464,7 @@ fn stars(rd: vec3f) -> vec3f {
         let flat_ = normalize(vec3f(zero.x-p.x, 0., zero.z-p.z)); let to = normalize(flat_*sqrt(max(.02,1.-L.a*L.a))+vec3f(0.,L.a,0.));
         if (through > .3 || deckShade.x < 0.) { deckShade = vec2f(deckAt(from_+to*110., p, 0.), deckAt(from_+moonWay*110., p, 0.)); }
         let shade = deckShade.x; let moonShade = deckShade.y;
-        let bright = L.rgb*(.19+1.58*exp(-shade*3.1))*(.26+.74*exp(-deep/210.));
+        let bright = L.rgb*(.125+1.95*exp(-shade*3.5))*(.26+.74*exp(-deep/210.));
         var moon = (.18+.95*exp(-moonShade*2.4))*(.25+.75*exp(-deep/200.));
         if (holds(q)) { moon *= textureSampleLevel(openness, lin, q, 0.).x; }
         // From below: thin places let it through, the high heads stay dark.
@@ -442,6 +493,7 @@ fn stars(rd: vec3f) -> vec3f {
   if (through > 0.) {
     var behind: vec3f;
     if (grey) { behind = vec3f(select(mix(.20,.12,saturate(rd.y*1.6)), .10, rd.y < 0.)); }
+    else if (peak < min(ground,60000.)) { behind = passLight(eye+rd*peak,rd,peak); }
     else if (ground < 60000.) {
       let p = eye+rd*ground; let a = noiseAt(vec3f(p.x,0.,p.z)/2600.); let b = noiseAt(vec3f(p.x,0.,p.z)/420.); let r = distance(p.xz, zero.xz);
       let burnt = 1.-smoothstep(2100.,3600.,r+1300.*(a.a-.5)); let L = spillAt(p).rgb+flashAt(r)*.45+vec3f(.004,.007,.012);
@@ -458,7 +510,7 @@ fn stars(rd: vec3f) -> vec3f {
   textureStore(out, id.xy, vec4f(min(sum, vec3f(2000.)), 1.-through));
   if (v.mode.x > 1.5 && v.mode.x < 2.5) { textureStore(out, id.xy, vec4f(vec3f(count/v.fine.w)/greyRange, 1.)); }
   else if (grey) { textureStore(out, id.xy, vec4f(sum/greyRange, 1.-through)); }
-  textureStore(depth, id.xy, vec4f(select(seen, 60000., through > .6)));
+  textureStore(depth, id.xy, vec4f(select(seen, limit, through > .6)));
 }`;
 
 // Puts the noisy small picture on top of what earlier frames already found.

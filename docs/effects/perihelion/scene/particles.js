@@ -134,7 +134,7 @@ void main() {
       float clock=min(t0,uTime), u=fract(seed+(clock-3.)/life);
       float born=clock-u*life;
       if(aProps.z>0.) pos+=uHull;
-      float lit=.68+.32*flashVisibility(pos+vec3(0.,.32,-.25));
+      float lit=.52+.48*flashVisibility(pos+vec3(0.,.45,-.5));
       vec3 pull=normalize(uSurface.xyz-pos);
       float fuel = fract(abs(aOriginT0.x*2.35+aOriginT0.z*1.17));
       float swirl=aOriginT0.x*3.+aOriginT0.z+u*5.-clock*2.7;
@@ -149,9 +149,11 @@ void main() {
       float phase=smoothstep(aColorSeed.w,aColorSeed.w+.63,born);
       float tail=smoothstep(0.,.095,u)*(1.-smoothstep(.44,1.,u));
       alpha=lit*phase*tail*(1.-smoothstep(.14,1.3,gust))*(kind==2?.64:mix(.51,.91,fuel))*smoothstep(.07,.53,uHeat.x);
-      float burn = smoothstep(.18,.75,fuel+.14*sin(clock*4.6+fuel*29.));
-      float flame=burn*(1.-smoothstep(.022,.276,u))*smoothstep(.40,.98,uHeat.x)*(1.-smoothstep(0.,.22,gust));
-      col=col*(.46+.33*u+.25*flutter)+vec3(6.,1.04,.065)*flame*(.75+.25*sin(14.*swirl));
+      float burn = smoothstep(.09,.54,fuel+.15*sin(clock*4.6+fuel*29.));
+      float flame=burn*(1.-smoothstep(.055,.38,u))*smoothstep(.21,.75,uHeat.x)*(1.-smoothstep(.01,.19,gust));
+      float ribbon=.65+.35*sin(2.9*swirl+11.*fuel);
+      col=col*(.37+.39*u+.23*flutter)+vec3(10.,1.63,.092)*flame*ribbon;
+      alpha*=1.24+.36*ribbon;
     }
   } else if (kind == 3) {
     // Asynchronous Per-Tree Crown Snow-Blast Plumes (white billowing powder blasted off pine boughs!)
@@ -359,6 +361,7 @@ void main() {
   } else {
     // An eccentric profile with a soft edge. Avoid trigonometry on overlapping quads.
     vec2 q = p + (vSeed - 0.5) * vec2(p.y*p.y, -p.x*p.x) * 0.45;
+    if(kind==2 || kind==8) q.x+=p.y*(.28*sin(p.y*4.+vSeed*17.));
     float falloff = max(0.0, 1.0 - dot(q, q));
     shape = falloff * falloff * falloff;
     if (kind==2 || kind==8 || kind==3 || kind==12) {
@@ -403,7 +406,7 @@ export class ParticleSystem {
     const plume = ([x,y,z], size, reach, kind=8, moving=false) => {
       const n = kind===2 ? 19 : 14;
       const arrival = moving ? 7.95 : waveArrivalTime(x,z,y);
-      const start = 3.64+vapor()*1.28, life=1.25+vapor()*.85;
+      const start = 3.19+vapor()*1.49, life=1.52+vapor()*.97;
       const drift=reach*(.62+vapor()*.56), rise=reach*(.61+vapor()*.47);
       const wind=10+vapor()*6;
       const soot=.070+.19*vapor();
@@ -417,6 +420,11 @@ export class ParticleSystem {
       const offset=i===7 ? 0 : (vapor()-.5)*3.;
       plume([x,y+(i%3===0 ? 1.21 : .96),z+offset],.21+.19*vapor(),1.92+1.58*vapor());
     }
+    // Uneven ignition along the rails between the uprights.
+    for(let i=0;i<7;i++) {
+      const [x,y,z]=fencePost(i);
+      for(const h of [.46,.91]) plume([x,y+h,z-.5-2.9*vapor()],.20+.17*vapor(),1.7+vapor());
+    }
     for(let i=0;i<24;i++) {
       const z=house.roof[1]*(2*vapor()-1);
       const y=house.ridge-(house.ridge-house.eave)*Math.abs(z)/house.roof[1];
@@ -424,9 +432,9 @@ export class ParticleSystem {
     }
     for (const tree of heroTrees) {
       if (tree.z < -76 || tree.z > -13) continue;
-      for(let j=0;j<4;j++) {
-        const h=.24+.62*vapor();
-        plume([tree.x,tree.y+tree.height*h,tree.z-tree.height*.11*(1-h)],.57,3.54);
+      for(let j=0;j<10;j++) {
+        const h=.19+.71*vapor(), az=j*2.4, r=tree.height*(1-h)*(.075+.078*vapor());
+        plume([tree.x+Math.sin(az)*r,tree.y+tree.height*h,tree.z+Math.cos(az)*r-.24],.42+.4*vapor(),3.4+1.6*vapor());
       }
     }
     for(const side of [-1,1]) {

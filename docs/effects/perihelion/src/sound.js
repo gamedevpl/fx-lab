@@ -4,6 +4,7 @@
 // The blow is heard when the shock reaches the camera, wherever it stands.
 // Distance picks its takes: a crack on the road, thunder on the horizon.
 import { CABIN_POS, clamp, mix, smoothstep, terrainH } from "../scene/terrain.js";
+import { roadsideCoals } from "./farm.js";
 import { carrierPosition, engineRuns } from "./carrier.js";
 import { fireballRadius, groundZero, range, shockRadius, timeAt } from "./blast.js";
 
@@ -363,14 +364,19 @@ export class Sound {
     const thin = .10*high*(past ? .5 : 1);
     for (const [b, a] of this.high) this.set(b, thin, around(a, 10, 1), { ease:.25 });
     const running = engineRuns(now) ? 1 : 0;
+    const hull = [carrier[0], carrier[1]+1.4, carrier[2]];
+    const hullGap = Math.hypot(hull[0]-x, hull[1]-y, hull[2]-z);
     {
-      const hull = [carrier[0], carrier[1]+1.4, carrier[2]];
-      const gap = Math.hypot(hull[0]-x, hull[1]-y, hull[2]-z);
       // From the driver's seat the engine is a low hum through the armour.
       const quiet = running * (now.lit ? .62 : 1) * (now.before ? .34 : 1);
       this.talk(now, last, cutTo, hull);
-      this.set(this.engine, .74*quiet, hull, { rate:slow, cutoff:airCutoff(gap*3) * (now.before ? .06 : 1) });
-      this.set(this.tyres, .34*quiet, [hull[0], hull[1]-1.2, hull[2]+2], { rate:slow, cutoff:airCutoff(gap*3) * (now.before ? .06 : 1) });
+      // Only radial speed shifts the pitch. Ignore cuts and free-camera jumps.
+      const speed = dp > .0001 ? clamp((hullGap-last.gap)/dp, -22, 22) : 0;
+      const passing = now.before ? 1 : 343/(343+speed);
+      const load = 1+.019*Math.sin(now.carrier*2.7)+.008*Math.sin(now.carrier*5.2);
+      const filter = airCutoff(hullGap*3) * (now.before ? .06 : 1);
+      this.set(this.engine, .74*quiet, hull, { rate:slow*passing*load, cutoff:filter });
+      this.set(this.tyres, .39*quiet, [hull[0], hull[1]-1.2, hull[2]+2], { rate:slow*passing, cutoff:filter });
     }
 
     // Snow and bark boil in the light, all around and close to the ground.
@@ -382,6 +388,19 @@ export class Sound {
         this.shot(n, (now.back ? [.62,.30,.46,.34] : [.62,.52,.40,.62])[i]*heat, around(way*a, 6+2*i, -1), { group:"before", rate:.72-.06*i, ref:7, delay:.05*i, attack:.02 }));
       if (now.back) this.shot("steel_groan-3", .20, [carrier[0], carrier[1]+1.6, carrier[2]], { group:"before", rate:1.9, ref:14, delay:.22, anchor:.9, attack:.12, cutoff:5200 });
       else if (!now.ridge) this.shot("embers-4", .60, homestead, { group:"before", rate:.8, ref:14, delay:.16, attack:.12 });
+    }
+
+    // Small local sounds survive the hush. Anchor them to the fence and hull,
+    // with an independent attack before the wind takes over.
+    if (!cutTo && now.lit && !past && !now.ridge && !now.above && !now.after) {
+      if (last.tau < .033 && tau >= .033) {
+        this.shot("embers-2", .33, [-4.3,terrainH(-4.3,-43)+1,-43],
+          { group:"before", ref:9, rate:1.28, attack:.045, cutoff:8700 });
+      }
+      if (last.tau < .073 && tau >= .073) {
+        this.shot("flash_sizzle-2", .24, [hull[0]+1.1,hull[1]-.65,hull[2]],
+          { group:"before", ref:9, rate:.76, attack:.10, cutoff:7800 });
+      }
     }
 
     // The ground carries the blow faster than the air does.
@@ -420,7 +439,13 @@ export class Sound {
       const at = [x + Math.sin(bearing)*along + Math.cos(bearing)*aside, y - 2, z - Math.cos(bearing)*along + Math.sin(bearing)*aside];
       this.set(b, now.after ? (i ? .75 : 1.05)*Math.sin(Math.PI*run)**.7 : 0, at, { rate:i ? .8 : 1, ease:.25 });
     });
-    this.embers.forEach(([b, dx, dz]) => {
+    this.embers.forEach(([b, dx, dz], i) => {
+      if (now.home) {
+        const source = roadsideCoals[i];
+        this.set(b, source ? source.strength*.64 : .55, source?.position ?? homestead,
+          { rate:[.83,1.05,.72][i], cutoff:source ? 10200 : 5300, ease:.6 });
+        return;
+      }
       if (now.after && !b.home) { // around the film camera, wherever the listener stands
         const [hx, , hz] = now.position || position;
         b.home = [hx+dx, terrainH(hx+dx, hz+dz)+.4, hz+dz];
@@ -431,7 +456,7 @@ export class Sound {
       this.set(b, now.after ? 1.0*smoothstep(400, 60, rise) * Math.max(1, d/22) : 0, b.home, { ease:.8 });
     });
     if (now.after) this.remains(now, last, cutTo, { around, bearing, rise });
-    this.last = { p:now.p, tau, lit:now.lit, shot:now.shot };
+    this.last = { p:now.p, tau, lit:now.lit, shot:now.shot, gap:hullGap };
   }
 
   blow(position, metres, { around, towards, bearing, low, trees, carrier, back = false }) {
@@ -493,6 +518,9 @@ export class Sound {
   remains(now, last, cutTo, { around, bearing }) {
     const age = now.p - this.since;
     const passed = at => age >= at && (cutTo ? age < at+.1 : last.p - this.since < at);
+    if (now.home && passed(5.9)) {
+      this.shot("steel_groan-3", .09, homestead, { group:"left", ref:10, rate:1.26, attack:.12, cutoff:2200 });
+    }
     if (!now.home && passed(6)) this.shot("tree_falls-4", .55, around(-62, 24, -6, bearing), { group:"left", ref:14, cutoff:4200 });
     if (!now.home && passed(10.2)) this.shot("tree_falls-2", .42, around(95, 38, -8, bearing), { group:"left", ref:14, cutoff:3000 });
     if (this.score && passed(.6)) {
