@@ -1,0 +1,559 @@
+// Light and picture. The gas grid holds the large shape, noise that travels
+// with the gas adds what is finer than a cell.
+const shared = /* wgsl */`
+struct View {
+  eye: vec4f,      // camera, clock
+  right: vec4f,    // scaled by the half width of the picture, light under the deck
+  up: vec4f,       // how surprised the lens is, 0 to 1
+  way: vec4f,      // forward, hottest kelvin
+  box: vec4f,      // corner of the gas grid, cell size
+  cells: vec4f,    // grid size, how far the grid is ahead of the clock
+  size: vec4f,     // marched picture, final picture
+  state: vec4f,    // weights of both billow sets, evaporated radius, shock radius
+  mode: vec4f,     // grey check, frame, restart, pixel angle
+  jitter: vec4f,   // of this frame, exposure bias, seconds since the last frame
+  eye0: vec4f,     // the previous camera, seconds of the clock since then
+  right0: vec4f, up0: vec4f, way0: vec4f,
+  crown: vec4f,    // centre and radius
+  fine: vec4f,     // size of both billow sets, extinction of the smoke, steps
+};
+@group(0) @binding(0) var<uniform> v: View;
+@group(0) @binding(1) var lin: sampler;
+@group(0) @binding(2) var rep: sampler;
+@group(0) @binding(3) var noise: texture_3d<f32>;
+const zero = vec3f(18., 5., -780.);
+const moonWay = vec3f(-.7285,.5875,-.3525);
+const moonLight = vec3f(.150,.200,.310)*.095;
+fn noiseAt(p: vec3f) -> vec4f { return textureSampleLevel(noise, rep, p, 0.); }
+// Texels of the noise under one marched pixel, for a pattern that repeats every metre.
+var<private> blur: f32 = 0.;
+fn noiseOf(p: vec3f, period: f32) -> vec4f { return textureSampleLevel(noise, rep, p/period, log2(max(1., blur/period))); }
+fn inBox(p: vec3f) -> vec3f { return (p-v.box.xyz)/(v.box.w*v.cells.xyz); }
+fn holds(q: vec3f) -> bool { return all(q > vec3f(0.)) && all(q < vec3f(1.)); }
+// 0 the scene, 1 grey smoke, 2 steps per ray, 3 and up: grey left of a line.
+// Grey is stored faint, so it never sways the lens beside it.
+const greyRange = 512.;
+fn greyAt(x: f32) -> bool { return v.mode.x > .5 && (v.mode.x < 2.5 || x < v.mode.x-3.); }
+fn luma(c: vec3f) -> f32 { return dot(c, vec3f(.2126,.7152,.0722)); }
+fn planck(kelvin: f32) -> vec3f {
+  if (kelvin < 700.) { return vec3f(0.); }
+  let um = vec3f(.612,.549,.465); let top = vec3f(1.,1.,1.);
+  var b = 1./(pow(um,vec3f(5.))*(exp(14.388/(um*kelvin*.001))-1.));
+  b /= 1./(pow(um,vec3f(5.))*(exp(14.388/(um*6.2))-1.));
+  // Film holds a shorter range than the eye. The hue stays that of the heat.
+  let y = luma(b); return b/max(y,1e-9)*70.*pow(y,.70);
+}
+fn night(rd: vec3f) -> vec3f {
+  let up = max(0., rd.y);
+  let sky = mix(vec3f(.026,.046,.086),vec3f(.0032,.0070,.021),smoothstep(0.,.42,up))+vec3f(.070,.036,.026)*exp(-up*15.);
+  return .14*select(sky, vec3f(.006,.009,.015), rd.y < 0.);
+}
+// The flash fills the air between snow and overcast, long before the ball is
+// larger than a cell of the grid. This is that light, by distance from the ball.
+fn flashAt(r: f32) -> vec3f {
+  if (v.right.w < .001) { return vec3f(0.); }
+  return v.right.w*mix(vec3f(1.,.84,.62),vec3f(1.,.56,.24),smoothstep(1.8,11.,v.eye.w))*(34./pow(1.+r*r/1.7e6,1.02));
+}
+// Air lit from the clouds below it, strongest over the ball.
+fn airAt(rd: vec3f) -> vec3f {
+  if (v.right.w < .001) { return vec3f(0.); }
+  let to = normalize(vec3f(zero.x,900.,zero.z)-v.eye.xyz); let off = acos(clamp(dot(rd,to),-1.,1.));
+  return v.right.w*(mix(vec3f(1.,.88,.72),vec3f(1.,.60,.30),smoothstep(1.8,11.,v.eye.w))*(.60*exp(-off*10.)+.075*exp(-off*3.6))+vec3f(.26,.44,.90)*.050*exp(-max(0.,rd.y)*3.));
+}
+fn turned(d0: vec3f, k: f32) -> vec3f {
+  var d = d0; let a = k*2.39996; let b = k*1.7549;
+  d = vec3f(cos(a)*d.x+sin(a)*d.z, d.y, -sin(a)*d.x+cos(a)*d.z);
+  return vec3f(cos(b)*d.x+sin(b)*d.y, -sin(b)*d.x+cos(b)*d.y, d.z);
+}
+fn spread(i: i32, n: i32) -> vec3f {
+  let y = 1.-(2.*f32(i)+1.)/f32(n); let a = f32(i)*2.399963; let r = sqrt(max(0.,1.-y*y));
+  return vec3f(cos(a)*r, y, sin(a)*r);
+}
+`;
+
+// The gas at the exact instant of the picture, between two solver steps.
+export const instantCode = shared + /* wgsl */`
+@group(0) @binding(4) var vel: texture_3d<f32>;
+@group(0) @binding(5) var gas: texture_3d<f32>;
+@group(0) @binding(6) var out: texture_storage_3d<rgba8unorm, write>;
+@compute @workgroup_size(4,4,4) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let p = v.box.xyz+(vec3f(id)+.5)*v.box.w;
+  let q = inBox(p+textureLoad(vel, id, 0).xyz*v.cells.w);
+  // Four taps round off the corners of the cells, so the picture needs only one.
+  let e = .30/v.cells.xyz; var g = vec4f(0.);
+  g += textureSampleLevel(gas, lin, q+e*vec3f(1.,1.,1.), 0.)+textureSampleLevel(gas, lin, q+e*vec3f(-1.,-1.,1.), 0.);
+  g += textureSampleLevel(gas, lin, q+e*vec3f(-1.,1.,-1.), 0.)+textureSampleLevel(gas, lin, q+e*vec3f(1.,-1.,-1.), 0.);
+  textureStore(out, id, .25*g*vec4f(1.,1./1.5,1.,1.)*select(0., 1., holds(q)));
+}`;
+
+// Extinction and glow at half the grid resolution.
+export const mediumCode = shared + /* wgsl */`
+@group(0) @binding(4) var gas: texture_3d<f32>;
+@group(0) @binding(5) var out: texture_storage_3d<rgba16float, write>;
+@compute @workgroup_size(4,4,4) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let g = textureSampleLevel(gas, lin, (vec3f(id)+.5)/vec3f(textureDimensions(out)), 0.);
+  let smoke = smoothstep(.10,.46,g.z)*v.fine.z; let dust = smoothstep(.05,.50,g.w)*.020;
+  let glow = planck(300.+(v.way.w-300.)*pow(saturate(1.5*g.y*(1.-.35*dust/.02*(1.-g.z))),.8));
+  textureStore(out, id, vec4f(glow*smoke/max(1e-6,smoke+dust), smoke+dust));
+}`;
+// Which way the surface faces, how near the smoke is, and what reaches each
+// cell straight from the moon or from the lamp of the grey check.
+export const shapeCode = shared + /* wgsl */`
+@group(0) @binding(4) var medium: texture_3d<f32>;
+@group(0) @binding(5) var face: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(6) var open: texture_storage_3d<rgba16float, write>;
+fn sigma(q: vec3f) -> f32 { return textureSampleLevel(medium, lin, q, 0.).a; }
+fn along(q: vec3f, way: vec3f) -> f32 {
+  let stepIn = way/v.cells.xyz; var t = 2.; var od = 0.;
+  for (var i = 0; i < 20; i++) {
+    let w = 2.+.55*f32(i); let a = q+stepIn*(t+.5*w); if (!holds(a)) { break; }
+    od += sigma(a)*w*v.box.w; t += w; if (od > 8.) { break; }
+  }
+  return od;
+}
+@compute @workgroup_size(4,4,4) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let n = vec3f(textureDimensions(face)); let q = (vec3f(id)+.5)/n; let e = .9/n;
+  let x = vec3f(e.x,0.,0.); let y = vec3f(0.,e.y,0.); let z = vec3f(0.,0.,e.z);
+  let ax = sigma(q-x); let bx = sigma(q+x); let ay = sigma(q-y); let by = sigma(q+y); let az = sigma(q-z); let bz = sigma(q+z);
+  let grad = vec3f(ax-bx, ay-by, az-bz); let here = sigma(q);
+  var close = max(here, max(max(max(ax,bx),max(ay,by)),max(az,bz)));
+  for (var k = 0; k < 8; k++) { close = max(close, sigma(q+(vec3f(vec3i(k & 1, (k >> 1u) & 1, k >> 2u))*2.-1.)*2./n)); }
+  textureStore(face, id, vec4f(grad/(length(grad)+.0030), close));
+  if (close < 1e-6) { textureStore(open, id, vec4f(1.)); return; }
+  let od = along(q, moonWay);
+  // Light spreads forward in cloud, so it gets further than a straight ray.
+  let moon = .65*exp(-od)+.30*exp(-od*.22)+.05*exp(-od*.05);
+  var lamp = 0.; var sky = 0.;
+  if (v.mode.x > .5) { let o = along(q, normalize(vec3f(-.62,.62,.48))); lamp = .8*exp(-o)+.2*exp(-o*.2); }
+  // How much open air a place sees. Folds see little of it and stay hot.
+  for (var j = 0; j < 5; j++) { var d = spread(j, 10); d.y = abs(d.y); sky += .2*exp(-along(q, d)*.25); }
+  textureStore(open, id, vec4f(moon, lamp, sky, 1.));
+}`;
+
+// How far it is to the nearest smoke, in blocks of two cells. Rays jump that far.
+export const gapCode = shared + /* wgsl */`
+override axis: i32 = 0;
+@group(0) @binding(4) var from_: texture_3d<f32>;
+@group(0) @binding(5) var out: texture_storage_3d<rgba16float, write>;
+@compute @workgroup_size(4,4,4) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let n = vec3i(textureDimensions(out)); let c = vec3i(id); var best = 14.; let way = select(vec3i(0,1,0), vec3i(0,0,1), axis == 2);
+  if (axis == 0) {
+    for (var k = -13; k <= 13; k++) {
+      let q = c+vec3i(k,0,0); if (q.x < 0 || q.x >= n.x) { continue; }
+      if (textureLoad(from_, q, 0).a > 1e-6) { best = min(best, f32(abs(k))); }
+    }
+    textureStore(out, id, vec4f(best)); return;
+  }
+  for (var k = -13; k <= 13; k++) {
+    let q = c+way*k; if (any(q < vec3i(0)) || any(q >= n)) { continue; }
+    best = min(best, max(f32(abs(k)), textureLoad(from_, q, 0).x));
+  }
+  textureStore(out, id, vec4f(best));
+}`;
+
+// Every cell looks around itself. One pass per frame adds one more bounce.
+export const gatherCode = shared + /* wgsl */`
+@group(0) @binding(4) var medium: texture_3d<f32>;
+@group(0) @binding(5) var old: texture_3d<f32>;
+@group(0) @binding(6) var oldWay: texture_3d<f32>;
+@group(0) @binding(7) var out: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(8) var outWay: texture_storage_3d<rgba16float, write>;
+@compute @workgroup_size(4,4,4) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let n = vec3f(textureDimensions(out)); let q = (vec3f(id)+.5)/n;
+  const rays = 28; var sum = vec3f(0.); var lean = vec3f(0.); let cell = 4.*v.box.w;
+  for (var i = 0; i < rays; i++) {
+    let d = turned(spread(i, rays), v.mode.y); let w = d*v.box.w/(v.box.w*v.cells.xyz);
+    var t = 2.; var through = 1.; var c = vec3f(0.);
+    for (var k = 0; k < 26; k++) {
+      let stride = 3.+.35*f32(k); let a = q+w*(t+.5*stride); if (!holds(a)) { break; }
+      let m = textureSampleLevel(medium, lin, a, 0.);
+      if (m.a > 1e-6) {
+        let kept = exp(-m.a*stride*v.box.w);
+        c += through*(1.-kept)*(m.rgb+.62*vec3f(1.,.86,.76)*textureSampleLevel(old, lin, a, 0.).rgb); through *= kept;
+        if (through < .02) { through = 0.; break; }
+      }
+      t += stride;
+    }
+    c += through*select(night(d), vec3f(.35)*textureSampleLevel(old, lin, vec3f(q.x,.02,q.z), 0.).rgb+moonLight*.55, d.y < -.1);
+    sum += c; lean += d*luma(c);
+  }
+  let blend = select(.16, 1., v.mode.z > .5);
+  textureStore(out, id, mix(textureLoad(old, id, 0), vec4f(sum/f32(rays), 1.), blend));
+  textureStore(outWay, id, mix(textureLoad(oldWay, id, 0), vec4f(lean*1.5/f32(rays), 0.), blend));
+}`;
+
+const deckShape = /* wgsl */`
+// The overcast before the flash. The map holds its underside, top and hills.
+const mapSize = 64000.;
+// Metres of clear air found on the last look, straight down to the cloud tops.
+var<private> clearance: f32;
+// detail: 1 all of it, 0 without tatters for shade, -1 the most there can be, for a search.
+fn deckAt(born: vec3f, p: vec3f, detail: f32) -> f32 {
+  clearance = max(0., born.y-1110.);
+  if (born.y < 300. || born.y > 1280.) { return 0.; }
+  let m = textureSampleLevel(deckMap, lin, (born.xz-zero.xz)/mapSize+.5, 0.);
+  let h = (born.y-m.x)/max(60., m.y-m.x);
+  if (h < -.1 || h > 1.05) { clearance = max(0., born.y-m.x-1.05*(m.y-m.x)); return 0.; }
+  var body = (1.05-h*.55-.55*smoothstep(.55,1.15,h))*smoothstep(-.10,.10,h);
+  let wide = length((born-zero)*vec3f(1.,.8,1.))+(m.z-.5)*3600.+(m.w-.55)*900.-v.state.z;
+  if (v.state.z > 1. && wide < -1150.) { clearance = max(60., (-wide-1150.)*.3); return 0.; }
+  let c = noiseAt(born*vec3f(1.,1.25,1.)/1500.);
+  body -= (1.-c.g)*.78*smoothstep(-.1,.75,h);
+  if (body <= 0.) { clearance = 25.; return 0.; }
+  if (detail > 0. && body < .92) { let d = noiseOf(born+c.a*82.5, 330.); body -= detail*((1.-d.g)*.20+(1.-d.b)*.10); }
+  var open = 1.; var rim = 0.;
+  if (v.state.z > 1.) {
+    // The ball boiled a ragged hole into the clouds.
+    var r = wide+v.state.z+(c.g-.5)*1300.; let off = r-v.state.z;
+    // Only the edge itself needs its fine tatters.
+    if (detail < 0.) { r += 310.; }
+    if (detail > 0. && off > -900. && off < 2700.) { r += (noiseOf(born, 410.).g-.5)*620.*detail; }
+    rim = 1.-smoothstep(300., 2300., r-v.state.z);
+    open = smoothstep(v.state.z-500., v.state.z+700., r); body -= .55*(1.-open);
+    // The underside of the rim hangs in shreds. A flat one would cut a straight edge.
+    if (rim > .01 && h < .75) { body *= mix(1., smoothstep(.0, .62, h+.9*(c.b-.42)), rim); }
+    if (open < .01) { clearance = 60.; }
+  }
+  return saturate(body*mix(3.2,1.7,rim))*open;
+}
+// The shock runs over the clouds as a wave: it lifts them, then lets them sink.
+fn ripple(p: vec3f) -> f32 {
+  let d = distance(p.xz, zero.xz)-v.state.w; let wide = 260.+.03*v.state.w;
+  return -110.*exp(-d*d/(wide*wide))+70.*exp(-(d+2.4*wide)*(d+2.4*wide)/(2.*wide*wide));
+}
+`;
+export const mapCode = shared + /* wgsl */`
+@group(0) @binding(4) var out: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let p = ((vec2f(id.xy)+.5)/vec2f(textureDimensions(out))-.5)*64000.+zero.xz;
+  let a = noiseAt(vec3f(p.x,0.,p.y)/21000.+.13); let b = noiseAt(vec3f(p.x,300.,p.y)/6900.+.41); let e = noiseAt(vec3f(p.x,400.,p.y)/3300.+.77);
+  let hills = smoothstep(.25,.80,b.g*.75+b.a*.35);
+  textureStore(out, id.xy, vec4f(381.-40.*(b.r-.5), 500.+240.*smoothstep(.30,.72,a.a)+330.*hills*hills, e.a*.65+b.a*.35, noiseAt(vec3f(p.x,600.,p.y)/900.).g));
+}`;
+
+// How much light of the cloud reaches the cloud deck around it. The map is
+// polar, so it is finest at the hole.
+export const spillCode = shared + /* wgsl */`
+@group(0) @binding(4) var medium: texture_3d<f32>;
+@group(0) @binding(5) var old: texture_2d<f32>;
+@group(0) @binding(6) var out: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let n = vec2f(textureDimensions(out)); let u = (vec2f(id.xy)+.5)/n;
+  let r = u.x*u.x*30000.; let a = u.y*6.2831853; let p = vec3f(zero.x+cos(a)*r, 760., zero.z+sin(a)*r);
+  let R = v.crown.w; let top = v.crown.y+R; let low = 60.; let side = vec3f(-sin(a),0.,cos(a));
+  var sum = vec3f(0.); var high = 0.;
+  const across = 5; const tall = 7;
+  for (var i = 0; i < across; i++) { for (var j = 0; j < tall; j++) {
+    let h = fract(vec2f(f32(i*7+j)*.7548+v.mode.y*.618, f32(j*5+i)*.5698+v.mode.y*.755));
+    let to = vec3f(zero.x, mix(low, top, (f32(j)+h.y)/f32(tall)), zero.z)+side*R*((f32(i)+h.x)/f32(across)*2.-1.);
+    let d = to-p; let far = length(d); let way = d/far;
+    let inv = 1./way; let ta = (v.box.xyz-p)*inv; let tb = (v.box.xyz+v.box.w*v.cells.xyz-p)*inv;
+    let lo = min(ta,tb); let hi = max(ta,tb); var t = max(max(lo.x,lo.y),max(lo.z,0.)); let end = min(min(hi.x,min(hi.y,hi.z)), far+R);
+    if (r < R*.9) { t = max(t, 60.); }
+    let stride = max(v.box.w*2., (end-t)/30.); var through = 1.; var c = vec3f(0.);
+    for (var k = 0; k < 30 && t < end; k++) {
+      let m = textureSampleLevel(medium, lin, inBox(p+way*(t+.5*stride)), 0.); let kept = exp(-m.a*stride);
+      c += through*(1.-kept)*m.rgb; through *= kept; t += stride; if (through < .02) { break; }
+    }
+    let solid = 2.*R*(top-low)/f32(across*tall)/(far*far+R*R*.35); sum += c*solid; high += luma(c)*solid*way.y;
+  } }
+  let blend = select(.25, 1., v.mode.z > .5);
+  textureStore(out, id.xy, mix(textureLoad(old, id.xy, 0), vec4f(sum/12.566, high/max(1e-6, luma(sum))), blend));
+}`;
+
+export const marchCode = shared + /* wgsl */`
+@group(0) @binding(4) var deckMap: texture_2d<f32>;
+@group(0) @binding(5) var gas: texture_3d<f32>;
+@group(0) @binding(6) var face: texture_3d<f32>;
+@group(0) @binding(7) var openness: texture_3d<f32>;
+@group(0) @binding(8) var born: texture_3d<f32>;
+@group(0) @binding(9) var set1: texture_3d<f32>;
+@group(0) @binding(10) var set2: texture_3d<f32>;
+@group(0) @binding(11) var light: texture_3d<f32>;
+@group(0) @binding(12) var lightWay: texture_3d<f32>;
+@group(0) @binding(13) var spill: texture_2d<f32>;
+@group(0) @binding(16) var gap: texture_3d<f32>;
+@group(0) @binding(14) var out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(15) var depth: texture_storage_2d<r32float, write>;
+` + deckShape + /* wgsl */`
+struct Gas { smoke: f32, dust: f32, kelvin: f32, fold: f32 };
+fn gasAt(p: vec3f, q: vec3f, normal: vec3f) -> Gas {
+  var g = Gas(0., 0., 300., 0.);
+  var big = -.52; var small = -.52;
+  if (v.state.x > .001) {
+    let a = p+textureSampleLevel(set1, lin, q, 0.).xyz; let n = noiseOf(a, v.fine.x); let m = noiseOf(a+n.a*.30*v.fine.y, v.fine.y);
+    big += n.g*v.state.x; small += (m.g*.55+m.b*.45)*v.state.x;
+  }
+  if (v.state.y > .001) {
+    let a = p+textureSampleLevel(set2, lin, q, 0.).xyz+vec3f(911.,373.,547.); let n = noiseOf(a, v.fine.x); let m = noiseOf(a+n.a*.30*v.fine.y, v.fine.y);
+    big += n.g*v.state.y; small += (m.g*.55+m.b*.45)*v.state.y;
+  }
+  let s = textureSampleLevel(gas, lin, q-normal*(.153*v.fine.x*big+.202*v.fine.y*small)/(v.box.w*v.cells.xyz), 0.);
+  if (s.z+s.w < .004) { return g; }
+  let rough = .55*big+.45*small;
+  g.smoke = smoothstep(.10,.46,s.z+.30*small*smoothstep(0.,.15,s.z));
+  g.dust = smoothstep(.05,.50,s.w+rough*.8*smoothstep(0.,.10,s.w));
+  // Folds let the inside show. Ridges have met the cold air.
+  let hot = 1.5*s.y; let crust = 1.5+2.2*smoothstep(5.,16.,v.eye.w); let heat = hot*(1.-crust*(rough+.05)*(1.-smoothstep(.45,1.15,hot)));
+  g.kelvin = 300.+(v.way.w-300.)*pow(saturate(heat*(1.-.35*g.dust*(1.-s.z))),.8);
+  g.fold = rough; return g;
+}
+// The same surface for shade only, with the stronger of the two
+// billow sets. Where their weights cross, the shade passes over gradually.
+fn coverAt(p: vec3f, normal: vec3f) -> f32 {
+  let one = saturate(.5+(v.state.x-v.state.y)*2.5); var sum = 0.;
+  if (one > .001) { sum += one*coverOf(p, normal, true); } if (one < .999) { sum += (1.-one)*coverOf(p, normal, false); }
+  return sum;
+}
+fn coverOf(p: vec3f, normal: vec3f, first: bool) -> f32 {
+  let q = inBox(p); var a: vec3f;
+  if (first) { a = p+textureSampleLevel(set1, lin, q, 0.).xyz; } else { a = p+textureSampleLevel(set2, lin, q, 0.).xyz+vec3f(911.,373.,547.); }
+  let n = noiseOf(a, v.fine.x); let m = noiseOf(a+n.a*.30*v.fine.y, v.fine.y); let small = m.g*.55+m.b*.45-.52;
+  let s = textureSampleLevel(gas, lin, q-normal*(.153*v.fine.x*(n.g-.52)+.202*v.fine.y*small)/(v.box.w*v.cells.xyz), 0.);
+  return smoothstep(.10,.46,s.z+.30*small*smoothstep(0.,.15,s.z))+smoothstep(.05,.50,s.w);
+}
+fn spillAt(p: vec3f) -> vec4f {
+  let d = p.xz-zero.xz; let r = length(d);
+  let l = textureSampleLevel(spill, rep, vec2f(clamp(sqrt(r/30000.),.006,.994), atan2(d.y,d.x)/6.2831853+1.), 0.);
+  let past = min(1., 29000./max(r,1.)); return vec4f(l.rgb*past*past, l.a);
+}
+fn hash1(p0: vec3f) -> f32 { var p = fract(p0*.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+fn stars(rd: vec3f) -> vec3f {
+  let p = rd*210.; let c = floor(p); if (hash1(c) < .985) { return vec3f(0.); }
+  let at = vec3f(hash1(c+3.1),hash1(c+7.7),hash1(c+11.9))*.6+.2; let d = length(fract(p)-at); let size = max(.09, v.mode.w*210.);
+  return mix(vec3f(1.,.82,.64),vec3f(.70,.83,1.),hash1(c+23.))*1.6*pow(hash1(c+41.),3.)*exp(-d*d/(size*size))*(.0081/(size*size));
+}
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (any(vec2f(id.xy) >= v.size.xy)) { return; }
+  let uv = (vec2f(id.xy)+.5+v.jitter.xy)/v.size.xy*2.-1.;
+  let rd = normalize(v.way.xyz+v.right.xyz*uv.x-v.up.xyz*uv.y); let eye = v.eye.xyz; let dx = v.box.w;
+  let dither = fract(52.9829189*fract(dot(vec2f(id.xy)+(v.mode.y%64.)*vec2f(5.588238,7.123456),vec2f(.06711056,.00583715))));
+  let inv = 1./rd; let ta = (v.box.xyz-eye)*inv; let tb = (v.box.xyz+dx*v.cells.xyz-eye)*inv; let lo = min(ta,tb); let hi = max(ta,tb);
+  let boxIn = max(max(lo.x,lo.y),max(lo.z,0.)); let boxOut = min(hi.x,min(hi.y,hi.z)); let hit = boxOut > boxIn;
+  let grey = greyAt((f32(id.x)+.5)/v.size.x);
+  let ground = select(1e9, (5.-eye.y)/rd.y, rd.y < -1e-5); let limit = min(ground, 60000.);
+  // The deck is a slab. Leave it out for the grey check.
+  var deckIn = 1e9; var deckOut = 1e9;
+  if (!grey) {
+    let a = (1230.-eye.y)*inv.y; let b = (330.-eye.y)*inv.y; deckIn = max(0., min(a,b)); deckOut = max(a,b); if (deckOut <= 0.) { deckIn = 1e9; deckOut = 1e9; }
+  }
+  let lamp = normalize(vec3f(-.62,.62,.48));
+  let haze = night(normalize(vec3f(rd.x,.012,rd.z)))+airAt(rd); let above = night(vec3f(0.,.4,0.))*.8;
+  var sum = vec3f(0.); var through = 1.; var far = 0.; var t = 0.; var fine = false; var glow = vec3f(0.); var count = 0.; var gasShade = -1.; var deckShade = vec2f(-1.);
+  for (var i = 0; i < i32(v.fine.w) && t < limit; i++) {
+    count += 1.; let box = hit && t >= boxIn && t < boxOut; let slab = t >= deckIn && t < deckOut;
+    if (!box && !slab) {
+      var next = 1e9; if (hit && t < boxIn) { next = boxIn; } if (t < deckIn) { next = min(next, deckIn); }
+      if (next >= limit) { break; }
+      t = next+.5; fine = false; continue;
+    }
+    let near = max(1., t*v.mode.w*1.2); blur = t*v.mode.w*128.;
+    var stride = select(max(40., t*.025), max(dx*.70, near), box);
+    if (fine) { stride = select(max(30., t*.013), max(dx*.55, near), box); }
+    let p = eye+rd*(t+stride*dither); let q = inBox(p);
+    var sigma = 0.; var color = vec3f(0.); var jump = 0.; var bare = false; var free = 0.;
+    if (box) {
+      let f = textureSampleLevel(face, lin, q, 0.);
+      glow += through*textureSampleLevel(light, lin, q, 0.).rgb*stride*6e-7;
+      if (f.a < 1e-6) { bare = true; jump = max(dx, (textureSampleLevel(gap, lin, q, 0.).x-.8)*2.*dx); if (!grey && rd.y < 0. && p.y > 1800.) { jump = min(jump, max(dx, (p.y-1800.)/-rd.y)); }
+        free = jump; }
+      else {
+        let g = gasAt(p, q, f.xyz); let a = g.smoke*v.fine.z; let b = g.dust*.020; sigma = a+b;
+        if (sigma > 1e-5) {
+          // Fine relief: is there more of it in the way of the light?
+          let o = textureSampleLevel(openness, lin, q+f.xyz*1.2/v.cells.xyz, 0.);
+          if (grey) {
+            color = vec3f(.78*sqrt(o.y*exp(-coverAt(p+lamp*42., f.xyz)*2.6))+.26*o.z+.02);
+          } else {
+            let w = q+f.xyz*2.6/v.cells.xyz; let L = textureSampleLevel(light, lin, w, 0.).rgb; let lean = textureSampleLevel(lightWay, lin, w, 0.).xyz;
+            let focus = saturate(length(lean)/max(1e-5, luma(L))); let to = normalize(lean+moonWay*luma(moonLight)*o.x*2.+1e-6);
+            if (through > .3 || gasShade < 0.) { gasShade = coverAt(p+to*42., f.xyz)*2.4; } let cover = gasShade;
+            let direct = mix(1., 2.1*(.85*exp(-cover)+.15*exp(-cover*.15)), .65+.35*focus);
+            let tint = mix(vec3f(.50,.30,.20),vec3f(.70,.66,.64),smoothstep(22.,75.,v.eye.w));
+            let away = distance(p.xz, zero.xz);
+            let albedo = (a*tint+b*mix(vec3f(.46,.34,.25),vec3f(.80,.80,.82),smoothstep(1100.,2300.,away)))/sigma;
+            let silver = 1.+4.5*pow(saturate(dot(rd,moonWay)*.5+.5),5.);
+            // Light from inside leaks through the folds, while cold ridges hold it back.
+            let old = smoothstep(3.,12.,v.eye.w); let late = smoothstep(22.,38.,v.eye.w);
+            let leak = mix(1., clamp(1.-3.2*(g.fold+.06), .16, 2.2)*mix(1.5,.42,smoothstep(.12,.62,o.z)), old*.9);
+            // The open side has given its heat away, the folds have not.
+            let kelvin = 300.+(g.kelvin-300.)*mix(1., mix(1.12,.80+.09*late,smoothstep(.08,.60,o.z)), old);
+            color = a/sigma*planck(kelvin)+albedo*(flashAt(away)*.16*exp(-p.y/700.)+L*direct*leak*mix(1.,.42,old)*(1.+.6*late)+moonLight*(o.x*(.35+.65*exp(-cover))*silver+.22*o.z));
+          }
+        }
+      }
+    }
+    if (!grey && p.y < 1800. && sigma < .03 && (slab || p.y > 330.)) {
+      var from_ = p; if (holds(q)) { from_ += textureSampleLevel(born, lin, q, 0.).xyz; }
+      from_.y += ripple(p);
+      let d = deckAt(from_, p, select(-1., 1., fine));
+      // Slopes of the cloud tops are gentle, so the way down is a safe way ahead.
+      if (box) { jump = min(max(jump, 1.), max(34., clearance*1.5)); } else { jump = clearance*1.7; }
+      if (d > .002) {
+        let c = d*.024; let m = textureSampleLevel(deckMap, lin, (from_.xz-zero.xz)/mapSize+.5, 0.);
+        let L = spillAt(p); let deep = max(0., m.y-from_.y);
+        let flat_ = normalize(vec3f(zero.x-p.x, 0., zero.z-p.z)); let to = normalize(flat_*sqrt(max(.02,1.-L.a*L.a))+vec3f(0.,L.a,0.));
+        if (through > .3 || deckShade.x < 0.) { deckShade = vec2f(deckAt(from_+to*110., p, 0.), deckAt(from_+moonWay*110., p, 0.)); }
+        let shade = deckShade.x; let moonShade = deckShade.y;
+        let bright = L.rgb*(.30+1.5*exp(-shade*2.6))*(.35+.65*exp(-deep/260.));
+        var moon = (.18+.95*exp(-moonShade*2.4))*(.25+.75*exp(-deep/200.));
+        if (holds(q)) { moon *= textureSampleLevel(openness, lin, q, 0.).x; }
+        // From below: thin places let it through, the high heads stay dark.
+        let climb = max(0., from_.y-m.x); let soaked = 1.5*exp(-climb/92.)+.055*exp(-climb/400.);
+        let under = flashAt(distance(p.xz, zero.xz))*soaked*(1.35-.95*d);
+        color = (color*sigma+c*(bright+under+moonLight*moon*1.15+above))/(sigma+c); sigma += c;
+      }
+    }
+    if (sigma > 1e-5) {
+      if (!fine) { fine = true; if (stride > dx) { continue; } }
+      // Cloud without fire in it is coarser than the grid of the fire. What lies
+      // behind a nearly solid front hardly shows, so it is read in longer steps.
+      if (bare) { stride = max(stride, min(max(30., t*.013), free)); }
+      stride *= 1.+1.1*smoothstep(.55, .95, 1.-through);
+      let kept = exp(-sigma*stride);
+      if (!grey) { color = mix(color, haze, 1.-exp(-pow(t*.000045,1.7))); }
+      sum += through*(1.-kept)*color; far += through*(1.-kept)*t; through *= kept;
+      if (through < .04) { through = 0.; break; }
+      t += stride;
+    } else {
+      fine = false;
+      t += max(stride, jump*(.8+.2*dither));
+    }
+  }
+  let seen = far/max(1e-4, 1.-through);
+  if (through > 0.) {
+    var behind: vec3f;
+    if (grey) { behind = vec3f(select(mix(.20,.12,saturate(rd.y*1.6)), .10, rd.y < 0.)); }
+    else if (ground < 60000.) {
+      let p = eye+rd*ground; let a = noiseAt(vec3f(p.x,0.,p.z)/2600.); let b = noiseAt(vec3f(p.x,0.,p.z)/420.); let r = distance(p.xz, zero.xz);
+      let burnt = 1.-smoothstep(2100.,3600.,r+1300.*(a.a-.5)); let L = spillAt(p).rgb+flashAt(r)*.45+vec3f(.004,.007,.012);
+      behind = L*mix(vec3f(.55,.57,.62),vec3f(.05,.04,.035),burnt)*(.55+.9*b.a);
+      // Lifted snow and dust fill the air between the ground and the clouds.
+      let under = min(380., eye.y)/max(.02, -rd.y); let murk = (1.-exp(-under/1150.))*smoothstep(.4, 4., v.eye.w);
+      let puff = noiseAt((p+vec3f(0.,v.eye.w*9.,0.)-rd*under*.5)/1700.);
+      behind = mix(behind, (spillAt(p).rgb*.42+flashAt(r+250.)*.19)*vec3f(.90,.68,.50)*(.45+1.1*puff.g)+vec3f(.003,.005,.009), murk*.88);
+      behind = mix(behind, night(normalize(vec3f(rd.x,.012,rd.z))), 1.-exp(-pow(ground*.000052,1.7)));
+    } else { behind = night(vec3f(rd.x,max(rd.y,.012),rd.z))+airAt(rd)+stars(rd)*.28*smoothstep(-.01,.10,rd.y)/(1.+v.right.w*40.); }
+    sum += through*behind;
+  }
+  if (!grey) { sum += glow; }
+  textureStore(out, id.xy, vec4f(min(sum, vec3f(2000.)), 1.-through));
+  if (v.mode.x > 1.5 && v.mode.x < 2.5) { textureStore(out, id.xy, vec4f(vec3f(count/v.fine.w)/greyRange, 1.)); }
+  else if (grey) { textureStore(out, id.xy, vec4f(sum/greyRange, 1.-through)); }
+  textureStore(depth, id.xy, vec4f(select(seen, 60000., through > .6)));
+}`;
+
+// Puts the noisy small picture on top of what earlier frames already found.
+export const settleCode = shared + /* wgsl */`
+@group(0) @binding(4) var now: texture_2d<f32>;
+@group(0) @binding(5) var depth: texture_2d<f32>;
+@group(0) @binding(6) var old: texture_2d<f32>;
+@group(0) @binding(7) var out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(8) var vel: texture_3d<f32>;
+fn squeeze(c: vec3f) -> vec3f { return c/(1.+luma(c)); }
+fn stretch(c: vec3f) -> vec3f { return c/max(1e-4, 1.-luma(c)); }
+// Catmull-Rom in five taps. Plain blending would blur the picture a little
+// more every frame that it is carried along.
+fn carried(uv: vec2f) -> vec3f {
+  let at = uv*v.size.zw; let c = floor(at-.5)+.5; let f = at-c;
+  let w0 = f*(-.5+f*(1.-.5*f)); let w1 = 1.+f*f*(-2.5+1.5*f); let w2 = f*(.5+f*(2.-1.5*f)); let w3 = f*f*(-.5+.5*f);
+  let w = w1+w2; let a = (c-1.)/v.size.zw; let b = (c+w2/w)/v.size.zw; let d = (c+2.)/v.size.zw;
+  let k = vec4f(w.x*w0.y, w0.x*w.y, w3.x*w.y, w.x*w3.y); let m = w.x*w.y;
+  let sum = squeeze(textureSampleLevel(old, lin, b, 0.).rgb)*m
+    +squeeze(textureSampleLevel(old, lin, vec2f(b.x,a.y), 0.).rgb)*k.x+squeeze(textureSampleLevel(old, lin, vec2f(a.x,b.y), 0.).rgb)*k.y
+    +squeeze(textureSampleLevel(old, lin, vec2f(d.x,b.y), 0.).rgb)*k.z+squeeze(textureSampleLevel(old, lin, vec2f(b.x,d.y), 0.).rgb)*k.w;
+  return max(vec3f(0.), sum/(m+k.x+k.y+k.z+k.w));
+}
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let uv = (vec2f(id.xy)+.5)/v.size.zw; if (any(uv > vec2f(1.))) { return; }
+  let at = uv*v.size.xy-v.jitter.xy; let c = vec2i(floor(at)); let top = vec2i(v.size.xy)-1;
+  var sum = vec3f(0.); var weight = 0.; var m1 = vec3f(0.); var m2 = vec3f(0.); var near = 1e9; var spread_ = 0.; var middle = 1e9;
+  // The limits for the past fade smoothly from pixel to pixel, or the small
+  // picture would show through as blocks.
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let q = clamp(c+vec2i(x,y), vec2i(0), top); let s = squeeze(textureLoad(now, q, 0).rgb);
+    let d = vec2f(q)+.5-at; let w = exp(-dot(d,d)*4.5); sum += s*w; weight += w; let g = exp(-dot(d,d)*.9); m1 += s*g; m2 += s*s*g; spread_ += g; let far = textureLoad(depth, q, 0).x; near = min(near, far); if (x == 0 && y == 0) { middle = far; }
+  } }
+  let fresh = sum/weight; m1 /= spread_; let dev = sqrt(max(vec3f(0.), m2/spread_-m1*m1))+.004;
+  // At an edge the nearer surface decides the motion, inside a surface its own depth does.
+  if (middle < near*1.12) { near = middle; }
+  let ndc = uv*2.-1.; let rd = normalize(v.way.xyz+v.right.xyz*ndc.x-v.up.xyz*ndc.y);
+  // Where this piece of cloud was in the previous picture. The gas has moved too.
+  let here = v.eye.xyz+rd*near; let q = inBox(here); var moved = vec3f(0.);
+  if (holds(q)) { moved = textureSampleLevel(vel, lin, q, 0.).xyz*v.eye0.w; }
+  let p = here-moved-v.eye0.xyz; let z = dot(p, v.way0.xyz);
+  let was = vec2f(dot(p,v.right0.xyz)/(z*dot(v.right0.xyz,v.right0.xyz)), -dot(p,v.up0.xyz)/(z*dot(v.up0.xyz,v.up0.xyz)))*.5+.5;
+  // A sample that fell close to this pixel counts for more.
+  var blend = clamp(.16*weight, .05, .16); var last = vec3f(0.);
+  if (v.mode.z > .5 || z <= 0. || any(was < vec2f(0.)) || any(was > vec2f(1.))) { blend = 1.; }
+  else { 
+    // Pull a colour that no longer fits towards the mean, all channels alike, so no hue appears.
+    last = carried(was); let off = abs(last-m1)/(1.7*dev); last = m1+(last-m1)/max(1., max(off.x, max(off.y, off.z)));
+  }
+  textureStore(out, id.xy, vec4f(stretch(mix(last, fresh, blend)), 1.));
+}`;
+
+export const shrinkCode = /* wgsl */`
+@group(0) @binding(0) var lin: sampler;
+@group(0) @binding(1) var from_: texture_2d<f32>;
+@group(0) @binding(2) var out: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let n = vec2f(textureDimensions(out)); let uv = (vec2f(id.xy)+.5)/n; let e = .5/n; var s = vec3f(0.);
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { s += textureSampleLevel(from_, lin, uv+vec2f(f32(x),f32(y))*e, 0.).rgb*f32((2-abs(x))*(2-abs(y)))/16.; } }
+  textureStore(out, id.xy, vec4f(s, 1.));
+}`;
+export const growCode = /* wgsl */`
+@group(0) @binding(0) var lin: sampler;
+@group(0) @binding(1) var small: texture_2d<f32>;
+@group(0) @binding(2) var same: texture_2d<f32>;
+@group(0) @binding(3) var out: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let uv = (vec2f(id.xy)+.5)/vec2f(textureDimensions(out)); let e = 1./vec2f(textureDimensions(small)); var s = vec3f(0.);
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { s += textureSampleLevel(small, lin, uv+vec2f(f32(x),f32(y))*e, 0.).rgb*f32((2-abs(x))*(2-abs(y)))/16.; } }
+  textureStore(out, id.xy, vec4f(mix(textureLoad(same, id.xy, 0).rgb, s, .58), 1.));
+}`;
+
+// The lens closes for the fire and opens again, more slowly, as it fades.
+export const meterCode = shared + /* wgsl */`
+@group(0) @binding(4) var small: texture_2d<f32>;
+@group(0) @binding(5) var<storage, read_write> lens: vec4f;
+@compute @workgroup_size(1) fn main() {
+  let n = vec2i(textureDimensions(small)); var sum = 0.;
+  for (var y = 0; y < n.y; y++) { for (var x = 0; x < n.x; x++) { sum += pow(luma(textureLoad(small, vec2i(x,y), 0).rgb), 3.); } }
+  let bright = pow(sum/f32(n.x*n.y)+1e-12, 1./3.);
+  let want = min(3.0, 1.15/pow(max(bright, .02), .80));
+  let speed = select(1.6, mix(7., 1.9, v.up.w), want < lens.x);
+  lens.x = select(exp(mix(log(max(lens.x,1e-4)), log(want), 1.-exp(-v.jitter.w*speed))), want, v.mode.z > .5);
+  lens.y = bright;
+}`;
+
+export const developCode = shared + /* wgsl */`
+@group(0) @binding(4) var picture: texture_2d<f32>;
+@group(0) @binding(5) var bloom: texture_2d<f32>;
+@group(0) @binding(6) var<storage, read> lens: vec4f;
+@vertex fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32((i << 1u) & 2u)*2.-1., f32(i & 2u)*2.-1., 0., 1.); }
+fn hash1(p0: vec3f) -> f32 { var p = fract(p0*.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+@fragment fn develop(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let uv = at.xy/v.size.zw; var c = textureSampleLevel(picture, lin, uv, 0.).rgb;
+  if (greyAt(uv.x)) { return vec4f(pow(saturate(c*greyRange), vec3f(1./2.2)), 1.); }
+  let around = textureSampleLevel(bloom, lin, uv, 0.).rgb;
+  // The settled picture is a little soft. Sharpen against the neighbours, never past them by much.
+  let px = 1.3/v.size.zw;
+  let n1 = textureSampleLevel(picture, lin, uv+vec2f(px.x,0.), 0.).rgb; let n2 = textureSampleLevel(picture, lin, uv-vec2f(px.x,0.), 0.).rgb;
+  let n3 = textureSampleLevel(picture, lin, uv+vec2f(0.,px.y), 0.).rgb; let n4 = textureSampleLevel(picture, lin, uv-vec2f(0.,px.y), 0.).rgb;
+  let edge = c/max(vec3f(1e-5), (n1+n2+n3+n4)*.25); c *= clamp(pow(edge, vec3f(1.3)), vec3f(.78), vec3f(1.26));
+  c = mix(c, around, .08);
+  // Burn in the bright areas, as a printer would. The folds inside keep their contrast.
+  let area = luma(around)*lens.x*v.jitter.z; c *= pow(max(1., area/.8), -.22);
+  c *= lens.x*v.jitter.z*(1.-.22*pow(length(uv-.5)*1.25,2.));
+  // AgX, after the polynomial fit by Benjamin Wrensch.
+  let into = mat3x3f(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
+  let back = mat3x3f(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
+  c = into*c; c = saturate((log2(max(c,vec3f(1e-10)))+12.47393)/(4.026069+12.47393));
+  let x2 = c*c; let x4 = x2*x2;
+  c = 15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232;
+  let y = luma(c);
+  c = pow(max(c,vec3f(0.)),vec3f(1.18)); c = mix(vec3f(luma(c)),c,1.32); c = saturate(back*c);
+  c += (hash1(vec3f(at.xy,v.mode.y%97.))+hash1(vec3f(at.xy+71.,v.mode.y%97.))-1.)*.012*(1.-.6*y);
+  return vec4f(saturate(c), 1.);
+}`;

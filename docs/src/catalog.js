@@ -5,6 +5,7 @@ import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=18";
 
 import { oceanLesson } from "../effects/ocean/lesson.js?v=2";
 import { secondSunLesson } from "../effects/second-sun/lesson.js";
+import { perihelionLesson } from "../effects/perihelion/lesson.js";
 import { winterLesson } from "../effects/winter/lesson.js?v=2";
 import { lavaLesson } from "../effects/lava/lesson.js";
 
@@ -6223,6 +6224,7 @@ export const EFFECTS = [
   },
   winterLesson,
   secondSunLesson,
+  perihelionLesson,
   lavaLesson,
   {
     id: "volcano",
@@ -6614,7 +6616,7 @@ const EFFECT_ORDER = [
   // Stylization
   "splats", "styles", "toon", "borderlands", "rotoscope", "hd2d", "pixel3d", "pixelwave", "dithering", "ascii",
   // Volumetrics & Fluids
-  "fire", "second-sun", "volcano", "lava", "water", "ocean", "clouds", "lightning", "metaballs",
+  "fire", "second-sun", "perihelion", "volcano", "lava", "water", "ocean", "clouds", "lightning", "metaballs",
   // Lighting & Materials
   "shadows", "gi", "reflections", "glass", "fog", "neon", "materials", "skin", "tonemapping",
   // Physics & Motion
