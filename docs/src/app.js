@@ -1,10 +1,10 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=62";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=63";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=9";
-import { createAudioEngine } from "./audio.js?v=16";
+import { createAudioEngine } from "./audio.js?v=17";
 import { initSiteMenu } from "./site-menu.js";
 
 const canvas = document.getElementById("c");
@@ -438,10 +438,12 @@ function updateAudioControls() {
   sBtn.title = sTitle;
   sBtn.setAttribute("aria-label", sTitle);
 
-  const mOn = !audio.isLessonMode() && st.soundEnabled && st.musicEnabled;
+  const unavailable = audio.isLessonMode() && !currentEffect.lessonMusic;
+  const mOn = !unavailable && st.soundEnabled && st.musicEnabled;
+  mBtn.classList.toggle("is-locked", !!currentEffect.lessonMusic && mOn && !st.unlocked);
   mBtn.innerHTML = mOn ? SVG_MUSIC_ON : SVG_MUSIC_OFF;
   mBtn.setAttribute("aria-pressed", String(mOn));
-  const mTitle = audio.isLessonMode()
+  const mTitle = unavailable
     ? (lang === "pl" ? "Muzyka w tle wyłączona w tej scenie" : "Lab background music muted in this scene")
     : (mOn ? u.musicOn : u.musicOff);
   mBtn.title = mTitle;
@@ -1149,7 +1151,7 @@ async function selectEffect(effectId, stepIdx = null, splitOpt = null) {
   syncUrl();
   updateCard();
   audio.setScene(nextFx.id, nextFx.category, currentStepIdx);
-  audio.setLessonMode(!!nextFx.isAudioLesson);
+  audio.setLessonMode(!!nextFx.isAudioLesson, nextFx.lessonMusic);
   if (hasBooted && changed) audio.playUi("effectSwitch", nextFx.category);
   hasBooted = true;
 

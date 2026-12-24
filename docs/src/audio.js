@@ -1,4 +1,6 @@
-// Procedural Web Audio API sound engine for FX Lab (zero external assets, 100% browser-native).
+import { createLessonTrack } from "./lesson-track.js";
+
+// Web Audio engine for FX Lab. Lessons can provide their own audio.
 // Provides three layered, independently controllable audio systems:
 //   1) Tactile UI clicks, pentatonic step chimes, split-divider ratchet ticks & context-aware action SFX
 //   2) Bespoke continuous ambient soundscapes + live interactive foley for all 26 graphics scenes
@@ -166,6 +168,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
   let paused = false;
   let tabHidden = false;
   let lessonMode = false;
+  let lessonMusic = null, selectTrack = null;
 
   let curFxId = "splats";
   let curCategory = "stylization";
@@ -286,6 +289,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     lessonGain.gain.value = 0.96;
     lessonGain.connect(lessonLimiter);
     lessonLimiter.connect(masterGain);
+    selectTrack = createLessonTrack(ctx, lessonGain);
 
     // Warm stereo ping-pong ambience delay send (studio depth with tiny CPU cost)
     delaySend = ctx.createGain();
@@ -332,6 +336,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     if (lessonGain) {
       const wantLesson = (lessonMode && soundEnabled && !tabHidden) ? 0.96 : 0.0001;
       lessonGain.gain.setTargetAtTime(wantLesson, now, 0.03);
+      selectTrack(unlocked && soundEnabled && musicEnabled ? lessonMusic : null);
     }
   }
 
@@ -1084,6 +1089,7 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
     const onFirstGesture = ev => {
       // The speaker and M handle unlock themselves. Do not toggle twice.
       if (ev.target?.closest?.("#audioBtn") || ev.key?.toLowerCase() === "m") return;
+      if (lessonMusic && (ev.target?.closest?.("#musicBtn") || ev.key?.toLowerCase() === "b")) return;
       if (soundEnabled && !unlocked) unlock();
       window.removeEventListener("pointerdown", onFirstGesture, true);
       window.removeEventListener("keydown", onFirstGesture, true);
@@ -1119,9 +1125,10 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       applyBusGains();
       notify();
     },
-    setLessonMode(active) {
+    setLessonMode(active, track = null) {
       const next = !!active;
-      if (lessonMode === next) return;
+      if (lessonMode === next && lessonMusic === track) return;
+      lessonMusic = next ? track : null;
       lessonMode = next;
       if (lessonMode) {
         stopAmbience();
@@ -1156,7 +1163,8 @@ export function createAudioEngine({ mutedByUrl = false } = {}) {
       return soundEnabled;
     },
     toggleMusic() {
-      musicEnabled = !musicEnabled;
+      // A first click on the note starts the track, even with a saved ON preference.
+      musicEnabled = lessonMusic && (!unlocked || !soundEnabled) ? true : !musicEnabled;
       writePref(STORAGE_MUSIC, musicEnabled);
       if (musicEnabled && !soundEnabled) {
         soundEnabled = true;

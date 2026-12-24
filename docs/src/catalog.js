@@ -5,7 +5,7 @@ import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=18";
 
 import { oceanLesson } from "../effects/ocean/lesson.js?v=2";
 import { secondSunLesson } from "../effects/second-sun/lesson.js";
-import { perihelionLesson } from "../effects/perihelion/lesson.js";
+import { perihelionLesson } from "../effects/perihelion/lesson.js?v=2";
 import { winterLesson } from "../effects/winter/lesson.js?v=2";
 import { lavaLesson } from "../effects/lava/lesson.js";
 
