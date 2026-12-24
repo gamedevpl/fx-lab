@@ -49,6 +49,7 @@ uniform float uDebrisRadius;
 uniform vec3 uCamRight;
 uniform vec3 uCamUp;
 uniform float uTime;
+uniform float uDrive;
 ${THERMAL_VISIBILITY}
 uniform float uCamWaveT;
 uniform highp sampler2D uPaths;
@@ -61,6 +62,7 @@ out vec2 vUv;
 out vec4 vColor;
 out float vKind;
 out float vSeed;
+out float vPowder;
 
 void main() {
   int kind = int(aProps.x + 0.5);
@@ -76,7 +78,19 @@ void main() {
   float stretch = 1.0;
   vec3 velDir = vec3(0.0, 1.0, 0.0);
 
-  if (kind == 13) {
+  if (kind == 14) {
+    float age=uDrive-t0;
+    if(age>=0. && age<life) {
+      float u=age/life;
+      pos+=vel*age+vec3(0.,-4.91*age*age,0.);
+      float ice=step(.5,aColorSeed.w);
+      alpha=(1.-smoothstep(.36,1.,u))*mix(.061,.95,ice)*(1.-smoothstep(.02,.4,uHeat.x));
+      size*=mix(1.+u*2.1,1.,ice);
+      velDir=normalize(vel+vec3(0.,-9.82*age,0.));
+      stretch=1.+ice*.72;
+      col*=uAmbientSky*2.6+uKeyColor*.26;
+    }
+  } else if (kind == 13) {
     // Each clod starts at the same advancing edge as the displaced terrain.
     float age=uDebrisRadius-distance(pos.xz,uSurface.xz)+t0;
     float u=clamp(age/life,0.,1.);
@@ -101,6 +115,11 @@ void main() {
     size *= grain ? 1. : .45+1.65*sqrt(u);
     alpha = smoothstep(0.,.044,elapsed)*(1.-smoothstep(.19,1.,u))*
             (grain?.69:.106)*(.64+.62*seed);
+    if(index%4>=2 && !grain){
+      size*=.56;
+      alpha*=.33;
+      stretch=1.75+1.6*seed;
+    }
     col *= uAmbientSky*2.15+uKeyColor*.14+vec3(.11,.075,.05);
   } else if (kind == 0) {
     // Ambient winter snow wrapping around foreground corridor -> whips horizontally at shockwave!
@@ -116,6 +135,7 @@ void main() {
     vec3 anchor = vec3(uCamPos.x, max(uCamPos.y + 4.0, 22.0), uCamPos.z - 28.0);
     pos = anchor + mod(p - anchor + box * 0.5, box) - box * 0.5;
     alpha = (0.42 + 0.15 * gust) * (1.0 - 0.85 * smoothstep(30.0, 65.0, uCamPos.y)) * (1.0 - smoothstep(10.5, 13.5, uTime) * 0.55);
+    alpha *= 1.-.94*smoothstep(.03,.24,uHeat.x);
     vec3 lit = uAmbientSky * 1.9 + uKeyColor * 0.35 + vec3(1.0, 0.55, 0.20) * uFireGlow * 0.35;
     col = vec3(0.86, 0.91, 0.98) * lit;
     stretch = 1.0 + gust * 4.5;
@@ -156,15 +176,15 @@ void main() {
       pos-=pull*(gust*(vel.z+u*7.));
       pos.xy+=gust*vec2(.45*flutter,.56+u);
       velDir=normalize(tangent+vec3(.24*cos(swirl),.16,0.)-pull*smoothstep(0.,.18,gust)*6.);
-      stretch=1.65+.65*u+1.7*gust;
+      stretch=1.1+.44*u+1.4*gust;
       size*=(.37+u*1.87+.58*gust)*(.85+.3*fract(17.*seed));
-      float phase=smoothstep(aColorSeed.w,aColorSeed.w+.63,born);
+      float phase=smoothstep(aColorSeed.w,aColorSeed.w+.42,born+.25);
       float tail=smoothstep(0.,.095,u)*(1.-smoothstep(.44,1.,u));
-      alpha=lit*phase*tail*(1.-smoothstep(.14,1.3,gust))*(kind==2?.64:mix(.51,.91,fuel))*smoothstep(.07,.53,uHeat.x);
+      alpha=lit*phase*tail*(1.-smoothstep(.14,1.3,gust))*(kind==2?.54:mix(.35,.68,fuel))*smoothstep(.015,.23,uHeat.x);
       float burn = smoothstep(.09,.54,fuel+.15*sin(clock*4.6+fuel*29.));
-      float flame=burn*(1.-smoothstep(.13,.5,u))*smoothstep(.09,.57,uHeat.x)*(1.-smoothstep(.01,.19,gust));
+      float flame=burn*(1.-smoothstep(.045,.26,u))*smoothstep(.32,.71,uHeat.x)*(1.-smoothstep(.01,.19,gust));
       float ribbon=.65+.35*sin(2.9*swirl+11.*fuel);
-      col=col*(.37+.39*u+.23*flutter)+mix(vec3(8.7,.98,.008),vec3(19.,5.6,.46),fuel)*flame*ribbon;
+      col=col*(.37+.39*u+.23*flutter)+mix(vec3(1.8,.15,.003),vec3(8.,1.98,.11),fuel)*flame*ribbon*smoothstep(.35,.8,fuel);
       alpha*=.85+.43*ribbon+.3*flame;
     }
   } else if (kind == 3) {
@@ -178,11 +198,14 @@ void main() {
       bool distant = aColorSeed.w == 0.0;
       size *= mix(0.48, distant ? 2.45 : 2.95, pow(u, 0.65));
       float envelope = smoothstep(0.0, 0.11, u) * (1.0 - smoothstep(0.25, 1.0, u));
-      alpha = envelope * (distant ? 0.125 : 0.093) * (0.55 + 0.65 * seed);
+      alpha = envelope * (distant ? 0.125 : 0.056) * (0.55 + 0.65 * seed);
       col = aColorSeed.rgb * (uAmbientSky * 1.6 + uKeyColor * (0.11 + 0.09 * seed));
       if (distant) {
         velDir = normalize(vel);
         stretch = 1.26 + 0.42 * u;
+      } else {
+        // Powder mixes with soot while it travels away from the crown.
+        col *= mix(.74,.49,smoothstep(.04,.63,u));
       }
     }
   } else if (kind == 10) {
@@ -225,7 +248,7 @@ void main() {
         col = vec3(0.65, 0.80, 0.96) * lit + vec3(1.0, 0.88, 0.62) * glint * (2.3 + uFireGlow * 4.3);
         alpha *= 0.82;
       } else {
-        col = aColorSeed.rgb * lit;
+        col = aColorSeed.rgb * lit * mix(.60,1.,smoothstep(.52,.75,aColorSeed.b));
         alpha *= 0.88;
       }
     }
@@ -284,7 +307,10 @@ void main() {
 
   // Prevent giant smeared particles right against the camera lens!
   float camDist = length(pos - uCamPos);
-  if (kind == 3 || kind == 12) {
+  if (uBurnt>.5 && kind==0) {alpha*=.52*smoothstep(6.,21.,camDist); size*=.64;}
+  if(kind==14) {
+    alpha*=smoothstep(.12,.62,camDist);
+  } else if (kind == 3 || kind == 12) {
     // When the wall reaches the lens, the volume takes over from individual clumps.
     alpha *= smoothstep(3.0, 11.0, camDist) * mix(1.0, 0.56, smoothstep(29.0, 45.0, uCamPos.y));
     size = min(size, 0.18 * camDist);
@@ -297,7 +323,14 @@ void main() {
             *smoothstep(4.,15.,distance(uCamPos,uSurface.xyz)-uSurface.w);
   }
   // Long after the fire only a few sparks still leave the heaps.
-  if (uBurnt > .5 && kind != 0) alpha = kind == 7 && aColorSeed.r > .7 && fract(seed*77.7) < .105 && distance(aOriginT0.xz,vec2(-13.8,-37.5)) < 6. ? alpha*1.6 : 0.;
+  if (uBurnt > .5 && kind != 0) alpha = kind == 7 && aColorSeed.r > .7 && fract(seed*77.7) < .105 &&
+      distance(aOriginT0.xz,vec2(-13.8,-37.5)) < 6. ?
+      alpha*(1.-smoothstep(.36,1.24,pos.y-aOriginT0.y)) : 0.;
+  if (uBurnt>.5 && kind==7) {
+    size*=.33;
+    alpha*=1.-smoothstep(.12,.58,pos.y-aOriginT0.y);
+    col=min(col,vec3(.48,.088,.013));
+  }
   if (alpha < 0.004) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vColor = vec4(0.0);
@@ -323,6 +356,7 @@ void main() {
   vColor = vec4(col, alpha);
   vKind = aProps.x;
   vSeed = seed;
+  vPowder = kind == 3 && aColorSeed.w != 0.0 ? 1. : 0.;
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
 `;
@@ -337,6 +371,8 @@ uniform highp sampler3D uTurbulence;
 uniform vec2 uClip;
 uniform float uBurnt;
 in float vSeed;
+in float vPowder;
+uniform float uTime;
 
 out vec4 fragColor;
 
@@ -347,6 +383,14 @@ void main() {
   int kind = int(vKind + 0.5);
 
   float shape = 0.0;
+  if(vPowder>.5) {
+    // Broad eddies advect through the plume without cutting holes in it.
+    vec3 n=textureLod(uTurbulence,vec3(p*.034,vSeed+uTime*.039),0.).rgb;
+    p+=.16*(n.rg-.5)+vec2(.34*p.y*(vSeed-.5),0.);
+  } else if(kind==2 || kind==8 || kind==12 || kind==3) {
+    vec3 n=textureLod(uTurbulence,vec3(p*.091,vSeed),0.).rgb;
+    p+=.48*(n.rg-.5)+vec2(.31*p.y*(vSeed-.5),0.);
+  }
   if (kind == 4) {
     // Crisp jagged wood splinter / plank shard / pine twig (elongated sharp silhouette, ZERO cloverleaves!)
     float taper = mix(0.28, 0.46, fract(vSeed * 9.3)) * (1.0 - 0.55 * abs(p.y));
@@ -376,11 +420,15 @@ void main() {
     if(kind==2 || kind==8) q.x+=p.y*(.28*sin(p.y*4.+vSeed*17.));
     float falloff = max(0.0, 1.0 - dot(q, q));
     shape = falloff * falloff * falloff;
-    if (kind==2 || kind==8 || kind==3 || kind==12) {
+    if (vPowder>.5) {
+      float haze=textureLod(uTurbulence, vec3(p*vec2(.043,.061), vSeed+uTime*.053),0.).r;
+      shape *= (.26+.53*smoothstep(.12,.85,haze))*(1.-smoothstep(.38,1.,r2));
+    } else if (kind==2 || kind==8 || kind==3 || kind==12) {
       vec3 uvw = vec3(p*vec2(.07,.12), vSeed);
       float curl = textureLod(uTurbulence, uvw, 0.).r;
       float detail = textureLod(uTurbulence, uvw.yxz*2.7+curl*.04, 0.).r;
-      shape *= .16+1.45*smoothstep(.22,.8,.67*curl+.33*detail);
+      shape *= .018+1.29*smoothstep(.38,.78,.67*curl+.33*detail);
+      shape *= 1.-smoothstep(.48,1.,r2);
     }
   }
 
@@ -428,8 +476,8 @@ export class ParticleSystem {
     const plume = ([x,y,z], size, reach, kind=8, moving=false) => {
       const n = kind===2 ? 19 : 14;
       const arrival = moving ? 7.95 : waveArrivalTime(x,z,y);
-      const start = 3.19+vapor()*1.49, life=1.52+vapor()*.97;
-      const drift=reach*(.62+vapor()*.56), rise=reach*(.61+vapor()*.47);
+      const start = 2.85+vapor()*.60, life=1.52+vapor()*.97;
+      const drift=reach*(.26+vapor()*.37), rise=reach*(.61+vapor()*.47);
       const wind=10+vapor()*6;
       const soot=.070+.19*vapor();
       for (let j=0;j<n;j++) {
@@ -618,22 +666,32 @@ export class ParticleSystem {
       }
     }
 
-    // Local tyre spray peels outwards from the contact patches. The side
-    // scrub kicks up heavier powder than the steady approach.
-    for (let i=0; i<285; i++) {
-      const t = i / 30;
-      const apc = getApcState(t);
-      const slide = t > apc.hitT;
-      if (slide && apc.skidProgress > 0.97) continue;
-      for (let k=slide ? 0 : 6; k<8; k++) {
-        const [x,z] = tireContact(apc.hullMat,APC_WHEEL_LOCAL[k]);
-        const side = k%2 ? 1 : -1;
-        push(x+side*0.16, terrainH(x,z)+0.1, z, t, side*(0.6+impact()) + (slide ? 2 : 0),
-          0.45+impact()*(slide ? 2.2 : 0.65), 0.65 + impact()*1.25, slide ? 0.78 : 0.52,
-          3, (slide ? 0.46 : 0.22)*(0.65+impact()), 1.26, impact(), 0.81,0.93,1.0,1.0);
+    // Continuous wheel-local mist and ballistic clumps from the rear of each patch.
+    const frost=seededRng(1729);
+    for(let i=0;i<485;i++) {
+      const t=i/60, apc=getApcState(t);
+      if(t>=apc.hitT) break;
+      for(let k=0;k<8;k++) {
+        const [x,z]=tireContact(apc.hullMat,APC_WHEEL_LOCAL[k]);
+        const side=k%2?1:-1, px=x+side*(.14+.14*frost()), pz=z+.12+.14*frost();
+        const ice=frost()<.81, speed=.7+1.6*frost();
+        push(px,terrainH(px,pz)+.045,pz,t,side*(.24+frost()*.91),speed,.65+frost()*1.7,
+          speed*.20,14,ice?.008+.026*frost():.10+.113*frost(),0,frost(),.75,.85,.98,ice?1:0);
       }
     }
 
+    // Hard grains ejected by the outer tread blocks drop back under gravity.
+    for(let i=0;i<955;i++){
+      const t=i/120, carrier=getApcState(t);
+      if(t>=carrier.hitT)break;
+      for(let j=0;j<3;j++){
+        const side=frost()<.5?1:-1;
+        const [x,z]=tireContact(carrier.hullMat,APC_WHEEL_LOCAL[Math.floor(frost()*4)*2+(side>0?1:0)]);
+        const speed=.72+frost()**2*1.94;
+        push(x+.21*side,terrainH(x,z)+.023,z+.18,t,side*(.21+1.49*frost()),speed,
+          .71+1.42*frost(),speed*.197,14,.008+.021*frost(),0,frost(),.84,.92,1,1);
+      }
+    }
     // 5) 2,400 Mass-Differentiated Debris (trimmed from 9,600 so cabin roof peel & BTR skid read crystal-clear in 0.25x!)
     for (let i = 0; i < 2400; i++) {
       let ox, oy, oz;
@@ -669,13 +727,24 @@ export class ParticleSystem {
       const vz = spd;
       const cPick = rng();
       let cr = 0.34, cg = 0.24, cb = 0.16;
-      if (cPick < 0.28) { cr = 0.10; cg = 0.16; cb = 0.10; }
+      if (cPick < 0.28) { cr = 0.081; cg = 0.054; cb = 0.034; }
       else if (cPick < 0.52) { cr = 0.56; cg = 0.42; cb = 0.28; }
       else if (cPick < 0.78) { cr = 0.16; cg = 0.12; cb = 0.10; }
       else { cr = 0.78; cg = 0.83; cb = 0.90; }
       push(ox, oy, oz, t0, vx, vy, vz, 1.6 + rng() * 2.4, 4, size, drag, rng(), cr, cg, cb, (rng() - 0.5) * 12.0);
     }
 
+    // Thin chips shed by the first breaking rails, ahead of the heavy timbers.
+    const chips=seededRng(90713);
+    for(let i=0;i<345;i++){
+      const side=chips()<.66?-1:1;
+      const z=-36.-chips()*24., x=roadCenterX(z)+side*(5.14+chips()*3.2);
+      const y=terrainH(x,z)+.43+chips()*3.6;
+      const size=.032+.094*chips(), light=.045+.14*chips();
+      push(x,y,z,waveArrivalTime(x,z,y)+.041+.26*chips(),-side*(1.+chips()*8.),1.8+chips()*8.5,
+           14.+chips()*18.,1.4+chips()*1.7,4,size,.64+chips()*.69,chips(),
+           light,light*.65,light*.42,(chips()-.5)*17.);
+    }
     // 6) Glinting Shattered Cabin Window Glass Shards (break on local arrival)
     const cabY = terrainH(CABIN_POS.x, CABIN_POS.z);
     for (let i = 0; i < 296; i++) {
@@ -794,6 +863,7 @@ export class ParticleSystem {
     gl.uniform3fv(gl.getUniformLocation(this.prog, "uCamRight"), camRight);
     gl.uniform3fv(gl.getUniformLocation(this.prog, "uCamUp"), camUp);
     gl.uniform1f(gl.getUniformLocation(this.prog, "uTime"), ws.t);
+    gl.uniform1f(gl.getUniformLocation(this.prog, "uDrive"), ws.drive ?? -1);
     gl.uniform1f(gl.getUniformLocation(this.prog, "uCamWaveT"), camWaveT);
     gl.uniform3fv(gl.getUniformLocation(this.prog, "uKeyColor"), ws.keyColor);
     gl.uniform3fv(gl.getUniformLocation(this.prog, "uAmbientSky"), ws.ambientSky);

@@ -18,7 +18,7 @@ void runup(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
   vec2 inside=sphere(rd,radius-width*1.46);
   if(inside.x<1e8) hi=min(hi,inside.x);
   if(hi<=lo || (rd.y>.0 && uCamPos.y+lo*rd.y>92.)) return;
-  float age=uTau*13.;
+  float age=uTau*9.;
   float stride=(hi-lo)/32.;
   for(int i=0;i<32;i++) {
     float t=lo+(float(i)+mix(.5,jitter,.84))*stride;
@@ -41,7 +41,7 @@ void runup(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
     float detail=.51*clump+.23*billow+.16*soil+.10*grain;
     float rise=fbm3(vec3(x*.068,.26*age,lead*.016));
     float cluster=lobes(vec3(x*.53,age*1.29,lead*.32));
-    float height=(7.+21.*rise)*(.78+.69*cluster)*(1.-.42*smoothstep(.22,.26,uTau));
+    float height=(7.+21.*rise)*(.78+.69*cluster)*(1.-.09*smoothstep(.22,.28,uTau));
     float radialEdge=(lead+4.)/width;
     float crest=length(vec2(radialEdge,(h-.33*height)/(.74*height)));
     // A broken line of opaque lobes bites into the bright background.
@@ -51,7 +51,7 @@ void runup(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
     float skim=(1.-smoothstep(.62,1.29,abs(radialEdge)))*exp(-h*.25);
     float spray=smoothstep(.53,.71,detail+.19*(grain-.5))*
                 (1.-smoothstep(.83,1.65,crest));
-    float density=(core*.52+.31*skim+.041*spray)*build*smoothstep(-1.,2.,uShock-r)
+    float density=(core*.56+.61*skim+.063*spray)*build*smoothstep(-1.,2.,uShock-r)
                  *(1.-smoothstep(42.,61.,h))*(1.-smoothstep(1.05,1.35,abs(lead/width)));
     if(density<.0002) continue;
     float shadow=lobes(vec3(x*.67,(lead-4.3)*.58,(h+1.8-age*2.47)*.73)+clump*2.1);
@@ -66,7 +66,7 @@ void runup(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
     float heated=smoothstep(.211,.279,uTau);
     vec3 light=dark*(.28+2.7*fold*face)+glow*up*(.68+fold)+vec3(.31,.28,.24)*spray;
     light+=vec3(1.,.51,.19)*heated*(.06+1.5*ash)*(.16+1.73*rim);
-    density*=1.-.9*heated;
+    density*=1.-.41*heated;
     float gain=trans*(1.-exp(-density*stride));
     sum+=gain*light; trans-=gain; weight+=gain; seen+=gain*t;
     if(trans<.018) break;

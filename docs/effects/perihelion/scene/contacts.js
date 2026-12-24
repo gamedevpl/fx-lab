@@ -7,29 +7,32 @@ import { getApcState, branchPoint, treeContactTime } from "./scene.js";
 const start = 7, hz = 40;
 export const settleTime = 16.5;
 const frames = 1+Math.round((settleTime-start)*hz);
-function boardPoint(b,part,t,x,z) {
+function boardPoint(b,part,t,x,z,y=0) {
   const frame = clamp(Math.round((t-b.tStart)*b.fps),0,b.numFrames-1);
   const i = (frame*b.numParts+part)*7;
   const [a,c,d,w] = b.data.subarray(i+3,i+7);
-  return [b.data[i]+x*(1-2*(c*c+d*d))+z*2*(a*d+c*w),
-    b.data[i+1]+x*2*(a*c+d*w)+z*2*(c*d-a*w),
-    b.data[i+2]+x*2*(a*d-c*w)+z*(1-2*(a*a+c*c))];
+  return [b.data[i]+y*2*(a*c-d*w)+x*(1-2*(c*c+d*d))+z*2*(a*d+c*w),
+    b.data[i+1]+y*(1-2*(a*a+d*d))+x*2*(a*c+d*w)+z*2*(c*d-a*w),
+    b.data[i+2]+y*2*(c*d+a*w)+x*2*(a*d-c*w)+z*(1-2*(a*a+c*c))];
 }
 
 function releaseBoards(bullet,boards) {
-  return boards.map(({part,local,length,rail},i) => {
+  return boards.map(({part,local,length,rail,caseBoard,angle=0},i) => {
     const rest = part*7;
     const arrival = waveArrivalTime(bullet.data[rest],bullet.data[rest+2],bullet.data[rest+1]);
-    const t = arrival + (rail ? .16+.14*Math.sin(part*44) : .035+.39*(.5+.5*Math.sin(i*81+part)));
+    const t = caseBoard ? Math.max(7.955,arrival)+.034+.058*(.5+.5*Math.sin(i*81+part)) : arrival + (rail ? .16+.14*Math.sin(part*44) : .035+.39*(.5+.5*Math.sin(i*81+part)));
     const ends = [-1,1].map(side => {
-      const z = local[2]+side*length/2;
-      const p = boardPoint(bullet,part,t,local[0],z);
-      const old = boardPoint(bullet,part,t-2/bullet.fps,local[0],z);
+      const z = local[2]+side*length*Math.cos(angle)/2;
+      const x = local[0]+side*length*Math.sin(angle)/2;
+      const p = boardPoint(bullet,part,t,x,z,local[1]);
+      const old = boardPoint(bullet,part,t-2/bullet.fps,x,z,local[1]);
       const v = p.map((a,j)=>clamp((a-old[j])*bullet.fps/2,-13,15));
+      if (caseBoard) return point(p, v[0]+2.9*Math.sin(i*2.7)+side*1.7,
+          v[1]+1.2+2.3*Math.cos(part+i)+side*1.75, v[2]+2.8+3.1*Math.cos(i));
       if (rail) return point(p,v[0]+side*2.7*Math.cos(part),v[1]+side*3.2,v[2]+3);
       return point(p,v[0]+side*3.2*Math.cos(i),v[1]+1.7+side*2.7*Math.sin(part+i),v[2]+2.4);
     });
-    return {t,ends,local,length,r:0.105,scale:1,angle:0};
+    return {t,ends,local,length,r:caseBoard ? .037 : .105,scale:1,angle};
   });
 }
 

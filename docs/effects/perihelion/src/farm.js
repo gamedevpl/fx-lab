@@ -36,6 +36,42 @@ class Mesh {
   constructor() { this.v = []; this.i = []; this.p = []; this.piece = [0,0,0,-1]; this.fate = () => -1; }
   point(p, n, u, v, m, seed = 0, ao = 1, extra = 0) { this.v.push(...p, ...n, u, v, m, seed, ao, extra); this.p.push(...this.piece); return this.v.length/12 - 1; }
 
+  // Four chipped strata share a silhouette. Normals follow the fractured faces.
+  fieldstone(centre, axis, half, seed) {
+    const rng = random(1+Math.floor(seed*99733)), across = [-axis[2],0,axis[0]];
+    const count = 7, phase = rng()*.7, ring = [];
+    const size = Array.from({length:count},()=>.89+rng()*.19);
+    this.piece = [...centre,-1];
+    for (const [height,span] of [[-.94,.64],[-.50,1],[.41,.99],[.88,.75]]) {
+      ring.push(size.map((k,j)=>{
+        const angle=phase+Math.PI*2*j/count+.19*(rng()-.5);
+        const shape=t=>Math.sign(t)*Math.pow(Math.abs(t),.71);
+        const a=shape(Math.cos(angle))*half[0]*span*k*(.93+.14*rng());
+        const b=shape(Math.sin(angle))*half[2]*span*k*(.95+.10*rng());
+        const p=add(add(centre,axis,a),across,b);
+        p[1]+=(height+.32*(rng()-.5))*half[1]+a*.085;
+        return p;
+      }));
+    }
+    const face=(a,b,c)=>{
+      let n=unit(cross(sub(b,a),sub(c,a)));
+      if(n.reduce((dot,v,i)=>dot+v*(a[i]-centre[i]),0)<0){ [b,c]=[c,b]; n=n.map(v=>-v); }
+      for(const p of [a,b,c]) {
+        const h=(p[1]-centre[1])/half[1];
+        this.i.push(this.point(p,n,p[0]+.43*p[2],p[1]-.71*p[2],STONE,seed,.66+.24*h,.39));
+      }
+    };
+    for(let i=0;i<count;i++){
+      const j=(i+1)%count;
+      for(let k=1;k<ring.length;k++){
+        const a=ring[k-1], b=ring[k];
+        face(a[i],a[j],b[i]); face(b[i],a[j],b[j]);
+      }
+      face(ring[0][i],ring[0][j],add(centre,[0,-1,0],half[1]));
+      face(ring[3][i],ring[3][j],add(centre,[0,1,0],half[1]));
+    }
+  }
+
   // A box between eight corners. `rough` breaks the edges.
   box(centre, axes, half, m, { seed = 0, ao = 1, extra = 0, rough = 0, rand = Math.random, scale = 1 } = {}) {
     const at = []; this.piece = [...centre, this.fate(centre, m, seed)];
@@ -43,6 +79,29 @@ class Mesh {
       let p = centre;
       for (let a = 0; a < 3; a++) p = add(p, axes[a], half[a]*(k >> a & 1 ? 1 : -1)*(1 - rough*rand()));
       at.push(p);
+    }
+    // Cut irregular facets on masonry. Keep the eight original corners as
+    // guides and use one shared intersection for each edge end.
+    if (m===STONE && rough>.05) {
+      const chip=random(Math.floor(105431*seed)+1361);
+      const points=at.map((a,k)=>axes.map((_,d)=>add(a, sub(at[k^(1<<d)],a),
+        Math.min(.27,(.002+(.011+.012*rough)*chip()**2)/half[d]))));
+      const face=poly=>{
+        const origin=poly[0], e=unit(sub(poly[1],origin));
+        let n=unit(cross(e,sub(poly.at(-1),origin)));
+        const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+        if(dot(n,sub(origin,centre))<0) { n=n.map(a=>-a); poly.reverse(); }
+        const up=cross(n,e), b=this.v.length/12;
+        for(const p of poly) this.point(p,n,seed+dot(sub(p,origin),e)*scale,seed*3.1+dot(sub(p,origin),up)*scale,m,seed,ao,extra);
+        for(let i=2;i<poly.length;i++) this.i.push(b,b+i-1,b+i);
+      };
+      for(let d=0;d<3;d++) for(let side=0;side<2;side++) {
+        const u=(d+1)%3, v=(d+2)%3, j=side<<d;
+        const quad=[j,j^(1<<u),j^(1<<u)^(1<<v),j^(1<<v)];
+        face(quad.flatMap((k,i)=>i%2 ? [points[k][u],points[k][v]] : [points[k][v],points[k][u]]));
+      }
+      for(const tri of points) face([...tri]);
+      return;
     }
     for (const [q, u, w] of [[[1,3,7,5],2,1],[[0,4,6,2],2,1],[[2,6,7,3],0,2],[[0,1,5,4],0,2],[[4,5,7,6],0,1],[[0,2,3,1],0,1]]) {
       let n = unit(cross(sub(at[q[1]], at[q[0]]), sub(at[q[3]], at[q[0]])));
@@ -121,9 +180,9 @@ function masonry(mesh, rand, { x, z, half, from, to, keep = () => true, soot = (
       const angle = Math.atan2(q[1], q[0]);
       if (!keep(angle, y, q, rand)) continue;
       const yaw = (face & 1 ? Math.PI/2 : 0) + (rand()-.5)*.03, a = turn(Math.cos(yaw), 0, Math.sin(yaw)), b = turn(-Math.sin(yaw), 0, Math.cos(yaw));
-      const out = 1 + .018*(rand() - .5)/half;
+      const out = 1 + (keep && to<=5.2 ? .049 : .018)*(rand() - .5)/half;
       mesh.box(toWorld(x + q[0]*out, y, z + q[1]*out), [a, [0,1,0], b], [(hi - lo)/2 - .006, tall*.465, .075], STONE,
-        { seed: rand() + tint, ao: 1, extra: soot(y, rand), rough: .06, rand });
+        { seed: rand() + tint, ao: 1, extra: soot(y, rand), rough: to<=5.2 ? .17 : .06, rand });
     }
   }
 }
@@ -199,22 +258,46 @@ export function buildRuins(poles = []) {
     for (let at = 0, k = 0; at < length; k++) {
       const wide = .38 + .42*rand(), f = (at + wide/2)/length, x = mix(a[0], b[0], f), z = mix(a[1], b[1], f); at += wide*.96;
       if (rand() < (i === 0 ? .06 : .13) && f > .1 && f < .9) continue;
-      const high = base*(.34 + .62*rand()), yaw = Math.atan2(b[1]-a[1], b[0]-a[0]) + (rand()-.5)*.16;
+      const high = base*(.44 + .83*rand()), yaw = Math.atan2(b[1]-a[1], b[0]-a[0]) + (rand()-.5)*.16;
       for (let y = -.35, q = 0; q < 2; q++) {
         const tall = (high + .35)/2;
         mesh.box(toWorld(x + (rand()-.5)*.07, y + tall*(q+.5), z + (rand()-.5)*.07), [turn(Math.cos(yaw), .03*(rand()-.5), Math.sin(yaw)), [0,1,0], turn(-Math.sin(yaw), .03*(rand()-.5), Math.cos(yaw))],
-          [wide*.5, tall*.5, .17 + .09*rand()], STONE, { seed: 2 + rand(), ao: q ? 1 : .6, extra: .45 + .4*rand(), rough: .3, rand });
+          [wide*.5, tall*.5, .17 + .09*rand()], STONE, { seed: 2 + rand(), ao: q ? 1 : .6, extra: .25 + .48*rand(), rough: .58, rand });
       }
     }
   }
 
-  // How many courses of logs still stand, along each wall. The corner by the
-  // road is the tallest part. Under the middle window they reach the sill.
+  // Shallow laid stone facing, packed with loose shards at the foot.
+  const lay = random(374395);
+  for(const [a,b] of walls.slice(0,2)){
+    const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const dx=(b[0]-a[0])/len, dz=(b[1]-a[1])/len;
+    const stone=(l,out,y,w,h,d)=>{
+      const x=a[0]+l*dx-out*dz,z=a[1]+l*dz+out*dx;
+      const yaw=Math.atan2(dz,dx)+.45*(lay()-.5);
+      mesh.fieldstone(toWorld(x,y??top(x,z)+.12*h,z),turn(Math.cos(yaw),0,Math.sin(yaw)),[w,h,d],2+lay());
+    };
+    for(let layer=0;layer<2;layer++){
+      for(let l=0;l<len-.10;){
+        const w=Math.min(len-l,.32+.43*lay()), at=l+.49*w;
+        l+=w*.96;
+        if(lay()<(layer?.23:.08))continue;
+        stone(at,.18+.10*lay(),.045+.31*layer+.075*lay(),w*.53,.16+.066*lay(),.17+.08*lay());
+        if(!layer && lay()<.63)for(let k=0;k<6;k++){
+          const r=.041+.114*lay()**2;
+          stone(at+(lay()-.5)*.81,.38+.76*lay()**2,null,r,r*.79,r*.89);
+        }
+      }
+    }
+  }
+
+  // Most of the logs have left their sockets. A few courses still bind
+  // the two leeward corners, with nothing at the former window height.
   const left = [
-    x => Math.max(7.2*smoothstep(2.6, 4.7, x), x > -1.55 && x < 1.25 ? 3.9 : 0, x < -3.9 ? 2.4 : 0, x > -1.9 && x < 2.6 ? 1.6 : 0),
-    z => Math.max(7.2*smoothstep(.1, 3.3, z), z < -2.6 ? 2.6 : 0, z > -1.4 ? 1.5 : 0),
-    x => Math.max(x > 3.6 ? 2.6 : 0, x < -.6 && x > -3.4 ? 3.2 : 0, x < -3.6 ? 1.5 : 0),
-    z => Math.max(z > 2.2 ? 2.4 : 0, z < -1 ? 2.2 : 0),
+    x => Math.max(1.86*smoothstep(3.,4.5,x),x < -3.4 ? .88 : 0),
+    z => Math.max(1.92*smoothstep(1.4,3.2,z),z < -2.6 ? .7 : 0),
+    x => x > 3.4 ? .91 : 0,
+    z => z > 1.8 ? .94 : 0,
   ];
   walls.forEach(([a, b], i) => {
     const along = i % 2 ? 1 : 0, from = -(along ? hz : hx) - .34, to = -from;
@@ -234,18 +317,12 @@ export function buildRuins(poles = []) {
       }
     }
   });
-  // The sill and one side of the frame of the middle window.
-  const front = [turn(1,0,0), [0,1,0], turn(0,0,1)], [pw, ph] = house.pane;
-  mesh.box(toWorld(.02, house.sill - .03, hz + .03), [turn(1,.035,0), [0,1,0], front[2]], [pw + .16, .035, .17], CHAR, { seed: 4.4, rough: .05, rand });
-  mesh.beam(toWorld(-pw - .07, house.sill - .1, hz), toWorld(-pw - .02, house.sill + 1.16, hz - .10), .075, .06, CHAR, { seed: 5.1, jag1: .22, sides: 6, step: .2, heat });
-  mesh.beam(toWorld(pw + .07, house.sill - .1, hz), toWorld(pw + .13, house.sill + .42, hz - .04), .075, .055, CHAR, { seed: 5.7, jag1: .26, sides: 6, step: .2, heat });
-
   // The chimney outlived the house. It lost its crown on the side of the blast.
   const { x: cx, z: cz, hearth, shaft, broken } = chimney;
-  const soot = (y, r) => clamp(.75 - .11*y + .4*(r() - .5), .15, 1);
+  const soot = (y, r) => clamp(.67 - .13*y + .56*(r() - .5), .074, 1);
   masonry(mesh, rand, { x: cx, z: cz, half: hearth, from: -.1, to: 1.85, soot, keep: (angle, y, q) => !(q[1] > hearth*.8 && Math.abs(q[0]) < .4 && y < 1.15 && y > .15) });
   masonry(mesh, rand, { x: cx, z: cz, half: hearth*.8, from: 1.85, to: 2.15, soot });
-  masonry(mesh, rand, { x: cx, z: cz, half: shaft, from: 2.15, to: broken + .7, soot, keep: (angle, y, q, r) => y < broken - .75 + .95*Math.sin(angle*1 + .9) + .42*noise2(angle*2.2 + 9, 3) + .24*(r() - .5) });
+  masonry(mesh, rand, { x: cx, z: cz, half: shaft, from: 2.15, to: broken + .7, soot, keep: (angle, y, q, r) => y < broken - .75 + .95*Math.sin(angle*1 + .9) + .42*noise2(angle*2.2 + 9, 3) + .61*(r() - .5) });
   const dark = [turn(1,0,0), [0,1,0], turn(0,0,1)];
   mesh.box(toWorld(cx, .85, cz), dark, [hearth*.62, .95, hearth*.62], STONE, { seed: 2.3, ao: .2, extra: 1 });
   mesh.box(toWorld(cx, 2.7, cz), dark, [shaft*.72, .9, shaft*.72], STONE, { seed: 2.3, ao: .2, extra: 1 });
@@ -256,15 +333,14 @@ export function buildRuins(poles = []) {
     let up = 0; for (let f = .05; f < 1; f += .05) up = Math.max(up, at(f) - .22 - mix(y0, y1, f));
     return [toWorld(a[0], y0 + up + lift, a[1]), toWorld(b[0], y1 + up + lift, b[1])];
   };
-  const large = [ // from, to (x, z, support height), radius
-    [[-.7,-.2,2.12],[2.9,5.2],.13], [[3.4,2.9,2.35],[-.6,-1.9],.12], [[-3.9,-3.0,1.4],[-2.6,2.2],.13], [[1.0,-3.0,.95],[3.6,.9],.11],
-    [[-4.7,1.2,1.2],[-6.6,4.6],.12], [[4.8,-2.6,1.2],[6.9,.8],.11], [[-1.1,3.5,1.7],[-2.6,6.3],.10], [[.6,-2.4],[-3.6,-.9],.12],
-    [[1.2,4.4],[4.9,3.7],.12], [[3.0,5.4],[5.8,4.6],.09],
+  const large = [
+    [[-.7,-.2,1.15],[1.9,3.2],.14], [[3.5,2.9,.94],[1.3,1.6],.12],
+    [[-4.7,1.2],[-5.8,4.6],.12], [[-.8,4.2],[-2.2,5.3],.09],
   ];
   for (const [a, b, r] of large) { const [p, q] = rest(a, b, r); mesh.beam(p, q, r*1.05, r*.82, CHAR, { seed: rand()*9, jag0: .22, jag1: .42, rough: .13, step: .24, heat }); }
-  for (let k = 0; k < 64; k++) {
+  for (let k = 0; k < 32; k++) {
     const [hxp, hzp, rx, rz] = heaps[k % 5], a = 2*Math.PI*rand(), d = .95*Math.sqrt(rand()), x = hxp + rx*d*Math.cos(a), z = hzp + rz*d*Math.sin(a);
-    const yaw = Math.PI*rand(), long = .5 + 1.5*rand()**1.5, r = .03 + .055*rand(), dx = Math.cos(yaw)*long, dz = Math.sin(yaw)*long;
+    const yaw = Math.PI*rand(), long = .22 + 1.12*rand()**1.5, r = .03 + .055*rand(), dx = Math.cos(yaw)*long, dz = Math.sin(yaw)*long;
     const [p, q] = rest([x-dx, z-dz], [x+dx, z+dz], r); mesh.beam(p, q, r, r*.7, CHAR, { seed: rand()*9, jag0: .16, jag1: .24, sides: 6, rough: .16, step: .3, heat });
   }
 
@@ -291,6 +367,17 @@ export function buildRuins(poles = []) {
     if (kind < (near ? .36 : .15)) scrap(x, z, STONE, [.15*size, .075*(.5 + .5*rand()), .10*size]);
     else if (kind < .52) scrap(x, z, CHAR, [.05 + .16*rand()**2, .010 + .025*rand(), .02 + .05*rand()]);
     else splinter(x, z, .07 + .42*rand()**2.4, .010 + .022*rand());
+  }
+  // Graded fragments settle through the larger rubble. The seed is
+  // separate so changing the gravel cannot move the fence or the logs.
+  const chip=random(50117);
+  for(let i=0;i<240;i++) {
+    const a=chip()*6.283, r=.58+3.4*chip()**1.5;
+    const x=cx+Math.sin(a)*r+.29*r, z=cz+Math.cos(a)*r+.37*r;
+    const s=.008+.041*chip()**2, yaw=6.28*chip(), side=turn(Math.cos(yaw),0,Math.sin(yaw));
+    const up=unit([.43*(chip()-.5),1,.43*(chip()-.5)]);
+    mesh.box(toWorld(x,top(x,z)+s*.14,z),[side,up,cross(side,up)],[s*1.34,.66*s,s],STONE,
+      {seed:chip()+(chip()<.52 ? 0 : 2),ao:.66+.25*chip(),rough:.54,rand:chip,extra:.27+.65*chip()});
   }
   // The crown of the chimney lies where it fell.
   for (let k = 0; k < 90; k++) { const d = rand(); scrap(cx + .9 + 2.2*d + (rand()-.5)*.9, cz + 1.0 + 1.5*d + (rand()-.5)*.9, STONE, [.135, .065, .07]); }
@@ -372,14 +459,10 @@ export function buildRuins(poles = []) {
       wood(post(ax,az,-.05),post(ax+rand()*1.23-.63,az+rand()**2*1.8,h*rand()+size*.7),size,.39+rand()*.5);
     }
   }
-  // Crushed rafters sit across the surviving corner. Short battens hang
-  // from the exposed ridge, with other ends sunk in the collapsed roof.
-  for(let i=0;i<7;i++) {
-    const t=i/6;
-    const a=toWorld(4.5-2.7*t,2.52-1.98*t,3.2-.17*rand());
-    const b=toWorld(6.7-1.9*t+.88*(rand()-.5),.17+.14*rand(),3.4+3.1*t+1.24*(rand()-.5));
-    wood(a,b,.089+.047*rand(),.76);
-    wood(add(a,sub(b,a),.23),add(a,[-1.28,.19+rand()*.28,.51]),.04,.46);
+  // No unsupported rafters after the high corner is torn away.
+  for(const [a,b] of [[[4.41,3.1,.94],[5.4,5.6]], [[4.8,4.2],[3.3,6.1]]]) {
+    const [p,q]=rest(a,b,.12);
+    wood(p,q,.12,.58);
   }
   for(let i=0;i<40;i++) {
     const x=3.05+1.33*(rand()-.5),z=-34.2+1.12*(rand()-.5);
@@ -462,10 +545,11 @@ export function buildHouse() {
     let thick = .30 + .10*(fbm2(x*.55 + 3, z*.7 + 9, 3) - .45) + .13*smoothstep(.55, .95, Math.abs(q)) - .06*Math.exp(-q*q*40) + .035*(noise2(x*2.3, z*3.1) - .5);
     thick *= round*(1 - .82*warm); // thin round the warm chimney
     // The lower lip sags between the rafters and has broken off in places.
-    const lip = .07 + .15*noise2(x*1.15 + 8, side(q)*3) + .07*noise2(x*4.1, 2);
-    return toWorld(x + .05*(noise2(z*2.2, x*2) - .5), Math.min(roofY(z), ridge - .035) + .02 + thick - (1 - round)*lip, z - Math.sign(q)*(1 - round)*.12*noise2(x*1.7 + 4, 5));
+    const melt = smoothstep(.47,.59,noise2(x*3.1 + 1,side(q)*6+z*.87));
+    const lip = .079 + .118*noise2(x*1.15 + 8, side(q)*3) + .04*noise2(x*6.2, 2) - .033*melt;
+    return toWorld(x + .05*(noise2(z*2.2, x*2) - .5), Math.min(roofY(z), ridge - .035) + .02 + thick - (1 - round)*lip, z + Math.sign(q)*(.023*noise2(x*1.7 + 4, 5)+.021*melt)*smoothstep(.84,1.,Math.abs(q)));
   };
-  mesh.sheet(150, 110, roofSnow, SNOW, (p, n) => [0, 1, 0]);
+  mesh.sheet(244, 136, roofSnow, SNOW, (p, n) => [0, 1, 0]);
   // Ice under the eave, where the chimney side melts first.
   for (let k = 0; k < 46; k++) {
     const x = -rx + .2 + (2*rx - .4)*rand(), long = (.05 + .30*rand()**3)*(1 + .9*Math.exp(-((x - cx)**2)*.5)), [a, b] = [toWorld(x, roofY(rz) - .07, rz + .06), toWorld(x, roofY(rz) - .07 - long, rz + .06)];
@@ -517,6 +601,19 @@ export function buildHouse() {
   board(-6.1, lean(-6.1) - .02, .4, [1.62, .035, 2.6], LOG, { axes: [unit(turn(1, .28, 0)), unit(turn(-.28, 1, 0)), Z], extra: 0 });
   mesh.sheet(30, 48, (u, v) => { const x = -7.78 + 3.2*u, b = 2*v - 1, k = Math.sqrt(Math.max(0, 1 - Math.max(Math.abs(b)**9, (1-u)**14))); return toWorld(x, lean(x) + .01 + k*(.27 + .09*noise2(x*1.3, b*4)) - (1-k)*.08, .4 + b*2.72); }, SNOW);
 
+  // Small sled tipped against the wall, runners buried in the drift.
+  const sled = [X,unit(turn(0,1,-.28)),unit(turn(0,.28,1))];
+  const slat = (dx,h,t,half,m) => {
+    const centre=add(add(toWorld(1.32+dx,ground(1.32,3.61)+.14,3.97),sled[1],h),sled[2],t);
+    mesh.box(centre,sled,half,m,{seed:11.2+dx,rough:.01,rand});
+  };
+  for (const x of [-.135,-.045,.045,.135]) slat(x,.57,.047,[.039,.435,.017],LOG);
+  for (const y of [.26,.82]) slat(0,y,-.021,[.221,.049,.048],LOG);
+  for (const x of [-.19,.19]) {
+    slat(x,.54,-.093,[.022,.51,.053],PAINT);
+    slat(x,1.101,-.035,[.022,.064,.11],PAINT);
+  }
+  slat(0,1.15,.016,[.263,.026,.033],LOG);
   // Drifts lean on the walls, so nothing stands on the snow like a box.
   mesh.sheet(110, 84, (u, v) => {
     const x = mix(-10, 7.4, u), z = mix(-5.6, 6.2, v), out = Math.max(Math.abs(x) - hx - .1, Math.abs(z) - hz - .1), shed = Math.max(Math.abs(x + 6.1) - 1.3, Math.abs(z - .4) - 2.4);

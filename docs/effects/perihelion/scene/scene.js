@@ -52,7 +52,8 @@ function seededRng(seed) {
 // =============================================================================
 // 1. ADAPTIVE HIGH-RES TERRAIN MESH (0.40m road ruts -> 2.4km alpine mountains)
 // =============================================================================
-export function buildTerrainMesh(gl) {
+import {refineCorridor} from "./crust.js";
+export function buildTerrainMesh(gl,level=0) {
   const {xs,zs}=terrainGrid;
   const NX=xs.length-1, NZ=zs.length-1;
 
@@ -102,11 +103,12 @@ export function buildTerrainMesh(gl) {
     }
   }
 
+  const refined = refineCorridor(terrainGrid,vData,iData,level);
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   const vbo = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, vData, gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, refined.vertices, gl.STATIC_DRAW);
   const stride = 12 * 4;
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
@@ -114,13 +116,13 @@ export function buildTerrainMesh(gl) {
   gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 32);
   const ebo = gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, iData, gl.STATIC_DRAW);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, refined.indices, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
 
   return {
-    vao, vbo, ebo, numVerts, numIndices,
+    vao, vbo, ebo, numVerts:refined.vertices.length/12, numIndices:refined.indices.length,
     valley: uploadValley(gl,vData),
-    vramBytes: vData.byteLength + iData.byteLength,
+    vramBytes: refined.vertices.byteLength + refined.indices.byteLength,
   };
 }
 
@@ -132,58 +134,63 @@ export function buildValleyForest(gl) {
   // Separate geometry and placement seeds keep every existing tree in place.
   const verts = [];
   const inds = [];
-  const addQuad = (p0, p1, p2, p3, nx, ny, nz, stem=false) => {
+  const addQuad = (p0, p1, p2, p3, nx, ny, nz, attachment) => {
     const base = verts.length / 9;
     const pts = [
       [p0, [0, 0]], [p1, [1, 0]], [p2, [1, 1]], [p3, [0, 1]],
     ];
     for (const [p, uv] of pts) {
-      verts.push(p[0], p[1], p[2], nx, ny, nz, uv[0], uv[1], stem ? -1 : p[1]);
+      verts.push(p[0], p[1], p[2], nx, ny, nz, uv[0], uv[1], attachment);
     }
     inds.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
 
   for (const [x,z] of [[1,0],[0,1]]) {
-    addQuad([-.016*x,-.04,-.016*z],[.016*x,-.04,.016*z],
-            [.004*x,.99,.004*z],[-.004*x,.99,-.004*z],z,0,x,true);
+    // Separate butt and upper shaft leave a short fractured stump.
+    for(const [a,b,r,s,k] of [[-.04,.16,.016,.014,-1],[.16,.99,.014,.004,-2]]) {
+      addQuad([-r*x,a,-r*z],[r*x,a,r*z],[s*x,b,s*z],[-s*x,b,-s*z],z,0,x,k);
+    }
   }
+  const trunkIndices = inds.length;
   const sprig = seededRng(9012);
-  for (let k=0;k<38;k++) {
-    const h = .2 + (k+.87*sprig())*.79/38;
+  for (let k=0;k<53;k++) {
+    const h = .22 + (k+.87*sprig())*.77/53;
     const a = k*2.39 + .49*sprig();
     const length = (.045+.255*(1-h))*(.77+.53*sprig());
     const drop = length*(.98-.97*h+.27*(sprig()-.5));
     const dx=Math.cos(a), dz=Math.sin(a);
     const roll = sprig()-.5;
     const pos = (t,s) => {
-      const w = length*s*(.42+.42*t);
+      const w = length*s*(.27+.24*t);
       return [t*dx*length-dz*w,h-t*drop+w*roll,t*dz*length+dx*w];
     };
-    addQuad(pos(0,-1),pos(0,1),pos(1,1),pos(1,-1),dx*.72,.76,dz*.72);
+    addQuad(pos(0,-1),pos(0,1),pos(1,1),pos(1,-1),dx*.72,.76,dz*.72,h);
   }
 
   // Preserve the original stands and seed the far shore and southern pass
   // from the remaining sequence, so the hero shot keeps its existing canopy.
   const rng = seededRng(90421);
   const instList = [];
-  const TARGET_TREES = 8400;
+  const TARGET_TREES = 16300;
   let attempts = 0;
-  while (instList.length < TARGET_TREES * 8 && attempts < 55000) {
+  while (instList.length < TARGET_TREES * 8 && attempts < 132000) {
     attempts++;
     const u = rng();
-    const outer=instList.length>=6800*8;
-    const z = !outer ? 45-Math.pow(u,1.24)*810 :
+    const outer=instList.length>=10200*8;
+    const foothills=instList.length>=14000*8;
+    const z = foothills ? 126+u*428 : !outer ? 45-Math.pow(u,1.24)*810 :
       u<.54 ? 45+u*720 : -765-(u-.54)*1180;
-    if (outer && rng()<Math.max(smoothstep(225,430,z),smoothstep(-1040,-1300,z))) continue;
+    if (foothills && rng()<smoothstep(448,563,z)) continue;
+    if (!foothills && outer && rng()<Math.max(smoothstep(291,480,z),smoothstep(-1040,-1300,z))) continue;
     // Wide organic lateral sampling (feathered naturally by terrain elevation + noise treeline, NEVER a straight edge!)
-    const maxSpread = mix(287.0, 680.0, smoothstep(20.0, -560.0, z));
+    const maxSpread = foothills ? 417. : mix(287.0, 680.0, smoothstep(20.0, -560.0, z));
     const x = (rng() * 2.0 - 1.0) * maxSpread;
 
     const y = terrainH(x, z);
     // Natural alpine elevation treeline (trees thin organically as mountain flanks climb past y=52..128m!)
     const treeLineNoise = (fbm2(x * 0.0045 + 5.2, z * 0.0045 - 3.1, 3) - 0.5) * 42.0;
     const altProb = 1.0 - smoothstep(64.0 + treeLineNoise, 174.0 + treeLineNoise, y);
-    if (rng() > altProb) continue;
+    if (rng() > (foothills ? .37+.63*altProb : altProb)) continue;
 
     // Smooth organic road & foreground hero-grove exclusion (ZERO rectangular z-cutout!)
     const rx = roadCenterX(z);
@@ -207,7 +214,7 @@ export function buildValleyForest(gl) {
     const density = smoothstep(0.30, 0.62, macroGrove) * (0.45 + 0.55 * smoothstep(0.22, 0.72, microGap));
     if (rng() > density) continue;
 
-    const h = 7.3 + Math.pow(rng(),0.74) * 17.7 * (0.65 + 0.35 * altProb);
+    const h = (foothills ? 5.2 : 7.3) + Math.pow(rng(),0.74) * (foothills ? 12.2 : 17.7) * (0.65 + 0.35 * altProb);
     const yaw = rng() * Math.PI * 2.0;
     const delay = rng();
     const seed = rng();
@@ -215,13 +222,14 @@ export function buildValleyForest(gl) {
     // Sample the windward slope so even trees on the same contour vary.
     const distance = Math.max(1, Math.hypot(x-WORLD.BLAST_X, z-WORLD.BLAST_Z));
     const ridge = terrainH(x - 48*(x-WORLD.BLAST_X)/distance, z - 48*(z-WORLD.BLAST_Z)/distance) - y;
-    const shelter = 0.48*smoothstep(0,20,ridge) + 0.25*macroGrove +
-      0.18*microGap + 0.42*smoothstep(55,150,y);
-    const standing = smoothstep(0.42,0.59,shelter + 0.19*seed);
+    // Only deep hollows shield a few stems from the passing front.
+    const standing = smoothstep(.69,.85,.67*smoothstep(3,25,ridge)+.15*macroGrove+
+      .32*seed+.07*microGap) * smoothstep(650,1160,distance);
+    const lee = smoothstep(2,20,ridge);
     const resistance = rng();
     const response = mix(0.97 + 0.03*resistance, 0.13 + 0.34*resistance, standing);
-    const hitT = waveArrivalTime(x,z,y+.65*h) + .015 + .08*delay + .16*standing;
-    instList.push(x, meshHeight(x,z) - 0.22, z, h, yaw, hitT, seed, response);
+    const hitT = waveArrivalTime(x,z,y+.65*h) + .008 + .056*delay + .125*lee;
+    instList.push(x, meshHeight(x,z) - 0.38, z, h, yaw, hitT, seed, response);
   }
 
   // The road bends into the woods behind the camera of the first shot. The shot
@@ -231,7 +239,7 @@ export function buildValleyForest(gl) {
     const side = rng() < .5 ? -1 : 1, x = roadCenterX(z) + side*(gap + mix(46, 170, smoothstep(80, 230, z))*Math.pow(rng(), 1.2));
     if (noise2(x*.05 + 7, z*.05) < .27 + .3*smoothstep(110, 240, z) || Math.hypot(x - 68, z - 16) < 50) continue;
     const y = terrainH(x, z), h = 8.5 + 11*Math.pow(rng(), .8), seed = rng();
-    instList.push(x, meshHeight(x,z) - 0.22, z, h, rng()*Math.PI*2, waveArrivalTime(x, z, y+.65*h) + .02 + .09*rng(), seed, .6 + .4*rng());
+    instList.push(x, meshHeight(x,z) - 0.22, z, h, rng()*Math.PI*2, waveArrivalTime(x, z, y+.65*h) + .02 + .09*rng(), seed, .87 + .13*rng());
   }
 
   const count = instList.length / 8;
@@ -243,7 +251,7 @@ export function buildValleyForest(gl) {
   const footprints = forestFootprints(instData);
   const shadeTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, shadeTex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, 1536, 1024, 0, gl.RG, gl.UNSIGNED_BYTE, footprints);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1536, 1536, 0, gl.RGBA, gl.UNSIGNED_BYTE, footprints);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -278,7 +286,7 @@ export function buildValleyForest(gl) {
   gl.bindVertexArray(null);
 
   return {
-    vao, vbo, ivbo, ebo, count, numIndices: inds.length, instances: instData, shadeTex,
+    vao, vbo, ivbo, ebo, count, trunkIndices, numIndices: inds.length, instances: instData, shadeTex,
     vramBytes: footprints.byteLength * 4/3 + vData.byteLength + iData.byteLength + instData.byteLength,
   };
 }
@@ -287,26 +295,42 @@ export function buildValleyForest(gl) {
 // Match the turn and final lean in FOREST_VS. The volume shader can
 // then loft dust from broken stands without filling every meadow.
 export function forestFootprints(instances) {
-  const pixels = new Uint8Array(1536*1024*2);
-  function stamp(x,z,r,channel) {
-    for(let v=Math.max(0,Math.floor(z-r));v<Math.min(1024,z+r);v++) {
+  const pixels = new Uint8Array(1536*1536*4);
+  function stamp(x,z,r,channel,value=1) {
+    for(let v=Math.max(0,Math.floor(z-r));v<Math.min(1536,z+r);v++) {
       for(let u=Math.max(0,Math.floor(x-r));u<Math.min(1536,x+r);u++) {
         const d2 = ((u+0.5-x)**2+(v+0.5-z)**2)/(r*r);
         if(d2>=1) continue;
-        const j=2*(v*1536+u)+channel;
-        pixels[j]+=(255-pixels[j])*(1-d2)**2;
+        const j=4*(v*1536+u)+channel;
+        pixels[j]+=(255-pixels[j])*(1-d2)**2*value;
       }
     }
   }
   for(let i=0;i<instances.length;i+=8) {
     const x=instances[i], z=instances[i+2], h=instances[i+3];
     stamp(x+768,z+864,h*.41,0);
+    // Cast a tapered canopy shadow away from the luminous centre.
+    // Store it separately so it can fade as the crown breaks.
+    const dx=x-WORLD.BLAST_X, dz=z-WORLD.BLAST_Z;
+    const span=Math.hypot(dx,dz), length=h*Math.min(2.85,span/241);
+    const dirX=dx/Math.max(1,span), dirZ=dz/Math.max(1,span);
+    const seed=instances[i+6];
+    for(let k=0;k<length;k+=1.02) {
+      const along=k/length, wiggle=.34*Math.sin(5.2*k+seed*83);
+      const width=(.48+h*(.218-.16*along))*(1.+.16*Math.sin(3.41*k+seed*33));
+      stamp(x+768+dirX*k-dirZ*wiggle,z+864+dirZ*k+dirX*wiggle,width,2,.97-.57*along);
+    }
     const lean=instances[i+7];
     if(lean<.77) continue;
     const spin=.79*(instances[i+6]-.5);
     const angle=Math.atan2(z-WORLD.BLAST_Z,x-WORLD.BLAST_X)+spin;
     const reach=.65*h*Math.sin(1.558*lean);
-    stamp(x+768+reach*Math.cos(angle),z+864+reach*Math.sin(angle),h*.63,1);
+    // Resting crowns cast a broken, elongated contact shadow.
+    for(let k=0;k<=5;k++) {
+      const t=k*.2;
+      stamp(x+768+reach*t*Math.cos(angle),z+864+reach*t*Math.sin(angle),
+        h*(.127+.22*Math.sin(2.5*t)),1,.31+.34*t);
+    }
   }
   return pixels;
 }
@@ -329,7 +353,7 @@ export function buildHeroTrees() {
     { x: 17.5, z: -26.0, h: 24.0, v: 0, roadFall: false, survive: false, dtOff: -0.08 },
     { x: 12.2, z: -38.0, h: 20.4, v: 1, roadFall: false, survive: false, dtOff:  0.07 },
     { x: 19.2, z: -43.5, h: 23.2, v: 2, roadFall: false, survive: true,  dtOff:  0.02 },
-    { x: 10.6, z: -53.0, h: 18.8, v: 0, roadFall: false, survive: false, dtOff: -0.06 },
+    { x: 13.9, z: -54.7, h: 18.8, v: 0, roadFall: false, survive: false, dtOff: -0.06 },
     { x: 18.8, z: -61.0, h: 21.6, v: 1, roadFall: false, survive: false, dtOff:  0.14 },
     { x: 24.5, z: -18.5, h: 21.0, v: 2, roadFall: false, survive: true,  dtOff:  0.09 },
     { x: 25.0, z: -36.0, h: 22.4, v: 0, roadFall: false, survive: false, dtOff: -0.03 },
@@ -363,15 +387,8 @@ export function buildHeroTrees() {
     const blastDx = sp.x - WORLD.BLAST_X;
     const blastDz = sp.z - WORLD.BLAST_Z;
     const blastAng = Math.atan2(blastDx, blastDz); // direction away from blast (+Z roughly)
-    // Add lateral spread (or aim diagonally across snowy road for roadFall trees at z=-22..-25m!)
-    let fallYaw = blastAng + (rng() - 0.5) * 0.48;
-    if (sp.roadFall) {
-      fallYaw = sp.x > 0 ? -1.18 : 1.05; // topple cleanly across road ahead of camera (never into lens!)
-    } else if (sp.z > -16.0 && sp.x > 0) {
-      fallYaw = 0.58; // closest right sentinel falls outward-forward away from lens!
-    }
-    // The crossing tree is a filmed contact cue. The other crowns lag
-    // according to their shelter and compliance, never before the gust.
+    // A sheltered or leaning tree can yaw, but the impulse stays radial.
+    const fallYaw = blastAng + (rng()-.5)*.41 - (sp.roadFall ? .17 : 0);
     const arrival = waveArrivalTime(sp.x, sp.z);
     const lee = smoothstep(-39,-30,sp.z)*(1-smoothstep(4,11,Math.abs(sp.x-CABIN_POS.x)));
     const hitT = arrival + (sp.roadFall ? .008 : .022 + .46*(sp.dtOff+.11) + .14*lee);
@@ -384,8 +401,8 @@ export function buildHeroTrees() {
       variant: sp.v,
       yaw,
       hitT, exposure:1-.53*lee,
-      snapDelay: (sp.roadFall ? 0.16 : 0.128) + rng() * (sp.roadFall ? 0.24 : 0.207),
-      fallDuration: sp.roadFall ? 1.05 + rng()*0.78 : 0.54 + 0.013*sp.h + rng()*0.47,
+      snapDelay: .15 + rng()*.32 + .22*lee + .055*Math.sin(idx*7.),
+      fallDuration: .87 + .023*sp.h + rng()*.73 + .33*lee + .21*Math.cos(idx*2.6),
       fallYaw,
       fallDirX: Math.sin(fallYaw),
       fallDirZ: Math.cos(fallYaw),
@@ -418,7 +435,7 @@ export function evalHeroTreeState(tree, t) {
   const wave = Math.sin(recoil*(10+tree.stiffness*4))*Math.exp(-recoil*3.4);
   // High stiffness below the first whorls. Keep the centre of mass
   // on one accelerating arc as the stored bend unloads at the break.
-  const peak = 0.31 + 0.09/tree.stiffness;
+  const peak = .255 + .12/tree.stiffness + .063*Math.sin(tree.phase);
   const lag = 0.295*Math.sin(Math.PI*u**1.55)/tree.stiffness;
   const curvature = tree.survive
     ? load * (0.13 + 0.58*Math.exp(-recoil*2.7) + 0.26*wave)
@@ -429,7 +446,7 @@ export function evalHeroTreeState(tree, t) {
   const branchKick = whipAmt + .58*trailing + 0.42*wave + 0.86*strike - 0.32*arc;
   const gustLoss = smoothstep(.018, .22+.18/tree.exposure, dt);
   const snowStrip = tree.survive ? gustLoss : 0.31*gustLoss +
-    0.48*smoothstep(0.13,0.87,u) + 0.21*smoothstep(0.88,1.04,rel/tree.fallDuration);
+    0.48*smoothstep(.0,.48,u) + 0.21*smoothstep(0.88,1.04,rel/tree.fallDuration);
   const snapped = !tree.survive && rel > 0;
   const shear = snapped ? smoothstep(0,0.27,u) : 0;
   const crush = snapped ? smoothstep(0.78,1,u)*(1-0.24*strike) : 0;
@@ -488,20 +505,23 @@ export function wirePoint(a,b,u,s,w,t,hit,age,far) {
   if(age<=0) return [x,y,z];
   const anchor=far?b:a;
   const f=2*(far?1-u:u);
-  const dt=Math.max(0,age-.16*(1-f));
+  const dt=Math.max(0,age-.093*(1-f));
   const run=Math.hypot(a[0]-b[0],a[2]-b[2])*.5*f;
-  const droop=4.905*dt*dt;
+  // Release of tension drives a curl down each loose tip.
+  const recoil = f*f*f*(1.-Math.exp(-dt*12))*Math.exp(-dt*1.65);
+  const droop=4.905*dt*dt+3.1*recoil;
   const turn=Math.min(1.0,droop/Math.max(.15,run));
   const swing=Math.sin(dt*3.1+phase)*Math.exp(-dt*.77)*f;
   const arc=Math.sin(dt*8.6+phase+4.4*f)*Math.exp(-dt*1.6)*f;
-  const kick=smoothstep(0,.26,dt);
-  const slide=smoothstep(.35,1.9,dt);
+  const kick=smoothstep(0,.094,dt);
+  const lash=kick*f*Math.sin(10*f-17*dt+phase)*Math.exp(-1.85*dt);
+  const slide=smoothstep(.16,1.18,dt);
   const side=(w-1)*1.04+Math.sin(phase*5.7+f*2.8);
-  const px=mix(x,anchor[0]+f*side,slide)+kick*(1.7*arc+1.35*swing);
+  const px=mix(x,anchor[0]+f*side,slide)+kick*(1.7*arc+1.35*swing)+recoil*Math.cos(phase)*1.6+lash*.78;
   const pz=mix(z,anchor[2]+f*(far?4.7:-3.8),slide)+kick*(2.9*swing+arc);
   const bottom=terrainH(px,pz)+.036;
   const bounce=Math.max(0,age-1.22)*6.7;
-  const py=mix(y,anchor[1]-run,turn)+kick*arc*.67;
+  const py=mix(y,anchor[1]-run,turn)+kick*arc*.98+lash*1.22;
   return [px,Math.max(bottom+Math.abs(Math.sin(bounce))*Math.exp(-bounce*.65)*.63*f,py),pz];
 }
 
@@ -572,7 +592,7 @@ export function buildPolesAndWires(gl, poleInsulators) {
         const a = poleAnchorWorld(pA, w);
         const b = poleAnchorWorld(pB, w);
         const snapT = wireBreak(pA,pB,s,w);
-        const snapped = t > snapT && (s < 3 || w !== 1);
+        const snapped = t > snapT;
         const dtSnap = Math.max(0.0, t - snapT);
 
         // Emit bright crackling spark position right when wire breaks!
@@ -588,6 +608,8 @@ export function buildPolesAndWires(gl, poleInsulators) {
           pts.push(wirePoint(a,b,i/SEGS,s,w,t,midHit,snapped ? dtSnap : 0,i>=SEGS/2));
         }
         const looseEnd = snapped ? wirePoint(a,b,.5,s,w,t,midHit,dtSnap,false) : null;
+        // Share ribbon edges through each knot except at a torn span.
+        let prior=null;
         const halfThick = .026;
         for (let i=0;i<SEGS;i++) {
           const p0=pts[i], p1=looseEnd && i===SEGS/2-1 ? looseEnd : pts[i+1];
@@ -601,20 +623,23 @@ export function buildPolesAndWires(gl, poleInsulators) {
           sx = (sx / sl) * halfThick;
           sy = (sy / sl) * halfThick;
           sz = (sz / sl) * halfThick;
+          const end=[sx,sy,sz];
+          if(prior && !(looseEnd && i===SEGS/2)) [sx,sy,sz]=prior;
+          prior=end;
 
           const q = [
             [p0[0] - sx, p0[1] - sy, p0[2] - sz, 0, 0],
             [p0[0] + sx, p0[1] + sy, p0[2] + sz, 1, 0],
-            [p1[0] + sx, p1[1] + sy, p1[2] + sz, 1, 1],
+            [p1[0] + end[0], p1[1] + end[1], p1[2] + end[2], 1, 1],
             [p0[0] - sx, p0[1] - sy, p0[2] - sz, 0, 0],
-            [p1[0] + sx, p1[1] + sy, p1[2] + sz, 1, 1],
-            [p1[0] - sx, p1[1] - sy, p1[2] - sz, 0, 1],
+            [p1[0] + end[0], p1[1] + end[1], p1[2] + end[2], 1, 1],
+            [p1[0] - end[0], p1[1] - end[1], p1[2] - end[2], 0, 1],
           ];
           for (const v of q) {
             vBuf[ptr++] = v[0]; vBuf[ptr++] = v[1]; vBuf[ptr++] = v[2];
             vBuf[ptr++] = 0.0;  vBuf[ptr++] = 1.0;  vBuf[ptr++] = 0.0;
             vBuf[ptr++] = v[3]; vBuf[ptr++] = v[4];
-            vBuf[ptr++] = 8.0; vBuf[ptr++] = 0.0;  vBuf[ptr++] = 0.0; vBuf[ptr++] = 0.0; // Dark matte rubber-insulated cable!
+            vBuf[ptr++] = 19.0; vBuf[ptr++] = 0.0; vBuf[ptr++] = 1.0; vBuf[ptr++] = 0.0; // Insulated span
           }
         }
       }

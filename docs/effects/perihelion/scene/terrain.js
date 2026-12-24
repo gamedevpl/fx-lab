@@ -74,6 +74,23 @@ export function baseSlopeY(z) {
   return 23.5 - 21.5 * s;
 }
 
+// The split tooth and the slanting spur are surveyed in world space.
+// Both the relief texture and the ground mesh sample this same ridge.
+export function skyline(x,z) {
+  if(z > -870 || z < -3530 || Math.abs(x)<265 || Math.abs(x)>2650) return 0;
+  const u=x+54*(noise2(x/126,z/179)-.5)+90*(noise2(x/560,z/440)-.5);
+  const v=z+66*(noise2(z/370,x/450)-.5);
+  const peak=(cx,cz,h,a,b,tilt)=>{
+    const dx=u-cx+(v-cz)*tilt,dz=v-cz;
+    const slope=dx/(dx<0?a:b);
+    return h*Math.max(0,1-Math.hypot(slope,dz/1140))**1.38;
+  };
+  const crest=Math.max(peak(-1360,-2140,1080,1100,826,.36),peak(-1100,-2180,1008,772,805,.21),
+    peak(-1680,-2280,849,861,1060,.21),peak(1350,-2260,970,1095,631,-.28),
+    peak(1620,-2140,825,939,978,-.13),peak(960,-2210,539,706,905,-.34));
+  const strata=fbm2(u*.0071,v*.004,4);
+  return crest*(.491+.275*strata)*smoothstep(265,505,Math.abs(x))*(1-smoothstep(2300,2650,Math.abs(x)));
+}
 export function terrainH(x, z) {
   const rx = roadCenterX(z);
   const u = x - rx;
@@ -112,7 +129,7 @@ export function terrainH(x, z) {
 
   // Leave a gap between the shoulders and the cloud ceiling.
   hills *= 1.0 - 0.81 * smoothstep(150, 1000, sideRise);
-  y += (hills + microRoll) * roadKeep + 0.77 * mtnPeaks + 0.58 * flankPeaks + riverCut;
+  y += (hills + microRoll) * roadKeep + 0.77 * mtnPeaks + 0.58 * flankPeaks + riverCut + skyline(x,z);
 
   // The southern pass climbs behind the witness road. Fade out the
   // road marks before they reach the ridge when looking back up the valley.
@@ -143,7 +160,15 @@ export function terrainH(x, z) {
     const drift = noise2(x*0.67+17,z*0.47);
     const clods = noise2(x*1.52,z*1.36);
     const lip = Math.exp(-(((absU-4.1+0.72*(drift-.5))/.64)**2));
-    const roadSurfY = roadBaseY + centerCrown + rutDepth + bank
+    // Cut shoulders into the actual mesh, independent of the viewing direction.
+    const wind = noise2(4.2 + u*2.7,z*.82)-.5;
+    const dist = Math.abs(absU-1.42+.09*wind);
+    const berm = Math.exp(-(((dist-.47-.072*wind)/.19)**2));
+    const grit = noise2(x*4.8,z*3.47);
+    const churn = berm*(.036+.052*grit+.035*wind) +
+      smoothstep(.16,.42,dist)*(.046*wind+.016*(grit-.5)) -
+      .017*(1-smoothstep(.15,.43,dist))*(.5+drift);
+    const roadSurfY = roadBaseY + centerCrown + rutDepth + bank + churn
       + edge*(.205*(drift-.36)+.11*(clods-.34)+.18*lip);
     y = mix(y, roadSurfY, roadBlend);
   }
@@ -175,6 +200,25 @@ export const terrainGrid = (() => {
     z.push(-2466-25*i-1.8*i*i);
   }
   for (let i=1;i<=110;i++) z.unshift(44+.72*i+.012*i*i+4250*(i/110)**4);
+  // Subdivide only the long edges on the skyline.
+  for(let i=0;i<38;i++) {
+    const a=1558+41*i+1.6*i*i, b=-2466-25*i-1.8*i*i;
+    if(a<2420) x.push(a+20,-a-20);
+    if(b>-3220) z.push(b-13);
+  }
+  // Keep the hill grid sparse. Refine the road corridor and both verges.
+  function refine(a,lo,hi,limit) {
+    const ordered=[...a].sort((u,v)=>u-v);
+    for(let i=1;i<ordered.length;i++){
+      const left=ordered[i-1],len=ordered[i]-left;
+      if(left<lo||left>hi)continue;
+      const n=Math.ceil(len/limit);
+      for(let j=1;j<n;j++)a.push(left+len*j/n);
+    }
+  }
+  refine(x,-6,9,.108);
+  refine(z,-65,8,.27);
+  x.sort((a,b)=>a-b); z.sort((a,b)=>b-a);
   return {xs:Float32Array.from(x),zs:Float32Array.from(z)};
 })();
 

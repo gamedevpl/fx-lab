@@ -80,7 +80,7 @@ export function createControls({ camera, renderer, seek, setCamera, setSpeed, se
       if (grey.getAttribute("aria-pressed") !== String(isGrey)) grey.setAttribute("aria-pressed", String(isGrey));
       const c = film && captionAt(e), name = c ? (language === "pl" ? c.text.replace(".", ",") : c.text) : said;
       if (name !== said) caption.textContent = said = name;
-      put(caption, c ? c.level*.92 : 0); put(shade, film && e >= pictureLength ? 1 : 0); put(title.firstChild, film ? titleLevel(e) : 0); put(title.lastChild, film ? .8*subtitleLevel(e) : 0);
+      put(caption, c ? c.level*.92 : 0); put(shade, film && e >= pictureLength ? 1 : 0); put(title.firstChild, film ? titleLevel(e) : 0); put(title.lastChild, film ? subtitleLevel(e) : 0);
       if (!details.hidden && details.firstElementChild.textContent !== stats) details.firstElementChild.textContent = stats;
     },
   };

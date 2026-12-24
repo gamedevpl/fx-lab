@@ -679,7 +679,7 @@ vec2 wallDensity(vec3 p, float thickness, float dt) {
   float openField = smoothstep(.18,.92,dt);
   // A stand sheds its crown in tufts. The same patches of ground
   // continue to feed the low streamers once the crest is past.
-  vec2 groveUv=(p.xz+vec2(768,864))/vec2(1536,1024);
+  vec2 groveUv=(p.xz+vec2(768,864))/vec2(1536,1536);
   vec2 border=min(groveUv,1.-groveUv);
   float stand=textureLod(uGrove,groveUv,4.).g*smoothstep(.0,.022,min(border.x,border.y));
   float supply = noise3(vec3(p.xz*.031,18.3));
@@ -1041,7 +1041,7 @@ void main() {
       float trail = 1.-exp(-age*1.3);
       vec2 wind = vec2(.37,.19)+.26*outward*trail;
       vec2 source = p.xz-wind*h-outward*trail*15.;
-      vec2 uv = (source+vec2(768,864))/vec2(1536,1024);
+      vec2 uv = (source+vec2(768,864))/vec2(1536,1536);
       float stand = textureLod(uGrove,uv,3.0+min(h*.045,2.4)).g;
       if(stand<.008) continue;
       vec3 q = (p-vec3(1.3,3.1,.81)*age)*vec3(.047,.063,.047);

@@ -1,4 +1,4 @@
-// CHANNEL=chrome PLAYWRIGHT_MODULE=... node tools/measure-rise.mjs [low|medium|high]
+// CHANNEL=chrome PLAYWRIGHT_MODULE=... node tools/measure-rise.mjs [low|medium|high|film]
 // Sample the simulated smoke instead of checking only the camera's target curve.
 import { fileURLToPath } from 'node:url';
 import { resolve, sep } from 'node:path';
@@ -6,7 +6,7 @@ import { resolve, sep } from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = fileURLToPath(new URL('../', import.meta.url));
 const quality = process.argv[2] || 'medium';
-const browser = await chromium.launch({ channel:process.env.CHANNEL, headless:true,
+const browser = await chromium.launch({ channel:process.env.CHANNEL, executablePath:process.env.CHANNEL ? undefined : process.env.CHROME_PATH, headless:true,
   args:['--enable-unsafe-webgpu','--enable-gpu','--use-angle=metal'] });
 const timeout = setTimeout(() => browser.close(), 120000);
 try {
@@ -22,8 +22,8 @@ try {
     const { qualities } = await import('./index.js');
     const { createGas, release } = await import('./gas.js');
     const { cloudTop } = await import('../src/blast.js');
-    const cells = qualities[quality]?.cells;
-    if (!cells) throw new Error('Expected low, medium or high');
+    const cells = quality === 'film' ? qualities.medium.filmCells : qualities[quality]?.cells;
+    if (!cells) throw new Error('Expected low, medium, high or film');
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error('A WebGPU adapter is required');
     const device = await adapter.requestDevice();
@@ -31,7 +31,8 @@ try {
     device.onuncapturederror = e => errors.push(e.error.message);
     try {
       const gas = await createGas(device,cells);
-      const [w,h,d] = cells, bytesPerRow = w*8; // RGBA16F, widths are multiples of 32
+      // WebGPU requires a multiple of 256 bytes for multi-row readback.
+      const [w,h,d] = cells, bytesPerRow = Math.ceil(w*8/256)*256;
       const buffer = device.createBuffer({size:bytesPerRow*h*d,
         usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
       gas.ignite(release);
@@ -46,7 +47,7 @@ try {
         // Ignore isolated wisps. Quote the lower edge of the highest occupied layer.
         const layer = new Uint32Array(h);
         for (let z=0; z<d; z++) for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
-          if (voxels[((z*h+y)*w+x)*4+2] >= .15) layer[y]++;
+          if (voxels[(z*h+y)*(bytesPerRow/2)+x*4+2] >= .15) layer[y]++;
         }
         buffer.unmap();
         const top = layer.findLastIndex(count => count >= 9);

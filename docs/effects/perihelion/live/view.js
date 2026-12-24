@@ -1,10 +1,11 @@
 // Draws the gas. A small noisy picture is marched every frame and settles over
 // the previous ones, so the full size costs little.
 import * as code from "./view.wgsl.js";
+import { reliefTexture } from "./relief.js";
 import { helpers } from "./gas.js";
 import { deckOpening, shockRadius } from "../src/blast.js";
 
-const names = ["instant","medium","shape","gather","map","spill","march","settle","shrink","grow","meter"];
+const names = ["flow","instant","medium","shape","gather","map","spill","march","settle","shrink","grow","meter"];
 const step = (a, b, x) => { const k = Math.min(1, Math.max(0, (x-a)/(b-a))); return k*k*(3-2*k); };
 
 export async function createView(device, gas, format) {
@@ -14,17 +15,20 @@ export async function createView(device, gas, format) {
     device.createRenderPipelineAsync({ label:"develop", layout:"auto", vertex:{ module, entryPoint:"corner" }, fragment:{ module, entryPoint:"develop", targets:[{ format }] } }),
     ...names.map(n => pipeline(n, code[n + "Code"]))]);
   const pipes = Object.fromEntries(names.map((n, i) => [n, made[i]]));
-  const info = uniform(256), { lin, rep, noise, cells, half } = gas, quarter = cells.map(n => n/4);
+  const info = uniform(288), { lin, rep, noise, cells, half } = gas, quarter = cells.map(n => n/4);
   const gapPipes = await Promise.all([0,1,2].map(axis => device.createComputePipelineAsync({ label:"gap", layout:"auto",
     compute:{ module: device.createShaderModule({ code: code.gapCode }), entryPoint:"main", constants:{ axis } } })));
   const gap = [0,1].map(() => volume(half));
   const flat = (w, h, f = "rgba16float") => device.createTexture({ size:[w, h], format:f, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING });
   const instant = volume(cells, "rgba8unorm"), medium = volume(half), face = volume(half), open = volume(half);
   const light = [0,1].map(() => volume(quarter)), lightWay = [0,1].map(() => volume(quarter));
+  const relief = reliefTexture(device);
   const map = flat(1024, 1024), spill = [0,1].map(() => flat(96, 64));
   const lens = device.createBuffer({ size:16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
   const mapGroup = bind(pipes.map, [null, null, rep, noise, map]);
-  const instantGroups = [0,1].map(a => bind(pipes.instant, [info, lin, null, null, gas.vel[a], gas.gas[a], instant]));
+  const instantGroups = [0,1].map(a => bind(pipes.instant, [info, lin, null, null, gas.vel[a], gas.gas[a], instant, gas.history[0]]));
+  const flow = [0,1,2].map(() => volume(half));
+  const flowGroups = [0,1].map(a => bind(pipes.flow, [info,lin,null,null,gas.vel[a],...gas.from[a],...flow,...gas.history.slice(1)]));
   const mediumGroup = bind(pipes.medium, [info, lin, null, null, instant, medium]);
   const shapeGroup = bind(pipes.shape, [info, lin, null, null, medium, face, open]);
   const gapGroups = [[face, gap[1]], [gap[1], gap[0]], [gap[0], gap[1]]].map((g, i) => bind(gapPipes[i], [null, null, null, null, ...g]));
@@ -40,7 +44,7 @@ export async function createView(device, gas, format) {
     small = next;
     const now = flat(...small), depth = flat(...small, "r32float");
     const fit = past => ({ small: [now, depth],
-      march: [0,1].map(b => [0,1].map(c => [0,1].map(s => bind(pipes.march, [info, lin, rep, noise, map, instant, face, open, ...gas.from[s], light[b], lightWay[b], spill[c], now, depth, gap[1]])))),
+      march: [0,1].map(b => [0,1].map(c => bind(pipes.march, [info, lin, rep, noise, map, instant, face, open, ...flow, light[b], lightWay[b], spill[c], now, depth, gap[1], relief]))),
       settle: [0,1].map(a => [0,1].map(s => bind(pipes.settle, [info, lin, null, null, now, depth, past[a], past[1-a], gas.vel[s]]))) });
     // A new size of the noisy picture alone keeps everything it settled into.
     if (same) { Object.assign(targets, fit(targets.past)); return false; }
@@ -88,24 +92,26 @@ export async function createView(device, gas, format) {
         a, b, deckOpening(tau), tau <= 0 ? -5000 : shockRadius(tau),
         +o.grey, frame % 4096, restart ? 1 : 0, cam.pixel/small[1], halton(2), halton(3), o.bias ?? 1, Math.min(.1, o.dt),
         ...was.eye, passed, ...was.right, 0, ...was.up, 0, ...was.way, 0,
-        18, crown[0], -780, crown[1], ...(o.fine ?? [800, 300]), 1/22, o.steps ?? 150]));
+        18, crown[0], -780, crown[1], ...(o.fine ?? [525, 186]), 1/22, o.steps ?? 150,
+        ...gas.previousGrid, gas.interval, 0, 0, 0]));
       last = cam; shownTau = tau;
       const encoder = device.createCommandEncoder(), i = frame & 1;
       const run = (pass, name, group, n, by = 4) => { pass.setPipeline(pipes[name]); pass.setBindGroup(0, group); pass.dispatchWorkgroups(...n.map((v, j) => Math.ceil(v/(j < 2 || n.length === 3 ? by : 1)))); };
       let pass = encoder.beginComputePass({ timestampWrites: stamps("light") });
       if (!mapped) { run(pass, "map", mapGroup, [1024,1024], 8); mapped = true; }
+      run(pass, "flow", flowGroups[gas.slot], half);
       run(pass, "instant", instantGroups[gas.slot], cells); // Shade changes slowly. While somebody watches, its parts take turns.
       if (!o.thrifty || restart || i) { run(pass, "medium", mediumGroup, half); run(pass, "shape", shapeGroup, half); }
       if (!o.thrifty || restart || !i) for (let j = 0; j < 3; j++) { pass.setPipeline(gapPipes[j]); pass.setBindGroup(0, gapGroups[j]); pass.dispatchWorkgroups(...half.map(n => Math.ceil(n/4))); }
       // After a jump the light needs a few bounces before it is worth showing.
       // Between jumps the two light passes take turns.
       if (+o.grey !== 1) {
-        for (let j = restart ? 5 : frame & 1; j > 0; j--) { run(pass, "gather", gatherGroups[lit], quarter); lit = 1-lit; }
-        if (restart || !(frame & 1)) { run(pass, "spill", spillGroups[spilt], [96,64], 8); spilt = 1-spilt; }
+        for (let j = restart ? 5 : o.thrifty ? frame & 1 : 1; j > 0; j--) { run(pass, "gather", gatherGroups[lit], quarter); lit = 1-lit; }
+        if (!o.thrifty || restart || !(frame & 1)) { run(pass, "spill", spillGroups[spilt], [96,64], 8); spilt = 1-spilt; }
       }
       pass.end();
       pass = encoder.beginComputePass({ timestampWrites: stamps("march") });
-      run(pass, "march", targets.march[lit][spilt][gas.slot], small, 8); pass.end();
+      run(pass, "march", targets.march[lit][spilt], small, 8); pass.end();
       pass = encoder.beginComputePass({ timestampWrites: stamps("lens") });
       run(pass, "settle", targets.settle[i][gas.slot], size, 8);
       targets.chain.forEach((t, j) => run(pass, "shrink", targets.shrink[i][j], [t.width, t.height], 8));

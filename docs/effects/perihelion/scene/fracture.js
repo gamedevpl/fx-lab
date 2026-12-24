@@ -86,6 +86,36 @@ function boards(face,box,x,part,loose) {
   }
 }
 
+// Slatted cases. Side rails and lids inherit the moving parent until the
+// individual fastenings fail. Use the same endpoint solver as the roof.
+function caseMesh(face,x,y,z,id,parts) {
+  function block(c,r,m=4,free=false) {
+    const row=free ? -parts.push({part:id,local:c,length:2*Math.max(r[0],r[2]),angle:r[0]>r[2]?Math.PI/2:0,caseBoard:true}) : .67;
+    for(let d=0;d<3;d++) for(const s of [-1,1]) {
+      const a=(d+1)%3,b=(d+2)%3;
+      const n=[0,0,0]; n[d]=s;
+      face([[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>{
+        const p=[...c]; p[d]+=s*r[d]; p[a]+=s*u*r[a]; p[b]+=v*r[b];
+        return [...p,...n,p[a]*1.3,p[b]*1.3,m,id,row,.0];
+      }));
+    }
+  }
+  for(const s of [-1,1]) {
+    const w=x-.018;
+    for(let j=0;j<4;j++) {
+      const b=(j-1.5)*.5;
+      block([b*w,s*(y-.016),0],[.25*w-.002,.016,z-.02],4,s>0 || j===1);
+      block([s*(x-.014),b*(y-.032),0],[.014,(y-.032)*.25-.002,z-.016],4,j>0);
+      block([0,b*(y-.032),s*(z-.009)],[w-.009,(y-.032)*.25-.002,.01],4,j>=2);
+    }
+    block([s*(x-.065),-y,0],[.026,.018,z+.007],10);
+    for(const dir of [-1,1]) {
+      block([s*(x-.045),-.49*y,dir*(z-.036)],[.017,.45*y,.016],10);
+      block([s*(x-.079),-.21*y,dir*z],[.032,.05,.01],10);
+    }
+  }
+}
+
 export function refineBodies(vertices,loose=[]) {
   const {face,finish} = mesh();
   const size = 24*stride;
@@ -95,6 +125,8 @@ export function refineBodies(vertices,loose=[]) {
     const part = box[9];
     if (box[8]===6) {
       pane(face,x,y,part);
+    } else if (box[8]===4 && x>.3 && x<.45 && y>.19 && z<.33) {
+      caseMesh(face,x,y,z,part,loose);
     } else if (box[8]===4 && x<0.16 && ((z>0.88 && y<0.09) || (y>0.5 && z<0.12))) {
       timber(face,x,y,z,part,box[11],loose);
     } else if (box[8]===4 && x>0.5 && z>1.5 && y<0.15) {

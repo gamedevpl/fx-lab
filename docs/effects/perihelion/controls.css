@@ -75,5 +75,5 @@ body.no-hud .sun-cameras { display:none; }
 .peri-caption { left:max(20px,6.9%); top:max(84px,12.3%); font-size:clamp(18px,1.8vw,34px); }
 .peri-title { inset:0; display:grid; place-content:center; gap:14px; text-align:center; }
 .peri-title b { font-size:clamp(26px,4vw,54px); font-weight:500; letter-spacing:.32em; margin-right:-.32em; }
-.peri-title span { font-size:clamp(14px,1.5vw,21px); }
+.peri-title span { font-size:clamp(17px,2.05vw,34px); font-weight:400; color:#b6b7b9; }
 @media (max-height:520px) { .peri-caption { left:auto; right:24px; top:96px; } } /* the open panel fills the left side */

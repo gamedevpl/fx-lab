@@ -101,23 +101,29 @@ void main() {
   }
 
   float up=clamp(rd.y,0.,1.);
-  vec3 horizon=vec3(.095,.155,.265);
-  vec3 sky=mix(horizon,vec3(.028,.056,.128),smoothstep(0.,.24,up));
+  vec3 horizon=mix(vec3(.018,.030,.058),vec3(.095,.155,.265),smoothstep(.002,.05,uLight));
+  vec3 sky=mix(horizon,vec3(.003,.007,.021),smoothstep(0.,.24,up));
   vec3 warm=mix(vec3(1.,.42,.13),vec3(1.,.86,.66),smoothstep(.15,.9,uLight));
   sky+=warm*uLight*(.80*exp(-edge*5.)+.20*exp(-edge*1.4));
   if(rd.y>.008 && uRidge<.5) {
-    float t=(deckHeight-uCamPos.y)/rd.y;
-    vec3 p=uCamPos+rd*t;
-    float r=distance(p.xz,uBall.xz);
-    vec2 q=p.xz*.0145+vec2(uDrift*.05,0.);
-    float base=fbm3(vec3(q,2.)), fine=fbm3(vec3(q*4.7+base*4.,9.));
-    float thick=smoothstep(.27,.72,base*.62+fine*.38);
-    float gap=max(0.,r-uBall.w*.9);
-    // Light soaks through the deck from below, and later from within.
-    float lit=uLight*(2.7*exp(-gap*.0048)+.72*exp(-gap*.0011))*(.34+.92*(1.-thick))*(1.+4.*uAway);
-    vec3 cloud=mix(vec3(.058,.095,.165),vec3(.010,.020,.044),thick)+warm*lit;
-    float cover=smoothstep(.12,.55,base*.6+fine*.5)*deckCover(p.xz);
-    sky=mix(sky,cloud,cover*smoothstep(.008,.10,rd.y)*(1.-smoothstep(5200.,8500.,t)));
+    float b=max(0.,(deckHeight-73.-uCamPos.y)/rd.y);
+    float e=min(9100.,(deckHeight+499.-uCamPos.y)/rd.y);
+    float trans=1.; vec3 lit=vec3(0.);
+    for(int i=0;i<12 && b<e && trans>.025;i++) {
+      vec3 p=uCamPos+rd*mix(b,e,(float(i)+.5)/12.);
+      vec3 q=vec3(p.x+uDrift*2.,p.y*1.64,p.z)*.00215;
+      float weather=fbm3(q+3.*noise3(q*.47));
+      float h=(p.y-deckHeight)/470.;
+      float thick=smoothstep(.36,.64,weather+.12*(noise3(q*9.)-.5)-.68*(h-.43)*(h-.43));
+      float gap=max(0.,distance(p,uBall.xyz)-uBall.w);
+      float power=uLight*(2.9*exp(-gap*.0048)+.82*exp(-gap*.00094))*mix(1.,.34,uAway);
+      float shade=noise3(q+vec3(-.25,.44,-.29));
+      vec3 col=mix(vec3(.004,.006,.014),vec3(.041,.062,.105),smoothstep(.12,.78,.85*weather+.45*h-.42*shade));
+      col+=mix(warm,vec3(.54,.62,.75),uAway)*power*(.56+.64*weather)*(1.-.48*thick);
+      float a=1.-exp(-.009*thick*deckCover(p.xz)*(e-b)/12.);
+      lit+=trans*a*col; trans*=1.-a;
+    }
+    sky=mix(sky,lit+trans*sky,smoothstep(.016,.11,rd.y));
   }
   fragColor=vec4(sky,1.);
 }

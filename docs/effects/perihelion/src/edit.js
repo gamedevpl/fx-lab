@@ -21,11 +21,14 @@ export const frameRate = 60;
 export const frameCount = Math.round(duration*frameRate);
 export const frameTime = i => i/frameRate;
 
+// The export can include a six second approach outside the interactive loop.
 export function cutAt(e) {
+  if (e<0) return e < -3.75 ? 4 : e < -2 ? 3 : 2;
   const i = cuts.findIndex(c => e < c.start + c.length - 1e-6);
   return i < 0 ? cuts.length-1 : i;
 }
 export function filmTime(e) {
+  if(e<0) return 806+e;
   const c = cuts[cutAt(e)];
   return c.from + clamp(e - c.start, 0, c.length - 1e-3);
 }
@@ -40,4 +43,4 @@ export function captionAt(e) {
 }
 const leave = e => (duration - .2 - e)/.9;
 export const titleLevel = e => clamp(Math.min((e - pictureLength - 1)/.9, leave(e)), 0, 1);
-export const subtitleLevel = e => clamp(Math.min((e - pictureLength - 2.3)/.9, leave(e)), 0, 1);
+export const subtitleLevel = e => clamp(Math.min((e - pictureLength - 1.73)/.58, leave(e)), 0, 1);

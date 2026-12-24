@@ -1,3 +1,4 @@
+import { filmSampling } from "../src/quality.js";
 import { simulateContacts } from "./contacts.js";
 import { brushFires, flamePower } from "./wake.js";
 import { uploadSnow } from "./snow.js";
@@ -21,15 +22,32 @@ import {
 import { VolumetricSystem } from "./volumetric.js";
 import { ParticleSystem } from "./particles.js";
 import { heatPulse, heatBounds } from "./thermal.js";
+import { uploadCrust } from "./crust.js";
 import { createTrackTexture, trackBounds, trackSeconds } from "./tracks.js";
 import { PostProcessor } from "./post.js";
 import { mat4Create, mat4Identity, mat4LookAt, mat4Ortho, mat4Multiply, mat4FromTRS, quatSlerpInto } from "./math.js";
 import { WORLD, clamp, mix, smoothstep, roadCenterX, terrainH, cameraArrival, cabinImpact } from "./terrain.js";
 
-const SHADOW_SIZE = 2048;
+// Keep trees which may bend, topple or shadow the frame from outside it.
+// Only reject complete bounds beyond the sides of the perspective frustum.
+export function sidePlanes(m) {
+  return [-1,1].map(s => {
+    const p = [0,4,8,12].map(i=>m[i+3]+s*m[i]);
+    const norm = Math.hypot(p[0],p[1],p[2]);
+    return p.map(v=>v/norm);
+  });
+}
+export function inView(planes,x,y,z,r) {
+  for(const p of planes) if(p[0]*x+p[1]*y+p[2]*z+p[3] < -r) return false;
+  return true;
+}
 
 export class SliceRenderer {
-  constructor(gl, assets, Volumes = VolumetricSystem) {
+  constructor(gl, assets, Volumes = VolumetricSystem, quality = "film") {
+    this.interactive = quality!=="film" && !quality.startsWith("film-");
+    const spec = this.interactive ? null : filmSampling(quality.split("-")[1]);
+    this.shadowSize = spec ? Math.min(spec.shadow, gl.getParameter(gl.MAX_TEXTURE_SIZE)) : quality==="low" ? 1024 : quality==="medium" ? 1536 : 2048;
+    this.fogScale = spec ? spec.fog : quality==="low" ? .355 : quality==="medium" ? .435 : .5;
     this.gl = gl;
     this.assets = assets;
 
@@ -46,7 +64,9 @@ export class SliceRenderer {
     this.forestProg = compileProgram(gl, FOREST_VS, FOREST_FS, "forest");
 
     // Build procedural GPU world geometry + exact 512x512 baked terrain heightmap texture for volumetrics!
-    this.terrain = buildTerrainMesh(gl);
+    this.reliefLevel = spec || quality==="high" ? 2 : quality==="low" ? 0 : 1;
+    this.terrain = buildTerrainMesh(gl,this.reliefLevel);
+    this.crust = uploadCrust(gl);
     this.terrainHeight = buildTerrainHeightTex(gl);
     this.valleyForest = buildValleyForest(gl);
     this.heroTrees = buildHeroTrees();
@@ -61,6 +81,7 @@ export class SliceRenderer {
     this.contacts = simulateContacts(this.heroTrees,assets.meshes,assets.bullet);
     this.particles = new ParticleSystem(gl, this.heroTrees, this.polesWires.poles, assets.manifest, this.valleyForest.instances, this.contacts.marks);
     this.post = new PostProcessor(gl);
+    this.post.reliefLevel=this.reliefLevel;
 
     // 60 Hz Bullet rigid-body pose RGBA32F texture (4 x numParts, live and rest -> 1 single draw call!)
     this.snow = uploadSnow(gl,this.contacts.marks);
@@ -84,7 +105,7 @@ export class SliceRenderer {
     // 2048x2048 Directional Shadow Map FBO
     this.shadowTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, this.shadowSize, this.shadowSize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -95,7 +116,7 @@ export class SliceRenderer {
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.shadowVramBytes = SHADOW_SIZE * SHADOW_SIZE * 4;
+    this.shadowVramBytes = this.shadowSize * this.shadowSize * 4;
 
     // Full-res HDR FBO (RGBA16F + DEPTH_COMPONENT24) + Color-Only alias FBO (zero depth feedback loop!)
     this.fullW = 0;
@@ -174,14 +195,14 @@ export class SliceRenderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.hdrVramBytes = w * h * (8 + 4); // RGBA16F + DEPTH24
 
-    this.volumetrics.resize(w, h);
+    this.volumetrics.resize(w, h, this.fogScale);
     this.post.resize(w, h);
   }
 
   getTotalVramBytes() {
     return (
       this.assets.stats.totalAssetVramBytes +
-      this.terrain.vramBytes + this.tracks.vramBytes + this.snow.vramBytes +
+      this.terrain.vramBytes + this.crust.bytes + this.tracks.vramBytes + this.snow.vramBytes +
       this.terrainHeight.vramBytes + this.terrain.valley.vramBytes +
       this.valleyForest.vramBytes +
       this.polesWires.vramBytes +
@@ -331,6 +352,7 @@ export class SliceRenderer {
   _drawCarrier(prog, apcState) {
     const gl = this.gl, m = this.assets.meshes;
     gl.uniform1i(gl.getUniformLocation(prog,"uMode"), 2);
+    gl.uniform1f(gl.getUniformLocation(prog,"uWreck"),apcState.wreck ? 1 : 0);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog,"uModel"), false, apcState.hullMat);
     gl.uniform1f(gl.getUniformLocation(prog, "uApcWheelAngle"), apcState.wheelAngle);
     gl.uniform3fv(gl.getUniformLocation(prog, "uApcWheels"), this.apcWheelsFlat);
@@ -404,6 +426,9 @@ export class SliceRenderer {
     gl.uniform1i(uMode, 1);
     const spMeshes = [m.spruce0, m.spruce1, m.spruce2];
     for (const tr of this.heroTrees) {
+      // After a snap individual branches can leave the original bounds.
+      if(this.interactive && !isShadow && t<tr.hitT &&
+          !inView(this.planes,tr.x,tr.y+.5*tr.height,tr.z,.85*tr.height)) continue;
       const st = evalHeroTreeState(tr, t);
       mat4FromTRS(tr.modelMat, tr.x, tr.y, tr.z, tr.yaw, 0, 0, tr.scale, tr.scale, tr.scale);
       gl.uniformMatrix4fv(uModel, false, tr.modelMat);
@@ -428,7 +453,24 @@ export class SliceRenderer {
     return { ws: getWorldState(t), apcState: getApcState(t) };
   }
 
+  _visibleForest() {
+    const forest = this.valleyForest, all = forest.instances;
+    if (!this.interactive) return forest.count;
+    const visible = forest.visible ??= new Float32Array(all.length);
+    let used = 0;
+    for(let i=0;i<all.length;i+=8) {
+      // Include the full swept height and downhill displacement.
+      if(!inView(this.planes, all[i], all[i+1], all[i+2], 2.2*all[i+3]+3)) continue;
+      for(let j=0;j<8;j++) visible[used++]=all[i+j];
+    }
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, forest.ivbo);
+    if(used) gl.bufferSubData(gl.ARRAY_BUFFER,0,visible,0,used);
+    return used/8;
+  }
+
   render(cam, simTime, edges = null) {
+    if(this.interactive) this.planes=sidePlanes(cam.viewProj);
     // All passes share the same camera, depth, time and spatial samples.
     this.shadowStart = (edges?.shadows ?? 0) * this.fullW;
     const gl = this.gl;
@@ -470,7 +512,7 @@ export class SliceRenderer {
     // =========================================================================
     if (this.flags.shadows) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
-      gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+      gl.viewport(0, 0, this.shadowSize, this.shadowSize);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -535,6 +577,11 @@ export class SliceRenderer {
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D,this.snow.texture);
     gl.uniform1i(gl.getUniformLocation(this.terrainProg,"uSnowContacts"),7);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D,this.crust.tex);
+    gl.uniform1i(gl.getUniformLocation(this.terrainProg,"uCrust"),8);
+    gl.uniform1f(gl.getUniformLocation(this.terrainProg,"uCloseRoad"),this.reliefLevel);
+    gl.uniform1f(gl.getUniformLocation(this.terrainProg,"uRolling"),ws.drive ?? -1);
     gl.bindVertexArray(this.terrain.vao);
     gl.drawElements(gl.TRIANGLES, this.terrain.numIndices, gl.UNSIGNED_INT, 0);
 
@@ -553,7 +600,9 @@ export class SliceRenderer {
 
     this._bindTreeGround(this.forestProg);
     gl.bindVertexArray(this.valleyForest.vao);
-    gl.drawElementsInstanced(gl.TRIANGLES, this.valleyForest.numIndices, gl.UNSIGNED_SHORT, 0, this.valleyForest.count);
+    const n = this._visibleForest();
+    const indices = this.interactive && ws.burnt>.5 ? this.valleyForest.trunkIndices : this.valleyForest.numIndices;
+    gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, n);
 
     // 2d) Unified Hero PBR Meshes (Cabin, Barn, Fence, Bullet pieces, BTR-80, Poles, Wires, Shrubs, 28 Hero Spruces)
     gl.useProgram(this.meshProg);
@@ -610,7 +659,8 @@ export class SliceRenderer {
     // =========================================================================
     // PASS 5: MULTI-LEVEL KAWASE HDR BLOOM + AGX FILMIC TONEMAPPING -> SCREEN
     // =========================================================================
-    this.post.render(this.hdrColorTex, ws, this.flags.exposure, camWaveT, this.hdrDepthTex, cam, this.assets.heat.texture, edges?.lens ?? 0);
+    this.post.render(this.hdrColorTex, ws, this.flags.exposure, camWaveT, this.hdrDepthTex, cam, this.assets.heat.texture, edges?.lens ?? 0,
+      this.flags.volumetrics && edges?.plume!==1 ? this.volumetrics.histTex[this.volumetrics.histIdx] : null, edges?.plume ?? 0);
 
     if (gpuQ) {
       gl.endQuery(this.timerExt.TIME_ELAPSED_EXT);

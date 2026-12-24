@@ -64,12 +64,16 @@ export function spraySeeds() {
       t=tree.hitT+.035;
     } else {
       z=-63+rand()*57;
-      x=roadCenterX(z)+(rand()<.5?-1:1)*(2.1+rand()*4.6);
+      x=roadCenterX(z)+(rand()<.5?-1:1)*(3.05+rand()*3.92);
       y=terrainH(x,z)+.08;
       t=waveArrivalTime(x,z,y)+.064;
     }
     const fine=rand();
-    data.set([x,y,z,t+.18*rand(), (rand()-.5)*5, 1.6+rand()*5.6, 2+rand()*6, 1.15+fine*4],i*8);
+    const bank=i%4>=2;
+    const birth=t+(bank?.26:.18)*rand(), cross=(rand()-.5)*5;
+    const lift=bank?.34+rand()*1.5:1.6+rand()*5.6;
+    const run=bank?6.+rand()*8:2+rand()*6;
+    data.set([x,y,z,birth,cross,lift,run,1.15+fine*4],i*8);
   }
   return data;
 }

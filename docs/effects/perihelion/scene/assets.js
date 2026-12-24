@@ -1,3 +1,5 @@
+import { spruceSpray } from "./needles.js";
+import { openWheelWells } from "./wheel-wells.js";
 import { winterBrush, settleTimber } from "./woodland.js";
 import { buildFlow } from "./flow.js";
 import { uploadFlame } from "./flame.js";
@@ -68,9 +70,15 @@ function uploadMeshVAO(gl, buf, key) {
 
   // Snow now rides the planks. Drop the fixed drift boxes from both passes.
   if (key === "structSta") iData = iData.filter(i => vData[i*12+8] !== 0 || vData[i*12+11] < 0.5);
+  if (key === "apc") [vData,iData] = openWheelWells(vData,iData);
   const loose = [];
   if (key==="shrub") [vData,iData] = winterBrush();
-  if (key === "structDyn") [vData,iData] = refineBodies(vData,loose);
+  if (key === "structDyn") {
+    [vData,iData] = refineBodies(vData,loose);
+    // Spare planks beside the verge, already broken in the rest pose.
+    // Keep the baked IDs and loose-piece indices of the actual fence.
+    iData = iData.filter(i => vData[i*12+9] < 66 || vData[i*12+9] > 73);
+  }
   if (key.startsWith("spruce")) [vData,iData] = refineSpruce(vData,iData,loose);
 
   const vao = gl.createVertexArray();
@@ -242,8 +250,12 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = true,
   const meshBufs = await Promise.all(
     MESH_LIST.map(m => fetchBuffer(m.url).then(buf => { bump(m.key); return [m.key, buf]; }))
   );
+  const spray = spruceSpray();
   const texImgs = await Promise.all(
-    TEX_LIST.map(t => loadImage(t.url).then(img => { bump(t.key); return [t, img]; }))
+    TEX_LIST.map(async t => {
+      const img = spray[t.key] ? new ImageData(spray[t.key],spray.width,spray.height) : await loadImage(t.url);
+      bump(t.key); return [t,img];
+    })
   );
 
   const meshes = {};
@@ -266,7 +278,7 @@ export async function loadAllAssets(gl, onProgress = () => {}, useWebGPU = true,
   brickmap.wake = uploadWake(gl,wake);
   const bullet = parseBulletTraj(bulletBuf);
   settleTimber(bullet);
-  clearLens(bullet);
+  clearLens(bullet,lensPoint,3.35);
   // The cabin comes last in both lists, so it can be left out.
   putLast(gl, meshes.structSta, (v, i) => [v[i], v[i+2]]);
   putLast(gl, meshes.structDyn, (v, i) => { const p = 7*Math.round(v[i+9]); return [bullet.data[p], bullet.data[p+2]]; });

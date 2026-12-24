@@ -37,7 +37,7 @@ function burning({ above, ridge, back, lit, tau }) {
   return { above, tau, light, shock, ridge: ridge ? 1 : 0,
     ice: above ? 1 : 0, after: 0, away: back ? 1 : 0, tear: ridge ? .93*Math.sqrt(Math.max(0, shock**2 - 381**2)) : 0,
     ball: [groundZero[0], above ? height : groundZero[1], groundZero[2], r],
-    snow: smoothstep(.08, .23, tau),
+    snow: smoothstep(.036, .153, tau),
     cloud: [ring * (1150 + 15*tau), Math.max(1, tube), height, 2.5*Math.log1p(tau/7)],
     glow: [(lit ? 1 : 0) * clamp(1.04*Math.exp(-tau/17) + .04*(1-smoothstep(45, 90, tau)), 0, 1),
       smoothstep(6, 26, tau), smoothstep(1.2, 34, tau)],
@@ -45,8 +45,8 @@ function burning({ above, ridge, back, lit, tau }) {
 }
 
 export class PerihelionRenderer extends SliceRenderer {
-  constructor(gl, assets) {
-    super(gl, assets, FireVolumes);
+  constructor(gl, assets, quality = "film") {
+    super(gl, assets, FireVolumes, quality);
     const ruins = buildRuins(this.polesWires.poles);
     this.ruins = ruins.mesh.upload(gl);
     this.house = buildHouse().mesh.upload(gl);
@@ -78,13 +78,15 @@ export class PerihelionRenderer extends SliceRenderer {
     // From the ridge the whole ball is in view and needs no spark in its middle.
     if (now.ridge) { ws.flash1 *= 1-smoothstep(.012, .045, now.tau); ws.flash2 = 0; }
     const road = !now.ridge && !now.after && !now.before && !now.above;
+    ws.drive=road ? now.carrier : -1;
+    if(now.ridge && now.lit) ws.heat=[roadHeat(now.tau)[0], smoothstep(.008,.13,now.tau)*(1-smoothstep(.42,.93,now.tau))];
     if (road) {
       ws.heat = roadHeat(now.tau);
       ws.fireSurface = ball;
       state.debris = ws.debris = debrisRadius(r,state.shock);
       state.heat = ws.heat;
       // The glare of the initial point yields to the resolved disc.
-      ws.flash1 *= 1-smoothstep(.014,.047,now.tau);
+      ws.flash1 *= 1-smoothstep(.008,.035,now.tau);
       ws.flash2 = 0;
     }
     ws.fireballGlow = .9*light;
@@ -97,19 +99,19 @@ export class PerihelionRenderer extends SliceRenderer {
     ws.keyDir = dir.map(v => v/Math.hypot(...dir));
     ws.disc = [sun, 5 + .38*r];
     const first = Math.exp(-now.tau/.02);
-    const warm = blend([1,.52,.21], [1,.86,.66], smoothstep(.2, .95, light));
+    const warm = blend([1,.74,.51], [1,.93,.82], smoothstep(.2, .95, light));
     const tint = blend(warm, [.95,.985,1.06], now.lit ? first : 0);
-    ws.keyColor = blend([1.265,1.564,2.01], tint.map(v => v*(1.6 + 26*light)), sun);
+    ws.keyColor = blend([.34,.49,.79], tint.map(v => v*(1.6 + 26*light)), sun);
     // Snow below and cloud above trap the light, so shadows fill from all sides.
-    const bounce = .62*light;
-    ws.ambientSky = blend([.29,.363,.46], [.10,.145,.215], sun).map((v,i) => v + bounce*[.52,.29,.13][i]);
+    const bounce = mix(.17,.37,smoothstep(.29,.64,now.tau))*light;
+    ws.ambientSky = blend([.098,.143,.234], [.10,.145,.215], sun).map((v,i) => v + bounce*[.47,.36,.25][i]);
     if (now.back) {
       // Everything in view faces the fire: hard light, long shadows, little fill.
       const glare = smoothstep(.009,.051,now.tau)*sun;
-      ws.keyColor = ws.keyColor.map((v,i) => v*mix(1,2.7,sun)*mix(1,[1.58,1.27,1.03][i],glare));
+      ws.keyColor = ws.keyColor.map((v,i) => v*mix(1,1.75,sun)*mix(1,[.98,1.02,1.10][i],glare));
       ws.ambientSky = ws.ambientSky.map(v => v*mix(1, .42, sun));
     }
-    ws.ambientGround = [.022,.036,.072].map((v,i) => v + bounce*[.20,.13,.07][i]);
+    ws.ambientGround = [.009,.016,.034].map((v,i) => v + bounce*[.20,.13,.07][i]);
     ws.burnt = now.home ? 1 : 0;
     ws.panes = now.before || (road && !now.lit) ? 1 : 0;
     if (now.home) {
@@ -117,7 +119,7 @@ export class PerihelionRenderer extends SliceRenderer {
       // comes in low from the valley and draws every edge.
       const low = [.42,.30,-1], l = Math.hypot(...low);
       ws.keyDir = low.map(v => v/l); ws.disc = [0, 5];
-      ws.keyColor = [2.28,1.19,.67]; ws.ambientSky = [.147,.183,.249]; ws.ambientGround = [.015,.014,.017];
+      ws.keyColor = [1.01,1.07,1.13]; ws.ambientSky = [.119,.158,.219]; ws.ambientGround = [.015,.014,.017];
       ws.fireballGlow = .02;
     }
     // The eye gives up just before the cut.
@@ -125,7 +127,7 @@ export class PerihelionRenderer extends SliceRenderer {
     const lost = road && !now.back ? 1 + 7*smoothstep(end-.55, end-.05, this.film)**2 : 1;
     // The lens was set for moonlight and needs a moment to close.
     const burn = now.back && now.since > 0 ? 1 + 9*Math.exp(-now.since/.32) + 1.3*Math.exp(-now.since/1.6) : 1;
-    ws.exposure = (now.home ? 2.25 : now.before ? .58 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.4 : 1.28)*light) * lost * fade(this.film)**2;
+    ws.exposure = (now.home ? 2.25 : now.before ? .58 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.75 : 1.28)*light) * lost * fade(this.film)**2;
     const apcState = now.home ? this.wreck : carrierState(now.carrier, now.tau);
     state.carrier = apcState;
     return { ws, apcState };
@@ -137,15 +139,16 @@ export class PerihelionRenderer extends SliceRenderer {
     // Tyre marks store the carrier's clock. Convert it to the scene clock.
     // Before the first shot nobody has driven here yet.
     this.trackSpan = this.now.before ? 1e6 : trackSeconds * this.now.scene / Math.max(.1, this.now.carrier);
-    // A megaton leaves no tree standing on the southern pass.
-    this.gl.useProgram(this.forestProg);
-    this.gl.uniform1f(this.gl.getUniformLocation(this.forestProg, "uFell"), this.now.ridge || this.now.after ? .96 : 0);
-    return this.render(cam, this.now.scene, edges);
+    // Ground-level particles are composited after the volumetric veil.
+    // From the ridge they would show through the entire dust column.
+    const layers = this.now.ridge ? { ...edges, particles: 1 } : edges;
+    return this.render(cam, this.now.scene, layers);
   }
 
   _bindCommonPbrUniforms(prog, ...args) {
     super._bindCommonPbrUniforms(prog, ...args);
     const gl = this.gl;
+    gl.uniform1f(gl.getUniformLocation(prog,"uReverse"),this.now.back ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(prog,"uDebrisRadius"),this.volumetrics.state.debris ?? 0);
     gl.uniform4fv(gl.getUniformLocation(prog,"uHearth[0]"), this.volumetrics.hearth);
   }

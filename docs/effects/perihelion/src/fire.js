@@ -19,6 +19,7 @@ uniform highp sampler2D uSceneDepth;
 uniform bool uAbove;
 uniform float uShock;
 uniform float uRidge;
+uniform highp sampler2D uCanopy;
 uniform float uAfter;
 uniform float uIce;    // thin discs of polar air
 uniform float uSnow;  // how far the lifted snow has spread
@@ -59,67 +60,39 @@ vec2 sphere(vec3 rd,float radius) {
 vec2 wall(vec3 p,float t) {
   vec3 rel=p-uBall.xyz;
   float d=length(rel)-uBall.w;
-  float mature=smoothstep(.009,.17,uTau);
-  float amp=uBall.w*mix(.022,.082,sqrt(mature));
-  if(d>amp*1.17) return vec2(d-amp,0.);
-  // A persistent angular field. A lobe moves with the expanding front.
-  vec3 axis=rel/max(length(rel),.01);
-  vec3 riseDir=vec3(.17,-1.,.28);
-  vec3 cradle=axis*5.7+riseDir*uTau*1.25;
-  float mass=lobes(cradle+vec3(7.,11.,.1));
-  float flank=lobes(cradle*2.7+.86*mass+13.);
-  float bulge=.63*mass+.37*flank;
-  float relief,fold;
-  if(uRidge>0.) {
-    // Large folds travel with the surface. Smaller ones live in the hot layer
-    // itself, so they slide past each other when the lens or the ball moves.
-    vec3 dir=normalize(rel), rise=vec3(uTau*.3,-uTau*1.1,uTau*.2);
-    vec3 bend=vec3(noise3(dir*4.+rise),noise3(dir*4.+31.),noise3(dir*4.+57.))-.5;
-    // A strong bend would pull the folds into long smears.
-    float huge=lobes(dir*13.+2.4*bend+rise*2.+20.);
-    vec3 k=rel*.021+1.7*bend+vec3(0.,-uTau*1.9,0.);
-    // Turned against the grid of the noise, so no layer lines up with another.
-    const mat3 turn=mat3(.36,.48,-.80,-.80,.60,0.,.48,.64,.60);
-    float puff=lobes(turn*k+7.), knot=lobes(turn*(turn*k)*2.7+2.6*puff+3.);
-    // The skin mottles first. The outline stays round a little longer.
-    float formed=smoothstep(.01,.18,uTau), skin=.92*smoothstep(.008,.099,uTau)+.08*formed;
-    relief=mix(.55,.50*huge+.33*puff+.17*knot,formed);
-    amp*=1.21;
-    float spark=lobes(k.zxy*6.9+3.2*knot+11.);
-    vec3 split=turn*(dir*101.+bend*5.+vec3(3.,-4.,1.)*uTau);
-    float eddy=fbm3(split+vec3(puff,knot,spark)*2.65);
-    // Calmer sheets lie between the crowded folds.
-    float calm=smoothstep(.44,.66,noise3(dir*7.+rise+70.));
-    float cell=.27*huge+.29*puff+.44*mix(mix(knot,spark,.43),puff,.38*calm);
-    fold=mix(.62,1.-smoothstep(.15,.68,cell+.20*(noise3(dir*2.6+rise)-.5)+.46*(eddy-.5)),skin);
-  } else {
-    // Broad folds travel with the surface. Dark boundary layers trace
-    // the flow instead of filling the entire face with boiling noise.
-    vec3 advect=riseDir-dot(axis,riseDir)*axis;
-    vec3 skin=axis+.044*uTau*advect*(1.25-.52*mass);
-    const mat3 turn=mat3(.36,.48,-.80,-.80,.60,0.,.48,.64,.60);
-    vec3 v=turn*skin*7.+vec3(2.1,7.6,3.8);
-    vec3 curl=vec3(noise3(v),noise3(v.yzx+7.),noise3(v.zxy+34.))-.5;
-    vec3 whirl=turn*(v+1.04*curl);
-    float heave=lobes(whirl*1.83+10.);
-    vec3 roll=whirl*3.6+1.22*heave;
-    float ripple=fbm3(roll*1.6+curl);
-    float ridge=lobes(turn*roll*2.5+1.35*ripple);
-    float wrinkle=fbm3(roll.zxy*5.2+ridge*2.3);
-    float small=lobes(roll.yzx*9.3+2.6*wrinkle);
-    float field=.55*heave+.27*ripple+.18*ridge;
-    float stria=noise3(skin*vec3(19.,5.,14.)+curl*1.27+.77*field);
-    float band=1.-smoothstep(.012,.13,abs(stria+.14*(wrinkle-.5)-.47));
-    float lobe=.33*field+.26*ridge+.23*wrinkle+.18*small;
-    float trench=smoothstep(.35,.68,lobe)*band;
-    relief=.5+.4*(field-.5)+.23*(ridge-.5)+.08*(wrinkle-.5);
-    float channel=smoothstep(.48,.69,lobe+.19*(field-.5));
-    fold=.83-.44*trench-.37*channel+.42*(.5-field);
-    amp*=1.14;
-  }
-  relief=.42*relief+.58*bulge;
-  fold=clamp(fold+.27*(.50-bulge),.0,1.);
-  return vec2(d-amp*(1.7*relief-.86),fold);
+  float mature=smoothstep(.003,.149,uTau);
+  float amp=uBall.w*mix(.039,.136,sqrt(mature));
+  if(d>amp) return vec2(d-amp,0.);
+  // The domain expands with the hot gas. A sample below the skin follows
+  // a different roll than one directly above it, including on the limb.
+  vec3 unit=rel/max(1.,uBall.w);
+  const mat3 turn=mat3(.36,.48,-.80,-.80,.60,0.,.48,.64,.60);
+  vec3 q=turn*unit*4.6+vec3(3.1,-.38,4.7);
+  float age=log(1.+8.*uTau);
+  // The flow on the skin rolls over the rim. Use the same coordinates
+  // for the distance and for the radiance carried through the folds.
+  float drift=smoothstep(.058,.325,uTau);
+  float lower=1.-smoothstep(.06,.68,unit.y);
+  vec3 shear=vec3(.29,-.71,.12)*age+turn*vec3(.12*unit.x,-.32-.28*lower,.22*unit.y)*drift;
+  q+=turn*vec3(.06*unit.z,-.24*lower,.16*lower)*drift;
+  vec3 warp=vec3(noise3(q+shear),noise3(q.zxy+shear+13.),noise3(q.yzx-shear+7.))-.5;
+  vec3 v=turn*(q+warp*.49)+shear;
+  float mass=lobes(v*6.35+15.);
+  float dome=lobes(turn*v*12.7+1.25*warp+8.);
+  float lobe=lobes(v.zxy*24.1+2.25*warp+dome);
+  float sheet=noise3(v.yzx*1.77+mass);
+  float lift=.88*(mass-.41)+.54*(dome-.44)+.23*(lobe-.43)+.19*(sheet-.5);
+  lift+=.20*unit.x*unit.y-.09*unit.z;
+  float surface=d-amp*clamp(lift,-.72,.79);
+  if(surface>uBall.w*.02) return vec2(surface,0.);
+  // Erosion affects radiance much more than silhouette. High frequencies
+  // in the distance estimate used to turn every fold into a radial spike.
+  vec3 cells=turn*v*11.+warp+vec3(lobe,sheet,dome);
+  float foam=lobes(cells*5.31+age);
+  float cracks=fbm3(cells*1.23+foam);
+  float ridge=.39*dome+.26*mass+.18*lobe+.17*foam;
+  float heat=.68+1.1*(.45-ridge)+.69*(cracks-.49)+.23*(sheet-.5);
+  return vec2(surface,clamp(heat,.15,1.));
 }
 
 // The front from afar. Deep snow in the valley floor feeds a rolling mass,
@@ -138,7 +111,11 @@ void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inou
     float t=a+(b-a)*k*k, stride=t-previous;
     previous=t;
     vec3 p=uCamPos+rd*t, rel=p-uBall.xyz;
-    float r=length(rel), behind=uShock-r;
+    float r=length(rel);
+    float wave=fbm3(vec3(p.x*.008,p.z*.006,uTau*.52));
+    float spur=lobes(vec3(p.x*.026,p.y*.018,p.z*.019)-uTau*2.);
+    float behind=uShock-r+115.*(wave-.53)+41.*(spur-.47);
+    if(behind<.0) continue;
     // Bulges reach past the mean radius. Snow behind one must not cover it.
     if(r<uBall.w*.90 || (r<uBall.w*1.09 && wall(p,t).x<0.)) break;
     vec4 land=valleyAt(p.xz);
@@ -149,7 +126,7 @@ void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inou
     float slope=(valleyAt(p.xz+dir.xz*46.).r-land.r)/46.;
     float patch_=noise3(vec3(p.xz*.0062,3.));
     float supply=clamp(.12+1.05*land.a+1.0*(patch_-.5)-.9*max(0.,-slope)+.5*clamp(slope,0.,.5),.10,1.35);
-    float reach=mix(16.,34.,supply)+190.*supply*supply*(1.-exp(-behind/mix(150.,64.,supply)));
+    float reach=mix(11.,32.,supply)+159.*supply*supply*(1.-exp(-behind/mix(150.,64.,supply)));
     if(up>reach*1.45+12.) continue;
     // The pattern rides with the front and churns upward. A second one is
     // tied to the ground, where trees and hollows shed their snow.
@@ -157,23 +134,36 @@ void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inou
     float n=billow(q);
     float shed=fbm3(vec3(p.x*.017,p.y*.030-uTau*2.2,p.z*.017)-dir*uTau*1.3);
     n=mix(n,shed,.32+.25*(1.-min(1.,supply)));
-    float y=up/reach;
+    float y=up/max(2.,reach*(.42+1.23*wave));
+    n+=.49*(lobes(q*.085+2.4*shed)-.43);
     float shape=(1.-y)*.62+1.7*(n-.51)-.55*exp(-behind/(16.+30.*y));
     float body=smoothstep(0.,mix(.34,.17,min(1.,supply)),shape)*mix(.45,1.,min(1.,supply));
     // The narrow front and the fast dust that hugs the ground behind it.
     float low=up/(7.+9.*patch_);
     float streak=noise3(vec3(dot(dir.xz,vec2(-dir.z,dir.x))+atan(dir.x,dir.z)*46.,r*.006-uTau*1.6,2.));
     body=max(body,exp(-low*low)*smoothstep(0.,7.,behind)*(.22+.55*streak));
-    body*=smoothstep(-6.,1.,up);
+    body*=smoothstep(-6.,1.,up)*smoothstep(0.,25.+28.*spur,behind);
+    body*=mix(.37,1.,smoothstep(.22,.70,wave+.45*(shed-.5)));
     if(body<.004) continue;
-    float stepT=exp(-body*stride*.075*uSnow);
+    // The front lifts progressively. Show the shearing crowns through gaps.
+    float delay=smoothstep(.74,1.14,uTau);
+    float lifting=smoothstep(12.,102.,behind+36.*(shed-.5));
+    float load=mix(.14+.86*lifting,1.,delay);
+    load*=mix(.073,1.,max(delay,smoothstep(155.,515.,t)));
+    // Eroded lip, fine ejecta behind the front and a dense lee side.
+    float grit=noise3(q*.057+2.*n+vec3(.11,-1.62,.29)*uTau);
+    float eddy=smoothstep(.22,.74,.49*shed+.51*grit+.29*(n-.48));
+    float lobe=smoothstep(.09,.48,y)*(1.-smoothstep(.76,1.08,y));
+    float stepT=exp(-body*stride*.049*uSnow*load*(1.+lobe*(eddy-.50)*.86));
     // Light arrives from the glowing cloud base above and over the crest.
-    float lit=clamp(.30+4.2*(n-mix(billow(q+vec3(0.,19.,0.)-dir*9.),shed,.35)),0.,1.);
+    float lit=clamp(.25+5.8*(n-mix(billow(q+vec3(0.,19.,0.)-dir*9.),shed,.35)),0.,1.);
     float toFire=max(0.,r-uBall.w);
     float thin=exp(-5.*max(0.,shape)), crest=smoothstep(.15,1.,y);
     vec3 light=lamp*(vec3(1.,.86,.70)*2.1*lit*(.10+.90*crest)
                +vec3(1.,.55,.22)*(3.1*thin*along*(.25+crest)+1.5*exp(-toFire*.014)))
-               +vec3(.20,.27,.40)*uLight*(.5+.5*crest)+vec3(.030,.046,.078);
+               +vec3(.088,.115,.18)*uLight*(.41+.59*crest)+vec3(.030,.046,.078);
+    light*=.81+.12*lit+.25*eddy;
+    light+=vec3(.33,.31,.32)*(1.-thin)*lobe*lit*eddy*uLight;
     float gain=trans*(1.-stepT);
     sum+=gain*light; seen+=gain*t; weight+=gain;
     trans*=stepT;
@@ -201,24 +191,26 @@ vec3 deckBody(vec3 p,float fine) {
   float thick=70.+110.*broad+45.*near_;
   float y=(p.y-base)/thick;
   if(y<-.35 || y>1.25) return vec3(0.,y,gap);
-  float cover=.22+.70*broad+.55*(mass-.5);
+  // A continuous ceiling over the pass until the flash cuts through.
+  float cover=.12+.48*broad+.38*(mass-.5);
   vec3 q=vec3(p.x*.020,p.y*.034,p.z*.020)+vec3(uTau*.10,0.,0.);
   float puff=.62*lobes(q)+.38*lobes(q*2.7+5.);
   if(fine>0.) puff=mix(puff,lobes(q*6.3+9.),.20*fine);
   float shell=min(smoothstep(-.35,.30,y),1.-smoothstep(.45,1.25,y));
-  float d=cover*shell+1.45*(puff-.45)-.12;
+  float d=cover*shell+1.17*(puff-.45)-.12;
+  d*=smoothstep(.16,.62,broad+.45*(mass-.5));
   if(hole>1.) d-=1.1*(1.-smoothstep(-60.,46.,gap));
   return vec3(smoothstep(.0,.30,d),y,gap);
 }
 
 // Fire and overcast share the same stretch of air, so one march takes both.
 void ridgeSky(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
-  vec2 ball=uBall.w>2. ? sphere(rd,uBall.w*1.10+4.) : vec2(1e9,-1e9);
+  vec2 ball=uBall.w>2. ? sphere(rd,uBall.w*1.12+4.) : vec2(1e9,-1e9);
   float a=1e9, b=-1e9;
   if(rd.y>.012) { a=max(0.,(deckLow-uCamPos.y)/rd.y); b=min((deckTop-uCamPos.y)/rd.y,9000.); }
   ball.y=min(ball.y,sceneT); b=min(b,sceneT);
   bool hasBall=ball.y>ball.x, hasDeck=b>a;
-  float least=max(.35,uBall.w*.005);
+  float least=max(.32,uBall.w*.0034);
   float pace=hasDeck ? clamp((b-a)/30.,7.,90.) : 1e9;
   float t=min(hasBall ? ball.x : 1e9,hasDeck ? a : 1e9), end=max(hasBall ? ball.y : 0.,hasDeck ? b : 0.);
   t+=jitter*(hasDeck && t==a ? pace : least);
@@ -240,7 +232,7 @@ void ridgeSky(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,inout vec3
       if(t+stride>ball.y && t<ball.y) stride=max(least,ball.y-t+.01);
     } else if(hasBall && t<ball.x) stride=min(stride,ball.x-t+.01);
     vec3 c=vec3(0.);
-    if(inDeck) { c=deckBody(p,1.-smoothstep(1500.,4200.,t)); sCloud=c.x*.019; }
+    if(inDeck) { c=deckBody(p,1.-smoothstep(1500.,4200.,t)); sCloud=c.x*.0022*smoothstep(.29,.72,noise3(vec3(p.xz*.00096,3.))+.14*c.x)*(.27+.73*smoothstep(.0,.63,abs(p.x)/1320.)); }
     float sigma=sFire+sCloud;
     if(sigma>1e-5) {
       float stepT=exp(-sigma*stride);
@@ -251,8 +243,43 @@ void ridgeSky(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,inout vec3
         float limb=max(0.,dot(dir,-rd));
         // Seen against the exposure, so the pattern survives the cooling.
         float root=smoothstep(.0,.32,dir.y+.21*(f.y-.55));
-        float h=mix(.29,.91,.38+.62*f.y)*mix(.76,1.03,power)+.13*limb-.20*(1.-root);
-        vec3 fire=heatColor(h)*(.13+.60*power)*(.36+.64*limb)*(.25+.75*root);
+        float h=(.18+.86*f.y)*mix(.86,1.02,power)+.071*limb-.17*(1.-root);
+        float fissure=smoothstep(.13,.76,f.y);
+        float lightFromWithin=.21+1.01*fissure+.29*(1.-smoothstep(-24.,-1.,f.x));
+        vec3 fire=heatColor(h)*(.11+.58*power)*(.48+.52*limb)*(.22+.78*root)*lightFromWithin;
+        // A thin dark eddy still scatters light from the core behind it.
+        vec3 floorLight = vec3(1.,.51,.19)*(.26+.68*power)*(.36+.64*limb)*(.53+.47*root);
+        fire=sqrt(fire*fire+floorLight*floorLight);
+        // Keep a white core and resolve the adjacent folds even in the last
+        // close view. Compress the hot ridges before atmospheric scattering.
+        float topChannel=max(max(fire.r,fire.g),fire.b);
+        float nearRim=smoothstep(.017,.14,uTau);
+        fire+=vec3(.91,.42,.13)*nearRim*(1.-smoothstep(.22,.55,f.y));
+        float curl=smoothstep(.25,.68,.71*f.y+.29*fbm3(p*.034+vec3(0.,-uTau*7.,0.)));
+        fire*=mix(1.,(.29+.49*curl)/(1.+.125*topChannel),nearRim);
+        fire+=vec3(.17,.047,.009)*(1.-curl)*nearRim;
+        // NB3 05: warm troughs and a few incandescent ridges.
+        float pockets=fbm3(dir*39.+vec3(.11,-.74,.19)*uTau*4.+.91*f.y);
+        float hotRidge=smoothstep(.35,.815,.65*f.y+.35*pockets+.31*(pockets-.5));
+        vec3 amber=mix(vec3(.32,.078,.013),vec3(1.42,1.10,.81),hotRidge);
+        float textureOn=smoothstep(.018,.056,uTau)*(1.-smoothstep(.096,.23,uTau));
+        fire=mix(fire,fire*amber,nearRim*.87+.34*textureOn);
+        fire*=1.+textureOn*clamp((hotRidge-.57)*1.51,-.66,.57);
+        float fissures=lobes(dir*94.+pockets*1.94+vec3(0.,-uTau*9.,0.));
+        float folds=smoothstep(.31,.655,.46*pockets+.31*fissures+.23*hotRidge);
+        fire*=mix(vec3(1.),mix(vec3(.30,.105,.032),vec3(1.42,1.31,1.22),folds),textureOn);
+        float late=smoothstep(.16,.42,uTau);
+        fire+=vec3(.244,.099,.029)*(1.-hotRidge)*late;
+        float diffuse=(.32+.68*late)*smoothstep(.04,.101,uTau)*(1.-smoothstep(.28,1.43,fire.r));
+        fire+=vec3(.61,.316,.125)*diffuse*(.56+.78*folds+.36*fissures);
+        vec3 updraft=dir*61.+vec3(.48,-5.7,1.26)*uTau+1.36*pockets;
+        float incandescent=smoothstep(.35,.76,.53*fbm3(updraft)+.31*fissures+.16*folds);
+        fire*=1.+nearRim*(incandescent-.42)*.53;
+        fire+=vec3(.39,.24,.086)*(1.-hotRidge)*late*(.61+.84*incandescent);
+        float returned=smoothstep(.40,.71,uTau)*(1.-smoothstep(.19,1.75,fire.g));
+        fire+=vec3(.32,.273,.151)*returned*(.71+.31*incandescent+.29*folds);
+
+
         light+=sFire*mix(vec3(13.,14.2,16.)*(.10+uLight),fire,smoothstep(.005,.035,uTau));
       }
       if(sCloud>0.) {
@@ -283,6 +310,7 @@ void ridgeSky(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,inout vec3
 
 void stemView(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float trans,inout float seen,inout float weight);
 
+${combustionGLSL}
 // The rising cloud draws the air back in. Ash and smoke stream along the
 // ground towards the stem, the opposite way to the shock.
 void afterwind(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
@@ -309,9 +337,40 @@ void afterwind(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float tran
     float tall=7.+44.*close+24.*streak;
     float body=smoothstep(.32,.68,streak)*exp(-pow(max(0.,up)/tall,2.))*(1.-smoothstep(105.,150.,up));
     // Thin out before the last step, so the march has no visible end.
-    float stepT=exp(-body*stride*.0072*smoothstep(5.,68.,t)*(1.-smoothstep(.72,1.,k)));
+    float stepT=exp(-body*stride*.0028*smoothstep(5.,68.,t)*(1.-smoothstep(.72,1.,k)));
     // Cold daylight from above. Only the base of the stem still glows.
-    vec3 light=vec3(.052,.050,.056)*(.55+.45*clamp(up/tall,0.,1.))+vec3(.30,.080,.020)*exp(-max(0.,r-260.)*.0062)*exp(-max(0.,up)/38.);
+    vec3 light=vec3(.052,.050,.056)*(.55+.45*clamp(up/tall,0.,1.))+vec3(.072,.037,.019)*exp(-max(0.,r-260.)*.0062)*exp(-max(0.,up)/38.);
+    // The smoke downwind of separate patches of fallen forest drifts
+    // towards the stem. Ground position stays fixed as the wisps rise.
+    if(t>54. && up>-.1 && up<125.) {
+      float co=(uTau-170.);
+      vec2 foot=p.xz+way*up*.75+vec2(.34,.08)*up;
+      float wisp=noise3(vec3(p.x*.081,p.y*.057-co*.31,p.z*.075));
+      foot+=up*.38*(vec2(wisp,noise3(vec3(p.zx*.023,co*.11)))-.5);
+      float grove=fbm3(vec3(foot*.017,11.3));
+      float seed=noise3(vec3(foot*.045,7.6));
+      float area=smoothstep(.597,.782,grove+.22*(seed-.5))*smoothstep(70.,165.,t)*(1.-smoothstep(870.,1410.,t));
+      float eddy=fbm3(vec3(p.xz*.052+way*co*.14,up*.052-co*.22));
+      float drift=area*smoothstep(.24,.68,eddy+.22*(wisp-.5))*(1.-smoothstep(9.,102.,up+42.*(.5-seed)));
+      float wood=area*smoothstep(.46,.79,seed+.22*(wisp-.5))*(1.-smoothstep(.2,4.7+6.*wisp,up));
+      wood*=smoothstep(.33,.63,noise3(vec3(foot*.35,co*.25)));
+      drift*=.087+1.34*smoothstep(.49,.81,seed+.19*(eddy-.5));
+      float tar=1.-exp(-stride*(.016*drift+.080*wood));
+      stepT*=1.-tar;
+      light=mix(light,vec3(.005,.005,.009)*(.68+eddy),smoothstep(.0,.11,drift));
+      light+=vec3(.244,.044,.008)*wood*(.22+1.89*wisp);
+    }
+    // A cold wisp curls off the overturned hull, below the main column.
+    if(t<18.) {
+      vec3 local=p-uRig;
+      float time=uTau-170.;
+      float strands=fbm3(local*vec3(1.3,1.85,.88)+time*vec3(.14,-.27,.23));
+      float layer=1.-smoothstep(.06,1.38,abs(local.y+.04+.52*(strands-.5)));
+      float rolloff=1.-smoothstep(1.1,3.8,length(local.xz+vec2(.8,-.81)));
+      float eddy=smoothstep(.38,.66,strands)*rolloff*layer;
+      stepT*=exp(-eddy*stride*.23);
+      light=mix(light,vec3(.02,.022,.031)*(.48+.68*strands),smoothstep(.001,.08,eddy));
+    }
     float gain=trans*(1.-stepT);
     sum+=gain*light; seen+=gain*t; weight+=gain;
     trans*=stepT;
@@ -319,10 +378,7 @@ void afterwind(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float tran
   }
 }
 
-${combustionGLSL}
 ${runupGLSL}
-uniform vec3 uRig;
-uniform vec3 uForward;
 uniform vec2 uBeams;
 // Integrate the headlight paths in mist. Limit them to the opaque hit.
 vec3 beams(vec3 rd,float stop) {
@@ -354,16 +410,78 @@ void road(vec3 rd,float sceneT) {
     deckT=(deckHeight-uCamPos.y)/rd.y;
     cover=deckCover((uCamPos+rd*deckT).xz);
   }
+  if(uRidge>.5 && uTau<.015) {
+    vec3 lens=uRig+vec3(0.,2.8,-3.3)-uCamPos;
+    float spread=length(cross(rd,lens));
+    sum+=vec3(1.,.72,.38)*(.72*exp(-spread*.52)+.056*exp(-spread*.082))*smoothstep(.93,.99,sceneT/length(lens))*(1.-smoothstep(.0,.015,uTau));
+  }
   float power=.30+.70*smoothstep(.02,.95,uLight);
   vec3 lamp=mix(vec3(1.,.38,.11),vec3(1.,.83,.60),smoothstep(.12,.9,uLight))*uLight;
 
   if (uRidge<.5 && uAfter<.5 && uTau<.10 && dot(uBeams,uBeams)>.0) {
     sum+=beams(rd,sceneT)*(1.-smoothstep(0.,.10,uTau));
   }
+  // In the long shot resolve stands, not thousands of independent sprites.
+  // The green channel is the same canopy footprint used by the snow shader.
+  if(uRidge>.5 && uTau>.008 && rd.y<.24) {
+    float onset=smoothstep(.008,.066,uTau);
+    float stride=min(sceneT,1600.)/80.;
+    for(int j=0;j<80;j++) {
+      float t=(float(j)+jitter)*stride;
+      vec3 p=uCamPos+rd*t;
+      float h=p.y-valleyAt(p.xz).r;
+      if(h<.2 || h>237.) continue;
+      float r=distance(p.xz,uBall.xz);
+      if(r<uShock-265.) continue;
+      // Radiant heat strips powder from the canopy before the pressure front.
+      // The separate, faster sheet catches it and throws the snow forward.
+      float gap=r-uBall.w;
+      if(gap> -45. && gap<182. && uTau<.56){
+        vec3 drift=vec3(p.x*.014,h*.015-uTau*3.1,p.z*.014);
+        float heat=lobes(drift+1.25*noise3(drift*1.1));
+        float shelf=fbm3(drift*2.7+heat*1.3);
+        float plume=.55*heat+.45*shelf;
+        float rollAt=fbm3(vec3(p.x*.0087,p.z*.0096,uTau*.77));
+        float width=85.+116.*(heat-.5)+72.*(rollAt-.5)+48.*(shelf-.49);
+        float slope=1.-smoothstep(.26,1.,abs(gap-36.)/max(width,25.));
+        float cap=clamp(width*(.36+1.17*smoothstep(.38,.72,plume+.61*(rollAt-.5))),9.,138.);
+        float cover=smoothstep(.16,.71,slope+1.24*(shelf-.47)+.86*(rollAt-.5)-.57*h/cap)*
+           (1.-smoothstep(.49,1.19,h/cap))*onset*(1.-smoothstep(.26,.55,uTau));
+        float rim=smoothstep(.16,.89,h/cap);
+        float roll=clamp(.24+3.1*(heat-lobes(drift+vec3(.08,.33,-.26)+1.25*noise3(drift*1.1))),0.,1.);
+        float facet=lobes(drift*4.5+shelf*1.39+vec3(.27,-1.7,.0)*uTau);
+        float crumble=smoothstep(.18,.84,facet+.93*(shelf-.46));
+        cover*=.20+1.53*crumble;
+        float shade=.019+(.19+.99*rim+.44*shelf)*(.14+.88*roll)*(.11+1.66*crumble);
+        float pGain=trans*(1.-exp(-stride*.0297*cover*(.45+.84*rollAt)));
+        sum+=pGain*mix(vec3(.062,.046,.039),vec3(1.44,.78,.39)*shade,.68+.31*rim);
+        seen+=pGain*t; weight+=pGain; trans-=pGain;
+      }
+      vec2 uv=(p.xz+vec2(768.,864.)+vec2(0.,h*.39))/vec2(1536.,1536.);
+      if(any(lessThan(uv,vec2(.003))) || any(greaterThan(uv,vec2(.997)))) continue;
+      vec2 margin=min(uv,1.-uv)*vec2(1536.,1536.);
+      float fringe=smoothstep(4.,125.,min(margin.x,margin.y)+54.*(noise3(p*.014)-.5));
+      float trees=textureLod(uCanopy,uv,3.).g*fringe;
+      if(trees<.003) continue;
+      vec3 q=p*vec3(.049,.041,.046)-vec3(.14,1.91,.37)*uTau;
+      float curl=fbm3(q+.85*noise3(q*.73));
+      float coverage=smoothstep(.07,.77,trees*2.7+.85*(curl-.53));
+      float scatter=fbm3(p*.014-vec3(.11,uTau*1.6,.02));
+      float gust=smoothstep(-8.,27.,uShock-r+49.*(scatter-.5))*(1.-smoothstep(15.,230.,uShock-r));
+      float loft=7.+94.*smoothstep(.34,.79,scatter+.47*(curl-.53));
+      float steam=fringe*onset*coverage*smoothstep(.25,6.,h)*(1.-smoothstep(loft*.11,loft,h));
+      // Leave the glow on the burning crowns. Only lifted snow fills the air.
+      steam*=.012+(.48+.88*smoothstep(140.,440.,t))*gust+.038*scatter;
+      float gain=trans*smoothstep(-258.,-33.,r-uShock+73.*(curl-.5))*(1.-exp(-stride*(.011*steam)));
+      vec3 radiance=mix(vec3(.062,.065,.074),vec3(.54,.51,.47),curl);
+      sum+=gain*radiance; seen+=gain*t; weight+=gain; trans-=gain;
+      if(trans<.06) break;
+    }
+  }
   if (uRidge<.5 && uTau>.02) fires(rd,sceneT,jitter,sum,trans,seen,weight);
   mist(rd,sceneT,jitter,lamp,sum,trans,seen,weight);
   // Snow lifted by the shock, between the front and the fire.
-  vec2 span=sphere(rd,uShock);
+  vec2 span=sphere(rd,uShock+uRidge*96.);
   float a=max(span.x,.5), b=min(sceneT,span.y);
   if(uRidge>0. && uShock>40. && b>a) snowWall(rd,a,b,jitter,lamp,sum,trans,seen,weight);
   else if(uShock>40. && b>a) {
@@ -394,8 +512,15 @@ void road(vec3 rd,float sceneT) {
       float toFire=max(0.,r-uBall.w);
       // Dirty lower layers roll past the carrier while the wall is still distant.
       float grit=smoothstep(.18,.73,strip)*exp(-abs(p.y-ground)*.26)*smoothstep(4.,44.,behind);
-      sigma*=1.+1.8*grit;
-      sigma*=mix(1.-.69*smoothstep(.048,.151,uTau),1.,uAway);
+      sigma*=(1.+1.8*grit)*mix(.53+.45*smoothstep(12.,60.,t),1.,uAway);
+      float lanes=smoothstep(1.9,5.9,abs(p.x)+2.4*(strip-.5));
+      // Powder peels from the shoulders. The packed tracks stay low.
+      float lift=abs(p.y-ground);
+      float drift=noise3(vec3(p.x*.82,p.y*2.81,p.z*.14-behind*.077)+strip*.76);
+      float skinFlow=smoothstep(.14,.74,drift+.28*(ribbons-.5))*exp(-lift*(1.3+1.2*drift));
+      sigma*=mix(1.,.51+.43*lanes+.34*skinFlow,uAway);
+      sigma+=uAway*uSnow*(.019+.077*lanes)*skinFlow*smoothstep(0.,12.,behind)*(1.-smoothstep(41.,126.,behind));
+      sigma*=mix(1.-.69*smoothstep(.048,.151,uTau),(.12+.47*lanes+.16*ribbons)*(1.-.84*smoothstep(-.02,.16,rd.y)),uAway);
       float stepT=exp(-sigma*stride);
       vec3 light=mix(vec3(1.),vec3(.22,.13,.09),grit)*lamp*(1.17*exp(-toFire*.0062)+.20)*(.23+.87*puff)+vec3(.030,.046,.078);
       sum+=trans*(1.-stepT)*light;
@@ -407,7 +532,7 @@ void road(vec3 rd,float sceneT) {
 
   runup(rd,sceneT,jitter,sum,trans,seen,weight);
   if(uRidge>0. && trans>.02) ridgeSky(rd,sceneT,jitter,lamp,power,sum,trans,seen,weight);
-  span=sphere(rd,uBall.w*1.07+4.);
+  span=sphere(rd,uBall.w*1.12+4.);
   if(uRidge<.5 && uBall.w>2. && span.y>span.x && trans>.02) {
     float t=span.x, end=min(sceneT,span.y);
     float least=max(.35,uBall.w*.0022);
@@ -423,7 +548,7 @@ void road(vec3 rd,float sceneT) {
       float sigma=mix(.56,1.34,shell*(1.-f.y))/detail*smoothstep(0.,detail,-f.x);
       float stepT=exp(-sigma*stride);
       float limb=clamp(dot(normalize(p-uBall.xyz),-rd),0.,1.);
-      float h=.123+.67*f.y+.19*(1.-shell)+.082*power+.09*(limb-.48);
+      float h=.132+.602*f.y+.18*(1.-shell)+.084*power+.085*(limb-.48);
       vec3 fire=heatColor(h)*(.069+.585*power*power+.091*(1.-smoothstep(0.,245.,t)));
       fire+=vec3(.21,.105,.04)*power;
       fire*=mix(.72,1.30,limb);
@@ -431,10 +556,12 @@ void road(vec3 rd,float sceneT) {
       fire=mix(vec3(13.,14.2,16.)*(.10+uLight)*(.52+.70*f.y),fire,smoothstep(.005,.039,uTau+.020*(.5-f.y)));
       if(uAway<.5) {
         vec3 n=normalize(p-uBall.xyz);
-        float age=smoothstep(.026,.21,uTau);
+        float age=smoothstep(.014,.205,uTau);
         float opacity=smoothstep(.01,.122,uTau);
         float top=(p.y-valleyAt(p.xz).r)/max(10.,uBall.w);
+        float travel=smoothstep(.08,.318,uTau);
         vec3 axis=n*vec3(6.,4.7,7.)+vec3(.11,-.82,.12)*uTau;
+        axis+=travel*vec3(.26*n.x,-.86,.31*n.y);
         float curtain=fbm3(axis+vec3(5.,3.,1.));
         float vein=fbm3(axis.zxy*4.3+curtain*1.4);
         float rip=fbm3(axis*18.+1.8*vein+uTau*vec3(.3,-.87,.21));
@@ -448,23 +575,78 @@ void road(vec3 rd,float sceneT) {
         if(nearSkin>0.) {
           // A finer layer rolling up the front. Its size in world units
           // holds as the angular pattern expands beyond the field of view.
-          vec3 q=vec3(p.x,p.y-89.*uTau,length(p-uBall.xyz)-uBall.w)*.051;
+          // Follow a rising billow through the shot. Lift varies laterally,
+          // while the returning edge folds back through the front.
+          float x=p.x, y=p.y;
+          float d=length(p-uBall.xyz)-uBall.w;
+          float t=travel-.5;
+          vec3 lane=vec3(x,y-t*96.,d)*.009;
+          vec3 flow=vec3(noise3(lane),noise3(lane.yzx+7.),noise3(lane.zxy-2.))-.5;
+          vec3 q=vec3(x-29.*t,y-132.*t,d+18.*t)*.051;
+          q+=flow*(2.1+3.1*t)+vec3(.6*flow.z,.32*flow.x,-.96*flow.y);
+          // Break up smooth refractive arcs close to the lens. Anchor the
+          // eddies in the same rising flow, including the camera-facing side.
+          vec3 swirl=vec3(noise3(q*1.22),noise3(q.yzx*1.46+4.),noise3(q.zxy*1.32+8.))-.5;
+          q+=swirl*.94;
           float roll=fbm3(q+.76*noise3(q.zxy+.4));
           float rift=fbm3(q.zxy*2.7+roll*2.1);
           float seam=lobes(q*7.65+rift*1.82);
           float fine=fbm3(q.yzx*14.+seam*2.3);
-          float plume=roll+.54*(rift-.5)+.39*(seam-.5)+.33*(fine-.5);
-          ember=mix(ember,smoothstep(.23,.77,plume+.08),nearSkin*.86);
+          float filigree=noise3(q*26.+3.*swirl+fine);
+          // Angular layers alone stretch into hoops at a tangent.
+          // Advect a second, isotropic field through the leading mass.
+          vec3 coals=(p-vec3(19.,88.,119.)*t)*.175;
+          vec3 fold=coals+vec3(swirl.x,swirl.z,swirl.y)*2.1;
+          float roil=fbm3(fold+fbm3(fold.zxy*.81)*1.8);
+          float froth=lobes(fold.yzx*6.3+2.7*roil);
+          vec3 plumePos=(p-vec3(26.,83.,42.)*t)*.046+flow*1.12;
+          float cloud=lobes(plumePos+.66*swirl);
+          float pad=fbm3(plumePos*1.62+cloud*.64);
+          float plume=.61*pad+.39*roll+.24*(rift-.5)+.13*(seam-.5)+.085*(fine-.5)+.045*(filigree-.5);
+          plume=mix(plume,.44*roil+.24*pad+.32*cloud+.23*(froth-.44)+.11*(fine-.5),.59*age);
+          plume+=.29*(cloud-.45)+.11*(roil-.51);
+          float gleam=smoothstep(.28,.76,plume+.012+.21*flow.y+.13*(cloud-.5));
+          ember=mix(ember,gleam,max(nearSkin*.91,.78*age));
         }
-        ember=mix(.53+.47*ember,.14+.86*ember,age);
+        ember=mix(.12+.88*ember,.09+.91*ember,age);
+        ember=clamp(ember+(.26-.2*age)*(f.y-.59),.17,1.);
         float bright=mix(.27,1.19,limb)*(.73+.52*curtain);
         vec3 rim=mix(vec3(1.,.61,.28),vec3(1.,.29,.061),age);
         vec3 gas=mix(rim,vec3(1.,.91,.73),ember*ember);
-        gas*=bright*(.27+4.71*pow(ember,2.35))*(.51+.91*power);
+        gas*=bright*(.109+4.32*pow(ember,2.92))*(.47+.84*power);
+        gas*=mix(vec3(.64,.226,.075),vec3(1.18,.97,.76),smoothstep(.29,.91,ember));
+        float facet=fbm3(n*68.+vec3(.0,-1.,.4)*uTau*16.+vec3(2.*ridge));
+        float blaze=smoothstep(.34,.79,.53*f.y+.47*facet+.16*(vein-.5));
+        gas*=mix(mix(vec3(.21,.105,.032),vec3(1.68,1.38,.95),blaze),vec3(1.),age*.76);
+        gas+=vec3(.71,.34,.113)*(1.-smoothstep(.051,.136,uTau))*(.36+.98*blaze);
+        float rolling=fbm3(p*.091+2.2*ridge+vec3(1.,-11.,3.)*uTau);
+        vec3 coalCoord=p*.181+vec3(2.,-17.,.6)*uTau+1.24*rolling;
+        float churn=lobes(coalCoord+2.*noise3(coalCoord.yzx*1.36));
+        float froth=smoothstep(.31,.71,.48*churn+.27*facet+.25*rolling+.28*(ember-.55));
+        gas*=mix(vec3(1.),mix(vec3(.115,.05,.023),vec3(1.57,1.41,1.24),froth),age);
+        gas*=mix(vec3(1.),mix(vec3(.31,.17,.061),vec3(1.59,1.25,1.12),
+                  smoothstep(.334,.704,.61*rolling+.39*facet)),age*.91);
+        // Forward scattering through the cooler parts of the flame.
+        float scatter=age*(1.-smoothstep(.073,.94,gas.r));
+        // Light returned from the optically thick layer behind a cold pocket.
+        float transmitted=(.52+.48*facet)*(.74+.26*rip)*smoothstep(.18,.72,limb);
+        gas+=vec3(.83,.53,.26)*transmitted*scatter*(.61+.53*churn);
+        gas+=scatter*vec3(.49,.218,.088)*(.61+.72*churn+.47*rolling+1.23*smoothstep(.35,.68,.51*facet+.49*churn));
+        // Self-shadowed lobes follow the plume in volume space. Retain the hot core.
+        vec3 lobep=(p-vec3(3.,39.,12.)*uTau)*.079;
+        float knuckle=lobes(lobep+.91*rolling+.44*churn);
+        float folds=smoothstep(.32,.68,.44*knuckle+.33*rolling+.23*churn+.12*(facet-.5));
+        float block=age*(1.-smoothstep(.28,.92,bank))*(1.-folds);
+        gas*=mix(vec3(1.),vec3(.41,.235,.141),block);
+        gas+=vec3(.092,.048,.009)*smoothstep(.31,.64,knuckle)*block;
+        // Light bleeding through thin, cool folds suppresses isolated red rims.
+        float skinWarm=smoothstep(.074,.131,uTau)*(1.-smoothstep(.211,.261,uTau));
+        float saturated=smoothstep(.16,.54,(gas.r-gas.g)/max(.001,gas.r));
+        gas.gb+=gas.r*vec2(.145,.076)*skinWarm*saturated;
         vec3 dust=vec3(.036,.024,.022)+vec3(.61,.20,.044)*pow(max(0.,1.-bank),2.);
         dust*=.31+1.24*rip;
         vec3 skin=mix(gas,dust,min(.89,bank));
-        fire=mix(vec3(8.7,9.,9.2)*(.19+uLight)*(.81+.3*f.y),skin,smoothstep(.006,.036,uTau));
+        fire=mix(vec3(8.7,9.,9.2)*(.19+uLight)*(.81+.3*f.y),skin,smoothstep(.002,.021,uTau));
       }
       float open=1.-cover*smoothstep(deckHeight-32.,deckHeight+36.,p.y);
       float gain=trans*(1.-stepT)*open;
@@ -481,25 +663,26 @@ void road(vec3 rd,float sceneT) {
     stemView(rd,sceneT,jitter,sum,trans,seen,weight);
   }
 
-  // Burnt ground under falling ash. Nothing here reflects light any more.
+  // Airborne ash dims the ground but leaves local specular highlights.
   if(uAfter>0.) {
     bool land=sceneT<9000.;
     vec2 at=(uCamPos+rd*min(sceneT,6000.)).xz;
     float soot=land ? fbm3(vec3(at*.012,4.)) : .5;
-    float ash=land ? 1.-exp(-sceneT*.00067) : mix(.93,.73,smoothstep(0.,.30,rd.y));
+    float ash=land ? 1.-exp(-sceneT*.00046) : mix(.90,.73,smoothstep(0.,.30,rd.y));
     vec3 toStem=normalize(vec3(uBall.x,340.,uBall.z)-uCamPos);
     float near_=pow(max(0.,dot(rd,toStem)),16.)*exp(-max(0.,rd.y)*7.);
-    sum+=trans*ash*(vec3(.018,.021,.028)*(.7+.6*soot)+vec3(.085,.026,.009)*near_);
-    float kept=(1.-ash)*(land ? .16+.25*smoothstep(.38,.66,soot) : .27);
+    sum+=trans*ash*(vec3(.026,.034,.049)*(.74+.54*soot)+vec3(.026,.017,.012)*near_);
+    float kept=(1.-ash)*(land ? .56+.41*smoothstep(.34,.66,soot) : .37);
     // What is left of the forest still smoulders.
     if(land) {
       vec3 patchAt=vec3(at.x*.014,at.y*.009,11.);
       float pocket=fbm3(patchAt+noise3(patchAt*1.7)*.8);
       float coal=noise3(vec3(at*.25,1.))*.44+noise3(vec3(at*.08,14.))*.56;
-      float ember=smoothstep(.64,.83,coal+.55*(pocket-.54))*smoothstep(.54,.75,pocket);
+      float embersAt=fbm3(vec3(at*.017,11.3))+.22*(noise3(vec3(at*.045,7.6))-.5);
+      float ember=smoothstep(.49,.78,coal+.29*(pocket-.54))*smoothstep(.551,.77,embersAt);
       float flicker=noise3(vec3(at*.16,uTau*.33));
-      sum+=trans*(1.-ash)*smoothstep(45.,230.,sceneT)*vec3(1.,.139,.014)*
-           (ember*(.055+.28*flicker*flicker)+.006*smoothstep(.52,.65,pocket));
+      sum+=trans*(1.-ash)*smoothstep(110.,258.,sceneT)*vec3(.46,.104,.024)*
+           (ember*(.084+.52*flicker*flicker)+.002*smoothstep(.52,.65,pocket))*(1.-smoothstep(380.,1150.,sceneT));
     }
     trans*=kept;
   }
@@ -509,22 +692,28 @@ void road(vec3 rd,float sceneT) {
   float edge=acos(clamp(dot(rd,(uBall.xyz-uCamPos)/range),-1.,1.))
             -asin(clamp(uBall.w/range,0.,1.));
   float depth=1.-exp(-min(sceneT,1400.)*.0011);
-  sum+=trans*lamp*mix(vec3(1.),vec3(.62,.44,.30),uRidge)*depth*.42*(1.-.8*uAway)*exp(-max(0.,edge)*3.4);
+  sum+=trans*lamp*mix(vec3(.81,.89,.97),vec3(.42,.39,.38),uRidge)*depth*.18*(1.-uAfter)*(1.-.8*uAway)*exp(-max(0.,edge)*3.4);
   if (uRidge<.5 && uAfter<.5) {
     // Scatter into the sky beyond the irregular limb, keeping near silhouettes.
     if(uAway<.5 && uTau>.0 && uTau<.10) {
       float haze=(1.-smoothstep(.036,.10,uTau))*smoothstep(.0,.012,uTau);
-      float scatter=exp(-abs(edge)*7.)*(.6+.7*fbm3(rd*8.));
-      sum+=haze*depth*scatter*vec3(1.34,.99,.67)*(.32+.68*trans);
+      float scatter=exp(-abs(edge)*4.7)*(.6+.7*fbm3(rd*8.));
+      sum+=haze*depth*scatter*vec3(.73,.65,.56)*(.22+.78*trans);
     }
     // The lens is in the luminous outer folds before the mean radius arrives.
+    float swallowed=smoothstep(-6.,76.,uShock-range);
+    float powder=1.-smoothstep(-.108,.085,rd.y+.085*(fbm3(rd*8.+uTau*9.)-.5));
+    float debris=smoothstep(1.7,23.,sceneT)*swallowed*mix(1.,.012+.52*powder,uAway);
+    float occlude=1.-exp(-debris*(3.52+1.27*fbm3(rd*8.+uTau*9.)));
+    sum+=trans*occlude*mix(vec3(.103,.078,.060),vec3(.068,.063,.065),uAway)*(.65+.88*fbm3(rd*14.-vec3(1.,5.,8.)*uTau*4.));
+    trans*=1.-occlude;
     float gap=range-uBall.w;
     // The reverse camera sees backscatter in the powder, then the lens is lost.
     float engulf=1.-smoothstep(3.,16.,gap);
     if(uAway>.5) {
       float haze=1.-smoothstep(1.,32.,gap);
-      float billow=fbm3(rd*4.3+vec3(.3,1.7,-6.)*uTau);
-      sum+=haze*haze*(.24+.85*(1.-trans)+.32*billow)*vec3(1.25,.63,.24);
+      float billow=fbm3(rd*7.3+vec3(.3,1.7,-6.)*uTau*3.);
+      sum+=powder*haze*haze*(.065+.68*(1.-trans)+.48*billow*billow)*vec3(1.45,1.06,.69);
       engulf=1.-smoothstep(-2.,12.,gap+(billow-.5)*8.);
     }
     sum=mix(sum,vec3(13.,12.,10.),engulf);
@@ -544,8 +733,8 @@ float seaTop(vec2 xz) {
   float push=exp(-ring*ring)-.5*exp(-.58*(ring+2.25)*(ring+2.25));
   float rim=(r-uHole+910.*sector)/540.;
   float roll=sin(rim*1.7+uTau*.34+hills*5.);
-  return 210.+520.*swell+250.*hills+180.*push*smoothstep(300.,1450.,uShock)
-        +(146.+99.*roll+90.*sector)*exp(-.46*rim*rim)*smoothstep(320.,1700.,uHole);
+  return 210.+520.*swell+250.*hills+46.*push*smoothstep(300.,1450.,uShock)
+        +(62.+31.*roll+66.*sector)*exp(-.46*rim*rim)*smoothstep(320.,1700.,uHole);
 }
 
 // Rolling ring of fire. With a zero ring radius it is a sphere.
@@ -619,42 +808,53 @@ Smoke column(vec3 p) {
 float torn(vec3 p,out float fold) {
   fold=0.;
   float up=max(0.,p.y-12.);
-  vec2 rel=p.xz-uBall.xz-vec2(-.21,-.05)*up;
+  vec2 rel=p.xz-uBall.xz-vec2(-.073,-.031)*up;
   float apron=exp(-up*.013);
-  float wide=222.+.34*up+212.*apron;
-  float r=length(rel)/wide;
-  if(r>1.16) return 0.;
+  float wide=238.+.18*up+171.*apron;
+  if(length(rel)>wide*1.65) return 0.;
+  float twist=noise3(vec3(rel*.0042,(up-(uTau-170.)*5.7)*.008))-.5;
+  float shoulder=fbm3(vec3(rel*.007,up*.016+twist))-.5;
+  rel+=vec2(86.*twist+36.*shoulder,-32.*twist);
+  float r=length(rel)/wide-.27*twist-.32*shoulder;
   float age=uTau-170.;
-  vec3 w=vec3(rel.x+age*1.1,p.y*.86-age*3.1,rel.y)/65.;
+  vec3 w=vec3(rel.x+age*1.1,p.y*.94-age*6.4,rel.y)/79.;
+  // The core rises faster than the shell. Split shear into small eddies
+  // before the light lookup so the near edge does not comb into streaks.
+  vec3 curl=vec3(fbm3(w.zxy*1.4+3.1),fbm3(w*1.77),fbm3(w.yzx*1.91+2.6))-.5;
+  w+=.66*curl;
   w+=1.35*(vec3(noise3(w*.67),noise3(w.yzx*.67+30.),noise3(w.zxy*.67+60.))-.5);
-  vec3 v=w*2.7+7.+vec3(.01,-.046,.03)*age;
+  const mat3 shear=mat3(.36,.48,-.80,-.80,.60,0.,.48,.64,.60);
+  vec3 v=shear*w*2.38+7.+vec3(.01,-.046,.03)*age;
   float a=lobes(w), b=lobes(v);
   float n=.46*a+.34*b+.20*noise3(w*1.65);
-  float body=.81-r+.95*(n-.46)+.085*rel.x/wide;
+  float body=.78-r+1.02*(n-.46)+.24*twist;
   if(body<-.15) return 0.;
   vec3 s=v*2.65+2.1*n+vec3(3.,-.043*age,1.);
   float c=lobes(s), grain=noise3(s*2.8+c);
+  float veillet=fbm3(shear*s*.61+.74*curl);
+  body+=.42*(veillet-.5);
   body+=.34*(c-.5)+.12*(grain-.5);
   vec3 upwind=vec3(.084,.135,.06);
-  float shadow=.46*lobes(w+upwind)+.34*lobes(v+upwind*2.3)+.20*noise3((w+upwind)*1.65);
+  float shadow=.46*lobes(w+upwind)+.34*lobes(v+shear*upwind*2.38)+.20*noise3((w+upwind)*1.65);
   float veil=noise3(w*.58+1.9);
-  fold=clamp(.65+4.8*(shadow-n)+1.4*(lobes(s+upwind*2.5)-c)+.38*(grain-.5)-.28*r-.24*rel.x/wide+.61*(veil-.45),0.,1.);
-  return smoothstep(-.075,.20,body)*(1.-smoothstep(.96,1.16,r));
+  fold=clamp(.61+3.3*(shadow-n)+1.08*(lobes(s+upwind*2.5)-c)
+      +.22*(grain-.5)-.25*r-.22*rel.x/wide+.58*(veil-.45)+.78*(veillet-.5),0.,1.);
+  return smoothstep(-.11,.26,body)*(1.-smoothstep(.74,1.29,r));
 }
 void stemView(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
   // The smoke stands well away from the road, so the march starts at its edge.
-  vec2 oc=uCamPos.xz-uBall.xz; float t=max(0.,length(oc)-535.), limit=min(sceneT,2600.);
+  vec2 oc=uCamPos.xz-uBall.xz; float t=max(0.,length(oc)-670.), limit=min(sceneT,2600.);
   t+=jitter*6.;
   for(int i=0;i<132 && t<limit;i++) {
     vec3 p=uCamPos+rd*t; float fold, d=torn(p,fold), stride=d>0. ? 5.5 : 12.;
     if(d>0.) {
-      float cover=p.y>deckHeight ? 1.-deckCover((uCamPos+rd*((deckHeight-uCamPos.y)/max(rd.y,.001))).xz) : 1.;
-      float stepT=exp(-stride*.084*d);
+      float cover=p.y>deckHeight ? 1.-.52*deckCover((uCamPos+rd*((deckHeight-uCamPos.y)/max(rd.y,.001))).xz) : 1.;
+      float stepT=exp(-stride*.061*d);
       float relief=1.-fold, low=exp(-max(0.,p.y-20.)*.011);
       // Cold daylight on the billows. The ground still lights the foot from below,
       // and ash has closed over the fire but for the deepest cracks.
-      vec3 light=vec3(.002,.003,.006)+vec3(.102,.121,.149)*pow(relief,1.75)*(.94+.50*smoothstep(70.,430.,p.y))
-        +vec3(.092,.022,.005)*low*(.12+1.6*relief*relief)+vec3(.007,.002,.001)*fold*fold;
+      vec3 light=vec3(.002,.003,.006)+vec3(.033,.035,.041)*pow(relief,1.76)*(.94+.50*smoothstep(70.,430.,p.y))
+        +vec3(.044,.018,.006)*low*(.06+.81*relief*relief);
       float gain=trans*(1.-stepT)*cover;
       sum+=gain*light; seen+=gain*t; weight+=gain;
       trans*=mix(1.,stepT,cover);
@@ -754,10 +954,12 @@ void high(vec3 rd) {
       if(d>150.) { t+=max(22.,(d-130.)*.55); continue; }
       vec3 q=p*vec3(.021,.031,.021)+vec3(uTau*.05,0.,0.);
       float n=.56*lobes(q)+.30*lobes(q*2.6+5.)+.14*noise3(q*7.);
-      float density=smoothstep(.0,1.,(-d+150.*(n-.42))/95.)*open;
+      float valley=abs(p.x-370.*sin(p.z*.0012)+750.*(torn-.5));
+      float bank=smoothstep(230.,1370.,valley)*smoothstep(.31,.6,torn+.42*(n-.5));
+      float density=smoothstep(.0,1.,(-d+150.*(n-.42))/95.)*open*bank*smoothstep(215.,472.,p.y);
       float stride=mix(28.,50.,smoothstep(3000.,16000.,t))*(1.+t*.00005);
       if(density>.004) {
-        float stepT=exp(-density*stride*.021);
+        float stepT=exp(-density*stride*.009);
         float deep=clamp(-d/210.,0.,1.);
         float lee=seaTop(p.xz+moon.xz*170.)+170.*moon.y/max(.2,length(moon.xz))*-1.;
         float shade=1.-.82*smoothstep(-60.,190.,lee-p.y);
@@ -814,7 +1016,7 @@ void high(vec3 rd) {
       // The rising ball drills through, then the centre warms and clears.
       float inner=max(0.,uTau-9.-float(i)*1.5)*115.;
       float crown=1.-smoothstep(.75,1.15,abs(level-uCloud.z)/max(1.,uCloud.y));
-      inner=max(inner,crown*(uCloud.x+uCloud.y)*1.12);
+      inner=max(inner,crown*(uCloud.x+uCloud.y)*.65);
       if(abs(rd.y)<1e-5) continue;
       float a=(level-thick-uCamPos.y)/rd.y, b=(level+thick-uCamPos.y)/rd.y;
       if(a>b) { float c=a; a=b; b=c; }
@@ -940,6 +1142,9 @@ export class FireVolumes extends VolumetricSystem {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D,ground);
     gl.uniform1i(at("uGround"),2);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D,grove);
+    gl.uniform1i(at("uCanopy"),5);
     gl.uniform4f(at("uGroundBounds"),bounds.minX,bounds.minZ,bounds.maxX-bounds.minX,bounds.maxZ-bounds.minZ);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D,this.horizon);

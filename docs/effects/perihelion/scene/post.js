@@ -85,6 +85,9 @@ uniform float uAspect;
 uniform highp sampler2D uDepth;
 uniform vec2 uLens; // focus distance and aperture in pixels at 1080p
 uniform float uFilm;
+uniform float uLayers;
+uniform highp sampler2D uAir;
+uniform float uAirStart;
 uniform float uLensStart;
 uniform vec4 uPressure; // xyz origin, w radius
 uniform float uShockRefract;
@@ -141,6 +144,69 @@ float hash12(vec2 p) {
 
 // HDR alpha retains the opaque surface gloss through smoke and sparks.
 // Only add a local reflection when a sample crosses visible geometry.
+// Integrate cosine-weighted visibility along each projected normal slice.
+// Reconstruct positions directly so a free camera can change focal length.
+vec3 visibleSurface(vec2 uv) {
+  vec4 f=uInvViewProj*vec4(uv*2.-1.,textureLod(uDepth,uv,0.).x*2.-1.,1.);
+  return f.xyz/f.w;
+}
+float arc(float a,float c,float s){
+  return .25*(c*(1.-cos(2.*a))+s*(2.*a-sin(2.*a)));
+}
+vec3 skyVisibility(vec3 hdr,vec2 uv,vec3 p,vec3 normal,float depth){
+  vec3 eye=normalize(uEye-p), n=normalize(normal);
+  if(dot(n,eye)<0.)n=-n;
+  vec2 texel=1./vec2(textureSize(uDepth,0));
+  float reach=min(.74,.32+.016*depth);
+  float span=clamp(reach/depth*float(textureSize(uDepth,0).y),5.,54.);
+  float light=0.;
+  vec3 bounce=vec3(0.);
+  int count=uLayers>1.?5:3;
+  float weight=1./float(count);
+  for(int i=0;i<5;i++){
+    if(i>=count)break;
+    float angle=(float(i)+.29)*3.14159265*weight;
+    vec2 d=vec2(cos(angle),sin(angle));
+    vec4 farPoint=uInvViewProj*vec4((uv+d*texel*6.)*2.-1.,.98,1.);
+    vec3 incline=farPoint.xyz/farPoint.w-uEye;
+    vec3 tangent=normalize(incline-eye*dot(incline,eye));
+    float vx=max(.00001,dot(eye,n)),vy=dot(tangent,n);
+    float theta=atan(vy,vx);
+    float projection=length(vec2(vx,vy));
+    vec2 horizon=vec2(-1.);
+    for(int k=0;k<2;k++){
+      float side=float(k)*2.-1.;
+      float unblocked=cos(1.57079633+theta*side);
+      horizon[k]=unblocked;
+      float past=0.;
+      for(int j=0;j<4;j++) {
+        float stepSize=vec4(.038,.148,.42,1.)[j];
+        vec2 q=uv+round(d*max(1.4,span*stepSize))*texel*side;
+        if(any(lessThanEqual(q,vec2(0)))||any(greaterThanEqual(q,vec2(1))))break;
+        vec3 r=visibleSurface(q)-p;
+        float len=length(r);
+        vec3 ray=r/max(len,.00001);
+        float falloff=(1.-smoothstep(.20*reach,1.35*reach,len))*smoothstep(.0008,.005,len);
+        float candidate=dot(eye,ray)-.046;
+        float block=max(0.,candidate-unblocked)*falloff;
+        // Thin moving silhouettes contribute only a fraction of a solid wall.
+        horizon[k]=max(horizon[k],unblocked+block*(.76+.24*smoothstep(.0,.13,past)));
+        past=block;
+        if(j==2 && falloff>0.){
+          vec3 receiver=min(vec3(1.),sqrt(max(hdr,vec3(0.)))*1.6);
+          bounce+=min(textureLod(uHdrTex,q,0.).rgb,vec3(1.8))*receiver*
+                  max(0.,dot(n,ray))*falloff;
+        }
+      }
+    }
+    vec2 h=acos(clamp(horizon,vec2(-1.),vec2(1.)));
+    float cs=vx/projection,sn=vy/projection;
+    light+=projection*(arc(-h.x,cs,sn)+arc(h.y,cs,sn));
+  }
+  float occ=clamp(1.-light*weight,0.,.84);
+  float opaque=1.-smoothstep(.49,3.,dot(hdr,vec3(.21,.72,.07)));
+  return hdr*(1.-opaque*occ*.83)+bounce*(.087*weight)*opaque;
+}
 vec3 localReflection(vec3 wp, vec3 N, vec3 incoming, float strength) {
   vec3 ray=reflect(incoming,N);
   float last=-.01;
@@ -154,6 +220,7 @@ vec3 localReflection(vec3 wp, vec3 N, vec3 incoming, float strength) {
     float delta=clip.w-1./mix(4.,1./3600.,textureLod(uDepth,p,0.).r);
     if(last<0. && delta>=0. && delta<.08+.085*float(j)) {
       float attenuation=(1.-smoothstep(.40,.5,edge))*(1.-smoothstep(11.,23.,stepLength));
+      attenuation*=1.-smoothstep(.026,.08+.085*float(j),delta);
       vec2 texel=1./vec2(textureSize(uHdrTex,0));
       vec3 light=textureLod(uHdrTex,p,0.).rgb*.5;
       light+=.25*(textureLod(uHdrTex,p+texel,0.).rgb+textureLod(uHdrTex,p-texel,0.).rgb);
@@ -185,13 +252,18 @@ void main() {
     float layer = 1.0-smoothstep(0.7,3.8,abs(sampleAt.y-22.9-4.9*roof));
     layer *= 1.0-smoothstep(12.0,26.0,abs(p.x));
     layer *= 1.0-smoothstep(25.0,42.0,abs(p.y+39.0));
+    float grove=smoothstep(3.,7.,abs(p.x))*(1.-smoothstep(14.,25.,abs(p.x)));
+    grove*=smoothstep(21.,27.,sampleAt.y)*(1.-smoothstep(35.,45.,sampleAt.y));
+    grove*=1.-smoothstep(12.,34.,abs(p.y+39.));
+    layer=max(layer,grove);
     float flow = sampleAt.y*5.2-uTime*4.2 + sin(p.x*3.4+uTime*2.4);
     vec2 warp = sin(p*6.4 + flow) + 0.46*sin(p.yx*14.1+flow*2.11);
     // The shimmer breaks up across the cold stripes cast at flash time.
     float lit = flashVisibility(sampleAt-vec3(0,0.76,0));
     vec2 wisps = sin(p.yx*3.2+flow*.67+warp*.74);
-    uv += (warp+.44*wisps)*vec2(.00105,.00214)*uShimmer*
-          layer*smoothstep(4.0,22.0,travel)*(.15+.85*lit);
+    warp+=sin(p*vec2(23.,12.)+sampleAt.y*11.-uTime*7.5+wisps*1.5)*.43;
+    uv += (warp+.44*wisps)*vec2(.00146,.00276)*uShimmer*
+          layer*smoothstep(4.0,22.0,travel)*(.32+.68*lit);
   }
   // Refraction is strongest at a grazing angle. Clip the light path at
   // the first surface so a distant front cannot warp a nearby roof.
@@ -256,14 +328,21 @@ void main() {
     vec3 surface=wp.xyz/wp.w;
     vec3 normal=cross(dFdx(surface),dFdy(surface));
     float gloss=1.-texture(uHdrTex,uv).a;
-    if(gloss>.03 && z<60. && dot(normal,normal)>1e-14) {
+    // The volume buffer stores remaining transmittance in alpha. Contact
+    // shading and reflections belong to surfaces, never to the veil in front.
+    float transmission=uv.x>=uAirStart ? textureLod(uAir,uv,0.).a : 1.;
+    float surfaceWeight=smoothstep(.04,.90,transmission);
+    vec3 inAir=hdr;
+    if(surfaceWeight>0. && gloss>.03 && z<60. && dot(normal,normal)>1e-14) {
       hdr+=localReflection(surface,normalize(normal),normalize(surface-uEye),gloss*(1.-smoothstep(35.,60.,z)));
     }
-    float coc = uFilm>.5 ? min(9.0, abs(invZ * uLens.x - 1.0) * uLens.y) : 0.;
+    float coc = uFilm>.5 ? min(6.0, abs(invZ * uLens.x - 1.0) * uLens.y*.76) : 0.;
     // Nearby geometry needs soft contact under tires, eaves, needles and debris.
     vec2 d = vec2(0.788, 0.616);
     mat2 spin = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
-    if (z < 260.0) {
+    if(surfaceWeight>0. && z<55. && uLayers>.5 && dot(normal,normal)>1e-14) {
+      hdr=mix(hdr,skyVisibility(hdr,uv,surface,normal,z),1.-smoothstep(34.,55.,z));
+    } else if (surfaceWeight>0. && z < 260.0) {
       float ao = 0.0;
       float radius = clamp(0.78 / z, 0.002, 0.055);
       for (int i = 0; i < 12; ++i) {
@@ -278,6 +357,8 @@ void main() {
       }
       hdr *= exp(-ao * 0.093 * (1.0 - smoothstep(170.0, 260.0, z)));
     }
+    hdr=mix(inAir,hdr,surfaceWeight);
+    coc*=surfaceWeight;
     if (coc > 0.7 && uShockRefract < 0.25) {
       vec3 sum = hdr;
       float weight = 1.0;
@@ -293,7 +374,8 @@ void main() {
     }
   }
 
-  vec3 col = (hdr + bloom * 0.23) * uExposure;
+  vec3 halo=bloom*mix(vec3(.23),vec3(.256,.223,.207),uFilm);
+  vec3 col = (hdr + halo) * uExposure;
   col = agxTonemap(col);
 
   // Subtle natural cinema lens vignette
@@ -304,7 +386,7 @@ void main() {
   col = mix(col,glareTint,1.0-exp(-0.88*glare));
 
   // Subtle 35mm fine film grain (prevents 8-bit polar twilight sky banding!)
-  float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * 0.012;
+  float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * mix(.012,.017,uFilm);
   col = clamp(col + grain, 0.0, 1.0);
 
   // Note: AgX sigmoid polynomial already encodes display sRGB transfer — NO double pow(1/2.2)!
@@ -364,7 +446,7 @@ export class PostProcessor {
     this.vramBytes = vram;
   }
 
-  render(hdrTex, ws, exposureEnabled, camWaveT, depthTex, cam, thermal, lensStart = 0) {
+  render(hdrTex, ws, exposureEnabled, camWaveT, depthTex, cam, thermal, lensStart = 0, air = null, airStart = 0) {
     const lens = cam.lens;
     const gl = this.gl;
     gl.disable(gl.DEPTH_TEST);
@@ -421,6 +503,12 @@ export class PostProcessor {
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, depthTex);
     gl.uniform1i(gl.getUniformLocation(this.compProg, "uDepth"), 4);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D,air ?? hdrTex);
+    gl.uniform1i(gl.getUniformLocation(this.compProg,"uAir"),6);
+    gl.uniform1f(gl.getUniformLocation(this.compProg,"uAirStart"),air ? airStart : 2);
+
+    gl.uniform1f(gl.getUniformLocation(this.compProg,"uLayers"),this.reliefLevel ?? 0);
     gl.uniform2f(gl.getUniformLocation(this.compProg, "uLens"), lens?.focus ?? 0, lens?.aperture ?? 0);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uFilm"), lens ? 1 : 0);
 

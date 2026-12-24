@@ -12,7 +12,7 @@ export const cut = 18.6;
 export const secondLight = cut + 1.7;
 const contact = 7.95; // Carrier pose at the first baked contact.
 
-const near = curve([[firstLight,0],[9,.010],[11,.055],[13,shockAtCabin],[15.2,.248],[17.3,.292],[18.4,.318],[cut,.325]]);
+const near = curve([[firstLight,0],[9,.010],[11,.055],[13,shockAtCabin],[15.2,.237],[17.3,.292],[18.4,.318],[cut,.325]]);
 const far = curve([[secondLight,0],[secondLight+1.4,1.8],[secondLight+4.8,10],[secondLight+10.2,44],[pictureEnd,96]]);
 
 // Trial shot: the same instant from the southern pass. Seconds after 100.
@@ -29,12 +29,12 @@ export const closeStart = 200;
 const closeClock = curve([[0,2.2],[1.5,4.4],[4,10],[6.5,18],[9,29]], 1);
 // The crown climbs through a still frame and outgrows it for half a second.
 // Then the lens catches up and holds the whole outline while it is still hot.
-const closeTilt = curve([[0,-.10],[3,-.078],[5,.006],[5.6,.083],[6.4,.218],[7.5,.378],[9,.595]], .17);
+const closeTilt = curve([[0,-.178],[3,-.122],[5,.006],[5.6,.083],[6.4,.218],[7.5,.378],[9,.595]], .17);
 function closePose(p, {tau}) {
   const s = p - closeStart, k = smoothstep(0, 10, s), ahead = smoothstep(3, 11, s);
-  const position = [mix(-900, 420, k), mix(1180, 1300, k), mix(3300, 2750, ahead)];
+  const position = [mix(-385, 420, k), mix(1180, 1300, k), mix(3300, 2750, ahead)];
   const late = tau - timeAt(range(position), shockRadius);
-  const shake = late > 0 ? Math.exp(-late*.6) : 0;
+  const shake = smoothstep(0,.27,late)*Math.exp(-Math.max(0,late)*.6);
   return { shot:3, position, yaw: Math.atan2(position[0]-WORLD.BLAST_X, position[2]-WORLD.BLAST_Z) + .008*shake*Math.sin(late*7.1),
     pitch: closeTilt(s) - .012*shake*Math.cos(late*9.3), fov: mix(48, 61, smoothstep(3, 8, s)), focus:0, aperture:0 };
 }
@@ -50,29 +50,29 @@ function afterPose(p) {
 // Trial shot: the same road with the back to the blast. Seconds after 400.
 export const backStart = 400;
 const backClock = curve([[1,0],[1.8,.004],[3.2,.045],[5.2,shockAtCabin-.010],[6.6,.216],[7.8,.238],[8.4,.288]]);
-const backEye = [.9, terrainH(.9, -55) + 1.25, -55];
+const backEye = [3.1, terrainH(3.1, -55) + 1.25, -55];
 function backPose(p, {tau, carrier}) {
   const s = p - backStart - backWait, k = smoothstep(-backWait, 8, s);
   const {pos} = getApcState(Math.min(carrier, contact));
   const [x, y] = backEye, z = backEye[2] + 1.2*k;
   const d = [pos[0]-x, pos[1]+1.6-y, pos[2]-z];
   const hit = tau - timeAt(range(backEye), shockRadius);
-  const jolt = hit > 0 ? Math.exp(-hit*26) : 0;
-  return { shot:5, position:[x, y, z], yaw: Math.atan2(-d[0], -d[2]) + .10 + .02*jolt*Math.sin(hit*420),
+  const jolt = smoothstep(0,.004,hit)*Math.exp(-Math.max(0,hit)*26);
+  return { shot:5, position:[x, y, z], yaw: Math.atan2(-d[0], -d[2]) + .062 + .02*jolt*Math.sin(hit*420),
     pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])) + .06 - .03*jolt*Math.cos(hit*530),
-    fov: mix(44, 50, k), focus: Math.hypot(...d), aperture:.3 };
+    fov: mix(44, 50, k), focus: Math.hypot(...d), aperture:.044 };
 }
 
 // Trial shot: the whole event from far away. Seconds after 500.
 export const farStart = 500;
 // Hold the end of the rise. Keep the impact at the original edit point.
-const farClock = curve([[1,0],[1.94,1.6],[3.3,8.5],[5.3,21],[7.45,34.28],[8.65,38.5],[10,42]]);
-const farTilt = curve([[0,-.013],[2.2,-.01],[4.3,.014],[5.8,.073],[7.5,.113],[10,.133]]);
+const farClock = curve([[1,0],[1.94,1.6],[3.3,8.5],[5.3,21],[7.45,33.25],[8.65,38.14],[10,42]]);
+const farTilt = curve([[0,-.013],[2.2,-.01],[4.3,.014],[5.8,.072],[7.5,.116],[10,.119]]);
 function farPose(p) {
   const s = p - farStart - farWait, k = smoothstep(-farWait, 10, s);
   const position = [mix(-1500, 300, k), mix(1500, 1750, k), mix(12600, 13600, k)];
   const yaw = Math.atan2(position[0]-WORLD.BLAST_X, position[2]-WORLD.BLAST_Z);
-  return { shot:6, position, yaw, pitch: farTilt(s), fov: mix(22.7,28.3,smoothstep(3.2,8.35,s)), focus:0, aperture:0 };
+  return { shot:6, position, yaw, pitch: farTilt(s), fov: mix(22.7,27.4,smoothstep(3.2,8.35,s)) - 1.42*smoothstep(7.5,10.8,s), focus:0, aperture:0 };
 }
 
 // The same road, minutes later. Seconds after 600.
@@ -98,6 +98,8 @@ function beforePose(p, {carrier}) {
 }
 
 export function moment(p) {
+  if(p>=800) return { p, survey:true, above:p<804, ridge:p>=804, close:p>=802.25 && p<804,
+    lit:false, since:-1, tau:0, scene:1, carrier:p-806+contact-shockAtCabin-firstLight };
   if (p >= beforeStart) {
     const s = p - beforeStart;
     return { p, above:false, before:true, lit:false, tau:0, scene: -4 + .3*s, carrier: .75 - beforeLength + s };
@@ -161,7 +163,7 @@ function roadPose(p, {tau, carrier}) {
   }
   return { shot:0, position, yaw, pitch,
     fov: mix(36, 50, smoothstep(1.5, 6.8, p)),
-    focus: mix(5.4, 11.5, smoothstep(1, 5.8, p)), aperture: mix(1.25, .42, smoothstep(3, 7, p)) };
+    focus: mix(5.4, 11.5, smoothstep(1, 5.8, p)), aperture: mix(.76, .31, smoothstep(3, 7, p)) };
 }
 
 function abovePose(p, {tau}) {
@@ -183,12 +185,28 @@ function ridgePose(p, {tau}) {
   const jolt = late > 0 ? Math.exp(-late*9) : 0;
   const [x, y, z] = ridgeEye;
   return { shot:2, position:[x - 26*k, y + 10*k, z - 40*k],
-    yaw: .02 + .02*jolt*Math.sin(late*90), pitch: mix(-.07, .06, smoothstep(2, 7, s)) - .03*jolt,
+    yaw: .02 + .02*jolt*Math.sin(late*90), pitch: mix(-.038, .016, smoothstep(2, 7, s)) - .03*jolt,
     fov: mix(46, 58, k), focus:0, aperture:0 };
 }
 
 export function filmPose(p) {
   const now = moment(p);
+  if(now.survey) {
+    const wide=p<802.25, mid=p<804 && !wide;
+    const k=wide?(p-800)/2.25:mid?(p-802.25)/1.75:(p-804)*.5;
+    // Descend along the road. Carry one direction of movement through both cuts.
+    // The last tilt transfers attention from the ridge to the carrier lamps.
+    const d=wide?k*(.8+.2*k):mid?k:(.59*k+.41*smoothstep(0,1,k));
+    const position=wide?[-1410+113*d,1770-75*d,12650-510*d]:
+      mid?[-500+132*d,1140-121*d,3380-422*d]:[73-26*d,ridgeEye[1]+22-48*d,656-106*d];
+    const axis=Math.atan2(position[0]-18,position[2]+780);
+    const road=Math.atan2(position[0]-1,position[2]+12);
+    const angle=Math.atan2(26-position[1],Math.hypot(position[0]-1,position[2]+12));
+    return { ...now, shot:wide?6:mid?3:2, position, focus:0, aperture:0,
+      yaw:mix(axis,road,wide?.24:mid?.64:.42+.46*d),
+      pitch:wide?-.081-.023*d:mid?-.206-.046*d:mix(-.112,angle+.023,d),
+      fov:wide?24.4-1.6*d:mid?44-3.1*d:46-6.2*d };
+  }
   if (now.before) return { ...now, ...beforePose(p, now) };
   if (now.home) return { ...now, ...homePose(p) };
   if (p >= farStart) return { ...now, ...farPose(p) };
@@ -202,5 +220,5 @@ export function filmPose(p) {
 // Film fades through black between the last cloud and the next approach.
 export function fade(p) {
   if (p >= ridgeStart) return 1;
-  return smoothstep(0, .7, p) * (1 - smoothstep(pictureEnd-1.3, pictureEnd-.05, p));
+  return (1 - smoothstep(pictureEnd-1.3, pictureEnd-.05, p));
 }

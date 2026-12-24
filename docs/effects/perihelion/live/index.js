@@ -1,3 +1,4 @@
+import { filmSampling } from "../src/quality.js";
 // Perihelion, live: the gas is solved and drawn while you watch.
 import { createGas, release, stepAfter } from "./gas.js";
 import { createView } from "./view.js";
@@ -11,11 +12,11 @@ export const shots = [
 ];
 export const qualities = {
   low: { cells:[96,128,96], scale:.33, steps:110 },
-  medium: { cells:[128,160,128], scale:.42, steps:150 },
+  medium: { cells:[112,144,112], filmCells:[128,160,128], scale:.42, steps:150 },
   high: { cells:[160,192,160], scale:.5, steps:190 },
 };
 
-export async function start(canvas, { quality = "medium", sharpness, film = false, onLost } = {}) {
+export async function start(canvas, { quality = "medium", sharpness, film = false, profile, onLost } = {}) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference:"high-performance" });
   if (!adapter) throw new Error("WebGPU");
   const timed = adapter.features.has("timestamp-query");
@@ -25,6 +26,11 @@ export async function start(canvas, { quality = "medium", sharpness, film = fals
   const context = canvas.getContext("webgpu"), format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode:"opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
   const q = { ...qualities[quality] }; if (sharpness) q.scale = sharpness;
+  if (film) q.steps = Math.max(q.steps,220);
+  // Reserve time for temporal reconstruction and the lens at interactive
+  // rates. A film retains the original grid, as does the high preset.
+  if (film && q.filmCells) q.cells = q.filmCells;
+  if (film && profile) { const spec=filmSampling(profile); q.cells=spec.cells; q.steps=spec.steps; }
   const gas = await createGas(device, q.cells), view = await createView(device, gas, format);
 
   // GPU time of each part, read back without waiting for it.
@@ -53,7 +59,7 @@ export async function start(canvas, { quality = "medium", sharpness, film = fals
   // What the last frame asked of the gas, and how many pictures the card still holds.
   const work = {}; let queued = 0;
   let restart = true;
-  const pace = createPace({ least:.28, most:q.scale, first:sharpness ? q.scale : Math.min(q.scale, .34) });
+  const pace = createPace({ least:film ? .28 : .26, most:q.scale, first:sharpness ? q.scale : Math.min(q.scale, .34) });
   const near = film ? 0 : 9; let asked = 0;
   // Brings the gas to this instant. Returns false while it still catches up.
   function bring(tau, budget) {

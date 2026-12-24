@@ -4,6 +4,7 @@
 // The blow is heard when the shock reaches the camera, wherever it stands.
 // Distance picks its takes: a crack on the road, thunder on the horizon.
 import { CABIN_POS, clamp, mix, smoothstep, terrainH } from "../scene/terrain.js";
+import { ignition, sites } from "./combustion.js";
 import { roadsideCoals } from "./farm.js";
 import { carrierPosition, engineRuns } from "./carrier.js";
 import { fireballRadius, groundZero, range, shockRadius, timeAt } from "./blast.js";
@@ -51,7 +52,7 @@ function seamless(ctx, buffer) {
   return out;
 }
 const homestead = [CABIN_POS.x, terrainH(CABIN_POS.x, CABIN_POS.z)+2, CABIN_POS.z];
-const rolling = /^(powder_rush|crown_churn)/;
+const rolling = /^(powder_rush|crown_churn|flames_steady|embers)/;
 
 export async function loadTakes(ctx) {
   const clips = {};
@@ -143,7 +144,7 @@ export class Sound {
     this.hissSource.start();
 
     // Ambience hangs around the listener by compass, so it turns with the view.
-    const bed = (name, ref = 10) => this.bed(name, ref);
+    const bed = (name, ref = 10, highpass = 0) => this.bed(name, ref, highpass);
     this.forest = [["forest_night-1", 70], ["forest_night-3", 250]].map(([n, b]) => [bed(n), b]);
     this.ridge = [["ridge_wind-1", 40], ["ridge_wind-3", 215]].map(([n, b]) => [bed(n), b]);
     this.high = [["high_air-2", 300], ["high_air-3", 120]].map(([n, b]) => [bed(n), b]);
@@ -156,14 +157,21 @@ export class Sound {
     this.crown = [bed("crown_churn-3", 10), bed("flames_steady-3", 10)];
     this.stem = bed("stem_rumble-3", 10);
     this.pull = [bed("return_wind-3", 14), bed("ridge_wind-3", 14)];
+    this.localFire = [1,2,3,1].map((n,i) => ({
+      flame:bed("flames_steady-"+n, [10,13,9,10][i], 235),
+      crack:bed(i%2 ? "embers-2" : "embers-4", 9, 265)
+    }));
     this.embers = [[bed("embers-4", 8), 18, -14], [bed("embers-2", 8), -16, -20], [bed("embers-4", 8), -7, 17]];
   }
 
-  bed(name, ref) {
+  bed(name, ref, highpass) {
     const { ctx, node } = this, clip = this.clips[name];
     const gain = node("Gain", { gain:0 }), air = node("BiquadFilter", { type:"lowpass", frequency:19000, Q:.3 });
     const pan = node("Panner", { panningModel:"HRTF", distanceModel:"inverse", refDistance:ref, maxDistance:1e6 });
-    air.connect(gain).connect(pan).connect(this.input);
+    if (highpass) {
+      air.connect(node("BiquadFilter", { type:"highpass", frequency:highpass, Q:.58 })).connect(gain);
+    } else air.connect(gain);
+    gain.connect(pan).connect(this.input);
     const track = { gain, air, pan, source:null };
     if (clip) {
       track.source = node("BufferSource", { buffer:clip.buffer, loop:true });
@@ -386,7 +394,7 @@ export class Sound {
       const heat = low * Math.exp(-metres/1500) * (now.ridge ? .45 : 1), way = now.back ? -1 : 1;
       [["flash_sizzle-3", -70], ["flash_sizzle-2", 60], ["flash_sizzle-4", 165], ["flash_sizzle-1", 10]].forEach(([n, a], i) =>
         this.shot(n, (now.back ? [.62,.30,.46,.34] : [.62,.52,.40,.62])[i]*heat, around(way*a, 6+2*i, -1), { group:"before", rate:.72-.06*i, ref:7, delay:.05*i, attack:.02 }));
-      if (now.back) this.shot("steel_groan-3", .20, [carrier[0], carrier[1]+1.6, carrier[2]], { group:"before", rate:1.9, ref:14, delay:.22, anchor:.9, attack:.12, cutoff:5200 });
+      if (now.back) this.shot("steel_groan-3", .095, [carrier[0], carrier[1]+1.6, carrier[2]], { group:"before", rate:1.53, ref:14, delay:.22, anchor:.9, attack:.12, cutoff:3300 });
       else if (!now.ridge) this.shot("embers-4", .60, homestead, { group:"before", rate:.8, ref:14, delay:.16, attack:.12 });
     }
 
@@ -403,11 +411,26 @@ export class Sound {
       }
     }
 
+    // Nearby fuel is audible in the quiet interval before the remote report.
+    // These sites stay put when the viewer reverses or leaves the road.
+    const yard = now.lit && !now.ridge && !now.above && !now.after && !past;
+    const anchors = now.home ? [roadsideCoals[0].position, homestead, roadsideCoals[1].position, sites[6][0]]
+      : [sites[1][0], sites[3][0], sites[5][0], carrier];
+    this.localFire.forEach(({flame,crack},i) => {
+      const fuel = now.home ? [.35,1.05,.64,.08][i] :
+        yard ? ignition(tau,[1,3,5,0][i])*[.78,.74,.87,.40][i] : 0;
+      const at = anchors[i], d = Math.hypot(x-at[0],y-at[1],z-at[2]);
+      const ease = !fuel ? .018 : now.home ? .23 : .055;
+      const flutter = .88+.08*Math.sin(5.2*now.p+i)+.04*Math.sin(13*now.p-i);
+      this.set(flame, (now.home ? .25 : .72)*fuel*flutter, at, { rate:[.96,.79,1.11,.88][i], cutoff:airCutoff(d*8), ease });
+      this.set(crack, fuel*(now.home ? .34 : .85), at, { rate:[1.15,.88,1.36,.74][i], cutoff:airCutoff(d*5), ease });
+    });
+
     // The ground carries the blow faster than the air does.
     const eager = now.lit && !past && !now.after && tau > metres/3200 ? tau/arrival : 0;
     const hush = eager > .965 ? 0 : 1;
-    this.set(this.ground, .85*low*hush*(.12*Math.min(1, eager*6) + .88*eager**1.6), [x, y-10, z], { ease: hush ? .06 : .012 });
-    this.set(this.stem, now.after ? .20 : 0, now.after ? towards(10) : null, { ease:.9 });
+    this.set(this.ground, .56*low*hush*(.12*Math.min(1, eager*6) + .88*eager**1.6), [x, y-10, z], { ease: hush ? .06 : .012 });
+    this.set(this.stem, now.after ? (now.home ? .12 : .20) : 0, now.after ? towards(10) : null, { ease:.9 });
 
     if (past && this.hitAt === null) {
       this.hitAt = now.p;
@@ -437,12 +460,12 @@ export class Sound {
     this.pull.forEach((b, i) => {
       const run = (((now.p-this.since)*.115 + .08 + i*.5) % 1), along = mix(-46, 46, run), aside = i ? 9 : -9;
       const at = [x + Math.sin(bearing)*along + Math.cos(bearing)*aside, y - 2, z - Math.cos(bearing)*along + Math.sin(bearing)*aside];
-      this.set(b, now.after ? (i ? .75 : 1.05)*Math.sin(Math.PI*run)**.7 : 0, at, { rate:i ? .8 : 1, ease:.25 });
+      this.set(b, now.after ? (now.home ? (i ? .32 : .41) : (i ? .75 : 1.05))*Math.sin(Math.PI*run)**.7 : 0, at, { rate:i ? .8 : 1, ease:.25 });
     });
     this.embers.forEach(([b, dx, dz], i) => {
       if (now.home) {
         const source = roadsideCoals[i];
-        this.set(b, source ? source.strength*.64 : .55, source?.position ?? homestead,
+        this.set(b, source ? source.strength*.51 : .64, source?.position ?? homestead,
           { rate:[.83,1.05,.72][i], cutoff:source ? 10200 : 5300, ease:.6 });
         return;
       }
@@ -525,7 +548,7 @@ export class Sound {
     if (!now.home && passed(10.2)) this.shot("tree_falls-2", .42, around(95, 38, -8, bearing), { group:"left", ref:14, cutoff:3000 });
     if (this.score && passed(.6)) {
       // The only sound without a place.
-      this.shot("lament-4", .24, null, { group:"left", attack:2.5, rate:.94 });
+      this.shot("lament-4", now.home ? .14 : .24, null, { group:"left", attack:2.5, rate:.94 });
       this.shot("lament-1", .17, null, { group:"left", attack:3, delay:1.1 });
     }
   }

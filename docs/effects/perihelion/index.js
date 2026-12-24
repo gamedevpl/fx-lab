@@ -8,11 +8,12 @@ import { cloudTop } from "./src/blast.js";
 import { cutAt, cuts, duration, filmTime, frameTime, pictureLength } from "./src/edit.js";
 import { carrierPosition } from "./src/carrier.js";
 import { carrierAtFlash, filmPose } from "./src/film.js";
-import { createPace } from "./src/pace.js";
+import { createPace, valleyPixels } from "./src/pace.js";
 import { createPlayback } from "./src/playback.js";
 import { PerihelionRenderer } from "./src/renderer.js";
 import { Sound, loadTakes } from "./src/sound.js";
 
+import { pixelOffset } from "./src/quality.js";
 const moves = new Set(["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight"]);
 const levels = ["low","medium","high"];
 const most = 1920*1080;
@@ -22,7 +23,7 @@ export async function createPerihelionEffect(gl, options) {
   if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("Perihelion requires WebGL2 with EXT_color_buffer_float");
   gl.getExtension("OES_texture_float_linear");
   const level = levels.includes(params?.get("q")) ? params.get("q") : "medium";
-  const renderer = new PerihelionRenderer(gl, await loadAllAssets(gl, onProgress, true, carrierAtFlash));
+  const renderer = new PerihelionRenderer(gl, await loadAllAssets(gl, onProgress, true, carrierAtFlash), film?.profile ? "film-"+film.profile : film ? "film" : level);
   const camera = new CameraController(null);
 
   // The cloud. Without WebGPU the older WebGL2 cloud takes over.
@@ -32,7 +33,7 @@ export async function createPerihelionEffect(gl, options) {
   if (params?.get("renderer") !== "webgl2") {
     try {
       const { start } = await import("./live/index.js");
-      cloud = await start(canvas, { quality: level, sharpness: film?.sharpness, film: !!film, onLost: () => { cloud = null; } });
+      cloud = await start(canvas, { quality: level, sharpness: film?.sharpness, film: !!film, profile: film?.profile, onLost: () => { cloud = null; } });
     } catch (error) { console.warn("Perihelion · WebGL2 cloud", error.message); }
   }
 
@@ -83,7 +84,9 @@ export async function createPerihelionEffect(gl, options) {
       { position: camera.pos, yaw: camera.yaw, pitch: camera.pitch }, carrierPosition(pose));
   }
 
-  function fitCloud() {
+  let offset = [0,0];
+  function fitCloud(width,height) {
+    if (film) { canvas.width=width; canvas.height=height; return; }
     const ratio = Math.min(devicePixelRatio || 1, 1.5), w = innerWidth*ratio, h = innerHeight*ratio, k = Math.min(1, Math.sqrt(most/(w*h)));
     const size = [Math.max(16, Math.round(w*k)), Math.max(16, Math.round(h*k))];
     if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
@@ -93,7 +96,9 @@ export async function createPerihelionEffect(gl, options) {
     id: "perihelion",
     defaultCamera: { autoOrbitSpeed:0, dist:1, minDist:.1, maxDist:10 },
     supportsSecondaryButtons: true, supportsMultiTouch: true, disableDblClickReset: true,
-    get maxPixels() { return most*pace.value**2; },
+    get maxPixels() {
+      return film ? most : valleyPixels(innerWidth,innerHeight,devicePixelRatio,pace.value,most);
+    },
     get backend() { return cloud ? "webgpu" : "webgl2"; },
     getTechBadge() { return cloud ? "WebGPU + WebGL2" : "WebGL2"; },
     setLanguage: ui.setLanguage,
@@ -189,7 +194,7 @@ export async function createPerihelionEffect(gl, options) {
       camera.dolly(Math.log(from/to)); cam.dist = 1;
       clearTimeout(wheelTimer); wheelTimer = setTimeout(syncUrl, 120);
     },
-    resize(w, h) { renderer.resize(w, h); fitCloud(); },
+    resize(w, h) { renderer.resize(w, h); fitCloud(w,h); },
     update(dt, paused) {
       const now = performance.now();
       gap = lastFrame && !film ? now-lastFrame : 0; lastFrame = now; // a film may take its time
@@ -213,7 +218,7 @@ export async function createPerihelionEffect(gl, options) {
       // A tall screen sees less to the sides, so the lens opens.
       const wide = 2*Math.atan(Math.tan(pose.fov*Math.PI/360)*Math.max(1, 1.15*h/w))*180/Math.PI;
       camera.lens = w > h ? pose : { ...pose, fov: Math.min(96, wide) };
-      camera.update(pose.scene, cameraDt, w/h);
+      camera.update(pose.scene, cameraDt, w/h, 2*offset[0]/w, 2*offset[1]/h);
       canvas.hidden = !live;
       if (!film && camera.mode === "film" && e >= pictureLength) {
         // The title covers the valley. Keep the clock and audio, skip draws and refits.
@@ -242,7 +247,8 @@ export async function createPerihelionEffect(gl, options) {
         : `WebGL2 · GPU ${renderer.timerExt ? renderer.gpuMsEma.toFixed(1)+" ms" : "–"} · ${renderer.fullW}×${renderer.fullH}`) });
     },
     // The exporter names each frame by its number, so no error can add up.
-    showFrame(i) { e = frameTime(i); cameraDt = 1/60; if (film) pace.rest(); },
+    samplePixel(i,n) { if (film) offset=pixelOffset(i,n); },
+    showFrame(i, dt = 1/60) { e = frameTime(i); cameraDt = dt; if (film) pace.rest(); },
     // The picture as drawn, without the interface.
     get picture() { return canvas.hidden ? gl.canvas : canvas; },
     getDebugState: () => ({ e, p: filmTime(e), shot: cuts[cutAt(e)].id, mode: camera.mode, ready, frameMs, sharp:pace.value, size:[renderer.fullW, renderer.fullH], backend: cloud ? "webgpu" : "webgl2", cloudScale: cloud?.scale, live: !canvas.hidden, lit: filmPose(filmTime(e)).lit, tau: filmPose(filmTime(e)).tau, gasTau: cloud?.gas.tau,

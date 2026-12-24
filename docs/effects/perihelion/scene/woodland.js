@@ -75,6 +75,20 @@ export function addWhorls(face,v,loose) {
           ...add(c,wing,s*extent+.084*run*Math.sin(u*4+phase)), ...n,
           (s+1)*.5,1-u,2,h,t+u*(1-t),upper]);
       }
+      // Two thinner, oblique shoots fork out of the hanging limb.
+      // Their tips have real depth, even seen edge on in the reverse shot.
+      for (let j=0;j<2;j++) {
+        const u=.47+.27*j, [left,right]=pair(u);
+        const root=mix(left,right,.5), wing=norm(add(right.slice(0,3),left.slice(0,3),-1));
+        const direction=norm([axisX,-sag+.3,axisZ]);
+        const raised=norm(add(wing,root.slice(3,6),j?1.24:-1.3));
+        const tangent=norm(add(direction,raised,j ? .74:-.61));
+        const normal=norm(cross(raised,tangent));
+        const l=run*(j ? .39:.49), b=root[10];
+        const vertex=(t,s)=>[...add(add(root.slice(0,3),tangent,l*t),raised,l*s*.29),
+                              ...normal,(s+1)*.5,1-t,2,h,b+t*(1-b),upper];
+        face([vertex(0,-1),vertex(0,1),vertex(1,1),vertex(1,-1)]);
+      }
       let prev=pair(0);
       for(const u of [.38,.74,1]) {
         const next=pair(u);
@@ -177,11 +191,11 @@ export function timber(face,x,y,z,part,coat,loose) {
   const bevel = Math.min(x,h)*(.19+.28*rng());
   const outline = [[-x+bevel,-h],[x-bevel,-h],[x,-h+bevel],[x,h-bevel],
     [x-bevel,h],[-x+bevel,h],[-x,h-bevel],[-x,-h+bevel]];
-  const steps = long ? 12 : 7;
+  const steps = long ? 18 : 10;
   const offset = rng()*8;
   // Some rails tear across the grain when the posts go. Both halves
   // have exactly the same cut profile until the free end breaks away.
-  const cut = long && !upright && part%3!==0 ? 4+Math.floor(rng()*5) : steps;
+  const cut = long && !upright && part%3!==0 ? 6+Math.floor(rng()*7) : steps;
   const seam = half*(cut*2/steps-1);
   const piece = cut===steps ? 0 : loose.push({
     part,local:[0,0,(seam+half)/2],length:half-seam,rail:true
@@ -194,7 +208,7 @@ export function timber(face,x,y,z,part,coat,loose) {
     const ring = outline.map(([a,b])=>{
       const dx = a*Math.cos(angle)-b*Math.sin(angle)+.006*(rng()-.5)+.011*bow;
       const dy = a*Math.sin(angle)+b*Math.cos(angle)+bow*sag+.007*(rng()-.5);
-      const chip = k===0||k===steps ? .047 : k===cut ? .31 : 0;
+      const chip = k===0||k===steps ? Math.min(.13,half*.29) : k===cut ? .42 : 0;
       const along = (u*2-1)*half + (rng()-.5)*chip;
       // The longitudinal axis of a vertical post points up.
       const pos = upright ? [dx,along,-dy] : [dx,dy+(b===h ? raise : 0),along];

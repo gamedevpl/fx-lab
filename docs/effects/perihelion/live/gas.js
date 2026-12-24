@@ -8,7 +8,21 @@ export const stepLength = .2;
 // ten times faster than life. Longer steps and fewer sweeps are enough there.
 const late = 30, isLate = clock => clock > late-1e-6;
 export const stepAfter = clock => isLate(clock) ? 1.5*stepLength : stepLength;
-const period = 3;                  // seconds until a set of fine billows starts afresh
+// Both fields have a common clock, independent of solver step rounding.
+// Leave one complete solver interval at either end for the dormant field.
+const period = 6;
+export function billowWeights(tau) {
+  const pos = Math.abs((Math.max(0, tau-release) % period) - period/2);
+  const x = Math.max(0, Math.min(1, (pos-.32)/(period/2-.64)));
+  const w = .5-.5*Math.cos(Math.PI*x);
+  return [w, 1-w];
+}
+
+export function resetFields(clock, next) {
+  const turn = t => Math.floor((t-release+1e-6)/(period/2));
+  const n = turn(next);
+  return n === turn(clock) ? [0,0] : n%2 ? [1,0] : [0,1];
+}
 const levels = 5;
 const wide = curve([[0,3500],[release,3500],[8,3900],[18,4700],[42,6300],[62,8000],[90,9800]], 1);
 export const settings = { lift:9.6, kick:172, ring:1.1, rough:.58, stir:1.75, churn:3.72, cooling:.065, dust:.8, seed:.12, lean:[.08,.03] };
@@ -45,6 +59,8 @@ export async function createGas(device, cells) {
   // The solver always ends a step with its result in slot 0 or 1.
   const vel = [0,1,2].map(() => volume(cells)), gas = [0,1,2].map(() => volume(cells));
   const from = [0,1].map(() => [0,1,2].map(() => volume(half)));
+  // Prefetch overwrites the spare slot. Preserve the last completed state.
+  const history = [volume(cells), volume(half), volume(half), volume(half)];
   const info = uniform(112);
 
   const grids = Array.from({ length:levels }, (_, i) => cells.map(n => n >> i));
@@ -72,9 +88,9 @@ export async function createGas(device, cells) {
     };
   });
 
-  let now = 0, clock = 0, count = 0, born = [0,0], size = 0, stage = 0, ahead;
+  let now = 0, clock = 0, count = 0, size = 0, stage = 0, ahead;
   const cornerAt = tau => { const dx = wide(tau)/cells[0]; return [groundZero[0]-cells[0]*dx/2, 5, groundZero[2]-cells[2]*dx/2, dx]; };
-  let grid = cornerAt(0);
+  let grid = cornerAt(0), previousGrid = grid, interval = 0;
   const groupsOf = n => n.map(v => Math.ceil(v/4));
   function run(pass, name, group, n = cells) { pass.setPipeline(pipes[name]); pass.setBindGroup(0, group); pass.dispatchWorkgroups(...groupsOf(n)); }
   // Grid diffusion and the size of resolved eddies change the late rise.
@@ -101,16 +117,13 @@ export async function createGas(device, cells) {
     cells, half, noise, lin, rep,
     get tau() { return clock; }, get grid() { return grid; }, get slot() { return now; }, get steps() { return count; },
     get velocity() { return vel[now]; }, get density() { return gas[now]; }, get travelled() { return from[now]; },
-    vel, gas, from,
-    phase(tau) {
-      const [a, b] = born.map(t => { const u = Math.min(1, Math.max(0, (tau-t)/period)); return 1-Math.abs(2*u-1); });
-      // One set alone is enough most of the time, which saves half the lookups.
-      const k = Math.min(1, Math.max(0, (a-b)*1.6+.5)), w = k*k*(3-2*k); return [w, 1-w];
-    },
+    vel, gas, from, history,
+    get previousGrid() { return previousGrid; }, get interval() { return interval; },
+    phase: billowWeights,
     // The ball before it lifts off. Its size comes from measurements.
     ignite(tau) {
       clock = Math.min(tau, release); count = 0; now = 0; stage = 0; grid = cornerAt(clock); size = Math.max(1, fireballRadius(clock)*.96);
-      born = [release-period/2, release];
+      previousGrid = grid; interval = 0;
       write(grid, grid, 0, [1,1]);
       const encoder = device.createCommandEncoder();
       encoder.clearBuffer(press[0]);
@@ -124,7 +137,7 @@ export async function createGas(device, cells) {
       if (count === 0 && clock < release) api.ignite(release);
       if (stage === 0) {
         const dt = stepAfter(clock), next = clock+dt;
-        ahead = { clock: next, grid: cornerAt(next), again: born.map(t => next-t > period ? 1 : 0) };
+        ahead = { clock: next, grid: cornerAt(next), again: resetFields(clock, next) };
         write(grid, ahead.grid, dt, ahead.again, next);
       }
       const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass({ timestampWrites }), g = groups[now];
@@ -133,11 +146,16 @@ export async function createGas(device, cells) {
       if (stage === 2) { cycle(pass, 0); run(pass, "project", g.project); }
       pass.end();
       // The projected velocity becomes the current one.
-      if (stage === 2) encoder.copyTextureToTexture({ texture: vel[2] }, { texture: vel[1-now] }, cells);
+      if (stage === 2) {
+        previousGrid = grid; interval = ahead.clock - clock;
+        encoder.copyTextureToTexture({ texture: gas[now] }, { texture: history[0] }, cells);
+        from[now].forEach((texture, i) => encoder.copyTextureToTexture({ texture }, { texture: history[i+1] }, half));
+        encoder.copyTextureToTexture({ texture: vel[2] }, { texture: vel[1-now] }, cells);
+      }
       device.queue.submit([encoder.finish()]);
       stage = (stage+1)%3;
       if (stage) return false;
-      now = 1-now; count++; clock = ahead.clock; grid = ahead.grid; born = born.map((t, i) => ahead.again[i] ? clock : t);
+      now = 1-now; count++; clock = ahead.clock; grid = ahead.grid;
       return true;
     },
     // Parts of work until the gas has reached this instant.
