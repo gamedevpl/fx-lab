@@ -12,7 +12,7 @@ import { carrierState, wreckState } from "../docs/effects/perihelion/src/carrier
 import { billowWeights, release, resetFields, stepAfter } from "../docs/effects/perihelion/live/gas.js";
 import { relief } from "../docs/effects/perihelion/live/relief.js";
 import { createPace, valleyPixels } from "../docs/effects/perihelion/src/pace.js";
-import { perihelionLesson } from "../docs/effects/perihelion/lesson.js";
+import { perihelionLesson } from "../docs/effects/perihelion/lesson.js?v=2";
 import { getEffect } from "../docs/src/catalog.js";
 
 import { CameraController } from "../docs/effects/perihelion/scene/camera.js";
@@ -259,6 +259,7 @@ test("the clock stops at the limit and scrubs reversibly from milliseconds to a 
 
 test("viewpoints share time, carrier and wave. Free flight works even when frozen", () => {
   assert.equal(getEffect("perihelion"), perihelionLesson);
+  assert.ok(readFileSync(new URL(perihelionLesson.lessonMusic)).length > 0);
   assert.equal(views.length, 7);
   const c = new CameraController(null), positions = new Set();
   for (const [i,v] of views.entries()) {

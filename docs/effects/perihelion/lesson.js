@@ -17,6 +17,7 @@ export const perihelionLesson = {
   summaryEn:"Explore a blast from the road, ridge or sky. Change viewpoint while time stands still. Bright flashes and loud sounds.",
   summaryPl:"Obejrzyj wybuch z drogi, grani lub nieba. Zmieniaj perspektywę przy zatrzymanym czasie. Mocne błyski i głośne dźwięki.",
   tags:["WebGPU","WebGL2","VFX","3D","HDR"],
+  lessonMusic:new URL("./orbita.mp3", import.meta.url).href,
   isAudioLesson:true, defaultStep:0, defaultSplit:false,
   videoUrl:"https://www.youtube.com/@gamedev_pl", videoLabelKey:"channelLink",
   steps:views.map(({id,orbit,ridge}, i) => {
