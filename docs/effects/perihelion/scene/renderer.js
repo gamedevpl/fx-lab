@@ -1,4 +1,3 @@
-import { filmSampling } from "../src/quality.js";
 import { simulateContacts } from "./contacts.js";
 import { brushFires, flamePower } from "./wake.js";
 import { uploadSnow } from "./snow.js";
@@ -43,11 +42,9 @@ export function inView(planes,x,y,z,r) {
 }
 
 export class SliceRenderer {
-  constructor(gl, assets, Volumes = VolumetricSystem, quality = "film") {
-    this.interactive = quality!=="film" && !quality.startsWith("film-");
-    const spec = this.interactive ? null : filmSampling(quality.split("-")[1]);
-    this.shadowSize = spec ? Math.min(spec.shadow, gl.getParameter(gl.MAX_TEXTURE_SIZE)) : quality==="low" ? 1024 : quality==="medium" ? 1536 : 2048;
-    this.fogScale = spec ? spec.fog : quality==="low" ? .355 : quality==="medium" ? .435 : .5;
+  constructor(gl, assets, Volumes = VolumetricSystem, quality = "medium") {
+    this.shadowSize = quality==="low" ? 1024 : quality==="medium" ? 1536 : 2048;
+    this.fogScale = quality==="low" ? .355 : quality==="medium" ? .435 : .5;
     this.gl = gl;
     this.assets = assets;
 
@@ -64,7 +61,7 @@ export class SliceRenderer {
     this.forestProg = compileProgram(gl, FOREST_VS, FOREST_FS, "forest");
 
     // Build procedural GPU world geometry + exact 512x512 baked terrain heightmap texture for volumetrics!
-    this.reliefLevel = spec || quality==="high" ? 2 : quality==="low" ? 0 : 1;
+    this.reliefLevel = quality==="high" ? 2 : quality==="low" ? 0 : 1;
     this.terrain = buildTerrainMesh(gl,this.reliefLevel);
     this.crust = uploadCrust(gl);
     this.terrainHeight = buildTerrainHeightTex(gl);
@@ -427,7 +424,7 @@ export class SliceRenderer {
     const spMeshes = [m.spruce0, m.spruce1, m.spruce2];
     for (const tr of this.heroTrees) {
       // After a snap individual branches can leave the original bounds.
-      if(this.interactive && !isShadow && t<tr.hitT &&
+      if(!isShadow && t<tr.hitT &&
           !inView(this.planes,tr.x,tr.y+.5*tr.height,tr.z,.85*tr.height)) continue;
       const st = evalHeroTreeState(tr, t);
       mat4FromTRS(tr.modelMat, tr.x, tr.y, tr.z, tr.yaw, 0, 0, tr.scale, tr.scale, tr.scale);
@@ -455,7 +452,6 @@ export class SliceRenderer {
 
   _visibleForest() {
     const forest = this.valleyForest, all = forest.instances;
-    if (!this.interactive) return forest.count;
     const visible = forest.visible ??= new Float32Array(all.length);
     let used = 0;
     for(let i=0;i<all.length;i+=8) {
@@ -470,7 +466,7 @@ export class SliceRenderer {
   }
 
   render(cam, simTime, edges = null) {
-    if(this.interactive) this.planes=sidePlanes(cam.viewProj);
+    this.planes=sidePlanes(cam.viewProj);
     // All passes share the same camera, depth, time and spatial samples.
     this.shadowStart = (edges?.shadows ?? 0) * this.fullW;
     const gl = this.gl;
@@ -601,7 +597,7 @@ export class SliceRenderer {
     this._bindTreeGround(this.forestProg);
     gl.bindVertexArray(this.valleyForest.vao);
     const n = this._visibleForest();
-    const indices = this.interactive && ws.burnt>.5 ? this.valleyForest.trunkIndices : this.valleyForest.numIndices;
+    const indices = ws.burnt>.5 ? this.valleyForest.trunkIndices : this.valleyForest.numIndices;
     gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, n);
 
     // 2d) Unified Hero PBR Meshes (Cabin, Barn, Fence, Bullet pieces, BTR-80, Poles, Wires, Shrubs, 28 Hero Spruces)

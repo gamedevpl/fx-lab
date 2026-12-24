@@ -307,34 +307,6 @@
     "loop": false,
     "promptInfluence": 0.5
   },
-  "lament-1.mp3": {
-    "vendor": "elevenlabs",
-    "kind": "sfx",
-    "model": "eleven_text_to_sound_v2",
-    "subject": "Dark ambient drone of mourning. Very low bowed strings and a distant breath-like choir, slow swell, no melody, no rhythm, vast and empty.",
-    "outputFormat": "mp3_44100_192, stored as mono 112 kbit/s",
-    "generatedAt": "2026-12-21T22:56:43+00:00",
-    "licenseBasis": "ElevenLabs commercial subscription. All rights reserved for playback in FX Lab.",
-    "bytes": 309072,
-    "sha256": "25ad2508b1227dd5469deb64c6ec6962de8bb1fa1080c897565bc63629f7e7a4",
-    "durationSeconds": 22,
-    "loop": false,
-    "promptInfluence": 0.3
-  },
-  "lament-4.mp3": {
-    "vendor": "elevenlabs",
-    "kind": "sfx",
-    "model": "eleven_text_to_sound_v2",
-    "subject": "Dark ambient drone of mourning. Very low bowed strings and a distant breath-like choir, slow swell, no melody, no rhythm, vast and empty.",
-    "outputFormat": "mp3_44100_192, stored as mono 112 kbit/s",
-    "generatedAt": "2026-12-21T22:56:43+00:00",
-    "licenseBasis": "ElevenLabs commercial subscription. All rights reserved for playback in FX Lab.",
-    "bytes": 309072,
-    "sha256": "b6b690b531e8b89e64606bbe5037f757b02d187d298925c2f56ee78658643e6d",
-    "durationSeconds": 22,
-    "loop": false,
-    "promptInfluence": 0.3
-  },
   "planks_fly-1.mp3": {
     "vendor": "elevenlabs",
     "kind": "sfx",
@@ -404,32 +376,6 @@
     "durationSeconds": 8,
     "loop": false,
     "promptInfluence": 0.5
-  },
-  "radio_base-1.mp3": {
-    "vendor": "elevenlabs",
-    "kind": "speech",
-    "model": "eleven_v4",
-    "voice": "IwonaK - Professional radio voice",
-    "subject": "Dw\u00f3jka, zosta\u0142 tam kto\u015b jeszcze?",
-    "language": "pl",
-    "outputFormat": "mp3_44100_192, stored as mono 112 kbit/s",
-    "generatedAt": "2026-12-21T23:32:56+00:00",
-    "licenseBasis": "ElevenLabs commercial subscription. All rights reserved for playback in FX Lab.",
-    "bytes": 34420,
-    "sha256": "58c223b3c147c03b60d634bf3a328b64bf928df3b7855267a265733ddc8acd80"
-  },
-  "radio_driver-1.mp3": {
-    "vendor": "elevenlabs",
-    "kind": "speech",
-    "model": "eleven_v4",
-    "voice": "Tomasz - Deep and Raspy",
-    "subject": "Widz\u0119 \u015bwiat\u0142o w oknie. Kto\u015b tam jest.",
-    "language": "pl",
-    "outputFormat": "mp3_44100_192, stored as mono 112 kbit/s",
-    "generatedAt": "2026-12-21T23:32:36+00:00",
-    "licenseBasis": "ElevenLabs commercial subscription. All rights reserved for playback in FX Lab.",
-    "bytes": 47952,
-    "sha256": "875b92a6a44d3a418605928d80abae0dce5be1e630572aec0d3cd27a706b1890"
   },
   "return_wind-3.mp3": {
     "vendor": "elevenlabs",

@@ -1,22 +1,15 @@
-import { filmSampling } from "../src/quality.js";
-// Perihelion, live: the gas is solved and drawn while you watch.
 import { createGas, release, stepAfter } from "./gas.js";
 import { createView } from "./view.js";
 import { cloudTop, fireballRadius } from "../src/blast.js";
-import { filmPose } from "../src/film.js";
 import { createPace } from "../src/pace.js";
 
-export const shots = [
-  { id:"near", start:200, length:9.4, name:"Nad chmurami, blisko" },
-  { id:"far", start:500, length:12, name:"Nad chmurami, daleko" },
-];
 export const qualities = {
   low: { cells:[96,128,96], scale:.33, steps:110 },
-  medium: { cells:[112,144,112], filmCells:[128,160,128], scale:.42, steps:150 },
+  medium: { cells:[112,144,112], scale:.42, steps:150 },
   high: { cells:[160,192,160], scale:.5, steps:190 },
 };
 
-export async function start(canvas, { quality = "medium", sharpness, film = false, profile, onLost } = {}) {
+export async function start(canvas, { quality = "medium", onLost } = {}) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference:"high-performance" });
   if (!adapter) throw new Error("WebGPU");
   const timed = adapter.features.has("timestamp-query");
@@ -25,12 +18,7 @@ export async function start(canvas, { quality = "medium", sharpness, film = fals
   const errors = []; device.onuncapturederror = e => { errors.push(e.error.message); console.error(e.error.message); };
   const context = canvas.getContext("webgpu"), format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode:"opaque", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
-  const q = { ...qualities[quality] }; if (sharpness) q.scale = sharpness;
-  if (film) q.steps = Math.max(q.steps,220);
-  // Reserve time for temporal reconstruction and the lens at interactive
-  // rates. A film retains the original grid, as does the high preset.
-  if (film && q.filmCells) q.cells = q.filmCells;
-  if (film && profile) { const spec=filmSampling(profile); q.cells=spec.cells; q.steps=spec.steps; }
+  const q = qualities[quality];
   const gas = await createGas(device, q.cells), view = await createView(device, gas, format);
 
   // GPU time of each part, read back without waiting for it.
@@ -59,8 +47,8 @@ export async function start(canvas, { quality = "medium", sharpness, film = fals
   // What the last frame asked of the gas, and how many pictures the card still holds.
   const work = {}; let queued = 0;
   let restart = true;
-  const pace = createPace({ least:film ? .28 : .26, most:q.scale, first:sharpness ? q.scale : Math.min(q.scale, .34) });
-  const near = film ? 0 : 9; let asked = 0;
+  const pace = createPace({ least:.26, most:q.scale, first:Math.min(q.scale, .34) });
+  const near = 9; let asked = 0, lastMode = 0;
   // Brings the gas to this instant. Returns false while it still catches up.
   function bring(tau, budget) {
     if (tau < release) { if (gas.steps || gas.tau !== tau) { if (gas.steps) restart = true; gas.ignite(tau); } return [true, 0]; }
@@ -81,22 +69,17 @@ export async function start(canvas, { quality = "medium", sharpness, film = fals
   const api = {
     device, gas, view, ms, raw, errors, timed, work,
     cut() { restart = true; pace.rest(); }, get scale() { return pace.value; },
-    // Spend at most one part of a gas step per valley frame before a cut.
-    prepare(tau) {
-      if (gas.tau > tau + 1e-4) gas.ignite(release);
-      if (gas.due(tau) > 0) gas.part();
-    },
-    // Draws one frame. The picture waits on the last frame during a long jump.
     frame({ tau, pose, grey = false, dt = 1/60, budget = 3, bias = 1, fine, gap, steps = q.steps }) {
+      // Keep history during a drag, clear it when switching render modes.
+      const mode = Math.min(3, +grey);
+      if (mode !== lastMode) { restart = true; lastMode = mode; }
       if (gap) pace.frame(gap, timed ? ms.step+ms.light+ms.march+ms.lens : 0);
       if (view.resize(canvas.width, canvas.height, pace.value)) restart = true;
       const [ready, n] = bring(tau, budget);
-      // While the gas catches up, a film draws nothing. The page shows the cloud
-      // as it grows, but none of that may stay in the history of the lens.
-      // A gas that trails by a step or two is shown as it is, without a new start.
-      const behind = !ready && (film || Math.abs(tau-gas.tau) > 1.2);
-      if (behind) { restart = true; if (film) return { ready, steps:n }; }
-      const encoder = view.draw(context.getCurrentTexture(), { tau: ready ? tau : gas.tau, pose, grey, restart: restart, bias, dt, fine, steps, thrifty: !film, crown: crownOf(ready ? tau : gas.tau) }, stamp);
+      // Discard temporal history while catching up with a long seek.
+      const behind = !ready && Math.abs(tau-gas.tau) > 1.2;
+      if (behind) restart = true;
+      const encoder = view.draw(context.getCurrentTexture(), { tau: ready ? tau : gas.tau, pose, grey, restart: restart, bias, dt, fine, steps, thrifty: true, crown: crownOf(ready ? tau : gas.tau) }, stamp);
       const after = timed ? measure(encoder, n > 0) : () => {};
       device.queue.submit([encoder.finish()]); after();
       queued++; device.queue.onSubmittedWorkDone().then(() => { queued--; }, () => {});
@@ -107,4 +90,3 @@ export async function start(canvas, { quality = "medium", sharpness, film = fals
   };
   return api;
 }
-export { filmPose };

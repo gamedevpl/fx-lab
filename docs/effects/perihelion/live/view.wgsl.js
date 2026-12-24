@@ -862,9 +862,11 @@ fn stars(rd: vec3f) -> vec3f {
     sum += dusk*veilLight*(.05+.95*through)*smoothstep(4200.,11500.,stop);
     sum = mix(sum,farMist,dusk*atmosphere*mix(saddle,1.,back*(1.-smoothstep(-.05,.034,rd.y)))*(.24+.76*through));
   }
-  textureStore(out, id.xy, vec4f(min(sum, vec3f(2000.)), 1.-through));
-  if (v.mode.x > 1.5 && v.mode.x < 2.5) { textureStore(out, id.xy, vec4f(vec3f(count/v.fine.w)/greyRange, 1.)); }
-  else if (grey) { textureStore(out, id.xy, vec4f(sum/greyRange, 1.-through)); }
+  // The unlit diagnostic uses its own intensity range. Publish each pixel once.
+  var pixel = vec4f(min(sum, vec3f(2000.)), 1.-through);
+  if (v.mode.x > 1.5 && v.mode.x < 2.5) { pixel = vec4f(vec3f(count/v.fine.w)/greyRange, 1.); }
+  else if (grey) { pixel = vec4f(sum/greyRange, 1.-through); }
+  textureStore(out, id.xy, pixel);
   textureStore(depth, id.xy, vec4f(select(seen, limit, through > .6)));
 }`;
 
@@ -899,7 +901,9 @@ fn carried(uv: vec2f) -> vec3f {
     let q = clamp(c+vec2i(x,y), vec2i(0), top); let s = squeeze(textureLoad(now, q, 0).rgb);
     let d = vec2f(q)+.5-at; let w = exp(-dot(d,d)*4.5); sum += s*w; weight += w; let g = exp(-dot(d,d)*.9); m1 += s*g; m2 += s*s*g; spread_ += g; let far = textureLoad(depth, q, 0).x; near = min(near, far); if (x == 0 && y == 0) { middle = far; }
   } }
-  let fresh = sum/weight; m1 /= spread_; let dev = sqrt(max(vec3f(0.), m2/spread_-m1*m1))+.004;
+  let fresh = sum/weight; m1 /= spread_;
+  let tolerance = select(.004, .004/greyRange, greyAt(uv.x));
+  let dev = sqrt(max(vec3f(0.), m2/spread_-m1*m1))+tolerance;
   // At an edge the nearer surface decides the motion, inside a surface its own depth does.
   if (middle < near*1.12) { near = middle; }
   let ndc = uv*2.-1.; let rd = normalize(v.way.xyz+v.right.xyz*ndc.x-v.up.xyz*ndc.y);
@@ -915,7 +919,7 @@ fn carried(uv: vec2f) -> vec3f {
   let was = vec2f(dot(p,v.right0.xyz)/(z*dot(v.right0.xyz,v.right0.xyz)), -dot(p,v.up0.xyz)/(z*dot(v.up0.xyz,v.up0.xyz)))*.5+.5;
   // A sample that fell close to this pixel counts for more.
   var blend = clamp(.16*weight, .05, .16); var last = vec3f(0.);
-  if (v.mode.z > .5 || z <= 0. || any(was < vec2f(0.)) || any(was > vec2f(1.))) { blend = 1.; }
+  if (v.mode.z > .5 || greyAt(was.x) != greyAt(uv.x) || z <= 0. || any(was < vec2f(0.)) || any(was > vec2f(1.))) { blend = 1.; }
   else {
     // Pull a colour that no longer fits towards the mean, all channels alike, so no hue appears.
     last = carried(was); let off = abs(last-m1)/(1.7*dev); last = m1+(last-m1)/max(1., max(off.x, max(off.y, off.z)));

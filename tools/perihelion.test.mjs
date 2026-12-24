@@ -6,19 +6,19 @@ import { openWheelWells } from "../docs/effects/perihelion/scene/wheel-wells.js"
 import { APC_WHEEL_LOCAL, getApcState } from "../docs/effects/perihelion/scene/scene.js";
 import { terrainH } from "../docs/effects/perihelion/scene/terrain.js";
 import { roadHeat, fencePost } from "../docs/effects/perihelion/scene/thermal.js";
-import { cloudTop, deckOpening, fireballRadius, groundZero, range, secondPeak, shockAtCabin, shockRadius, timeAt } from "../docs/effects/perihelion/src/blast.js";
+import { cloudTop, deckOpening, fireballRadius, range, secondPeak, shockAtCabin, shockRadius, timeAt } from "../docs/effects/perihelion/src/blast.js";
 import { debrisRadius } from "../docs/effects/perihelion/src/runup.js";
-import { buildRuins } from "../docs/effects/perihelion/src/farm.js";
-import { hearths } from "../docs/effects/perihelion/src/combustion.js";
-import { carrierPosition, carrierState, engineRuns, wreckState } from "../docs/effects/perihelion/src/carrier.js";
-import { cut, duration, filmPose, firstLight, moment, pictureEnd, secondLight } from "../docs/effects/perihelion/src/film.js";
-import { shutter } from "../docs/effects/perihelion/tools/shutter.js";
-import { subtitleLevel, cuts, cutAt, duration as whole, filmTime, frameCount, frameRate, frameTime, pictureLength } from "../docs/effects/perihelion/src/edit.js";
+import { carrierState, wreckState } from "../docs/effects/perihelion/src/carrier.js";
 import { billowWeights, release, resetFields, stepAfter } from "../docs/effects/perihelion/live/gas.js";
 import { relief } from "../docs/effects/perihelion/live/relief.js";
 import { createPace, valleyPixels } from "../docs/effects/perihelion/src/pace.js";
 import { perihelionLesson } from "../docs/effects/perihelion/lesson.js";
 import { getEffect } from "../docs/src/catalog.js";
+
+import { CameraController } from "../docs/effects/perihelion/scene/camera.js";
+import { advance, arrival, waveTime, limit, place, rates, sample, sliderPosition, sliderTime, updateCamera, views } from "../docs/effects/perihelion/src/sandbox.js";
+import { Sound, takes, blowMix } from "../docs/effects/perihelion/src/sound.js";
+import { createPlayback } from "../docs/effects/perihelion/src/playback.js";
 
 const steps = (a, b, n=600) => Array.from({length:n+1}, (_, i) => a+(b-a)*i/n);
 
@@ -36,24 +36,6 @@ test("billow resets are invisible throughout the solver step, including late ste
   assert.equal(resets,30);
 });
 
-test("neither view of the crown switches billow fields in a few frames", () => {
-  for (const cut of cuts.filter(c => c.id === "near" || c.id === "far")) {
-    let last, changes=0;
-    const start = Math.round(cut.start*frameRate);
-    for (let i=start; i<start+cut.length*frameRate; i++) {
-      const now = filmPose(filmTime(frameTime(i)));
-      const [a,b] = billowWeights(now.tau);
-      assert(a >= 0 && b >= 0 && a+b === 1);
-      if (last !== undefined) {
-        changes += Math.abs(a-last);
-        assert(Math.abs(a-last)<.08, "jump at frame "+i);
-      }
-      last = a;
-    }
-    assert(changes>7);
-  }
-});
-
 test("the overhead pass preserves the valley floor, and extends past the road", () => {
   for(const z of [-2000,-780,-39,0,640]) for(const x of [-1200,0,18,70,1000])
     assert.equal(relief(x,z),terrainH(x,z));
@@ -62,22 +44,6 @@ test("the overhead pass preserves the valley floor, and extends past the road", 
     mountains.push(relief(x,z));
   assert(mountains.every(h => Number.isFinite(h) && h>=-32 && h<3100));
   assert(Math.max(...mountains)>1500);
-});
-
-test("both exports keep the shutter within one shot at every edit", () => {
-  for (const fps of [24,60]) {
-    for(let i=0;i<Math.ceil(pictureLength*fps);i++) {
-      const t=i/fps, cut=cuts[cutAt(t)], end=cut.start+cut.length;
-      const samples=shutter(t,fps,end);
-      assert(samples.every((s,j) => s>=t && s<end && s<t+.5/fps && cutAt(s)===cutAt(t)
-        && (!j || s>samples[j-1])));
-    }
-    const fast = shutter(14.4,fps,17.4);
-    assert(fast.length >= 9);
-    assert(Math.abs((fast[0]+fast.at(-1))*.5-14.4-.25/fps)<1e-6);
-  }
-  assert.equal(subtitleLevel(84.5),1);
-  assert.equal(subtitleLevel(whole),0);
 });
 
 test("the hull reacts during the first shock beat, before its long throw", () => {
@@ -115,13 +81,6 @@ test("the rolling earth front separates from the fire but stays behind the first
   }
 });
 
-test("the fire reaches the carrier after the shock and before the cut", () => {
-  const carrier = getApcState(moment(cut-.01).carrier).pos;
-  const fire = timeAt(range(carrier), fireballRadius);
-  assert(fire > shockAtCabin+.05);
-  assert(fire < moment(cut-.01).tau);
-});
-
 test("heat precedes the wind, vapour disperses, the wet print stays", () => {
   assert.deepEqual(roadHeat(0), [0,0]);
   const early = roadHeat(.05), front = roadHeat(shockAtCabin);
@@ -141,62 +100,12 @@ test("heat precedes the wind, vapour disperses, the wet print stays", () => {
   }
 });
 
-test("the reverse shot reaches the lens in its final fraction of a second", () => {
-  const end = cuts[2].start;
-  const clearance = time => {
-    const m = filmPose(filmTime(time));
-    return range(m.position)-fireballRadius(m.tau);
-  };
-  assert(clearance(end-.5) > 16);
-  assert(clearance(end-1/frameRate) < 0);
-});
-
-test("late smoke does not jump back to the height of the deck", () => {
-  assert.equal(cloudTop(150),16093);
-  assert.equal(cloudTop(moment(610).tau),cloudTop(150));
-});
-
 test("the cloud deck keeps opening as the column rises", () => {
   assert.equal(deckOpening(-1),0);
   assert.equal(deckOpening(0),0);
   assert(deckOpening(2.2) < deckOpening(10)*.6);
   assert(deckOpening(18) > deckOpening(10)+200);
   assert(deckOpening(43) < 2650);
-});
-
-test("the wide shot holds a growing crown and eases off after the last blow", () => {
-  const view = t => filmPose(filmTime(t));
-  const rate = t => view(t+.25).tau - view(t).tau;
-  assert(rate(58) > 0 && rate(58) < .55*rate(54));
-  let previous = 1, start;
-  for (const t of steps(54,58.48,80)) {
-    const m = view(t);
-    const [x,y,z] = m.position;
-    const top = Math.atan2(cloudTop(m.tau)-y, Math.hypot(x-groundZero[0],z-groundZero[2]));
-    assert(m.fov < 34 && top < m.pitch+m.fov*Math.PI/360);
-    if (t < 57) continue;
-    const row = .5 - .5*Math.tan(top - m.pitch)/Math.tan(m.fov*Math.PI/360);
-    start ??= row;
-    assert(row < previous && row > .05);
-    previous = row;
-  }
-  assert(start - previous > .025);
-  assert(Math.abs(view(58.48).tau - 42) < .1);
-});
-
-test("fire sources follow the edit in both directions and go out in the gust", () => {
-  const sources = hearths(buildRuins().smoke);
-  const fuel = t => Array.from(sources(moment(filmTime(t)))).filter((_, i) => i % 4 === 3);
-  const first = fuel(12.6);
-  assert.equal(first.length, 8);
-  assert(first.every(x => Number.isFinite(x) && x > 0));
-  for (const t of [0,6.99,14.4,19,32,41,57,79]) assert(fuel(t).every(x => x === 0));
-  assert(fuel(24).some(x => x > 0));
-  assert(fuel(63).every(x => x > 0));
-  // The return has many embers but only two strong sources.
-  assert.equal(fuel(63).filter(x=>x>.40).length,2);
-  assert(Math.max(...fuel(63))<1);
-  assert.deepEqual(fuel(12.6),first);
 });
 
 test("all eight arches clear the winter tyre and leave its moving vertices alone", () => {
@@ -229,16 +138,6 @@ test("lamps lose power independently before impact, even on a seek", () => {
   assert(at(0).rightHeadlight>.99 && at(0).leftHeadlight>.99);
 });
 
-test("camera recoil starts continuously on the climb through the deck", () => {
-  const near=cuts.find(c=>c.id==="near");
-  let previous=filmPose(near.from);
-  for(let i=1;i<near.length*frameRate;i++) {
-    const pose=filmPose(near.from+frameTime(i));
-    assert(Math.abs(pose.pitch-previous.pitch)<.0042, "step at "+i);
-    previous=pose;
-  }
-});
-
 test("the burnt carrier stays in the verge with its lights out", () => {
   const m = wreckState(), [x,y,z] = m.pos;
   assert.equal(m.leftHeadlight + m.rightHeadlight, 0);
@@ -248,54 +147,6 @@ test("the burnt carrier stays in the verge with its lights out", () => {
   assert.deepEqual(m, wreckState());
 });
 
-test("the wind throws the carrier before the fire arrives, without a jump", () => {
-  let last;
-  for (const p of steps(12.5, cut-.01)) {
-    const now = moment(p), { pos, hullMat: m } = carrierState(now.carrier, now.tau);
-    if (last) assert(Math.hypot(...pos.map((v, i) => v-last[i])) < .12, "jump at "+p);
-    assert(Math.abs(Math.hypot(m[0], m[1], m[2])-1) < 1e-4);
-    last = pos;
-  }
-  const start = getApcState(moment(12.5).carrier).pos;
-  assert(last[1]-start[1] > 2 && last[2]-start[2] > 3);
-});
-
-test("time never runs backwards inside a shot", () => {
-  for (const [a, b] of [[0, cut-1e-4], [cut, pictureEnd]]) {
-    let last = moment(a);
-    for (const p of steps(a, b)) {
-      const now = moment(p);
-      assert(now.tau >= last.tau && now.scene >= last.scene-1e-9 && now.carrier >= last.carrier-1e-9, "at "+p);
-      last = now;
-    }
-  }
-  assert.equal(moment(firstLight-.01).lit, false);
-  assert.equal(moment(secondLight-.01).lit, false);
-});
-
-test("the road camera clears the hull and the snow", () => {
-  for (const p of steps(0, cut-.01)) {
-    const pose = filmPose(p), [x, y, z] = pose.position;
-    assert(y-terrainH(x, z) > .9);
-    const { pos, hullMat: m } = getApcState(pose.carrier);
-    const dx = x-pos[0], dz = z-pos[2];
-    const across = Math.abs(dx*m[0]+dz*m[2]), along = Math.abs(dx*m[8]+dz*m[10]);
-    assert(across > 1.6 || along > 3.9, `hull at ${p}: ${across.toFixed(2)}, ${along.toFixed(2)}`);
-  }
-});
-
-test("the soundtrack uses the clock of the film", () => {
-  const source = readFileSync(new URL("../docs/effects/perihelion/tools/film_sound.py", import.meta.url), "utf8");
-  const [flash, shock, change, late] = source.match(/FLASH, SHOCK, CUT, LATE = ([\d., ]+)/)[1].split(",").map(Number);
-  assert.equal(flash, firstLight);
-  assert.equal(change, cut);
-  assert(Math.abs(moment(shock).tau-shockAtCabin) < 1e-6);
-  const pose = filmPose(late);
-  assert(Math.abs(pose.tau-timeAt(range(pose.position), shockRadius)) < 1);
-  assert.equal(Number(source.match(/SR, END = 48000, ([\d.]+)/)[1]), duration);
-});
-
-// A stand-in for Web Audio that only keeps the clock.
 function silentContext() {
   globalThis.AudioParam ||= class AudioParam {};
   const param = () => Object.assign(Object.create(globalThis.AudioParam.prototype), { value: 0,
@@ -308,56 +159,14 @@ function silentContext() {
   return new Proxy({ currentTime: 0, listener }, { get: (o, k) => k in o ? o[k] : makeNode });
 }
 
-test('the blow reaches any camera together with the shock', async () => {
-  const { Sound, blowMix } = await import('../docs/effects/perihelion/src/sound.js');
-  const { filmPose } = await import('../docs/effects/perihelion/src/film.js');
-  const { range, shockRadius, timeAt } = await import('../docs/effects/perihelion/src/blast.js');
-  // Film time, camera shift, and whether the shock gets there within the shot.
-  for (const [from, to, shift, heard] of [[0, 18, [0,0,0], true], [0, 18, [0,0,60], true], [0, 18, [0,0,900], false],
-    [500, 510, [0,0,0], true], [500, 510, [2000,0,-6000], true]]) {
-    const ctx = silentContext(), sound = new Sound(ctx, {}, {}), blows = [];
-    sound.blow = position => blows.push([ctx.now, range(position)]);
-    for (let p = from; p < to; p += 1/60) {
-      const pose = filmPose(p);
-      pose.position = pose.position.map((v, i) => v + shift[i]);
-      ctx.now = pose.tau;
-      ctx.step = Math.max(1e-6, filmPose(p + 1/60).tau - pose.tau);
-      const before = blows.length;
-      sound.update(pose);
-      if (blows.length > before) {
-        const due = timeAt(range(pose.position), shockRadius);
-        assert.ok(pose.tau >= due && pose.tau - due <= 1.5*ctx.step, `${from} ${shift} at ${pose.tau}, due ${due}`);
-      }
-    }
-    assert.equal(blows.length, heard ? 1 : 0, `${from} ${shift}`);
-  }
-  for (const metres of [300, 742, 1400, 3000, 6000, 14000, 40000]) {
-    const { near, mid, high, far } = blowMix(metres);
-    assert.ok(near + mid + high + far > .6 && Math.max(near, mid, high, far) <= 1, `gap at ${metres} m`);
-  }
-});
-
 test('every sound of the scene ships with its record', async () => {
-  const { takes } = await import('../docs/effects/perihelion/src/sound.js');
   const { readdirSync, readFileSync } = await import('node:fs');
   const dir = new URL('../docs/audio-pack-eleven/perihelion/', import.meta.url);
   const files = readdirSync(dir).filter(f => f.endsWith('.mp3')).sort();
   assert.deepEqual(files, takes.map(t => t + '.mp3').sort());
-  assert.deepEqual(Object.keys(JSON.parse(readFileSync(new URL('manifest.json', dir)))).sort(), files);
-});
-
-test("the cut covers the whole film without holes and the lesson follows it", () => {
-  let at = 0;
-  for (const c of cuts) { assert(Math.abs(c.start-at) < 1e-9); at += c.length; }
-  assert(Math.abs(at-pictureLength) < 1e-9 && whole > pictureLength);
-  assert.equal(perihelionLesson.steps.length, cuts.length);
-  cuts.forEach((c, i) => {
-    assert.equal(perihelionLesson.steps[i].id, "perihelion-"+c.id);
-    assert.equal(cutAt(c.start+.01), i);
-    assert(filmTime(c.start+c.length-.001) < c.from+c.length);
-    assert.equal(filmPose(filmTime(c.start+2)).above, c.id === "near" || c.id === "far");
-  });
-  assert.equal(getEffect("perihelion"), perihelionLesson);
+  const records = JSON.parse(readFileSync(new URL('manifest.json', dir)));
+  assert.deepEqual(Object.keys(records).sort(), files);
+  assert(Object.values(records).every(r=>r.kind === "sfx"));
 });
 
 test("the forest keeps entire swept crowns at the edges of a shifted view", () => {
@@ -401,162 +210,6 @@ test("sharpness falls on a run of missed frames, not on one hitch, and comes bac
   assert.equal(pace.value, 1);
 });
 
-test("5250 whole frames name every moment of the film", () => {
-  assert.equal(frameCount, 5250);
-  assert.equal(frameRate, 60);
-  for (const c of cuts) assert(Math.abs(c.start*frameRate-Math.round(c.start*frameRate)) < 1e-6);
-  let last = null, shot = -1;
-  for (let i = 0; i < frameCount; i++) {
-    const e = frameTime(i), pose = filmPose(filmTime(e)), now = cutAt(e);
-    assert(pose.position.every(Number.isFinite) && [pose.yaw, pose.pitch, pose.fov, pose.tau].every(Number.isFinite));
-    assert(now === shot || now === shot+1);
-    if (now === shot) assert(pose.tau >= last.tau && (pose.lit || !last.lit), "at frame "+i);
-    last = pose; shot = now;
-  }
-});
-
-test("the same instant puts the carrier in the same place in every look", () => {
-  const at = {};
-  for (const [name, a, b] of [["road", 0, 17.4], ["back", 400, 410.4], ["ridge", 100, 109.7]]) {
-    at[name] = steps(a, b, 3000).map(p => moment(p)).filter(m => m.lit);
-    for (const m of at[name]) assert.deepEqual(carrierPosition(m), carrierState(m.carrier, m.tau).pos);
-  }
-  for (const other of ["back", "ridge"]) for (const m of at[other]) {
-    const same = at.road.reduce((a, b) => Math.abs(a.tau-m.tau) < Math.abs(b.tau-m.tau) ? a : b);
-    if (Math.abs(same.tau-m.tau) > 1e-3) continue;
-    const gap = Math.hypot(...carrierPosition(m).map((v, i) => v-carrierPosition(same)[i]));
-    assert(gap < .2, `${other} at ${m.tau}: ${gap}`);
-  }
-  // Nothing without a carrier in it is thrown for minutes, and the engine stops once.
-  for (const p of [205, 508, 610, 709]) assert(Math.hypot(...carrierPosition(moment(p)).map((v, i) => v-getApcState(1e3).pos[i])) < 40);
-  let was = true;
-  for (const p of steps(0, 17.4, 2000)) { const on = engineRuns(moment(p)); assert(was || !on); was = on; }
-  assert.equal(was, false);
-});
-
-test("the spatial mix follows the visible embers and keeps local sounds ahead of the blow", async () => {
-  const { Sound } = await import("../docs/effects/perihelion/src/sound.js");
-  const { roadsideCoals } = await import("../docs/effects/perihelion/src/farm.js");
-  const sound = new Sound(silentContext(), {}, {});
-  const events = [], positions = new Map();
-  sound.shot = (name, level, point, options) => {
-    if (options?.group === "before") events.push([name, sound.edit, point]);
-  };
-  sound.blow = () => events.push(["shock",sound.edit]);
-  sound.set = (track, level, point) => { if (level > 0) positions.set(track,point); };
-  for (const cut of [cuts[0],cuts[1]]) {
-    events.length=0;
-    for (let frame=0; frame<cut.length*frameRate; frame++) {
-      sound.edit=cut.start+frameTime(frame);
-      sound.update(filmPose(filmTime(sound.edit)));
-    }
-    const local=events.find(e=>e[0]==="embers-2");
-    assert(local && local[2].every(Number.isFinite));
-    assert(local[1] < events.find(e=>e[0]==="shock")[1]);
-  }
-  sound.update(filmPose(604));
-  roadsideCoals.forEach(({position},i)=>assert.deepEqual(positions.get(sound.embers[i][0]),position));
-});
-
-test("near flames and wood crackle build before both blows and return in the ruins", async () => {
-  const { Sound }=await import("../docs/effects/perihelion/src/sound.js");
-  const sound=new Sound(silentContext(),{},{}), levels=new Map();
-  sound.set=(track,level,point)=>levels.set(track,{level,point});
-  const read=t=>{
-    sound.update(filmPose(filmTime(t)));
-    return ["flame","crack"].map(kind=>sound.localFire.reduce((sum,pair)=>{
-      const {level,point}=levels.get(pair[kind]);
-      assert(point.every(Number.isFinite));
-      return sum+level;
-    },0));
-  };
-  for (const [start,rise,peak,wind] of [[6,10.6,12.4,14],[19,22.9,24.3,25.4]]) {
-    assert.deepEqual(read(start),[0,0]);
-    const a=read(rise), b=read(peak);
-    assert(a.every((v,i)=>v>0 && b[i]>v));
-    assert.deepEqual(read(wind),[0,0]);
-  }
-  assert(read(66).every(level=>level>0));
-  assert.deepEqual(read(78),[0,0]);
-});
-
-test("the whole edit is heard with five blows and radio cut by the light", async () => {
-  const { Sound, radio } = await import("../docs/effects/perihelion/src/sound.js");
-  const sound = new Sound(silentContext(), {}, {}), blows = [];
-  sound.blow = () => blows.push(cutAt(sound.edit));
-  for (let i = 0; i < Math.round(pictureLength*frameRate); i++) {
-    sound.edit = frameTime(i);
-    sound.update(filmPose(filmTime(sound.edit)));
-  }
-  assert.deepEqual(blows, [0, 1, 2, 3, 4]);
-  for (const c of cuts.slice(0, 3)) {
-    const talk = radio.filter(r => r[0] >= c.from && r[0] < c.from+c.length).at(-1);
-    const flash = steps(c.from, c.from+c.length-.01, 6000).find(p => moment(p).lit);
-    assert(Math.abs(talk[0]+talk[3]-talk[2]-flash) <= 1.01/frameRate, c.id);
-  }
-});
-
-// Plays edit seconds with their readiness through the same code as the lesson.
-async function listen(frames, { audible = () => true, jumps = [] } = {}) {
-  const { Sound } = await import("../docs/effects/perihelion/src/sound.js");
-  const { createPlayback } = await import("../docs/effects/perihelion/src/playback.js");
-  const sound = new Sound(silentContext(), {}, {}), playback = createPlayback(), blows = [], did = [];
-  const pause = sound.pause.bind(sound); let pauses = 0, now = 0;
-  sound.pause = () => { pauses++; pause(); };
-  sound.blow = () => blows.push(now);
-  frames.forEach(([ms, e, ready], i) => {
-    now = e;
-    if (jumps.includes(i)) playback.jump();
-    did.push(playback.frame(sound, { audible: audible(i), ready: !!ready, dt: ms/1000 }, filmPose(filmTime(e))));
-  });
-  return { blows, pauses, did, sound };
-}
-// Retain the recorded stalls and spacing around the far shot's impact.
-// The extended climb shifts the cue 225 ms later in this edit.
-// Columns are gap in ms, edit second and picture readiness.
-const waits = [[16.7, 56.1392, 1], [16.7, 56.1559, 1], [33.3, 56.1892, 0], [16.6, 56.1892, 1], [33.3, 56.2225, 0], [16.7, 56.2225, 1]];
-
-test("a picture that waits for the gas keeps the last blow and its tail", async () => {
-  for (const [t,passed] of [[56.1725,false],[56.1892,true]]) {
-    const pose=filmPose(filmTime(t));
-    assert.equal(shockRadius(pose.tau)>=range(pose.position),passed);
-  }
-  const { blows, pauses, did } = await listen(waits);
-  assert.deepEqual(blows, [56.1892]);
-  assert.equal(pauses, 0);
-  assert.deepEqual(did, ["play", "play", "hold", "play", "hold", "play"]);
-});
-
-test("a jump, a pause and a cut are not mistaken for a wait", async () => {
-  // A jump over the blow, also a short one and one that lands on a waiting picture.
-  for (const to of [56.215, 57]) for (const ready of [1, 0]) {
-    const jumped = await listen([[16.7, 56.1392, 1], [16.7, to, ready], [16.7, to+.0167, 1]], { jumps:[1] });
-    assert.deepEqual(jumped.blows, []);
-    assert.equal(jumped.pauses, 1);
-  }
-  // The viewer pauses while the picture waits. The blow was not reached, so it comes after.
-  const early = [[16.7, 56.125, 1], [33.3, 56.1392, 0], [16.7, 56.1392, 0], [16.7, 56.1392, 1], ...waits.slice(1)];
-  const paused = await listen(early, { audible: i => i !== 2 });
-  assert.equal(paused.pauses, 1);
-  assert.deepEqual(paused.blows, [56.1892]);
-  // A pause after the clock has passed it says nothing late.
-  const late = await listen(waits, { audible: i => i !== 2 });
-  assert.deepEqual(late.blows, []);
-  // The far shot ends in the ruins. The tail lives on and nothing strikes again.
-  const over = await listen([...waits, [16.7, 58.49, 1], [16.7, 58.5067, 0], [16.7, 58.5067, 1], [16.7, 58.5234, 1]]);
-  assert.deepEqual(over.blows, [56.1892]);
-  assert.equal(over.pauses, 0);
-});
-
-test("loops stop when the picture is gone for long, and the place is kept", async () => {
-  const gone = Array.from({ length:40 }, () => [16.7, 56.1725, 0]);
-  const { blows, pauses, did } = await listen([waits[0], waits[1], ...gone, [16.7, 56.1892, 1]]);
-  assert.equal(did[3], "hold");
-  assert.equal(did.at(-2), "hush");
-  assert.equal(pauses, 0);
-  assert.deepEqual(blows, [56.1892]);
-});
-
 test("relief bounds cover bilinear neighbours at tile corners without leaking across the range", async () => {
   const { tileHeights } = await import("../docs/effects/perihelion/live/relief.js");
   const size=24, a=new Uint8Array(size*size*4);
@@ -591,4 +244,72 @@ test("spruce atlas preserves gaps, directional needles and patchy snow between c
   assert.ok(gaps>height*6);
   assert.ok(frost>needles*.08 && frost<needles*.75);
   assert.ok(slopes>needles*.12);
+});
+
+test("the clock stops at the limit and scrubs reversibly from milliseconds to a minute", () => {
+  assert.equal(sliderTime(1),limit);
+  for (const t of [0,.0001,.1,.25,.5,1,7,30,limit]) assert(Math.abs(sliderTime(sliderPosition(t))-t)<1e-10);
+  for (const rate of rates) {
+    assert.equal(advance(limit,.05,rate),limit);
+    const small = steps(0,1,999).reduce(t => advance(t,.02,rate),0);
+    assert(Math.abs(small-advance(0,20,rate))<1e-9);
+  }
+  assert.equal(advance(0,.1,1),.1);
+});
+
+test("viewpoints share time, carrier and wave. Free flight works even when frozen", () => {
+  assert.equal(getEffect("perihelion"), perihelionLesson);
+  assert.equal(views.length, 7);
+  const c = new CameraController(null), positions = new Set();
+  for (const [i,v] of views.entries()) {
+    assert.equal(perihelionLesson.steps[i].id, "perihelion-"+v.id);
+    place(c,v,1.8);
+    updateCamera(c,.24,0,1.8);
+    const state = sample(.24,v,c);
+    assert.equal(state.tau,.24);
+    assert.equal(state.carrier,sample(.24,views[0],c).carrier);
+    assert(c.pos.every(Number.isFinite));
+    positions.add(c.pos.join(","));
+    const t = waveTime(c);
+    updateCamera(c,t,0,1.8);
+    assert(Math.abs(t-arrival(c.pos))<1e-6);
+    updateCamera(c,.24,0,1.8);
+    const p = [...c.pos];
+    c.enterFreeFromCurrent(); c.keys.add("KeyW");
+    updateCamera(c,.24,.05,1.8);
+    assert.notDeepEqual(c.pos,p);
+    assert.equal(sample(.24,v,c).tau,.24);
+  }
+  assert.equal(positions.size,views.length);
+});
+
+test("the spatial mix includes only effects and hits once at the listener", () => {
+  assert(takes.every(name => !/radio|voice|lament/i.test(name)));
+  const c = new CameraController(null);
+  for (const v of views) {
+    place(c,v,1.8); updateCamera(c,0,0,1.8);
+    const t = arrival(c.pos);
+    assert(t>0 && t<limit);
+    const sound = new Sound(silentContext(), {}, {});
+    let blows = 0;
+    sound.blow = () => blows++;
+    for (const dt of [-.01,-.001,0,.001,.02]) {
+      sound.update(sample(t+dt,v,c));
+      assert.equal(blows,dt < 0 ? 0 : 1,v.id);
+    }
+    sound.dispose();
+  }
+  for (const metres of [300,742,1400,3000,6000,14000,40000]) {
+    const { near,mid,high,far } = blowMix(metres);
+    assert(near+mid+high+far > .6 && Math.max(near,mid,high,far)<=1);
+  }
+});
+
+test("a gas solver wait preserves tails, pauses and seeks clear stale sounds", () => {
+  const playback = createPlayback(), calls = [];
+  const sound = { update:()=>calls.push("play"), hush:()=>calls.push("hush"), pause:()=>calls.push("pause") };
+  const frame = (ready,audible=true)=>playback.frame(sound,{ ready,audible,dt:.2 });
+  frame(true); frame(false); frame(false); frame(false); frame(true);
+  playback.jump(); frame(true); frame(true,false); frame(true,false);
+  assert.deepEqual(calls,["play","hush","play","pause","play","pause"]);
 });

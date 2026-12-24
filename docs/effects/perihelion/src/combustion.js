@@ -29,7 +29,7 @@ export function hearths(ruinSmoke) {
   return now => {
     data.fill(0);
     if (!now.lit || now.ridge || now.above || (now.after && !now.home)) return data;
-    const time = now.home ? (now.tau-170)*.5 : now.tau*14;
+    const time = now.home ? now.tau*.5 : now.tau*14;
     (now.home ? ashes : sites).forEach(([p,size],i) => {
       const flame = size*(now.home ? 1 : ignition(now.tau,i));
       data.set(p,4*i);
@@ -57,7 +57,7 @@ void tyreSmoke(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,
   float farT=min(stop,min(b.x,min(b.y,b.z)));
   if(farT<=nearT) return;
   float stride=(farT-nearT)/56.;
-  float age=(uTau-170.)*.5;
+  float age=uTau*.5;
   for(int j=0;j<56;j++){
     float t=nearT+(float(j)+.32+.36*jitter)*stride;
     vec3 p=org+ray*t;
@@ -98,7 +98,7 @@ void tyreSmoke(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,
 // broader fuel bed. Soot shares the curl and survives above the flame.
 void fires(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
   if(uAfter>.5) tyreSmoke(rd,stop,jitter,sum,trans,seen,weight);
-  float clock=uAfter>.5 ? (uTau-170.)*.61 : uTau*18.;
+  float clock=uAfter>.5 ? uTau*.61 : uTau*18.;
   vec2 wind=uAfter>.5 ? vec2(-.12,-.21) : vec2(.04,-.35+1.12*smoothstep(.193,.219,uTau));
   for(int i=0;i<12;i++) {
     vec4 source;

@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=61";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=62";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=9";
 import { createAudioEngine } from "./audio.js?v=16";
@@ -113,7 +113,7 @@ async function loadEngine(id) {
       options.isPaused = () => paused;
       options.setSplit = setSplit;
       options.refit = () => resizeCanvas(true);
-      // The film moves on to its next shot, so the card and the tabs follow.
+      // Keep the tabs aligned when the engine changes the view.
       options.followStep = idx => {
         if (activeEngine?.id !== id || idx === currentStepIdx) return;
         currentStepIdx = idx;
