@@ -1,9 +1,9 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=60";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=61";
 import { clamp } from "./gl-utils.js";
-import { getEffectIconSvg } from "./icons.js?v=8";
+import { getEffectIconSvg } from "./icons.js?v=9";
 import { createAudioEngine } from "./audio.js?v=16";
 import { initSiteMenu } from "./site-menu.js";
 
@@ -58,6 +58,7 @@ const LOADERS = {
   motionblur: () => import("../effects/motionblur/index.js").then(m => m.createMotionblurEffect),
   dof: () => import("../effects/dof/index.js").then(m => m.createDofEffect),
   "second-sun": () => import("../effects/second-sun/index.js").then(m => m.createSecondSunEffect),
+  perihelion: () => import("../effects/perihelion/index.js").then(m => m.createPerihelionEffect),
   winter: () => import("../effects/winter/index.js?v=2").then(m => m.createWinterEffect),
   destruction: () => import("../effects/destruction/index.js").then(m => m.createDestructionEffect),
   collisions: () => import("../effects/collisions/index.js").then(m => m.createCollisionsEffect),
@@ -106,11 +107,18 @@ async function loadEngine(id) {
     // Dual renderers request the shared GL context only for their fallback.
     const dualRenderer = id === "volcano" || id === "lava" || id === "ocean";
     const options = { canvas, params, audio, getWebGL };
-    if (id === "second-sun") {
+    if (id === "second-sun" || id === "perihelion") {
       options.setPaused = setPaused;
       options.syncUrl = syncUrl;
       options.isPaused = () => paused;
       options.setSplit = setSplit;
+      options.refit = () => resizeCanvas(true);
+      // The film moves on to its next shot, so the card and the tabs follow.
+      options.followStep = idx => {
+        if (activeEngine?.id !== id || idx === currentStepIdx) return;
+        currentStepIdx = idx;
+        updateCard();
+      };
       options.onProgress = fraction => {
         if (loadingEffectId !== id) return;
         const label = $("fxLoader")?.querySelector(".fx-loader-meta span");
@@ -226,7 +234,7 @@ function randomEffect() {
 
 let copyTimer = null;
 function copyCurrentLink() {
-  if (activeEngine?.id === "second-sun") syncUrl();
+  if (["second-sun", "perihelion"].includes(activeEngine?.id)) syncUrl();
   const url = location.href;
   const u = UI[lang];
   const done = () => {
@@ -971,7 +979,7 @@ function updateCard() {
   $("prev").setAttribute("aria-label", u.prev);
   $("next").setAttribute("aria-label", u.next);
   $("pauseBtn").textContent = paused ? u.resume : u.pause;
-  const replay = currentEffect.id === "winter" || currentEffect.id === "second-sun";
+  const replay = ["winter", "second-sun", "perihelion"].includes(currentEffect.id);
   const restart = lang === "pl" ? "Od nowa" : "Restart";
   const compact = window.matchMedia("(max-width: 480px)").matches;
   $("resetBtn").textContent = replay ? (compact ? "↻" : restart) : u.resetCam;

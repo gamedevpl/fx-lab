@@ -1,0 +1,79 @@
+.sun-controls { margin-top: 9px; font: 700 11px var(--pix); }
+.sun-time, .sun-tools, .sun-stats { display: flex; align-items: center; gap: 7px; }
+.sun-tools, .sun-stats { flex-wrap: wrap; margin-top: 6px; }
+.sun-time input { min-width: 40px; margin: 0; flex: 1; accent-color: var(--amber); cursor: ew-resize; }
+.sun-time output { color: var(--mint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sun-tools select, .sun-tools button { font: 700 12px var(--sans); min-height: 28px; padding: 3px 6px; }
+.sun-tools select {
+  color: var(--cream); background: var(--panel); border: 0; cursor: pointer;
+  box-shadow: 0 0 0 2px var(--ink), 3px 3px 0 2px rgba(0,0,0,.4);
+}
+.sun-tools select[name="jump"] { width: 85px; }
+.sun-stats { padding: 8px; background: var(--ink); color: var(--mint); }
+.sun-stats div { flex-basis: 100%; }
+.sun-stats label { display: flex; align-items: center; gap: 3px; cursor: pointer; color: var(--cream); }
+.sun-stats input { margin: 0; accent-color: var(--amber); }
+.sun-tools [aria-expanded="true"] { background: var(--amber); color: var(--ink); }
+.card:has(.sun-controls) { max-height: calc(100dvh - 166px); overflow-y: auto; }
+.card.is-collapsed .sun-tools, .card.is-collapsed .sun-stats { display: none; }
+.card.is-collapsed:has(.sun-controls) #pauseBtn { display: inline-flex; }
+body.no-hud .split-ui { display: none; }
+.sun-cameras {
+  position:absolute; z-index:4; top:5px; right:var(--right); display:grid;
+  justify-items:end; gap:9px; pointer-events:none;
+}
+.sun-cameras button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  min-height:36px; font-size:13px; padding:6px 10px; pointer-events:auto;
+}
+.sun-cameras svg { fill:currentColor; width:16px; height:16px; shape-rendering:crispEdges; }
+.sun-cameras kbd { font:700 11px var(--pix); opacity:.72; }
+.sun-modes,.sun-bearings { display:flex; gap:4px; background:var(--ink); }
+.sun-bearings button { min-height:30px; font-size:12px; }
+.sun-focus { color:var(--mint); }
+body.no-hud .sun-cameras { display:none; }
+.stage:has(.sun-cameras) .split-tags { top:clamp(154px,22vh,190px); }
+@media(max-width:1100px) {
+  .sun-modes kbd {display:none}
+  .sun-modes button:not([aria-pressed=true]) span {display:none}
+  .sun-cameras button { min-width:38px; }
+}
+@media(max-width:780px) {
+  .sun-cameras { right:10px; gap:7px; }
+  .sun-cameras button { min-height:34px; font-size:12px; padding:4px 8px; }
+  .stage:has(.sun-cameras) .split-tags { top:139px; }
+  .card:not(.is-collapsed):has(.sun-controls) { max-height:min(54dvh,calc(100dvh - 202px)); }
+}
+@media(max-height:500px) and (min-width:560px) {
+  .sun-cameras button { min-height:28px; min-width:32px; font-size:11px; padding:3px 6px; }
+  .stage:has(.sun-cameras) .split-tags { top:132px; }
+  .card.is-collapsed:has(.sun-controls) {
+    display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
+    column-gap:9px; max-width: min(355px,42vw);
+  }
+  .card.is-collapsed:has(.sun-controls) .card-head-row { grid-column:1/-1; }
+  .card.is-collapsed:has(.sun-controls) .row > :is(#prev,#count,#next,#actionBtn,#splitBtn) { display:none; }
+  .card.is-collapsed:has(.sun-controls) .row #resetBtn { display:none !important; }
+  .card.is-collapsed .sun-controls { margin:0; }
+  .card.is-collapsed .sun-time output { font-size:10px; }
+}
+
+@media (max-width:780px) {
+  body:has(.sun-cameras) .ask { top:calc(52px + env(safe-area-inset-top)); left:8px; right:auto; }
+  .sun-tools select, .sun-tools button { font-size: 11px; }
+  .sun-time input { min-height: 24px; }
+}
+@media (max-width:355px) {
+  .sun-cameras button { min-width:33px; padding:4px 6px; }
+  .card.is-collapsed:has(.sun-controls) .row button { padding:4px 5px; }
+  body:has(.sun-cameras) .ask { left:3px; }
+}
+.peri-view { position:fixed; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none; }
+.peri-shade { position:fixed; inset:0; z-index:-1; pointer-events:none; background:#000; opacity:0; }
+.peri-caption, .peri-title > * { opacity:0; }
+.peri-caption, .peri-title { position:fixed; z-index:3; pointer-events:none; color:#fff; font-family:var(--sans); text-shadow:0 1px 3px rgb(0 0 0 / .6); }
+.peri-caption { left:max(20px,6.9%); top:max(84px,12.3%); font-size:clamp(18px,1.8vw,34px); }
+.peri-title { inset:0; display:grid; place-content:center; gap:14px; text-align:center; }
+.peri-title b { font-size:clamp(26px,4vw,54px); font-weight:500; letter-spacing:.32em; margin-right:-.32em; }
+.peri-title span { font-size:clamp(17px,2.05vw,34px); font-weight:400; color:#b6b7b9; }
+@media (max-height:520px) { .peri-caption { left:auto; right:24px; top:96px; } } /* the open panel fills the left side */
