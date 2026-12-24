@@ -1,5 +1,5 @@
 // Sound in the space of the scene. Every source has a place in the valley and
-// the camera is the listener, so the film and a free camera share one mix.
+// the camera is the listener, even while flying.
 //
 // The blow is heard when the shock reaches the camera, wherever it stands.
 // Distance picks its takes: a crack on the road, thunder on the horizon.
@@ -17,24 +17,7 @@ export const takes = [
   "forest_break-1", "forest_break-2", "forest_break-4", "forest_break-5", "planks_fly-1", "planks_fly-2", "planks_fly-4",
   "hull_thrown-4", "steel_groan-3", "blast_wind-1", "blast_wind-3", "powder_rush-1", "powder_rush-3", "snow_engulf-2",
   "flames_steady-1", "flames_steady-2", "flames_steady-3", "crown_churn-3", "return_wind-3", "embers-2", "embers-4",
-  "tree_falls-2", "tree_falls-4", "lament-1", "lament-4", "radio_base-1", "radio_driver-1",
-];
-
-// One exchange on the carrier's radio, on the last run of an evacuation. The base
-// asks whether anybody is left. Every flash cuts the driver's answer earlier, and
-// only the last shot, before all of them, lets it end.
-// Film time, take, first and last second of the take, level, whether it comes
-// from the hull, and the volume of the take.
-export const radio = [
-  [2.9, "radio_base-1", 0, 2.2, 1, true, .7],
-  [5.98, "radio_driver-1", 0, 1.02, 1, true, 1],
-  [402.4, "radio_driver-1", 0, .80, 1, true, 1],
-  [101.82, "radio_driver-1", 0, .58, .30, false, 1],
-  [500.9, "radio_base-1", .92, 2.2, .30, false, 1],
-  [701.6, "radio_base-1", 0, 2.2, .62, false, 1],
-  [705, "radio_driver-1", 0, 1.02, .62, false, 1],
-  [706.45, "radio_driver-1", 1.02, 1.7, .62, false, 1],
-  [708.1, "radio_driver-1", 2.22, 3.3, .62, false, 1],
+  "tree_falls-2", "tree_falls-4",
 ];
 
 const root = new URL("../../../audio-pack-eleven/perihelion/", import.meta.url);
@@ -90,10 +73,9 @@ export function blowMix(metres) {
 export const airCutoff = metres => clamp(19000 / (1 + (metres/420) ** 1.15), 700, 19000);
 
 export class Sound {
-  constructor(ctx, output, clips, { score = true } = {}) {
+  constructor(ctx, output, clips) {
     this.ctx = ctx;
     this.clips = clips;
-    this.score = score;
     this.shots = new Set();
     this.beds = [];
     this.last = null;
@@ -121,27 +103,6 @@ export class Sound {
     this.input.connect(this.muffle).connect(rumbleCut).connect(this.master).connect(ceiling).connect(output);
     this.muffle.connect(quarter).connect(deep).connect(drive).connect(body).connect(bodyGain).connect(this.master);
     this.out = ceiling;
-
-    // The radio: a narrow, slightly torn band over a bed of hiss.
-    this.speaker = node("Panner", { panningModel:"HRTF", distanceModel:"inverse", refDistance:14, maxDistance:1e6 });
-    this.near = node("Gain", { gain:0 });
-    this.apart = node("Gain", { gain:0 });
-    const cut = node("BiquadFilter", { type:"highpass", frequency:210, Q:.8 });
-    const top = node("BiquadFilter", { type:"lowpass", frequency:3600, Q:.9 });
-    const torn = node("WaveShaper", { curve: Float32Array.from({ length:1025 }, (_, i) => Math.tanh(1.7*(i/512-1))/Math.tanh(1.7)) });
-    this.receiver = node("Gain", { gain:1 });
-    this.receiver.connect(cut).connect(torn).connect(top);
-    top.connect(this.near).connect(this.speaker).connect(this.input);
-    top.connect(this.apart).connect(this.input);
-    const noise = ctx.createBuffer(1, ctx.sampleRate*3, ctx.sampleRate), raw = noise.getChannelData?.(0) || [];
-    for (let i = 0, seed = 7; i < raw.length; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      raw[i] = seed/2147483648 - 1;
-    }
-    this.hiss = node("Gain", { gain:0 });
-    this.hissSource = node("BufferSource", { buffer:noise, loop:true });
-    this.hissSource.connect(this.hiss).connect(this.receiver);
-    this.hissSource.start();
 
     // Ambience hangs around the listener by compass, so it turns with the view.
     const bed = (name, ref = 10, highpass = 0) => this.bed(name, ref, highpass);
@@ -230,45 +191,6 @@ export class Sound {
     source.onended = () => { this.shots.delete(entry); tail.disconnect(); };
   }
 
-  talk(now, last, cutTo, hull) {
-    const t = this.ctx.currentTime;
-    this.move(this.speaker, hull);
-    // The hiss opens with the first word and closes after the last. In the ruins nobody turns it off.
-    let open = now.home ? .012*smoothstep(1.5, 4, now.p - this.since) : 0;
-    for (const [at, name, from, to, level, placed, volume] of radio) {
-      const s = now.p - at;
-      if (s < -.35 || s > to-from+.45) continue;
-      if (now.lit && now.p > at) continue;
-      open = Math.max(open, .020);
-      this.near.gain.setTargetAtTime(placed ? 1.5*level : 0, t, .004);
-      this.apart.gain.setTargetAtTime(placed ? 0 : level, t, .004);
-      if (s >= 0 && !cutTo && last.p < at) {
-        const clip = this.clips[name];
-        if (!clip) continue;
-        const source = this.node("BufferSource", { buffer:clip.buffer }), gain = this.node("Gain", { gain:0 });
-        source.connect(gain).connect(this.receiver);
-        gain.gain.setValueAtTime(0, t);
-        gain.gain.linearRampToValueAtTime(.62*volume*clip.scale, t+.006);
-        gain.gain.setValueAtTime(.62*volume*clip.scale, t+to-from-.012);
-        gain.gain.linearRampToValueAtTime(0, t+to-from);
-        source.start(t, from);
-        source.stop(t+to-from+.02);
-        const entry = { source, gain, group:"voice" };
-        this.shots.add(entry);
-        source.onended = () => { this.shots.delete(entry); gain.disconnect(); };
-      }
-    }
-    if (now.home) this.apart.gain.setTargetAtTime(.5, t, .1);
-    // The light burns the set out: one crack of static, then nothing.
-    const burnt = now.lit && last && !last.lit && !cutTo;
-    if (burnt) {
-      this.fade(.004, "voice");
-      this.hiss.gain.setTargetAtTime(.5, t, .001);
-      this.hiss.gain.setTargetAtTime(0, t+.055, .012);
-      this.quietUntil = t+.2;
-    } else if (!(t < this.quietUntil)) this.hiss.gain.setTargetAtTime(open, t, open ? .01 : .03);
-  }
-
   // A falling sine gives the blow one clear centre.
   punch(level, length) {
     const { ctx, node } = this, now = ctx.currentTime;
@@ -300,7 +222,6 @@ export class Sound {
   // The loops fall silent. What was struck rings out and the place is kept.
   hush(ease = .12) {
     for (const b of this.beds) b.gain.gain.setTargetAtTime(0, this.ctx.currentTime, ease);
-    this.hiss.gain.setTargetAtTime(0, this.ctx.currentTime, ease);
   }
 
   pause() {
@@ -310,21 +231,18 @@ export class Sound {
   }
 
   dispose() {
-    this.hissSource.stop();
     this.fade(.02);
     for (const b of this.beds) { b.source?.stop(); b.pan.disconnect(); }
     this.out.disconnect();
   }
 
-  // now: moment() of the film clock with the current shot. The second argument
-  // is the position, yaw and pitch of any camera. Call once per frame.
   update(now, { position, yaw, pitch } = now, carrier = carrierPosition(now)) {
     const { ctx, last } = this, t = ctx.currentTime;
     const [x, y, z] = position;
     const ear = ctx.listener;
     const c = Math.cos(pitch), s = Math.sin(pitch);
     const forward = [-Math.sin(yaw)*c, s, -Math.cos(yaw)*c], up = [Math.sin(yaw)*s, c, Math.cos(yaw)*s];
-    const cutTo = !last || last.shot !== now.shot || now.p < last.p || now.p > last.p + .5;
+    const cutTo = !last || last.view !== now.view || now.tau < last.tau || now.tau > last.tau + .5;
     const ease = cutTo ? .0001 : .012;
     if (!ear.positionX) {
       ear.setPosition(...position);
@@ -339,18 +257,16 @@ export class Sound {
     const arrival = timeAt(metres, shockRadius), past = now.lit && tau >= arrival;
     if (cutTo) {
       // A change of view keeps only the tail of a blow that is still rolling.
-      this.fade(last ? (now.after ? 6 : now.above || now.before ? 1.1 : .06) : .02);
+      this.fade(last ? (now.after ? 6 : now.above ? 1.1 : .06) : .02);
       this.fade(.05, "before");
-      this.hitAt = past ? now.p - 1e3 : null;
+      this.hitAt = past ? now.tau - 1e3 : null;
       this.muffle.frequency.cancelScheduledValues(t);
       this.muffle.frequency.setTargetAtTime(20000, t, .05);
-      this.pace = 1;
-      this.since = now.p;
+      this.since = now.tau;
     }
-    const dp = cutTo ? 0 : now.p - last.p;
-    if (dp > 0) this.pace = now.lit ? (tau - last.tau) / dp : 1;
+    const dp = cutTo ? 0 : now.tau - last.tau;
     // Slow motion lowers what was already sounding.
-    const slow = now.lit && !past && !now.after ? clamp(Math.max(0, this.pace) ** .34, .16, 1) : 1;
+    const slow = now.lit && !past && !now.after ? clamp(Math.max(0, now.rate ?? 1) ** .34, .16, 1) : 1;
 
     const rise = y - terrainH(x, z);
     const low = 1 - smoothstep(45, 260, rise), high = smoothstep(60, 900, rise);
@@ -363,26 +279,24 @@ export class Sound {
       return [x + distance*Math.sin(a), y + lift, z - distance*Math.cos(a)];
     };
     const towards = d => aim.map((v, i) => position[i] + v*d);
-    const since = this.hitAt === null ? -1 : now.p - this.hitAt;
+    const since = this.hitAt === null ? -1 : now.tau - this.hitAt;
 
     // Before: wind, trees and the carrier. The flash hushes them.
     const calm = now.after || past ? 0 : now.lit ? .16 : 1;
     for (const [b, a] of this.forest) this.set(b, .34*trees*calm, around(a, 10, 3), { ease:.09 });
-    for (const [b, a] of this.ridge) this.set(b, .85*low*(1-trees)*(now.after || past ? 0 : now.lit ? .5 : 1), around(a + 25*Math.sin(now.p*.5), 10, 2), { ease:.12 });
+    for (const [b, a] of this.ridge) this.set(b, .85*low*(1-trees)*(now.after || past ? 0 : now.lit ? .5 : 1), around(a + 25*Math.sin(now.tau*.5), 10, 2), { ease:.12 });
     const thin = .10*high*(past ? .5 : 1);
     for (const [b, a] of this.high) this.set(b, thin, around(a, 10, 1), { ease:.25 });
     const running = engineRuns(now) ? 1 : 0;
     const hull = [carrier[0], carrier[1]+1.4, carrier[2]];
     const hullGap = Math.hypot(hull[0]-x, hull[1]-y, hull[2]-z);
     {
-      // From the driver's seat the engine is a low hum through the armour.
-      const quiet = running * (now.lit ? .62 : 1) * (now.before ? .34 : 1);
-      this.talk(now, last, cutTo, hull);
+      const quiet = running * (now.lit ? .62 : 1);
       // Only radial speed shifts the pitch. Ignore cuts and free-camera jumps.
       const speed = dp > .0001 ? clamp((hullGap-last.gap)/dp, -22, 22) : 0;
-      const passing = now.before ? 1 : 343/(343+speed);
+      const passing = 343/(343+speed);
       const load = 1+.019*Math.sin(now.carrier*2.7)+.008*Math.sin(now.carrier*5.2);
-      const filter = airCutoff(hullGap*3) * (now.before ? .06 : 1);
+      const filter = airCutoff(hullGap*3);
       this.set(this.engine, .74*quiet, hull, { rate:slow*passing*load, cutoff:filter });
       this.set(this.tyres, .39*quiet, [hull[0], hull[1]-1.2, hull[2]+2], { rate:slow*passing, cutoff:filter });
     }
@@ -421,7 +335,7 @@ export class Sound {
         yard ? ignition(tau,[1,3,5,0][i])*[.78,.74,.87,.40][i] : 0;
       const at = anchors[i], d = Math.hypot(x-at[0],y-at[1],z-at[2]);
       const ease = !fuel ? .018 : now.home ? .23 : .055;
-      const flutter = .88+.08*Math.sin(5.2*now.p+i)+.04*Math.sin(13*now.p-i);
+      const flutter = .88+.08*Math.sin(5.2*now.tau+i)+.04*Math.sin(13*now.tau-i);
       this.set(flame, (now.home ? .25 : .72)*fuel*flutter, at, { rate:[.96,.79,1.11,.88][i], cutoff:airCutoff(d*8), ease });
       this.set(crack, fuel*(now.home ? .34 : .85), at, { rate:[1.15,.88,1.36,.74][i], cutoff:airCutoff(d*5), ease });
     });
@@ -433,7 +347,7 @@ export class Sound {
     this.set(this.stem, now.after ? (now.home ? .12 : .20) : 0, now.after ? towards(10) : null, { ease:.9 });
 
     if (past && this.hitAt === null) {
-      this.hitAt = now.p;
+      this.hitAt = now.tau;
       this.fade(.03, "before");
       this.blow(position, metres, { around, towards, bearing, low, trees, carrier, back:!!now.back });
     }
@@ -458,7 +372,7 @@ export class Sound {
 
     // What is left: the wind passes the listener on its way back to the stem.
     this.pull.forEach((b, i) => {
-      const run = (((now.p-this.since)*.115 + .08 + i*.5) % 1), along = mix(-46, 46, run), aside = i ? 9 : -9;
+      const run = (((now.tau-this.since)*.115 + .08 + i*.5) % 1), along = mix(-46, 46, run), aside = i ? 9 : -9;
       const at = [x + Math.sin(bearing)*along + Math.cos(bearing)*aside, y - 2, z - Math.cos(bearing)*along + Math.sin(bearing)*aside];
       this.set(b, now.after ? (now.home ? (i ? .32 : .41) : (i ? .75 : 1.05))*Math.sin(Math.PI*run)**.7 : 0, at, { rate:i ? .8 : 1, ease:.25 });
     });
@@ -469,7 +383,7 @@ export class Sound {
           { rate:[.83,1.05,.72][i], cutoff:source ? 10200 : 5300, ease:.6 });
         return;
       }
-      if (now.after && !b.home) { // around the film camera, wherever the listener stands
+      if (now.after && !b.home) { // surround the listener
         const [hx, , hz] = now.position || position;
         b.home = [hx+dx, terrainH(hx+dx, hz+dz)+.4, hz+dz];
       }
@@ -478,8 +392,7 @@ export class Sound {
       // Embers near a high camera would be out of earshot. Bring them half way.
       this.set(b, now.after ? 1.0*smoothstep(400, 60, rise) * Math.max(1, d/22) : 0, b.home, { ease:.8 });
     });
-    if (now.after) this.remains(now, last, cutTo, { around, bearing, rise });
-    this.last = { p:now.p, tau, lit:now.lit, shot:now.shot, gap:hullGap };
+    this.last = { tau, lit:now.lit, view:now.view, gap:hullGap };
   }
 
   blow(position, metres, { around, towards, bearing, low, trees, carrier, back = false }) {
@@ -535,21 +448,6 @@ export class Sound {
       const t = this.ctx.currentTime;
       this.muffle.frequency.setTargetAtTime(700, t+.42, .10);
       this.muffle.frequency.setTargetAtTime(20000, t+3.4, .9);
-    }
-  }
-
-  remains(now, last, cutTo, { around, bearing }) {
-    const age = now.p - this.since;
-    const passed = at => age >= at && (cutTo ? age < at+.1 : last.p - this.since < at);
-    if (now.home && passed(5.9)) {
-      this.shot("steel_groan-3", .09, homestead, { group:"left", ref:10, rate:1.26, attack:.12, cutoff:2200 });
-    }
-    if (!now.home && passed(6)) this.shot("tree_falls-4", .55, around(-62, 24, -6, bearing), { group:"left", ref:14, cutoff:4200 });
-    if (!now.home && passed(10.2)) this.shot("tree_falls-2", .42, around(95, 38, -8, bearing), { group:"left", ref:14, cutoff:3000 });
-    if (this.score && passed(.6)) {
-      // The only sound without a place.
-      this.shot("lament-4", now.home ? .14 : .24, null, { group:"left", attack:2.5, rate:.94 });
-      this.shot("lament-1", .17, null, { group:"left", attack:3, delay:1.1 });
     }
   }
 }

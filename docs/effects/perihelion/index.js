@@ -4,26 +4,23 @@ import { createControls } from "./controls.js";
 import { loadAllAssets } from "./scene/assets.js";
 import { CameraController, cameraModes } from "./scene/camera.js";
 import { clamp } from "./scene/terrain.js";
-import { cloudTop } from "./src/blast.js";
-import { cutAt, cuts, duration, filmTime, frameTime, pictureLength } from "./src/edit.js";
+import { advance, carrierAtFlash, limit, place, rates, sample, updateCamera, views } from "./src/sandbox.js";
 import { carrierPosition } from "./src/carrier.js";
-import { carrierAtFlash, filmPose } from "./src/film.js";
 import { createPace, valleyPixels } from "./src/pace.js";
 import { createPlayback } from "./src/playback.js";
 import { PerihelionRenderer } from "./src/renderer.js";
 import { Sound, loadTakes } from "./src/sound.js";
 
-import { pixelOffset } from "./src/quality.js";
 const moves = new Set(["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight"]);
 const levels = ["low","medium","high"];
 const most = 1920*1080;
 
 export async function createPerihelionEffect(gl, options) {
-  const { audio, params, setPaused, isPaused, syncUrl, onProgress, refit, followStep, film } = options;
+  const { audio, params, setPaused, isPaused, syncUrl, onProgress, refit, followStep } = options;
   if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("Perihelion requires WebGL2 with EXT_color_buffer_float");
   gl.getExtension("OES_texture_float_linear");
   const level = levels.includes(params?.get("q")) ? params.get("q") : "medium";
-  const renderer = new PerihelionRenderer(gl, await loadAllAssets(gl, onProgress, true, carrierAtFlash), film?.profile ? "film-"+film.profile : film ? "film" : level);
+  const renderer = new PerihelionRenderer(gl, await loadAllAssets(gl, onProgress, true, carrierAtFlash), level);
   const camera = new CameraController(null);
 
   // The cloud. Without WebGPU the older WebGL2 cloud takes over.
@@ -33,32 +30,55 @@ export async function createPerihelionEffect(gl, options) {
   if (params?.get("renderer") !== "webgl2") {
     try {
       const { start } = await import("./live/index.js");
-      cloud = await start(canvas, { quality: level, sharpness: film?.sharpness, film: !!film, profile: film?.profile, onLost: () => { cloud = null; } });
+      cloud = await start(canvas, { quality: level, onLost: () => { cloud = null; } });
     } catch (error) { console.warn("Perihelion · WebGL2 cloud", error.message); }
   }
 
-  let e = 0, speed = 1, grey = false, scrubbing = false, visible = false, activating = true, ready = true;
-  let shown = -1, lastFrame = 0, gap = 0, frameMs = 16.7, cameraDt = 0, wheelTimer;
-  let sound = null, clips = null, loading = false;
+  let e = 0, speed = 0, grey = false, scrubbing = false, visible = false, activating = true, ready = true;
+  let view = views[0], previousPause = false, lastFrame = 0, gap = 0, frameMs = 16.7, cameraDt = 0, wheelTimer;
+  let sound = null, clips = null, loading = false, firstFrame = false, rate = 1;
   const playback = createPlayback();
   const pointers = new Map();
   // The valley gives up pixels before it gives up frames.
   const pace = createPace({ least:.6 });
 
   const orbiting = () => camera.mode === "orbit";
-  const seek = t => { e = clamp(t, 0, duration - .01); playback.jump(); cut(); };
-  function cut() { camera.hasPrev = false; renderer.volumetrics.lastTime = -999; cloud?.cut(); pace.rest(); }
+  const aspect = () => gl.drawingBufferWidth / Math.max(1, gl.drawingBufferHeight);
+  function invalidate() {
+    playback.jump();
+    camera.hasPrev = false;
+    renderer.volumetrics.lastTime = -999;
+    cloud?.cut();
+    pace.rest();
+    ready = !(view.orbit && cloud);
+  }
+  function seek(t) { e = clamp(t, 0, limit); firstFrame = e === 0; invalidate(); }
+  function select(index) {
+    clearInput();
+    view = views[index] || views[0];
+    place(camera, view, aspect());
+    updateCamera(camera, e, 0, aspect());
+    invalidate();
+  }
+  function trigger() { seek(0); setPaused(false); syncUrl(); }
   function setCamera(mode) {
     if (!cameraModes.includes(mode) || mode === camera.mode) return;
-    camera.high = orbiting() || filmPose(filmTime(e)).above;
-    if (mode === "free") camera.enterFreeFromCurrent(); else camera.setMode(mode);
-    cut(); syncUrl();
+    if (mode === "free") camera.enterFreeFromCurrent();
+    else if (view.orbit) camera.setMode("orbit");
+    else {
+      const firstOrbit = views.findIndex(v => v.orbit);
+      select(firstOrbit);
+      followStep(firstOrbit);
+    }
+    invalidate(); syncUrl();
   }
   const ui = createControls({
-    camera, renderer, seek, setCamera, syncUrl,
+    camera, renderer, setCamera, syncUrl,
+    seek(t) { seek(t); setPaused(true); },
+    center() { select(views.indexOf(view)); syncUrl(); },
     setSpeed(v) { speed = v; syncUrl(); },
     setScrubbing(v) { scrubbing = v; },
-    setGrey(v) { grey = v; cloud?.cut(); if (v && !filmPose(filmTime(e)).above && !orbiting()) setCamera("orbit"); syncUrl(); },
+    setGrey(v) { grey = v; cloud?.cut(); syncUrl(); },
     // Another grid needs another set of buffers. A reload keeps only one in memory.
     setQuality(v) { syncUrl(); const url = new URL(location.href); url.searchParams.set("q", v); location.assign(url); },
   });
@@ -71,22 +91,19 @@ export async function createPerihelionEffect(gl, options) {
     if (!visible || !state.unlocked || !state.soundEnabled || loading || sound) return;
     loading = true;
     const ctx = audio.getContext();
-    clips ||= await loadTakes(ctx);
-    loading = false;
+    try { clips ||= await loadTakes(ctx); } finally { loading = false; }
     if (visible) sound = new Sound(ctx, audio.getLessonBus(), clips);
   }
   function playSound(pose) {
     wakeSound();
     if (!sound) return;
     const state = audio.getState();
-    const on = visible && state.soundEnabled && !state.paused && !isPaused() && !scrubbing && e < pictureLength && speed === 1;
+    const on = visible && state.soundEnabled && !state.paused && !isPaused() && !scrubbing;
     playback.frame(sound, { audible: on, ready, dt: Math.min(gap, 250)/1000 }, pose,
       { position: camera.pos, yaw: camera.yaw, pitch: camera.pitch }, carrierPosition(pose));
   }
 
-  let offset = [0,0];
-  function fitCloud(width,height) {
-    if (film) { canvas.width=width; canvas.height=height; return; }
+  function fitCloud() {
     const ratio = Math.min(devicePixelRatio || 1, 1.5), w = innerWidth*ratio, h = innerHeight*ratio, k = Math.min(1, Math.sqrt(most/(w*h)));
     const size = [Math.max(16, Math.round(w*k)), Math.max(16, Math.round(h*k))];
     if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
@@ -97,7 +114,7 @@ export async function createPerihelionEffect(gl, options) {
     defaultCamera: { autoOrbitSpeed:0, dist:1, minDist:.1, maxDist:10 },
     supportsSecondaryButtons: true, supportsMultiTouch: true, disableDblClickReset: true,
     get maxPixels() {
-      return film ? most : valleyPixels(innerWidth,innerHeight,devicePixelRatio,pace.value,most);
+      return valleyPixels(innerWidth,innerHeight,devicePixelRatio,pace.value,most);
     },
     get backend() { return cloud ? "webgpu" : "webgl2"; },
     getTechBadge() { return cloud ? "WebGPU + WebGL2" : "WebGL2"; },
@@ -105,33 +122,38 @@ export async function createPerihelionEffect(gl, options) {
     setVisible(on) {
       visible = on; lastFrame = 0; activating = on;
       if (on) document.getElementById("c").after(canvas); else canvas.remove();
-      ui.setVisible(on, canvas);
+      ui.setVisible(on);
       clearInput();
       window[on ? "addEventListener" : "removeEventListener"]("blur", clearInput);
-      if (on) return;
+      if (on) { previousPause = isPaused(); return; }
+      setPaused(previousPause);
       sound?.dispose(); sound = null; playback.jump();
       document.body.classList.remove("no-hud");
       gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0); gl.depthMask(true); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     },
-    onPause() { syncUrl(); },
-    onReset() { if (activating) return; clearInput(); camera.setMode("film"); seek(cuts[cutAt(e)].start); setPaused(false); syncUrl(); },
-    enterStep(index) {
-      if (!activating || index !== cutAt(e)) seek(cuts[index].start);
-      if (!activating && camera.mode === "free") camera.setMode("film");
-      activating = false; shown = index;
+    onPause(paused) {
+      if (visible && !paused && e >= limit) seek(0);
+      if (visible && !activating) syncUrl();
     },
-    triggerAction(id) { if (id !== "film") return; speed = 1; camera.setMode("film"); seek(0); setPaused(false); options.setSplit(false); },
+    onReset() {
+      if (activating) return;
+      select(views.indexOf(view)); seek(0); setPaused(true); syncUrl();
+    },
+    enterStep(index) {
+      select(index);
+      if (activating) { seek(0); setPaused(true); activating = false; }
+    },
+    triggerAction(id) { if (id === "trigger") trigger(); },
     applyUrlParams(q) {
       const t = parseFloat(q.get("t")); if (Number.isFinite(t)) seek(t);
-      const rate = Number(q.get("speed")); if ([.25,.5,1].includes(rate)) speed = rate;
+      const rate = Number(q.get("speed")); if (rates.includes(rate)) speed = rate;
       grey = q.get("grey") === "1";
-      if (q.get("cam") === "orbit") {
+      if (q.get("cam") === "orbit" && view.orbit) {
         const orbit = (q.get("orbit") || "").split(",").map(Number);
         if (orbit.length === 3 && orbit.every(Number.isFinite)) camera.setOrbit(...orbit);
         camera.setMode("orbit");
       } else if (q.get("cam") === "free") {
         const pose = (q.get("pose") || "").split(",").map(Number);
-        camera.high = filmPose(filmTime(e)).above;
         if (pose.length === 6 && pose.every(Number.isFinite)) camera.setFreePose(pose.slice(0, 3), pose[3], clamp(pose[4], -1.32, 1.38), clamp(pose[5], 20, 108));
       }
       if (q.get("perf") === "1") ui.toggleInfo();
@@ -142,13 +164,13 @@ export async function createPerihelionEffect(gl, options) {
       if (level !== "medium") r.q = level;
       if (params?.get("renderer") === "webgl2") r.renderer = "webgl2";
       if (grey) r.grey = 1;
-      if (camera.mode !== "film") r.cam = camera.mode;
+      r.cam = camera.mode;
       if (orbiting()) r.orbit = [camera.azimuth, camera.elevation, camera.radius].map(n => n.toFixed(3)).join(",");
       if (camera.mode === "free") r.pose = [...camera.freePos, camera.freeYaw, camera.freePitch, camera.fovDeg].map(n => n.toFixed(4)).join(",");
       if (ui.showingStats()) r.perf = 1;
-      if (speed !== 1) r.speed = speed;
+      if (speed) r.speed = speed;
       if (document.body.classList.contains("no-hud")) r.hud = 0;
-      if (isPaused()) { r.paused = 1; r.t = +e.toFixed(3); }
+      r.paused = +isPaused(); r.t = +e.toFixed(5);
       return r;
     },
     onKeyDown(ev) {
@@ -159,11 +181,11 @@ export async function createPerihelionEffect(gl, options) {
         if (camera.mode !== "free") { if (!["KeyW","KeyA","KeyD","KeyQ"].includes(key)) return false; setCamera("free"); }
         camera.keys.add(key); return true;
       }
-      if (!["Digit1","Digit2","Digit3","KeyV","KeyH","KeyI","KeyG"].includes(key)) return false;
+      if (!["Digit1","Digit2","KeyV","KeyH","KeyI","KeyG"].includes(key)) return false;
       if (ev.repeat) return true;
       if (key === "KeyV") setCamera(cameraModes[(cameraModes.indexOf(camera.mode)+1) % cameraModes.length]);
       else if (key === "KeyI") { ui.toggleInfo(); syncUrl(); }
-      else if (key === "KeyG") { grey = !grey; cloud?.cut(); syncUrl(); }
+      else if (key === "KeyG") { if (!view.orbit) return false; grey = !grey; cloud?.cut(); syncUrl(); }
       else if (key === "KeyH") { document.body.classList.toggle("no-hud"); syncUrl(); }
       else setCamera(cameraModes[Number(key.at(-1))-1]);
       return true;
@@ -174,7 +196,6 @@ export async function createPerihelionEffect(gl, options) {
       const point = pointers.get(event?.pointerId);
       if (!point || pointers.size > 2) return false;
       const dx = (x-point.x)*.5*w/h, dy = (y-point.y)*.5;
-      if (camera.mode === "film") setCamera(filmPose(filmTime(e)).above ? "orbit" : "free");
       if (pointers.size === 2) {
         const other = [...pointers.values()].find(p => p !== point);
         const length = (a, b) => Math.max(.02, Math.hypot((a-other.x)*w/h, b-other.y));
@@ -190,68 +211,48 @@ export async function createPerihelionEffect(gl, options) {
     },
     onPointerUp(id) { pointers.delete(id); syncUrl(); },
     onWheel(x, y, from, to, w, h, cam) {
-      if (camera.mode === "film") setCamera(filmPose(filmTime(e)).above ? "orbit" : "free");
       camera.dolly(Math.log(from/to)); cam.dist = 1;
       clearTimeout(wheelTimer); wheelTimer = setTimeout(syncUrl, 120);
     },
-    resize(w, h) { renderer.resize(w, h); fitCloud(w,h); },
+    resize(w, h) { renderer.resize(w, h); fitCloud(); },
     update(dt, paused) {
       const now = performance.now();
-      gap = lastFrame && !film ? now-lastFrame : 0; lastFrame = now; // a film may take its time
+      gap = lastFrame ? now-lastFrame : 0; lastFrame = now;
       if (gap && gap < 250) frameMs += (gap-frameMs)*.08;
       cameraDt = dt;
       if (paused || scrubbing || !ready) return;
-      e += dt*speed;
-      if (e >= duration) { e = 0; cut(); }
+      // Start on the unlit scene so local sound cues cross the first flash once.
+      if (firstFrame) { firstFrame = false; return; }
+      const last = e;
+      e = advance(e, dt, speed);
+      if (dt > 0) rate = (e-last)/dt;
+      if (e >= limit) setPaused(true);
     },
     render(w, h, st, split) {
-      const index = cutAt(e), p = filmTime(e), pose = filmPose(p), above = pose.above || orbiting();
-      if (index !== shown) {
-        shown = index; cut(); frameMs = 16.7;
-        // A free camera belongs to one place. The next shot starts with the film's own.
-        if (camera.mode === "free") camera.setMode("film");
-        followStep(index);
-      }
-      const tau = pose.lit ? Math.min(pose.tau, 92) : 0, live = above && cloud;
-      camera.high = above;
-      camera.cloud = cloudTop(tau);
-      // A tall screen sees less to the sides, so the lens opens.
-      const wide = 2*Math.atan(Math.tan(pose.fov*Math.PI/360)*Math.max(1, 1.15*h/w))*180/Math.PI;
-      camera.lens = w > h ? pose : { ...pose, fov: Math.min(96, wide) };
-      camera.update(pose.scene, cameraDt, w/h, 2*offset[0]/w, 2*offset[1]/h);
+      const tau = e, live = !!view.orbit && !!cloud;
+      updateCamera(camera, tau, cameraDt, w/h);
+      const pose = sample(tau, view, camera);
+      pose.rate = rate;
       canvas.hidden = !live;
-      if (!film && camera.mode === "film" && e >= pictureLength) {
-        // The title covers the valley. Keep the clock and audio, skip draws and refits.
-        ready = true;
-      } else if (live) {
-        const show = grey ? 1 : split.enabled ? 3+split.pos : 0;
+      if (live) {
+        const show = split.enabled ? 3+split.pos : grey ? 1 : 0;
         ready = cloud.frame({ tau, grey: show, dt: Math.max(.001, cameraDt), gap: isPaused() || !ready ? 0 : gap, budget: ready ? 3 : 12,
           pose: { position: camera.pos, yaw: camera.yaw, pitch: camera.pitch, fov: camera.fovDeg } }).ready;
       } else {
         ready = true;
-        const next = cuts[index + 1];
-        if (!film && cloud && !isPaused() && !scrubbing && next?.id === "near" && next.start - e < 1) {
-          cloud.prepare(filmPose(next.from).tau);
-        }
-        // Only the road needs depth of field.
-        if (pose.above || pose.ridge || pose.after || camera.mode !== "film") camera.lens = null;
         const wipe = split.enabled ? split.pos : 0;
-        if (above) { renderer.setTime(p); renderer.renderAbove(camera); }
-        else renderer.renderFilm(camera, p, { shadows:0, plume:0, front:0, particles:wipe, lens:wipe });
+        renderer.renderScene(camera, pose, { shadows:0, smoke:split.enabled ? wipe : grey ? 1 : 0, plume:pose.ridge ? wipe : 0, front:0, particles:wipe, lens:wipe });
         if (gap && !isPaused() && pace.frame(gap, renderer.timerExt ? renderer.gpuMsEma : 0)) refit();
       }
       playSound(pose);
       const ms = cloud?.ms;
-      ui.update({ e, now: pose, rate: speed, level, isGrey: grey, scrubbing, ready, stats: `${(1000/frameMs).toFixed(0)} FPS · ` + (live
+      ui.update({ e, above:pose.above, split:split.enabled, rate: speed, level, isGrey: grey, scrubbing, ready, stats: `${(1000/frameMs).toFixed(0)} FPS · ` + (live
         ? `WebGPU · ${cloud.gas.cells.join("×")} · ${(ms.light+ms.march+ms.lens).toFixed(1)} + ${ms.step.toFixed(1)} ms · ${canvas.width}×${canvas.height} @ ${Math.round(cloud.scale*100)}%`
         : `WebGL2 · GPU ${renderer.timerExt ? renderer.gpuMsEma.toFixed(1)+" ms" : "–"} · ${renderer.fullW}×${renderer.fullH}`) });
     },
-    // The exporter names each frame by its number, so no error can add up.
-    samplePixel(i,n) { if (film) offset=pixelOffset(i,n); },
-    showFrame(i, dt = 1/60) { e = frameTime(i); cameraDt = dt; if (film) pace.rest(); },
-    // The picture as drawn, without the interface.
-    get picture() { return canvas.hidden ? gl.canvas : canvas; },
-    getDebugState: () => ({ e, p: filmTime(e), shot: cuts[cutAt(e)].id, mode: camera.mode, ready, frameMs, sharp:pace.value, size:[renderer.fullW, renderer.fullH], backend: cloud ? "webgpu" : "webgl2", cloudScale: cloud?.scale, live: !canvas.hidden, lit: filmPose(filmTime(e)).lit, tau: filmPose(filmTime(e)).tau, gasTau: cloud?.gas.tau,
+    getDebugState: () => ({ view:view.id, mode:camera.mode, paused:isPaused(), speed, ready, frameMs, sharp:pace.value,
+      size:[renderer.fullW, renderer.fullH], backend:cloud ? "webgpu" : "webgl2", cloudScale:cloud?.scale,
+      live:!canvas.hidden, lit:e>0, tau:e, gasTau:cloud?.gas.tau,
       cloudMs: cloud && { ...cloud.ms }, work: cloud && { ...cloud.work }, gpuMs: renderer.gpuMsEma, errors: cloud?.errors.slice(0, 3), sound: !!sound && !playback.silent, position: [...camera.pos] }),
   };
 }

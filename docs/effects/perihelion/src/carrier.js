@@ -11,16 +11,15 @@ export function thrown(age) {
   return age <= 0 ? 0 : speed * (age - response * (1 - Math.exp(-age / response)));
 }
 
-// One place for picture and sound. Shots without the carrier keep it where the
+// One place for picture and sound. Distant views keep the vehicle where the
 // shock found it, so no source is thrown for minutes.
 const contactAt = timeAt(range(getApcState(1e3).pos), shockRadius);
-export function carrierPosition({ carrier, tau, above, after, before }) {
-  return above || after || before ? getApcState(carrier).pos : carrierState(carrier, tau).pos;
+export function carrierPosition({ carrier, tau, above, after }) {
+  return above || after ? getApcState(carrier).pos : carrierState(carrier, tau).pos;
 }
 export const engineRuns = ({ tau, above, after }) => !above && !after && tau < contactAt;
 
-// The last shot returns to the vehicle on its side, half bedded in
-// the verge. Do not extrapolate the brief tumbling shot through minutes.
+// Resting pose after the debris settles into the verge.
 export function wreckState() {
   const x = 3.24, z = -37.20, yaw = .78, roll = -1.88, pitch = -.093;
   const pos = [x,meshHeight(x,z)+1.21,z], hullMat = mat4Create();

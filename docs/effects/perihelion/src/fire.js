@@ -21,6 +21,7 @@ uniform float uShock;
 uniform float uRidge;
 uniform highp sampler2D uCanopy;
 uniform float uAfter;
+uniform float uSmokeEdge;
 uniform float uIce;    // thin discs of polar air
 uniform float uSnow;  // how far the lifted snow has spread
 uniform vec4 uCloud;  // ring radius, tube radius, height, roll
@@ -343,7 +344,7 @@ void afterwind(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float tran
     // The smoke downwind of separate patches of fallen forest drifts
     // towards the stem. Ground position stays fixed as the wisps rise.
     if(t>54. && up>-.1 && up<125.) {
-      float co=(uTau-170.);
+      float co=uTau;
       vec2 foot=p.xz+way*up*.75+vec2(.34,.08)*up;
       float wisp=noise3(vec3(p.x*.081,p.y*.057-co*.31,p.z*.075));
       foot+=up*.38*(vec2(wisp,noise3(vec3(p.zx*.023,co*.11)))-.5);
@@ -363,7 +364,7 @@ void afterwind(vec3 rd,float sceneT,float jitter,inout vec3 sum,inout float tran
     // A cold wisp curls off the overturned hull, below the main column.
     if(t<18.) {
       vec3 local=p-uRig;
-      float time=uTau-170.;
+      float time=uTau;
       float strands=fbm3(local*vec3(1.3,1.85,.88)+time*vec3(.14,-.27,.23));
       float layer=1.-smoothstep(.06,1.38,abs(local.y+.04+.52*(strands-.5)));
       float rolloff=1.-smoothstep(1.1,3.8,length(local.xz+vec2(.8,-.81)));
@@ -719,6 +720,15 @@ void road(vec3 rd,float sceneT) {
     sum=mix(sum,vec3(13.,12.,10.),engulf);
     trans*=1.-engulf;
   }
+  // The passing dust front hides settling debris, including on a backward seek.
+  if(uTau>1. && uTau<10.) {
+    vec3 flow=rd*3.1+vec3(.16,-.28,.08)*uTau;
+    float dust=fbm3(flow)+.28*fbm3(flow*3.2);
+    float cover=smoothstep(1.,3.2,uTau)*(1.-smoothstep(3.8,7.8+1.6*dust,uTau));
+    vec3 haze=mix(vec3(.33,.24,.18),vec3(.056,.052,.054),smoothstep(1.,6.,uTau));
+    sum=mix(sum,haze*(.45+dust),cover);
+    trans*=1.-cover;
+  }
   fragColor=vec4(min(sum,vec3(48.)),trans);
   fireDistance=weight>.02 ? seen/weight : 0.;
 }
@@ -812,11 +822,11 @@ float torn(vec3 p,out float fold) {
   float apron=exp(-up*.013);
   float wide=238.+.18*up+171.*apron;
   if(length(rel)>wide*1.65) return 0.;
-  float twist=noise3(vec3(rel*.0042,(up-(uTau-170.)*5.7)*.008))-.5;
+  float twist=noise3(vec3(rel*.0042,(up-uTau*5.7)*.008))-.5;
   float shoulder=fbm3(vec3(rel*.007,up*.016+twist))-.5;
   rel+=vec2(86.*twist+36.*shoulder,-32.*twist);
   float r=length(rel)/wide-.27*twist-.32*shoulder;
-  float age=uTau-170.;
+  float age=uTau;
   vec3 w=vec3(rel.x+age*1.1,p.y*.94-age*6.4,rel.y)/79.;
   // The core rises faster than the shell. Split shear into small eddies
   // before the light lookup so the near edge does not comb into streaks.
@@ -1082,8 +1092,10 @@ void main() {
   vec3 ray=end.xyz/end.w-uCamPos;
   float sceneT=depth>=.99999 ? 1e6 : length(ray);
   vec3 rd=normalize(ray);
-  if(uAbove) high(rd);
-  else road(rd,sceneT);
+  if(uAbove) {
+    high(rd);
+    if(vUv.x<uSmokeEdge) fragColor.rgb=vec3(dot(fragColor.rgb,vec3(.2126,.7152,.0722)));
+  } else road(rd,sceneT);
 }
 `;
 
@@ -1159,6 +1171,7 @@ export class FireVolumes extends VolumetricSystem {
     gl.uniform1f(at("uDebrisRadius"),s.debris ?? 0);
     gl.uniform1f(at("uSnow"), s.snow);
     gl.uniform1f(at("uAfter"), s.after);
+    gl.uniform1f(at("uSmokeEdge"), s.smokeEdge ?? 0);
     gl.uniform1f(at("uIce"), s.ice);
     gl.uniform4fv(at("uCloud"), s.cloud);
     gl.uniform3fv(at("uGlow"), s.glow);

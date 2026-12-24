@@ -1,6 +1,6 @@
 // What the sound does in each frame of the live lesson.
 //
-// A picture that waits for the gas is not a pause. The film clock stands still
+// A picture that waits for the gas is not a pause. The simulation clock stands still
 // for a frame or two, the sound keeps its place and its tails, and whatever the
 // clock then passes still happens once. A real pause or a jump forgets the
 // place, so nothing that was skipped is played late.
@@ -12,7 +12,7 @@ export function createPlayback() {
     get silent() { return silent; },
     // Somebody moved the clock.
     jump() { jumped = true; },
-    // audible: nobody muted, paused, dragged, hid or slowed the film.
+    // audible: nobody muted, paused, dragged, or hid the page.
     // ready: the picture of this instant is on screen. dt: real seconds.
     frame(sound, { audible, ready, dt }, now, ear, carrier) {
       if (!audible || jumped) {

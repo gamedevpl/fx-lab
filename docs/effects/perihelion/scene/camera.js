@@ -1,16 +1,16 @@
-// The film, an orbit around the cloud and a free flight. Forked from Second Sun.
+// An orbit around the cloud and a free flight. Forked from Second Sun.
 // The free camera works while paused and stays above the ground.
 
 import { terrainH, meshHeight, flightBounds, clamp, mix, WORLD } from "./terrain.js";
 import { mat4Create, mat4LookAt, mat4Perspective, mat4Multiply, mat4Invert } from "./math.js";
 
-export const cameraModes = ["film","orbit","free"];
+export const cameraModes = ["orbit","free"];
 const sky = { x:16000, back:-18000, front:20000, ceiling:14000 };
 
 export class CameraController {
   constructor(canvas) {
     this.canvas = canvas;
-    this.mode = "film";
+    this.mode = "free";
     this.high = false;      // above the clouds there is room to fly
     this.cloud = 2000;      // height of the crown, for the orbit
     this.setOrbit(.3);
@@ -101,7 +101,7 @@ export class CameraController {
 
   setOrbit(angle, elevation=.06, radius=6400) {
     this.azimuth=Math.atan2(Math.sin(angle),Math.cos(angle));
-    this.elevation=clamp(elevation,-.30,1.2);
+    this.elevation=clamp(elevation,-.30,1.46);
     this.radius=clamp(radius,3200,16000);
   }
 
@@ -167,26 +167,24 @@ export class CameraController {
     return [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
   }
 
+  orbitPosition(cloud) {
+    const distance = this.radius*Math.cos(this.elevation);
+    const altitude = clamp(Math.max(1050,.62*cloud)+this.radius*Math.sin(this.elevation),1350,sky.ceiling);
+    return [WORLD.BLAST_X+Math.sin(this.azimuth)*distance, altitude, WORLD.BLAST_Z+Math.cos(this.azimuth)*distance];
+  }
+
   update(simTime, realDt, aspect, jitterX = 0, jitterY = 0) {
     if (this.hasPrev) {
       this.prevViewProj.set(this.viewProj);
     }
 
-    if (this.mode === "film" && this.lens) {
-      this.pos = [...this.lens.position];
-      this.yaw = this.lens.yaw;
-      this.pitch = this.lens.pitch;
-      this.fovDeg = this.lens.fov;
-      this.roll = 0;
-    } else if (this.mode === "orbit") {
+    if (this.mode === "orbit") {
       // Around the stem, always above the clouds. The aim follows the crown.
       const distance=this.radius*Math.cos(this.elevation), aim=Math.max(1050,.62*this.cloud);
-      const px=WORLD.BLAST_X+Math.sin(this.azimuth)*distance, pz=WORLD.BLAST_Z+Math.cos(this.azimuth)*distance;
-      const altitude=clamp(aim+this.radius*Math.sin(this.elevation),1350,sky.ceiling);
-      this.pos=[px,altitude,pz];
+      this.pos = this.orbitPosition(this.cloud);
       this.yaw=this.azimuth;
-      this.pitch=Math.atan2(aim-altitude,distance);
-      this.fovDeg=Math.max(52,Math.min(100,2*Math.atan(.42/aspect)*180/Math.PI));
+      this.pitch=Math.atan2(aim-this.pos[1],distance);
+      this.fovDeg=Math.max(28,52*Math.min(1,7000/this.radius),Math.min(100,2*Math.atan(.42/aspect)*180/Math.PI));
       this.roll=0;
     } else {
       const dt=clamp(realDt,0,.08);

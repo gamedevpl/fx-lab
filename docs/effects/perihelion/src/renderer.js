@@ -11,9 +11,6 @@ import { buildHouse, buildRuins } from "./farm.js";
 import { debrisRadius } from "./runup.js";
 import { hearths } from "./combustion.js";
 import { roadHeat } from "../scene/thermal.js";
-import { cuts } from "./edit.js";
-import { fade, moment } from "./film.js";
-
 const blend = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
 
 // Everything the fire shader needs at one instant.
@@ -45,7 +42,7 @@ function burning({ above, ridge, back, lit, tau }) {
 }
 
 export class PerihelionRenderer extends SliceRenderer {
-  constructor(gl, assets, quality = "film") {
+  constructor(gl, assets, quality = "medium") {
     super(gl, assets, FireVolumes, quality);
     const ruins = buildRuins(this.polesWires.poles);
     this.ruins = ruins.mesh.upload(gl);
@@ -53,12 +50,11 @@ export class PerihelionRenderer extends SliceRenderer {
     this.hearths = hearths(ruins.smoke);
     this.wreck = wreckState();
     this.volumetrics.horizon = assets.heat.texture;
-    this.setTime(0);
+    this.setTime({ tau:0, lit:false, scene:0, carrier:0 });
   }
 
-  setTime(p) {
-    this.film = p;
-    this.now = moment(p);
+  setTime(now) {
+    this.now = now;
     this.volumetrics.state = fireState(this.now);
     this.volumetrics.hearth = this.hearths(this.now);
   }
@@ -77,7 +73,7 @@ export class PerihelionRenderer extends SliceRenderer {
     ws.flash2 = now.lit ? .05*smoothstep(.06, .22, now.tau) * (1-smoothstep(.23, .29, now.tau)) : 0;
     // From the ridge the whole ball is in view and needs no spark in its middle.
     if (now.ridge) { ws.flash1 *= 1-smoothstep(.012, .045, now.tau); ws.flash2 = 0; }
-    const road = !now.ridge && !now.after && !now.before && !now.above;
+    const road = !now.ridge && !now.after && !now.above;
     ws.drive=road ? now.carrier : -1;
     if(now.ridge && now.lit) ws.heat=[roadHeat(now.tau)[0], smoothstep(.008,.13,now.tau)*(1-smoothstep(.42,.93,now.tau))];
     if (road) {
@@ -113,7 +109,7 @@ export class PerihelionRenderer extends SliceRenderer {
     }
     ws.ambientGround = [.009,.016,.034].map((v,i) => v + bounce*[.20,.13,.07][i]);
     ws.burnt = now.home ? 1 : 0;
-    ws.panes = now.before || (road && !now.lit) ? 1 : 0;
+    ws.panes = (road && !now.lit) ? 1 : 0;
     if (now.home) {
       // Grey daylight cannot reach the ground. A dull glow behind the dust
       // comes in low from the valley and draws every edge.
@@ -122,23 +118,24 @@ export class PerihelionRenderer extends SliceRenderer {
       ws.keyColor = [1.01,1.07,1.13]; ws.ambientSky = [.119,.158,.219]; ws.ambientGround = [.015,.014,.017];
       ws.fireballGlow = .02;
     }
-    // The eye gives up just before the cut.
-    const end = cuts[0].length;
-    const lost = road && !now.back ? 1 + 7*smoothstep(end-.55, end-.05, this.film)**2 : 1;
     // The lens was set for moonlight and needs a moment to close.
     const burn = now.back && now.since > 0 ? 1 + 9*Math.exp(-now.since/.32) + 1.3*Math.exp(-now.since/1.6) : 1;
-    ws.exposure = (now.home ? 2.25 : now.before ? .58 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.75 : 1.28)*light) * lost * fade(this.film)**2;
+    const exposure = (now.home ? 2.25 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.75 : 1.28)*light);
+    const haze = smoothstep(1,3.2,now.tau)*(1-smoothstep(3.8,8,now.tau));
+    ws.exposure = mix(exposure, 1, haze);
     const apcState = now.home ? this.wreck : carrierState(now.carrier, now.tau);
     state.carrier = apcState;
     return { ws, apcState };
   }
 
-  renderFilm(cam, p, edges = null) {
-    this.setTime(p);
-    if (this.now.above) return this.renderAbove(cam);
+  renderScene(cam, now, edges = null) {
+    this.setTime(now);
+    if (now.above) {
+      this.volumetrics.state.smokeEdge = edges?.smoke ?? 0;
+      return this.renderAbove(cam);
+    }
     // Tyre marks store the carrier's clock. Convert it to the scene clock.
-    // Before the first shot nobody has driven here yet.
-    this.trackSpan = this.now.before ? 1e6 : trackSeconds * this.now.scene / Math.max(.1, this.now.carrier);
+    this.trackSpan = trackSeconds * this.now.scene / Math.max(.1, this.now.carrier);
     // Ground-level particles are composited after the volumetric veil.
     // From the ridge they would show through the entire dust column.
     const layers = this.now.ridge ? { ...edges, particles: 1 } : edges;
@@ -188,8 +185,8 @@ export class PerihelionRenderer extends SliceRenderer {
     const { since } = this.now;
     const open = since > 0 ? 1 + 16*Math.exp(-since/.28) + 2.4*Math.exp(-since/1.3) : 1;
     // The post pass reads this clock for effects near the road only.
-    const ws = { ...getWorldState(0), t: this.film, flash1: 0, flash2: 0, waveRadius: 0,
-      exposure: 1.9 / (1 + 5.2*key) * open * fade(this.film)**2 };
+    const ws = { ...getWorldState(0), t: this.now.tau, flash1: 0, flash2: 0, waveRadius: 0,
+      exposure: 1.9 / (1 + 5.2*key) * open };
     this.volumetrics.renderSky(cam, ws);
     this.volumetrics.renderVolumetrics(cam, ws, null, this.hdrDepthTex, this.terrainHeight.tex, HMAP_BOUNDS, null,
       this.terrain.valley.tex, 0, this.hdrColorOnlyFbo, this.fullW, this.fullH, this.flags.quality);
