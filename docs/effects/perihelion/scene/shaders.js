@@ -437,7 +437,15 @@ uniform float uTime;
 // Dynamic local lights & APC skid-mark coordinates
 uniform vec3 uApcPos;
 uniform vec3 uApcFwd;
-uniform float uReverse;
+uniform float uBehind;
+// 1 for land on the far side of the viewer, lit frontally by the fire. It
+// follows the position of a point, never the direction of the lens.
+float reverseAt(vec3 p) {
+  vec2 to=uBlastCenter.xz-uCamPos.xz;
+  vec3 ray=normalize(p-uCamPos);
+  return uBehind*smoothstep(-.45,.45,-dot(ray.xz,to)/(length(to)+40.));
+}
+#define uReverse reverseAt(vWorldPos)
 uniform vec2 uApcLights;    // x=leftHeadlight, y=rightHeadlight
 uniform vec3 uCabinEmberPos;
 uniform float uCabinGlow;
@@ -587,7 +595,10 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   if (uShadowEnabled>.5 && gl_FragCoord.x>=uShadowStart && uDisc.x>0.)
     sh *= mix(1.,ridgeLight(wp,uBlastCenter.y),farField);
   float falloff = 1.72/(1.+range*range/790000.);
-  vec3 incident = uKeyColor * mix(1.,falloff,farField*uDisc.x);
+  // Hard light, long shadows and little fill on that side.
+  float facing=reverseAt(wp)*uDisc.x;
+  vec3 incident = uKeyColor * mix(1.,falloff,farField*uDisc.x) * mix(vec3(1.),vec3(1.715,1.785,1.925),facing);
+  vec3 skyFill = uAmbientSky*mix(1.,.42,facing);
   // Snow high on the sunward face picks up warm direct light while
   // the lee side sees mainly skylight.
   float alpine = smoothstep(25.,136.,wp.y)*farField*uDisc.x;
@@ -611,11 +622,11 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
 
   // Hemispheric polar blue-hour ambient + subtle Fresnel sky reflection on icy ruts/glass/armor
   float hemi = N.y * 0.5 + 0.5;
-  vec3 envDiff = mix(uAmbientGround, uAmbientSky, hemi) * albedo * ao;
+  vec3 envDiff = mix(uAmbientGround, skyFill, hemi) * albedo * ao;
   envDiff *= mix(vec3(1.),vec3(.55,.69,.97),alpine);
   vec3 R = reflect(-V, N);
   float skyH = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
-  vec3 envSpecCol = mix(uAmbientGround * 1.1, uAmbientSky * 2.2, skyH);
+  vec3 envSpecCol = mix(uAmbientGround * 1.1, skyFill * 2.2, skyH);
   // Horizon fireball specular reflection ONLY on smooth ice/glass/steel (NEVER a bright stripe on matte snow!)
   float smoothRefl = pow(clamp(1.0 - rough, 0.0, 1.0), 2.4);
   // The reflection grows with the angular extent of the exposed surface.
@@ -1307,7 +1318,8 @@ void main() {
   float wetYard=smoothstep(.17,.68,thaw+.44*(slush-.52))*nearYard*(1.-uBurnt);
   color*=1.-wetYard*vec3(.50,.62,.65);
   color+=vec3(1.,.51,.19)*uHeat.y*thaw*(1.-.91*soakedRoad)*(.027+sheen*(.45+.61*mottling+.83*slick));
-  if(uReverse>.5 && nearYard>0.) {
+  float reversed=uReverse;
+  if(reversed>0. && nearYard>0.) {
     // Pack ice fractures along the track. Only the broken wet film
     // reflects the cool sky between patches of direct light.
     float bed=smoothstep(.28,.48,uHeat.x+.12*rut+.34*(slush-.5)+.31*(island-.5)+.22*(grain-.5));
@@ -1322,8 +1334,8 @@ void main() {
     float icy=lane*(.28+.72*rut)*smoothstep(.22,.74,.66*crust+.34*slush);
     road+=view*icy*vec3(.012,.018,.027);
     road+=piled*(1.-.71*swept)*vec3(.019,.022,.026)*(.6+sn1.g);
-    color=mix(color,road,lane);
-    color*=1.-underHull*.89*bed;
+    color=mix(color,road,lane*reversed);
+    color*=1.-reversed*underHull*.89*bed;
   }
   // A low veil of suspended powder joins the distant column to the snow.
   float drift = texture(uRelief, vec3(vWorldPos.xz*0.00052, dustAge*0.003)).r;
@@ -2185,9 +2197,10 @@ void main() {
     }
   }
   if(matId==25) color*=yardTrail(vWorldPos,N);
-  if(uReverse>.5 && (matId==10 || matId==17 || matId==18 || matId==16 || matId==6)) {
+  float reversed=uReverse;
+  if(reversed>0. && (matId==10 || matId==17 || matId==18 || matId==16 || matId==6)) {
     float well=(1.-smoothstep(1.21,1.52,vLocal.y))*uHeat.x;
-    color/=1.+well*(.47+6.9*max(color.r,max(color.g,color.b)));
+    color/=1.+reversed*well*(.47+6.9*max(color.r,max(color.g,color.b)));
   }
   // Secondary light from the bank on the unlit tail and the hatch.
   if((matId==16 || matId==18) && uBurnt<.5 && uDisc.x>0.) {
@@ -2200,8 +2213,8 @@ void main() {
     color=mix(color,vec3(dot(color,vec3(.2126,.7152,.0722)))*vec3(.94,.97,1.),.67*shade);
   }
   // Break up the firelight with fixed patches of char and rising flames.
-  if(matId==2 && uReverse>.5 && uHeat.x>.08) {
-    float activeFire=smoothstep(.08,.50,uHeat.x)*smoothstep(.028,.22,color.r-color.b);
+  if(matId==2 && reversed>0. && uHeat.x>.08) {
+    float activeFire=reversed*smoothstep(.08,.50,uHeat.x)*smoothstep(.028,.22,color.r-color.b);
     float coal=coalField(vRest.xz*.84+vRest.y*vec2(.21,.41));
     float flick=coalField(vRest.xy*vec2(4.,1.4)+vRest.zz*vec2(1.7,.28)-vec2(.08,1.87)*uTime);
     float feed=smoothstep(.38,.77,coal+.37*(flick-.5));
@@ -2210,10 +2223,10 @@ void main() {
   }
   // The arch stays fixed over the rotating tread. Limit direct flash
   // on the raised blocks without losing the deep grooves in the rubber.
-  if(uReverse>.5 && matId==8) {
+  if(reversed>0. && matId==8) {
     float cover=smoothstep(.19,.79,vWorldPos.y-uApcPos.y);
     float peak=max(color.r,max(color.g,color.b));
-    color*=(1.-.59*cover)/(1.+cover*(4.+32.*cover)*peak);
+    color*=mix(1.,(1.-.59*cover)/(1.+cover*(4.+32.*cover)*peak),reversed);
   }
   if(matId==19) color=min(color,vec3(.013,.014,.017));
   if(matId==11 || matId==12) color*=mix(.12,1.,smoothstep(.001,.12,max(uApcLights.x,uApcLights.y)));

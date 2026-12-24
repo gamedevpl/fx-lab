@@ -4,7 +4,7 @@ import { createControls } from "./controls.js";
 import { loadAllAssets } from "./scene/assets.js";
 import { CameraController, cameraModes } from "./scene/camera.js";
 import { clamp } from "./scene/terrain.js";
-import { advance, carrierAtFlash, limit, place, rates, sample, updateCamera, views } from "./src/sandbox.js";
+import { advance, blinded, carrierAtFlash, limit, place, rates, refit as refitView, sample, updateCamera, views } from "./src/sandbox.js";
 import { carrierPosition } from "./src/carrier.js";
 import { createPace, valleyPixels } from "./src/pace.js";
 import { createPlayback } from "./src/playback.js";
@@ -63,8 +63,9 @@ export async function createPerihelionEffect(gl, options) {
   function trigger() { seek(0); setPaused(false); syncUrl(); }
   function setCamera(mode) {
     if (!cameraModes.includes(mode) || mode === camera.mode) return;
-    if (mode === "free") camera.enterFreeFromCurrent();
-    else if (view.orbit) camera.setMode("orbit");
+    // The flight starts at the same pose, so the picture carries on without a cut.
+    if (mode === "free") { camera.enterFreeFromCurrent(); syncUrl(); return; }
+    if (view.orbit) camera.enterOrbitFromCurrent();
     else {
       const firstOrbit = views.findIndex(v => v.orbit);
       select(firstOrbit);
@@ -174,11 +175,12 @@ export async function createPerihelionEffect(gl, options) {
       return r;
     },
     onKeyDown(ev) {
-      if (ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+      // macOS sends no keyup for letters held together with Command.
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) { camera.stop(); return false; }
       const key = ev.code;
       if (moves.has(key)) {
-        // Keep S for split and E for the gallery until the user enters free flight.
-        if (camera.mode !== "free") { if (!["KeyW","KeyA","KeyD","KeyQ"].includes(key)) return false; setCamera("free"); }
+        // Every flight key works from the orbit too. Split and gallery have buttons.
+        if (camera.mode !== "free") { if (key.startsWith("Shift")) return false; setCamera("free"); }
         camera.keys.add(key); return true;
       }
       if (!["Digit1","Digit2","KeyV","KeyH","KeyI","KeyG"].includes(key)) return false;
@@ -190,17 +192,25 @@ export async function createPerihelionEffect(gl, options) {
       else setCamera(cameraModes[Number(key.at(-1))-1]);
       return true;
     },
-    onKeyUp(ev) { camera.keys.delete(ev.code); if (!ev.shiftKey) { camera.keys.delete("ShiftLeft"); camera.keys.delete("ShiftRight"); } },
+    onKeyUp(ev) {
+      const flew = camera.keys.delete(ev.code) && !ev.code.startsWith("Shift");
+      if (flew && !camera.keys.size) { clearTimeout(wheelTimer); wheelTimer = setTimeout(syncUrl, 250); }
+      if (!ev.shiftKey) { camera.keys.delete("ShiftLeft"); camera.keys.delete("ShiftRight"); }
+    },
     onPointerDown(x, y, w, h, st, cam, id, event) { pointers.set(id, { x, y, pan: event?.button === 2 || event?.button === 1 }); return true; },
     onPointerMove(x, y, w, h, st, cam, event) {
       const point = pointers.get(event?.pointerId);
-      if (!point || pointers.size > 2) return false;
+      if (!point) return false;
+      if (pointers.size > 2) { point.x = x; point.y = y; return false; }
       const dx = (x-point.x)*.5*w/h, dy = (y-point.y)*.5;
       if (pointers.size === 2) {
         const other = [...pointers.values()].find(p => p !== point);
         const length = (a, b) => Math.max(.02, Math.hypot((a-other.x)*w/h, b-other.y));
         camera.dolly(Math.log(length(x, y)/length(point.x, point.y)));
-      } else if (orbiting()) camera.setOrbit(camera.azimuth-3*dx, camera.elevation-1.6*dy, camera.radius);
+        // Each finger carries half of the shared motion.
+        if (orbiting()) camera.turnOrbit(-1.5*dx, -.8*dy);
+        else camera.pan(.5*dx, .5*dy);
+      } else if (orbiting()) camera.turnOrbit(-3*dx, -1.6*dy);
       else if (point.pan) camera.pan(dx, dy);
       else {
         const k = camera.fovDeg*Math.PI/115;
@@ -214,7 +224,7 @@ export async function createPerihelionEffect(gl, options) {
       camera.dolly(Math.log(from/to)); cam.dist = 1;
       clearTimeout(wheelTimer); wheelTimer = setTimeout(syncUrl, 120);
     },
-    resize(w, h) { renderer.resize(w, h); fitCloud(); },
+    resize(w, h) { renderer.resize(w, h); fitCloud(); refitView(camera, view, w/h); },
     update(dt, paused) {
       const now = performance.now();
       gap = lastFrame ? now-lastFrame : 0; lastFrame = now;
@@ -224,7 +234,7 @@ export async function createPerihelionEffect(gl, options) {
       // Start on the unlit scene so local sound cues cross the first flash once.
       if (firstFrame) { firstFrame = false; return; }
       const last = e;
-      e = advance(e, dt, speed);
+      e = advance(e, dt, speed, blinded(e, view, camera));
       if (dt > 0) rate = (e-last)/dt;
       if (e >= limit) setPaused(true);
     },

@@ -18,8 +18,16 @@ export const deckGLSL = /* glsl */ `
 const float deckHeight=${WORLD.CLOUD_DECK_Y.toFixed(1)};
 uniform vec4 uBall;   // centre and radius
 uniform float uTau;
-uniform float uTear;  // radius of overcast torn away by the shock
-uniform float uAway;  // the lens looks away from the fire
+uniform float uTorn;   // radius of overcast torn away by the shock, seen from afar
+uniform float uHigh;   // 0: the close drawing of the fire, 1: the distant one
+uniform float uBehind; // 1 while the land behind the lens is lit by the fire
+float uTear=0.;  // the part of uTorn this ray sees
+float uAway=0.;  // 1 for rays that leave the fire behind
+// Taken from the ray, not from the lens, so a turn of the head changes nothing.
+float awayFrom(vec3 rd) {
+  vec2 to=uBall.xz-uCamPos.xz;
+  return uBehind*smoothstep(-.45,.45,-dot(rd.xz,to)/(length(to)+40.));
+}
 uniform float uLight; // relative brightness of the fireball
 float deckCover(vec2 xz) {
   float r=distance(xz,uBall.xz);
@@ -55,7 +63,6 @@ uniform mat4 uInvViewProj;
 uniform vec3 uCamPos;
 uniform bool uAbove;
 uniform float uDrift;
-uniform float uRidge; // there the fire pass marches the deck as a layer
 out vec4 fragColor;
 ${noiseGLSL}
 ${deckGLSL}
@@ -100,12 +107,14 @@ void main() {
     return;
   }
 
+  // Seen from afar the fire pass marches the deck as a layer.
+  uAway=awayFrom(rd)*(1.-uHigh);
   float up=clamp(rd.y,0.,1.);
   vec3 horizon=mix(vec3(.018,.030,.058),vec3(.095,.155,.265),smoothstep(.002,.05,uLight));
   vec3 sky=mix(horizon,vec3(.003,.007,.021),smoothstep(0.,.24,up));
   vec3 warm=mix(vec3(1.,.42,.13),vec3(1.,.86,.66),smoothstep(.15,.9,uLight));
   sky+=warm*uLight*(.80*exp(-edge*5.)+.20*exp(-edge*1.4));
-  if(rd.y>.008 && uRidge<.5) {
+  if(rd.y>.008 && uHigh<1.) {
     float b=max(0.,(deckHeight-73.-uCamPos.y)/rd.y);
     float e=min(9100.,(deckHeight+499.-uCamPos.y)/rd.y);
     float trans=1.; vec3 lit=vec3(0.);
@@ -123,7 +132,7 @@ void main() {
       float a=1.-exp(-.009*thick*deckCover(p.xz)*(e-b)/12.);
       lit+=trans*a*col; trans*=1.-a;
     }
-    sky=mix(sky,lit+trans*sky,smoothstep(.016,.11,rd.y));
+    sky=mix(sky,lit+trans*sky,smoothstep(.016,.11,rd.y)*(1.-uHigh));
   }
   fragColor=vec4(sky,1.);
 }

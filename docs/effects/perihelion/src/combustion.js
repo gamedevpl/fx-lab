@@ -28,7 +28,7 @@ export function hearths(ruinSmoke) {
   const data = new Float32Array(32);
   return now => {
     data.fill(0);
-    if (!now.lit || now.ridge || now.above || (now.after && !now.home)) return data;
+    if (!now.lit || now.above || (now.after && !now.home)) return data;
     const time = now.home ? now.tau*.5 : now.tau*14;
     (now.home ? ashes : sites).forEach(([p,size],i) => {
       const flame = size*(now.home ? 1 : ignition(now.tau,i));

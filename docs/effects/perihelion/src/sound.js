@@ -305,16 +305,16 @@ export class Sound {
     if (now.lit && last && !last.lit && !cutTo && low > .2 && metres < 2600) {
       // The first moment is the same everywhere. What sings after it depends on
       // what stands near: boards by the house, armour by the carrier, bare snow.
-      const heat = low * Math.exp(-metres/1500) * (now.ridge ? .45 : 1), way = now.back ? -1 : 1;
+      const heat = low * Math.exp(-metres/1500) * mix(1, .45, now.ridge), way = now.back ? -1 : 1;
       [["flash_sizzle-3", -70], ["flash_sizzle-2", 60], ["flash_sizzle-4", 165], ["flash_sizzle-1", 10]].forEach(([n, a], i) =>
         this.shot(n, (now.back ? [.62,.30,.46,.34] : [.62,.52,.40,.62])[i]*heat, around(way*a, 6+2*i, -1), { group:"before", rate:.72-.06*i, ref:7, delay:.05*i, attack:.02 }));
       if (now.back) this.shot("steel_groan-3", .095, [carrier[0], carrier[1]+1.6, carrier[2]], { group:"before", rate:1.53, ref:14, delay:.22, anchor:.9, attack:.12, cutoff:3300 });
-      else if (!now.ridge) this.shot("embers-4", .60, homestead, { group:"before", rate:.8, ref:14, delay:.16, attack:.12 });
+      else if (now.ridge < .5) this.shot("embers-4", .60, homestead, { group:"before", rate:.8, ref:14, delay:.16, attack:.12 });
     }
 
     // Small local sounds survive the hush. Anchor them to the fence and hull,
     // with an independent attack before the wind takes over.
-    if (!cutTo && now.lit && !past && !now.ridge && !now.above && !now.after) {
+    if (!cutTo && now.lit && !past && now.ridge < .5 && !now.above && !now.after) {
       if (last.tau < .033 && tau >= .033) {
         this.shot("embers-2", .33, [-4.3,terrainH(-4.3,-43)+1,-43],
           { group:"before", ref:9, rate:1.28, attack:.045, cutoff:8700 });
@@ -327,7 +327,7 @@ export class Sound {
 
     // Nearby fuel is audible in the quiet interval before the remote report.
     // These sites stay put when the viewer reverses or leaves the road.
-    const yard = now.lit && !now.ridge && !now.above && !now.after && !past;
+    const yard = now.lit && now.ridge < .5 && !now.above && !now.after && !past;
     const anchors = now.home ? [roadsideCoals[0].position, homestead, roadsideCoals[1].position, sites[6][0]]
       : [sites[1][0], sites[3][0], sites[5][0], carrier];
     this.localFire.forEach(({flame,crack},i) => {

@@ -109,13 +109,15 @@ export function terrainH(x, z) {
   // Undulating snowy hills & rocky ridges (suppressed cleanly on road & cabin terrace)
   const microRoll = (fbm2(x * 0.011 + 3.1, z * 0.011 - 1.7, 4) - 0.46) * mix(9.5, 42.0, smoothstep(-80.0, -500.0, z));
   const roadMask = smoothstep(5.4, 15.0, absU) * smoothstep(-340.0, -240.0, z) + smoothstep(-240.0, -360.0, z);
-  const roadKeep = clamp(roadMask, 0.0, 1.0);
+  // The cut for the road ends with the road. Behind it the pass is open ground.
+  const roadKeep = mix(clamp(roadMask, 0.0, 1.0), 1.0, smoothstep(85.0, 260.0, z));
 
   // 3) Multi-plane alpine mountain ranges framing the far horizon (z < -950) & high lateral peaks
   //    Balanced so craggy snow-streaked peaks frame the valley while leaving 60% sky open for the
   //    brooding overcast cloud deck & colossal mushroom cap (concepts/c/05-mushroom.jpg)!
   const farMtn = smoothstep(-950.0, -2100.0, z);
-  const ridge1 = Math.abs(fbm2(x * 0.0018 + 4.2, z * 0.0018 + 1.3, 4) - 0.5) * 2.0;
+  //    A slightly rounded crest. A sharp one falls between the rows of the mesh and turns into cones.
+  const ridge1 = Math.hypot(fbm2(x * 0.0018 + 4.2, z * 0.0018 + 1.3, 4) - 0.5, 0.035) * 2.0;
   const ridge2 = fbm2(x * 0.0046 - 2.1, z * 0.0046 + 5.7, 3);
   const peakSharp = Math.pow(1.0 - ridge1, 1.45);
   const mtnPeaks = farMtn * (72.0 + 235.0 * peakSharp + 75.0 * ridge2);

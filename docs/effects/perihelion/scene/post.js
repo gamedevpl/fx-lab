@@ -72,6 +72,8 @@ uniform sampler2D uBloom0;
 uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
 uniform float uExposure;
+uniform float uBurn; // longer exposure for land lit from behind the viewer
+uniform vec2 uFireAt;
 uniform float uTime;
 uniform mat4 uInvViewProj;
 uniform mat4 uViewProj;
@@ -375,7 +377,14 @@ void main() {
   }
 
   vec3 halo=bloom*mix(vec3(.23),vec3(.256,.223,.207),uFilm);
-  vec3 col = (hdr + halo) * uExposure;
+  float open=1.;
+  if(uBurn>1.001) {
+    vec4 horizonPoint=uInvViewProj*vec4(uv*2.-1.,1.,1.);
+    vec3 look=normalize(horizonPoint.xyz/horizonPoint.w-uEye);
+    vec2 toFire=uFireAt-uEye.xz;
+    open=pow(uBurn,smoothstep(-.45,.45,-dot(look.xz,toFire)/(length(toFire)+40.)));
+  }
+  vec3 col = (hdr + halo) * uExposure * open;
   col = agxTonemap(col);
 
   // Subtle natural cinema lens vignette
@@ -527,6 +536,8 @@ export class PostProcessor {
     const refract = smoothPulse(dtHit);
     gl.uniform4f(gl.getUniformLocation(this.compProg,"uPressure"),...frontOrigin,ws.waveRadius);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uExposure"), expVal);
+    gl.uniform1f(gl.getUniformLocation(this.compProg, "uBurn"), exposureEnabled ? ws.burn ?? 1 : 1);
+    gl.uniform2f(gl.getUniformLocation(this.compProg, "uFireAt"), ws.blastCenter[0], ws.blastCenter[2]);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uInvViewProj"), false, cam.invViewProj);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.compProg, "uViewProj"), false, cam.viewProj);
     gl.uniform3fv(gl.getUniformLocation(this.compProg, "uEye"), cam.pos);

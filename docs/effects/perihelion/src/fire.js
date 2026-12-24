@@ -18,7 +18,7 @@ uniform vec3 uCamPos;
 uniform highp sampler2D uSceneDepth;
 uniform bool uAbove;
 uniform float uShock;
-uniform float uRidge;
+float uRidge=0.; // which drawing of the fire this pass makes, see main()
 uniform highp sampler2D uCanopy;
 uniform float uAfter;
 uniform float uSmokeEdge;
@@ -555,8 +555,8 @@ void road(vec3 rd,float sceneT) {
       fire*=mix(.72,1.30,limb);
       // Before breakaway the ball is a smooth and slightly blue front.
       fire=mix(vec3(13.,14.2,16.)*(.10+uLight)*(.52+.70*f.y),fire,smoothstep(.005,.039,uTau+.020*(.5-f.y)));
-      if(uAway<.5) {
-        vec3 n=normalize(p-uBall.xyz);
+      if(uAway<1.) {
+        vec3 plain=fire, n=normalize(p-uBall.xyz);
         float age=smoothstep(.014,.205,uTau);
         float opacity=smoothstep(.01,.122,uTau);
         float top=(p.y-valleyAt(p.xz).r)/max(10.,uBall.w);
@@ -648,6 +648,7 @@ void road(vec3 rd,float sceneT) {
         dust*=.31+1.24*rip;
         vec3 skin=mix(gas,dust,min(.89,bank));
         fire=mix(vec3(8.7,9.,9.2)*(.19+uLight)*(.81+.3*f.y),skin,smoothstep(.002,.021,uTau));
+        fire=mix(fire,plain,uAway);
       }
       float open=1.-cover*smoothstep(deckHeight-32.,deckHeight+36.,p.y);
       float gain=trans*(1.-stepT)*open;
@@ -696,8 +697,8 @@ void road(vec3 rd,float sceneT) {
   sum+=trans*lamp*mix(vec3(.81,.89,.97),vec3(.42,.39,.38),uRidge)*depth*.18*(1.-uAfter)*(1.-.8*uAway)*exp(-max(0.,edge)*3.4);
   if (uRidge<.5 && uAfter<.5) {
     // Scatter into the sky beyond the irregular limb, keeping near silhouettes.
-    if(uAway<.5 && uTau>.0 && uTau<.10) {
-      float haze=(1.-smoothstep(.036,.10,uTau))*smoothstep(.0,.012,uTau);
+    if(uTau>.0 && uTau<.10) {
+      float haze=(1.-smoothstep(.036,.10,uTau))*smoothstep(.0,.012,uTau)*(1.-uAway);
       float scatter=exp(-abs(edge)*4.7)*(.6+.7*fbm3(rd*8.));
       sum+=haze*depth*scatter*vec3(.73,.65,.56)*(.22+.78*trans);
     }
@@ -708,21 +709,34 @@ void road(vec3 rd,float sceneT) {
     float occlude=1.-exp(-debris*(3.52+1.27*fbm3(rd*8.+uTau*9.)));
     sum+=trans*occlude*mix(vec3(.103,.078,.060),vec3(.068,.063,.065),uAway)*(.65+.88*fbm3(rd*14.-vec3(1.,5.,8.)*uTau*4.));
     trans*=1.-occlude;
+  }
+  if(uAfter<.5) {
     float gap=range-uBall.w;
     // The reverse camera sees backscatter in the powder, then the lens is lost.
     float engulf=1.-smoothstep(3.,16.,gap);
-    if(uAway>.5) {
+    if(uAway>0. && gap<32.) {
       float haze=1.-smoothstep(1.,32.,gap);
       float billow=fbm3(rd*7.3+vec3(.3,1.7,-6.)*uTau*3.);
-      sum+=powder*haze*haze*(.065+.68*(1.-trans)+.48*billow*billow)*vec3(1.45,1.06,.69);
-      engulf=1.-smoothstep(-2.,12.,gap+(billow-.5)*8.);
+      float low=1.-smoothstep(-.108,.085,rd.y+.085*(fbm3(rd*8.+uTau*9.)-.5));
+      sum+=uAway*low*haze*haze*(.065+.68*(1.-trans)+.48*billow*billow)*vec3(1.45,1.06,.69);
+      engulf=mix(engulf,1.-smoothstep(-2.,12.,gap+(billow-.5)*8.),uAway);
     }
-    sum=mix(sum,vec3(13.,12.,10.),engulf);
+    // White for the instant the fire arrives, then glowing folds, so that a
+    // lens inside still sees the gas move and can tell that it is flying.
+    vec3 inside=vec3(13.,12.,10.);
+    if(engulf>0.) {
+      vec3 folds=rd*2.1+uCamPos*.0085+vec3(.2,-1.5,.35)*uTau;
+      folds+=1.3*(vec3(noise3(folds),noise3(folds.yzx+5.),noise3(folds.zxy-3.))-.5);
+      float churn=.62*fbm3(folds*1.7)+.38*lobes(folds*3.1+uTau);
+      vec3 gas=mix(vec3(1.05,.36,.10),vec3(4.6,3.5,2.3),smoothstep(.27,.66,churn))*(.35+.75*uLight);
+      inside=mix(inside,gas,smoothstep(-10.,-190.,gap));
+    }
+    sum=mix(sum,inside,engulf);
     trans*=1.-engulf;
   }
   // The passing dust front hides settling debris, including on a backward seek.
   if(uTau>1. && uTau<10.) {
-    vec3 flow=rd*3.1+vec3(.16,-.28,.08)*uTau;
+    vec3 flow=rd*3.1+uCamPos*.011+vec3(.16,-.28,.08)*uTau;
     float dust=fbm3(flow)+.28*fbm3(flow*3.2);
     float cover=smoothstep(1.,3.2,uTau)*(1.-smoothstep(3.8,7.8+1.6*dust,uTau));
     vec3 haze=mix(vec3(.33,.24,.18),vec3(.056,.052,.054),smoothstep(1.,6.,uTau));
@@ -1095,7 +1109,18 @@ void main() {
   if(uAbove) {
     high(rd);
     if(vUv.x<uSmokeEdge) fragColor.rgb=vec3(dot(fragColor.rgb,vec3(.2126,.7152,.0722)));
-  } else road(rd,sceneT);
+  } else {
+    // Between the road and the overlook both drawings are made and mixed.
+    vec4 mixed=vec4(0.); float reach=0., away=awayFrom(rd);
+    for(int k=0;k<2;k++) {
+      float share=k==0 ? 1.-uHigh : uHigh;
+      if(share<=0.) continue;
+      uRidge=float(k); uTear=uRidge*uTorn; uAway=k==0 ? away : 0.;
+      road(rd,sceneT);
+      mixed+=share*fragColor; reach+=share*fireDistance;
+    }
+    fragColor=mixed; fireDistance=reach;
+  }
 }
 `;
 
@@ -1120,9 +1145,9 @@ export class FireVolumes extends VolumetricSystem {
     gl.uniform4fv(at("uBall"), s.ball);
     gl.uniform1f(at("uTau"), s.tau);
     gl.uniform1f(at("uLight"), s.light);
-    gl.uniform1f(at("uTear"), s.tear);
-    gl.uniform1f(at("uAway"), s.away);
-    gl.uniform1f(at("uRidge"), s.ridge);
+    gl.uniform1f(at("uTorn"), s.tear);
+    gl.uniform1f(at("uBehind"), s.behind);
+    gl.uniform1f(at("uHigh"), s.ridge);
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_3D, this.noiseTex);
     gl.uniform1i(at("uNoise"), 4);
@@ -1185,6 +1210,6 @@ export class FireVolumes extends VolumetricSystem {
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     const full = { width: this.halfW, height: this.halfH };
-    this.resolve(cam, ws.t, full, quality, false, hdr, w, h, depth, s.heat ? .68 : .34);
+    this.resolve(cam, ws.t, full, quality, false, hdr, w, h, depth, s.heat ? .68 - .34*s.ridge : .34);
   }
 }

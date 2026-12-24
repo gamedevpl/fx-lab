@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=63";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=64";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=9";
 import { createAudioEngine } from "./audio.js?v=17";
@@ -1434,6 +1434,7 @@ function endCanvasPointer(ev) {
   const wasEffect = draggingEffect;
   pointers.delete(ev.pointerId);
   if (pointers.size === 0) {
+    pinchDist0 = 0;
     draggingCam = false;
     camDragActive = false;
     draggingEffect = false;

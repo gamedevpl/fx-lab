@@ -12,7 +12,7 @@ import { carrierState, wreckState } from "../docs/effects/perihelion/src/carrier
 import { billowWeights, release, resetFields, stepAfter } from "../docs/effects/perihelion/live/gas.js";
 import { relief } from "../docs/effects/perihelion/live/relief.js";
 import { createPace, valleyPixels } from "../docs/effects/perihelion/src/pace.js";
-import { perihelionLesson } from "../docs/effects/perihelion/lesson.js?v=2";
+import { perihelionLesson } from "../docs/effects/perihelion/lesson.js?v=3";
 import { getEffect } from "../docs/src/catalog.js";
 
 import { CameraController } from "../docs/effects/perihelion/scene/camera.js";

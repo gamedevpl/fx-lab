@@ -8,7 +8,7 @@ export function debrisRadius(ball, shock) {
 export const runupGLSL = /* glsl */ `
 uniform float uDebrisRadius;
 void runup(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
-  if(uAway>.5 || uRidge>.5 || uAfter>.5 || uTau<.042 || uTau>.30 || trans<.025) return;
+  if(uAway>.99 || uRidge>.5 || uAfter>.5 || uTau<.042 || uTau>.30 || trans<.025) return;
   float build=smoothstep(.042,.102,uTau);
   // Stay behind the first spray and keep pushing after it has passed.
   float radius=uDebrisRadius;
@@ -66,7 +66,7 @@ void runup(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
     float heated=smoothstep(.211,.279,uTau);
     vec3 light=dark*(.28+2.7*fold*face)+glow*up*(.68+fold)+vec3(.31,.28,.24)*spray;
     light+=vec3(1.,.51,.19)*heated*(.06+1.5*ash)*(.16+1.73*rim);
-    density*=1.-.41*heated;
+    density*=(1.-.41*heated)*(1.-uAway);
     float gain=trans*(1.-exp(-density*stride));
     sum+=gain*light; trans-=gain; weight+=gain; seen+=gain*t;
     if(trans<.018) break;

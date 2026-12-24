@@ -375,6 +375,7 @@ in float vPowder;
 uniform float uTime;
 
 out vec4 fragColor;
+uniform float uLevel;
 
 void main() {
   if (vColor.a < 0.004) discard;
@@ -449,7 +450,7 @@ void main() {
   // Noise can push opacity over one in the HDR target. Negative
   // transmittance would invert the hot background through the smoke.
   if (isAdditive<.5) a=min(a,.98);
-  fragColor = vec4(vColor.rgb * a, isAdditive > 0.5 ? 0.0 : a);
+  fragColor = uLevel*vec4(vColor.rgb * a, isAdditive > 0.5 ? 0.0 : a);
 }
 `;
 
@@ -887,6 +888,7 @@ export class ParticleSystem {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,depthTex);
     gl.uniform1i(gl.getUniformLocation(this.prog,"uSceneZ"),0);
+    gl.uniform1f(gl.getUniformLocation(this.prog,"uLevel"),this.level ?? 1);
     gl.uniform2f(gl.getUniformLocation(this.prog,"uClip"),1/cam.near,1/cam.far);
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);

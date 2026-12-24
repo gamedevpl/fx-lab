@@ -31,8 +31,8 @@ export const perihelionLesson = {
       rightTagEn:orbit ? "Fire and light" : ridge ? "Atmosphere" : "Particles and lens",
       rightTagPl:orbit ? "Ogień i światło" : ridge ? "Atmosfera" : "Cząstki i obiektyw",
       action:{id:"trigger",en:"Detonate",pl:"Wywołaj wybuch"},
-      hintEn:"Drag to look · Wheel to move · WASD + QE to fly · Space to pause",
-      hintPl:"Obrót myszą · Kółko przybliża · WASD + QE lot · Spacja zatrzymuje czas",
+      hintEn:"Drag to look · Wheel to move · WASD + QE to fly, Shift faster · Space to pause",
+      hintPl:"Obrót myszą · Kółko przybliża · WASD + QE lot, Shift szybciej · Spacja zatrzymuje czas",
     };
   }),
 };

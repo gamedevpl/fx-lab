@@ -16,7 +16,7 @@ const blend = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
 // Everything the fire shader needs at one instant.
 // Long after the light: no shock, no ball, only the stem and a dull glow.
 function afterState({ tau, home }) {
-  return { above:false, tau, light: home ? .012 : .07, shock:0, ridge:0, ice:0, after:1, away:0, tear:820,
+  return { above:false, tau, light: home ? .012 : .07, shock:0, ridge:0, ice:0, after:1, behind:0, tear:820,
     ball:[groundZero[0], WORLD.CLOUD_DECK_Y + 500, groundZero[2], 1], snow:0,
     cloud:[3400, 1960, 9000, 2.5*Math.log1p(tau/7)], glow: home ? [.055, .40, .06] : [.19, .40, .12], hole:4000 };
 }
@@ -25,14 +25,14 @@ export function fireState(now) {
   return now.after ? afterState(now) : burning(now);
 }
 
-function burning({ above, ridge, back, lit, tau }) {
+function burning({ above, ridge = 0, lit, tau }) {
   const r = fireballRadius(tau), shock = lit ? shockRadius(tau) : 0;
   const light = lit ? brightness(tau) : 0;
   const ring = smoothstep(6, 46, tau);
   const tube = mix(r, 1180 + 5.2*tau, smoothstep(9, 48, tau));
   const height = Math.max(groundZero[1], cloudTop(tau) - tube);
-  return { above, tau, light, shock, ridge: ridge ? 1 : 0,
-    ice: above ? 1 : 0, after: 0, away: back ? 1 : 0, tear: ridge ? .93*Math.sqrt(Math.max(0, shock**2 - 381**2)) : 0,
+  return { above, tau, light, shock, ridge,
+    ice: above ? 1 : 0, after: 0, behind: above ? 0 : 1, tear: above ? 0 : .93*Math.sqrt(Math.max(0, shock**2 - 381**2)),
     ball: [groundZero[0], above ? height : groundZero[1], groundZero[2], r],
     snow: smoothstep(.036, .153, tau),
     cloud: [ring * (1150 + 15*tau), Math.max(1, tube), height, 2.5*Math.log1p(tau/7)],
@@ -50,8 +50,11 @@ export class PerihelionRenderer extends SliceRenderer {
     this.hearths = hearths(ruins.smoke);
     this.wreck = wreckState();
     this.volumetrics.horizon = assets.heat.texture;
-    this.setTime({ tau:0, lit:false, scene:0, carrier:0 });
+    this.setTime({ tau:0, lit:false, scene:0, house:0, carrier:0, ridge:0 });
   }
+
+  // The house keeps its own clock, whatever the camera does.
+  _uploadBulletPoses(t, apcState) { super._uploadBulletPoses(t, apcState, this.now.house); }
 
   setTime(now) {
     this.now = now;
@@ -71,18 +74,18 @@ export class PerihelionRenderer extends SliceRenderer {
     // Lens glare belongs to the first pulse. Later the wall itself is bright.
     ws.flash1 = now.lit ? smoothstep(0, .0008, now.tau) * Math.exp(-now.tau/.012) : 0;
     ws.flash2 = now.lit ? .05*smoothstep(.06, .22, now.tau) * (1-smoothstep(.23, .29, now.tau)) : 0;
-    // From the ridge the whole ball is in view and needs no spark in its middle.
-    if (now.ridge) { ws.flash1 *= 1-smoothstep(.012, .045, now.tau); ws.flash2 = 0; }
-    const road = !now.ridge && !now.after && !now.above;
+    const road = !now.after && !now.above, ridge = now.ridge ?? 0;
     ws.drive=road ? now.carrier : -1;
-    if(now.ridge && now.lit) ws.heat=[roadHeat(now.tau)[0], smoothstep(.008,.13,now.tau)*(1-smoothstep(.42,.93,now.tau))];
     if (road) {
-      ws.heat = roadHeat(now.tau);
+      // Whole slopes glow longer than the strip of road by the house.
+      const [wet, glow] = roadHeat(now.tau);
+      const slopes = now.lit ? smoothstep(.008,.13,now.tau)*(1-smoothstep(.42,.93,now.tau)) : 0;
+      ws.heat = [wet, mix(glow, slopes, ridge)];
       ws.fireSurface = ball;
       state.debris = ws.debris = debrisRadius(r,state.shock);
       state.heat = ws.heat;
       // The glare of the initial point yields to the resolved disc.
-      ws.flash1 *= 1-smoothstep(.008,.035,now.tau);
+      ws.flash1 *= 1-smoothstep(mix(.008,.012,ridge),mix(.035,.045,ridge),now.tau);
       ws.flash2 = 0;
     }
     ws.fireballGlow = .9*light;
@@ -101,12 +104,6 @@ export class PerihelionRenderer extends SliceRenderer {
     // Snow below and cloud above trap the light, so shadows fill from all sides.
     const bounce = mix(.17,.37,smoothstep(.29,.64,now.tau))*light;
     ws.ambientSky = blend([.098,.143,.234], [.10,.145,.215], sun).map((v,i) => v + bounce*[.47,.36,.25][i]);
-    if (now.back) {
-      // Everything in view faces the fire: hard light, long shadows, little fill.
-      const glare = smoothstep(.009,.051,now.tau)*sun;
-      ws.keyColor = ws.keyColor.map((v,i) => v*mix(1,1.75,sun)*mix(1,[.98,1.02,1.10][i],glare));
-      ws.ambientSky = ws.ambientSky.map(v => v*mix(1, .42, sun));
-    }
     ws.ambientGround = [.009,.016,.034].map((v,i) => v + bounce*[.20,.13,.07][i]);
     ws.burnt = now.home ? 1 : 0;
     ws.panes = (road && !now.lit) ? 1 : 0;
@@ -119,10 +116,13 @@ export class PerihelionRenderer extends SliceRenderer {
       ws.fireballGlow = .02;
     }
     // The lens was set for moonlight and needs a moment to close.
-    const burn = now.back && now.since > 0 ? 1 + 9*Math.exp(-now.since/.32) + 1.3*Math.exp(-now.since/1.6) : 1;
-    const exposure = (now.home ? 2.25 : 1) * burn * 1.55 / (1 + (now.ridge ? 3.75 : 1.28)*light);
+    // Land lit from behind the viewer gets the longer exposure, pixel by pixel.
+    ws.burn = road && now.since > 0 ? 1 + 9*Math.exp(-now.since/.32) + 1.3*Math.exp(-now.since/1.6) : 1;
+    ws.burn = ws.burn**(1-ridge);
+    const exposure = (now.home ? 2.25 : 1) * 1.55 / (1 + mix(1.28, 3.75, ridge)*light);
     const haze = smoothstep(1,3.2,now.tau)*(1-smoothstep(3.8,8,now.tau));
     ws.exposure = mix(exposure, 1, haze);
+    ws.burn = mix(ws.burn, 1, haze);
     const apcState = now.home ? this.wreck : carrierState(now.carrier, now.tau);
     state.carrier = apcState;
     return { ws, apcState };
@@ -136,16 +136,17 @@ export class PerihelionRenderer extends SliceRenderer {
     }
     // Tyre marks store the carrier's clock. Convert it to the scene clock.
     this.trackSpan = trackSeconds * this.now.scene / Math.max(.1, this.now.carrier);
-    // Ground-level particles are composited after the volumetric veil.
-    // From the ridge they would show through the entire dust column.
-    const layers = this.now.ridge ? { ...edges, particles: 1 } : edges;
+    // Ground-level particles are composited after the volumetric veil. From afar
+    // they would show through the entire dust column, so they fade on the way.
+    this.particles.level = 1-smoothstep(.1, .8, this.now.ridge);
+    const layers = this.particles.level > 0 ? edges : { ...edges, particles: 1 };
     return this.render(cam, this.now.scene, layers);
   }
 
   _bindCommonPbrUniforms(prog, ...args) {
     super._bindCommonPbrUniforms(prog, ...args);
     const gl = this.gl;
-    gl.uniform1f(gl.getUniformLocation(prog,"uReverse"),this.now.back ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(prog,"uBehind"),this.now.after ? 0 : 1-this.now.ridge);
     gl.uniform1f(gl.getUniformLocation(prog,"uDebrisRadius"),this.volumetrics.state.debris ?? 0);
     gl.uniform4fv(gl.getUniformLocation(prog,"uHearth[0]"), this.volumetrics.hearth);
   }
@@ -153,13 +154,13 @@ export class PerihelionRenderer extends SliceRenderer {
   // The house and its ruins have geometry of their own. At the blow the beams of
   // Second Sun fly out from under its roof, on the paths baked for them.
   _drawSceneMeshes(prog, isShadow, t, apcState, wireInfo) {
-    const { gl, now } = this, own = now.home ? this.ruins : this.house, broken = !now.home && now.scene > cabinImpact;
+    const { gl, now } = this, own = now.home ? this.ruins : this.house, broken = !now.home && now.house > cabinImpact;
     this.withoutCabin = !broken; this.ownHouse = true;
     if (!now.home) super._drawSceneMeshes(prog, isShadow, t, apcState, wireInfo);
     else this._drawCarrier(prog, apcState);
     this._bindTreeGround(prog);
     gl.uniform1i(gl.getUniformLocation(prog, "uMode"), broken ? 5 : 0);
-    if (!isShadow) gl.uniform1f(gl.getUniformLocation(prog, "uShatter"), broken ? now.scene-cabinImpact : 0);
+    if (!isShadow) gl.uniform1f(gl.getUniformLocation(prog, "uShatter"), broken ? now.house-cabinImpact : 0);
     gl.uniformMatrix4fv(gl.getUniformLocation(prog, "uModel"), false, this.identityMat);
     gl.bindVertexArray(own.vao);
     gl.drawElements(gl.TRIANGLES, own.count, gl.UNSIGNED_INT, 0);

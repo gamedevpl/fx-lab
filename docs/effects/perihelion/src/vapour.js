@@ -3,7 +3,9 @@ export const vapourGLSL = /* glsl */ `
 uniform highp sampler2D uGround;
 uniform vec4 uGroundBounds;
 void mist(vec3 rd,float stop,float jitter,vec3 lamp,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
-  if(uHeat.y<.002 || abs(uCamPos.x)>80. || abs(uCamPos.z+38.)>130. || uCamPos.y>60.) return;
+  // The veil belongs to the yard and thins out as the lens leaves it.
+  float close=(1.-smoothstep(45.,80.,abs(uCamPos.x)))*(1.-smoothstep(80.,130.,abs(uCamPos.z+38.)))*(1.-smoothstep(32.,60.,uCamPos.y));
+  if(uHeat.y<.002 || close<=0.) return;
   float end=min(stop,57.);
   if(rd.y>.001) end=min(end,(29.-uCamPos.y)/rd.y);
   if(end<.6) return;
@@ -46,7 +48,7 @@ void mist(vec3 rd,float stop,float jitter,vec3 lamp,inout vec3 sum,inout float t
     float banks=smoothstep(1.7,4.6,abs(p.x)+1.2*(roll-.5));
     float shred=smoothstep(.35,.76,veil+.35*(roll-.5));
     sigma*=mix(.38+.45*banks,(.008+.24*banks)*(.17+1.52*shred),uAway);
-    if(uAway>.5) {
+    if(uAway>0.) {
       // The road centre has already been swept. Feed the low lateral veil
       // along the dirty outer edges of the ruts, then lift it behind the hull.
       float path=abs(p.x-(5.4*sin(-p.z*.0125)-3.2*(1.-cos(p.z*.0075))));
@@ -57,9 +59,9 @@ void mist(vec3 rd,float stop,float jitter,vec3 lamp,inout vec3 sum,inout float t
       float filaments=noise3(flow+1.76*noise3(flow*.57));
       float rise=exp(-max(0.,h)*mix(7.,3.8,loose));
       float bank=loose*rise*smoothstep(.30,.75,filaments)*smoothstep(-.045,.04,h);
-      sigma=sigma*(.24+.32*loose)+bank*(.048*boiling+.37*gust*uHeat.y);
+      sigma=mix(sigma,sigma*(.24+.32*loose)+bank*(.048*boiling+.37*gust*uHeat.y),uAway);
     }
-    float gain=trans*(1.-exp(-stepLen*sigma));
+    float gain=trans*(1.-exp(-stepLen*sigma*close));
     vec3 backlight=vec3(2.34,1.05,.34)*boiling*(.063+.43*sheet)*(.53+.66*roll);
     sum+=gain*(lit*(.5+.72*veil)+backlight);
     seen+=gain*sampleT; weight+=gain;

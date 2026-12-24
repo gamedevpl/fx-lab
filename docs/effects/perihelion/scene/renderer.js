@@ -212,10 +212,10 @@ export class SliceRenderer {
     );
   }
 
-  _uploadBulletPoses(t, apcState) {
+  _uploadBulletPoses(t, apcState, house = t) {
     const gl = this.gl;
     const b = this.assets.bullet;
-    const fFloat = clamp((t - b.tStart) * b.fps, 0.0, b.numFrames - 1.0001);
+    const fFloat = clamp((house - b.tStart) * b.fps, 0.0, b.numFrames - 1.0001);
     const f0 = Math.floor(fFloat);
     const f1 = Math.min(b.numFrames - 1, f0 + 1);
     const frac = fFloat - f0;
