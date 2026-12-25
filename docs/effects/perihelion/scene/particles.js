@@ -153,11 +153,15 @@ void main() {
       col = mix(vec3(.045),vec3(.34,.325,.31),fract(seed*3.9))*(uAmbientSky*1.7+uKeyColor*.20)*face;
     }
   } else if (kind == 1) {
+    // Wind-bent curling woodsmoke from cabin chimney (organic puffs, no rigid vertical tube)
     float age = mod(uTime + seed*life,life), u = age/life;
     float turn = smoothstep(7.86,8.3,uTime);
-    pos += vel*age + vec3(sin(age*1.4+seed*12.)*.55*u+age*.45,age*.35,turn*18.);
-    size *= mix(.65,2.8,u);
-    alpha = smoothstep(0.,.14,u)*(1.-smoothstep(.55,1.,u))*(1.-turn)*(uTime<0. ? .045 : .12);
+    float windBend = age*age*.18 + age*.62;
+    float curlX = sin(age*2.1+seed*19.)*.72*u + cos(age*3.7+seed*41.)*.32*u*u;
+    float curlZ = cos(age*1.8+seed*27.)*.55*u;
+    pos += vec3(vel.x*age + windBend + curlX, vel.y*age*(.62 + .38*(1.-u*.55)) + age*.18, vel.z*age + curlZ + turn*18.);
+    size *= mix(.55, 3.6, pow(u, .78)) * (.75 + .5*fract(seed*17.3));
+    alpha = smoothstep(0.,.18,u)*(1.-smoothstep(.38,1.,u))*(1.-turn)*(uTime<0. ? .035 : .082)*(.55+.65*fract(seed*9.7));
     col *= uAmbientSky*1.6 + uKeyColor*.09 + vec3(1.,.55,.22)*uFireGlow*.45;
   } else if (kind == 2 || kind == 8) {
     // At local arrival freeze the birth clock and carry away the whole ribbon.

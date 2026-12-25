@@ -1311,9 +1311,9 @@ void main() {
       vec2 suv = baseUv + vec2(float(x), float(y)) * tx;
       float sD = texture(uSceneDepth, suv).r;
       float bilin = (x == 0 ? (1.0 - f.x) : f.x) * (y == 0 ? (1.0 - f.y) : f.y);
-      // Strong depth-edge weight prevents distant mushroom/shock wall leaking across foreground spruce needles!
-      float wDepth = exp(-abs(sD - centerD) * 950.0);
-      float w = bilin * (wDepth + 0.002);
+      // Strong depth-edge weight prevents distant mushroom/shock wall leaking across foreground spruce needles & ruin stakes!
+      float wDepth = exp(-abs(sD - centerD) * 4200.0);
+      float w = bilin * (wDepth + 0.00015);
       sum += texture(uVolTex, suv) * w;
       wSum += w;
     }

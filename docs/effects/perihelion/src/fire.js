@@ -118,8 +118,10 @@ void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inou
     float spur=lobes(vec3(p.x*.026,p.y*.018,p.z*.019)-uTau*2.);
     float behind=uShock-r+115.*(wave-.53)+41.*(spur-.47);
     if(behind<.0) continue;
-    // Bulges reach past the mean radius. Snow behind one must not cover it.
-    if(r<uBall.w*.90 || (r<uBall.w*1.09 && wall(p,t).x<0.)) break;
+    // Smooth plume clearance after morph starts so snowWall never carves a hard crescent cutout.
+    if(uTau<=2.0) {
+      if(r<uBall.w*.90 || (r<uBall.w*1.09 && wall(p,t).x<0.)) break;
+    } else if(r<uBall.w*.68 && uTau<4.5) break;
     vec4 land=valleyAt(p.xz);
     float up=p.y-land.r;
     if(up>300.) continue;
@@ -146,6 +148,10 @@ void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inou
     body=max(body,exp(-low*low)*smoothstep(0.,7.,behind)*(.22+.55*streak));
     body*=smoothstep(-6.,1.,up)*smoothstep(0.,25.+28.*spur,behind);
     body*=mix(.37,1.,smoothstep(.22,.70,wave+.45*(shed-.5)));
+    if(uTau>2.0) {
+      body*=smoothstep(uBall.w*.72,uBall.w*1.18,distance(p.xz,uBall.xz));
+      body*=mix(1.,smoothstep(65.,340.,t),smoothstep(120.,260.,uCamPos.y));
+    }
     if(body<.004) continue;
     // The front lifts progressively. Show the shearing crowns through gaps.
     float delay=smoothstep(.74,1.14,uTau);
@@ -242,6 +248,11 @@ vec3 ridgeFireRadiance(vec3 p,vec3 rd,vec2 f,float power) {
   fire+=vec3(.39,.24,.086)*(1.-hotRidge)*late*(.61+.84*incandescent);
   float returned=smoothstep(.40,.71,uTau)*(1.-smoothstep(.19,1.75,fire.g));
   fire+=vec3(.32,.273,.151)*returned*(.71+.31*incandescent+.29*folds);
+  // Deepen soot-vs-incandescence contrast on the mature boiling fireball (t=0.8..3s)
+  // so it reads as fierce pyroclastic fire instead of washed-out pastel beige.
+  float matureContrast=smoothstep(.65,1.9,uTau);
+  float sootFold=1.-smoothstep(.36,.78,.58*f.y+.42*incandescent);
+  fire*=mix(vec3(1.),mix(vec3(1.22,1.02,.76),vec3(.42,.26,.16),sootFold),matureContrast*.62);
   return mix(vec3(13.,14.2,16.)*(.10+uLight),fire,smoothstep(.005,.035,uTau));
 }
 
@@ -256,11 +267,11 @@ void ridgeSky(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool withB
   ball.y=min(ball.y,sceneT); b=min(b,sceneT);
   bool hasBall=ball.y>ball.x, hasDeck=b>a;
   float least=max(.32,uBall.w*.0034);
-  float pace=hasDeck ? clamp((b-a)/30.,7.,90.) : 1e9;
+  float pace=hasDeck ? clamp((b-a)/56.,6.,36.) : 1e9;
   float t=min(hasBall ? ball.x : 1e9,hasDeck ? a : 1e9), end=max(hasBall ? ball.y : 0.,hasDeck ? b : 0.);
   t+=jitter*(hasDeck && t==a ? pace : least);
   vec3 cool=vec3(.95,1.14,1.45);
-  for(int i=0;i<150 && t<end;i++) {
+  for(int i=0;i<168 && t<end;i++) {
     bool inBall=hasBall && t>=ball.x && t<ball.y, inDeck=hasDeck && t>=a && t<b;
     if(!inBall && !inDeck) { t=hasBall && t<ball.x ? ball.x+jitter*least : hasDeck && t<a ? a+jitter*pace : end; continue; }
     vec3 p=uCamPos+rd*t;
@@ -685,16 +696,16 @@ void road(vec3 rd,float sceneT) {
     float near_=pow(max(0.,dot(rd,toStem)),12.)*exp(-max(0.,rd.y)*3.5);
     sum+=trans*ash*(vec3(.026,.034,.049)*(.74+.54*soot)+vec3(.026,.017,.012)*near_);
     float kept=mix(1.,(1.-ash)*(land ? mix(.84,.56+.41*smoothstep(.34,.66,soot),lowAir) : mix(1.,.55,lowAir)),afterFade);
-    // What is left of the forest still smoulders.
+    // What is left of the forest still smoulders in discrete broken coal pockets.
     if(land) {
       vec3 patchAt=vec3(at.x*.014,at.y*.009,11.);
       float pocket=fbm3(patchAt+noise3(patchAt*1.7)*.8);
       float coal=noise3(vec3(at*.25,1.))*.44+noise3(vec3(at*.08,14.))*.56;
       float embersAt=fbm3(vec3(at*.017,11.3))+.22*(noise3(vec3(at*.045,7.6))-.5);
-      float ember=smoothstep(.49,.78,coal+.29*(pocket-.54))*smoothstep(.551,.77,embersAt);
+      float ember=smoothstep(.54,.82,coal+.29*(pocket-.54))*smoothstep(.58,.80,embersAt);
       float flicker=noise3(vec3(at*.16,uTau*.33));
-      sum+=trans*(1.-ash)*afterFade*smoothstep(110.,258.,sceneT)*vec3(.46,.104,.024)*
-           (ember*(.084+.52*flicker*flicker)+.002*smoothstep(.52,.65,pocket))*(1.-smoothstep(380.,1150.,sceneT));
+      sum+=trans*(1.-ash)*afterFade*smoothstep(110.,258.,sceneT)*vec3(.34,.072,.014)*
+           (pow(ember,1.5)*(.06+.42*flicker*flicker))*(1.-smoothstep(380.,1100.,sceneT));
     }
     trans*=kept;
   }
@@ -881,13 +892,22 @@ Smoke valleyColumn(vec3 p,float morph,out vec2 wallHit) {
   vec2 turn=rel.xz/max(1.,rr);
   vec2 ring=vec2(rr-uCloud.x,rel.y);
   float topFlat=mix(1.,.88,smoothstep(5.,18.,uTau));
-  float botFlat=mix(1.,1.68,smoothstep(4.2,13.,uTau));
+  float botFlat=mix(1.,1.82,smoothstep(3.2,9.8,uTau));
   float flat_=length(vec2(max(0.,rr-uCloud.x),rel.y*(rel.y>0. ? topFlat : botFlat)));
+  // Smooth C-infinity overshooting central convective dome + gentle turret billows
+  // so the wide late-stage anvil crown rises organically with no plateau or axial cusp.
+  float domeR=rr/max(1.,uCloud.x*.74);
+  float crownDome=uCloud.y*.30*smoothstep(0.,680.,uCloud.x)
+                 *exp(-domeR*domeR)
+                 *smoothstep(-.15,.38,rel.y/max(1.,uCloud.y));
+  float crownTurret=uCloud.y*.085*smoothstep(200.,1200.,uCloud.x)
+                   *(lobes(vec3(p.xz*.00046,uCloud.w*.15+3.1))-.45)
+                   *smoothstep(.08,.55,rel.y/max(1.,uCloud.y));
   float dimple=uCloud.y*.42*(1.-smoothstep(0.,uCloud.x*.95+1.,rr))
               *(1.-smoothstep(-.8,.1,rel.y/max(1.,uCloud.y)))
-              *smoothstep(0.,420.,uCloud.x);
-  float d=flat_-uCloud.y+dimple;
-  float amp=uCloud.y*mix(.136,.185,smoothstep(3.,16.,uTau));
+              *smoothstep(0.,360.,uCloud.x);
+  float d=flat_-uCloud.y-crownDome-crownTurret+dimple;
+  float amp=uCloud.y*mix(.136,.182,smoothstep(3.,16.,uTau));
   float capD=d, capFold=.5;
   if(morph<.999) {
     wallHit=wall(p,0.);
@@ -905,9 +925,10 @@ Smoke valleyColumn(vec3 p,float morph,out vec2 wallHit) {
         float f=lobes(q*4.7+41.+1.5*m);
         big+=w*b; mid+=w*m; fine+=w*f;
       }
-      // Smooth rounded cauliflower displacement (zero-centered, no radial spikes or detached specks).
-      float lift=.64*(big-.46)+.28*(mid-.46)+.08*(fine-.46);
-      capD=d-amp*clamp(lift*2.15,-.74,.80);
+      // Envelope-bounded cauliflower displacement: higher octaves only protrude
+      // where the macro dome is solid, making detached floating specks impossible.
+      float lift=.68*(big-.46)+.24*(mid-.46)*smoothstep(.18,.65,big)+.08*(fine-.46)*smoothstep(.28,.72,big);
+      capD=d-amp*clamp(lift*2.10,-.74,.78);
       capFold=clamp(1.-(.44*big+.34*mid+.22*fine),0.,1.);
     }
   }
@@ -915,48 +936,48 @@ Smoke valleyColumn(vec3 p,float morph,out vec2 wallHit) {
     capD=mix(wallHit.x,capD,morph);
     capFold=mix(wallHit.y,capFold,morph);
   }
-  // Wide turbulent suction stem builds immediately before lift-off (t=2.8..7.2s)
-  // so the rising fireball NEVER detaches into a floating ball over empty air.
-  float stemActive=smoothstep(2.8,7.2,uTau);
+  // Wide turbulent suction stem builds before lift-off (t=2.4..6.2s) with a sweeping
+  // funnel neck and ragged ground base-surge apron (no detached ball, no T-junction).
+  float stemActive=smoothstep(2.4,6.2,uTau);
   float stemD=1e6, stemFold=.5;
-  if(stemActive>.01 && p.y<uCloud.z+uCloud.y*.08) {
+  if(stemActive>.01 && p.y<uCloud.z+uCloud.y*.12) {
     float up=max(0.,p.y);
     float mature=smoothstep(6.,28.,uTau);
     float hCap=max(420.,uCloud.z);
     float u=clamp(up/hCap,0.,1.);
-    float waist=mix(345.,235.,mature);
-    float baseFlare=mix(220.,185.,mature)*exp(-up*.0055);
-    float topFlare=(270.+.28*uCloud.x)*pow(u,2.3);
-    float width=(waist+baseFlare+topFlare)*mix(.55,1.,stemActive);
-    float stemTop=uCloud.z-uCloud.y*mix(.05,.16,mature);
+    float waist=mix(355.,240.,mature);
+    float baseFlare=mix(245.,210.,mature)*exp(-up*.0048);
+    float topFlare=(360.+.44*uCloud.x)*pow(u,1.85);
+    float width=(waist+baseFlare+topFlare)*mix(.58,1.,stemActive);
+    float stemTop=uCloud.z-uCloud.y*mix(.02,.08,mature);
     float body=max(rr-width,p.y-stemTop);
-    if(body<230.) {
+    if(body<250.) {
       float swirlRate=.07*uTau;
       float cs=cos(swirlRate), sn=sin(swirlRate);
       vec2 xzRel=p.xz-uBall.xz;
       vec2 xzSpin=vec2(cs*xzRel.x-sn*xzRel.y,sn*xzRel.x+cs*xzRel.y);
-      float baseCurl=1.+.22*exp(-up*.006);
+      float baseCurl=1.+.26*exp(-up*.005);
       vec3 sw=vec3(xzSpin*(.022*baseCurl),up*.014-uTau*.72);
       vec3 sWarp=vec3(noise3(sw*.65),noise3(sw*.65+23.1),noise3(sw*.65+47.3))-.5;
       vec3 q=sw+1.85*sWarp;
       float sBig=lobes(q);
       float sMid=lobes(q*2.25+11.3+1.1*(sBig-.5));
       float sFine=fbm3(q*4.8+27.1+1.4*sMid);
-      float sDisp=.58*(sBig-.46)+.32*(sMid-.46)+.10*(sFine-.48);
-      float sAmp=mix(142.,118.,mature)*(.85+.28*exp(-up*.006));
-      stemD=body-sAmp*clamp(sDisp*2.0,-.78,.82);
+      float sDisp=.62*(sBig-.46)+.28*(sMid-.46)*smoothstep(.18,.65,sBig)+.10*(sFine-.48)*smoothstep(.28,.72,sBig);
+      float sAmp=mix(145.,122.,mature)*(.85+.32*exp(-up*.0055));
+      stemD=body-sAmp*clamp(sDisp*1.98,-.76,.80);
       stemFold=clamp(1.-(.42*sBig+.36*sMid+.22*sFine),0.,1.);
     } else {
       stemD=body;
     }
   }
-  vec2 joined=sminBlend(capD,stemD,135.);
+  vec2 joined=sminBlend(capD,stemD,270.);
   return Smoke(joined.x,mix(capFold,stemFold,joined.y),joined.y);
 }
 
 void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool withDeck,float cover,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
   float morph=smoothstep(2.0,5.2,uTau);
-  float reach=max(uCloud.x+uCloud.y*1.42,max(uBall.w*1.22,820.));
+  float reach=max(uCloud.x+uCloud.y*1.45,max(uBall.w*1.22,860.));
   vec2 oc=uCamPos.xz-uBall.xz;
   float qa=dot(rd.xz,rd.xz), qb=dot(oc,rd.xz), qc=dot(oc,oc)-reach*reach;
   vec2 cl=vec2(1e9,-1e9);
@@ -969,7 +990,7 @@ void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool wi
   } else if(qc<0.) {
     cl=vec2(0.,min(sceneT,22000.));
   }
-  float capCeil=max(uCloud.z+uCloud.y*1.45,uBall.y+uBall.w*1.25);
+  float capCeil=max(uCloud.z+uCloud.y*1.82,uBall.y+uBall.w*1.25);
   if(cl.y>cl.x && abs(rd.y)>1e-5) {
     float ty0=(-120.-uCamPos.y)/rd.y, ty1=(capCeil-uCamPos.y)/rd.y;
     cl.x=max(cl.x,min(ty0,ty1));
@@ -996,13 +1017,13 @@ void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool wi
   vec3 core=vec3(uBall.x,uCloud.z-uCloud.y*.15,uBall.z);
   float fireLight=max(uLight,.72*uGlow.x);
   vec3 warmLamp=mix(vec3(1.,.36,.09),vec3(1.,.82,.54),smoothstep(.10,.85,fireLight));
-  float least=max(1.8,min(uCloud.y*.005,7.5));
-  float pace=hasDeck ? clamp((db-da)/30.,7.,90.) : 1e9;
+  float least=max(1.6,min(uCloud.y*.0045,6.5));
+  float pace=hasDeck ? clamp((db-da)/58.,6.,34.) : 1e9;
   float t=min(hasCloud ? cl.x : 1e9,hasDeck ? da : 1e9);
   float end=max(hasCloud ? cl.y : 0.,hasDeck ? db : 0.);
   t+=jitter*(hasDeck && t==da ? pace : least);
 
-  for(int i=0;i<144 && t<end;i++) {
+  for(int i=0;i<210 && t<end;i++) {
     bool inCloud=hasCloud && t>=cl.x && t<cl.y;
     bool inDeck=hasDeck && t>=da && t<db;
     if(!inCloud && !inDeck) {
@@ -1014,16 +1035,29 @@ void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool wi
     float sFire=0., sCloud=0., detail=8.;
     Smoke s=Smoke(1e6,.5,0.);
     vec2 wallHit=vec2(1e6,.5);
+    float closeErode=1.;
     if(inCloud) {
       s=valleyColumn(p,morph,wallHit);
       if(s.d>0.) {
-        float stepK=s.d<320. ? .44 : .60;
+        float stepK=s.d<420. ? .30 : .52;
         stride=min(stride,max(least,s.d*stepK));
       } else {
-        float baseDetail=clamp(t*.010,2.2,mix(14.,24.,smoothstep(6000.,16000.,t)));
-        detail=mix(baseDetail,clamp(t*.009,1.8,14.),s.part);
-        stride=min(stride,max(least*.6,detail*.60));
-        sFire=(1.75/detail)*smoothstep(0.,detail*1.25,-s.d);
+        float baseDetail=clamp(t*.009,2.0,mix(13.,22.,smoothstep(6000.,16000.,t)));
+        detail=mix(baseDetail,clamp(t*.0085,1.8,13.),s.part);
+        // Tighter interior step prevents raymarch banding inside deep shadow crevasses.
+        stride=min(stride,max(least*.42,detail*.36));
+        // Wider feathered shell edge avoids 2x2 half-res stairstepping on dark sky silhouettes.
+        float shellDepth=smoothstep(0.,detail*2.4,-s.d);
+        // Close-up pyroclastic micro-erosion (rotated & warped to eliminate 3D lattice grid).
+        float closeAmt=1.-smoothstep(900.,2600.,t);
+        if(closeAmt>.01 && morph>.2 && -s.d<detail*3.2) {
+          const mat3 rotW=mat3(.36,.48,-.80,-.80,.60,0.,.48,.64,.60);
+          vec3 wp=rotW*(p*.034+vec3(0.,-uTau*.55,0.));
+          wp+=1.35*(vec3(noise3(wp*.45),noise3(wp*.45+13.7),noise3(wp*.45+29.3))-.5);
+          float wisp=lobes(wp)*.58+fbm3(wp*2.35+vec3(3.,-uTau*.7,7.))*.42;
+          closeErode=mix(1.,smoothstep(.18,.76,wisp+.46*shellDepth),closeAmt*(1.-shellDepth*.68));
+        }
+        sFire=(1.85/detail)*shellDepth*closeErode;
       }
       if(t+stride>cl.y && t<cl.y) stride=max(least,cl.y-t+.01);
     } else if(hasCloud && t<cl.x) {
@@ -1052,11 +1086,17 @@ void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool wi
           float coreShade=clamp(.5+(leeCore.d-s.d)/(probe*1.65),0.,1.);
           float glowDistance=distance(p,core)/max(500.,uCloud.y);
 
-          // High-frequency surface micro-detail for crisp photographic billows
+          // Multi-scale surface micro-detail (rotated & warped world-space wisps for close-ups)
           vec3 capU=(p-capCenter)/max(150.,uCloud.y);
           float micro1=fbm3(capU*34.+vec3(.11,-.65,.19)*uCloud.w*2.4+1.1*s.fold);
           float micro2=lobes(capU*76.+1.8*micro1+vec3(0.,-uCloud.w*4.2,0.));
-          float fineFold=clamp(s.fold*.64+(1.-micro1)*.22+(1.-micro2)*.14,0.,1.);
+          float closeAmt=1.-smoothstep(1600.,5600.,t);
+          const mat3 rotM=mat3(.36,.48,-.80,-.80,.60,0.,.48,.64,.60);
+          vec3 mp=rotM*(p*.042+vec3(.2,-.85,.1)*uTau)+1.4*micro1;
+          float microWorld=closeAmt>.01 ? fbm3(mp) : micro1;
+          float fineFold=clamp(s.fold*.58+(1.-micro1)*.20+(1.-micro2)*.12+(1.-microWorld)*.10,0.,1.);
+          moonShade=clamp(moonShade+.22*(microWorld-.5)*closeAmt,0.,1.);
+          coreShade=clamp(coreShade+.20*(microWorld-.5)*closeAmt,0.,1.);
 
           // Cap radiance: fierce incandescent core/crevices framed by deeply sculpted
           // volcanic ash billows that cool from top crown down into polar-moonlit cloud.
@@ -1065,7 +1105,12 @@ void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool wi
           float crust=clamp(smoothstep(3.6,14.,uTau)*(.52+.48*topCool)+smoothstep(13.,34.,uTau)*.48,0.,1.);
           float fissure=smoothstep(.34,.88,fineFold);
           float under=1.-smoothstep(-.22,.42,v+.65*(s.fold-.48));
+          // Dark convective stem ash tendrils curl outward into the lower cap center,
+          // breaking any abrupt T-junction color seam between stem and cap belly.
+          float neckAsh=exp(-distance(p.xz,uBall.xz)/max(320.,uCloud.x*.55+420.))
+                       *(1.-smoothstep(-.65,.05,v))*smoothstep(7.,24.,uTau)*smoothstep(.25,.72,1.-fineFold);
           float open=mix(.60+.40*fissure,max(under*(.26+.74*fissure),pow(fissure,1.85)*.92),crust);
+          open*=1.-.55*neckAsh;
           float heatDrive=uGlow.x*mix(1.04,1.20,smoothstep(4.,14.,uTau));
           float hot=clamp(heatDrive*(.20+.80*pow(fissure,1.35))*open,0.,1.15);
           vec3 capRad=heatColor(hot)*(.26+.72*hot*hot)*smoothstep(.02,.14,hot);
@@ -1073,22 +1118,25 @@ void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool wi
           float capRelief=clamp(1.-fineFold*1.15,0.,1.);
           float ridgeMask=smoothstep(.18,.78,capRelief);
           float coolAge=smoothstep(10.,46.,uTau);
-          vec3 warmSmoke=mix(vec3(.48,.31,.20),vec3(.19,.16,.165),smoothstep(4.5,18.,uTau));
-          vec3 coolSmoke=mix(vec3(.18,.19,.23),vec3(.50,.54,.62),smoothstep(-.20,.85,v));
+          vec3 warmSmoke=mix(vec3(.48,.31,.20),vec3(.18,.155,.16),smoothstep(4.5,18.,uTau));
+          vec3 coolSmoke=mix(vec3(.15,.165,.205),vec3(.56,.61,.70),smoothstep(-.15,.85,v));
           vec3 capDust=mix(warmSmoke,coolSmoke,coolAge);
           vec3 dir=normalize(p-capCenter);
           float limb=clamp(dot(dir,-rd),0.,1.);
           float rimScatter=pow(1.-limb,2.1);
           float selfLit=uGlow.x*(.16+.62*under+.22*rimScatter*under)*(.22+.78*smoothstep(.20,.82,s.fold));
-          float billowSculpt=.16+.84*clamp(.62*coreShade+.38*moonShade,0.,1.);
+          float billowSculpt=.14+.86*clamp(.62*coreShade+.38*moonShade,0.,1.);
           capRad+=capDust*warmLamp*selfLit*mix(1.95,.95,coolAge)*billowSculpt;
-          float capAo=.30+.92*capRelief;
-          vec3 moonLit=vec3(.17,.23,.36)*(.14+1.35*moonShade+.30*rimScatter*smoothstep(-.1,.7,v))
-                      +vec3(.018,.025,.042)*(.4+.6*smoothstep(-.4,.8,v));
-          capRad+=capDust*moonLit*capAo*(.46+.54*ridgeMask);
+          // Deep core AO + crisp silver-blue polar moonlight rim highlights on anvil crown
+          float capAo=.20+1.05*pow(capRelief,1.15);
+          float moonFwd=pow(max(0.,dot(rd,moon))*.5+.5,3.5);
+          float rimMoon=(.35+.85*moonFwd)*rimScatter*smoothstep(-.05,.65,v)*(.4+.6*moonShade);
+          vec3 moonLit=vec3(.18,.25,.40)*(.09+1.55*pow(moonShade,1.15)+.95*rimMoon)
+                      +vec3(.014,.020,.036)*(.35+.65*smoothstep(-.4,.8,v));
+          capRad+=capDust*moonLit*capAo*(.42+.58*ridgeMask);
 
           // Stem radiance: rugged turbulent ash column top-lit by blazing cap belly,
-          // with deep smoky shadow undersides and rising incandescent updraft veins.
+          // transitioning continuously in color/luminance across the sweeping funnel neck.
           vec3 stemRad=capRad;
           if(s.part>.01) {
             vec3 stU=vec3((p.xz-uBall.xz)*.055,p.y*.042-uTau*2.1);
@@ -1097,20 +1145,22 @@ void valleyPlume(vec3 rd,float sceneT,float jitter,vec3 lamp,float power,bool wi
             float stemMicro=clamp(s.fold*.58+(1.-stStreak)*.26+(1.-stTuft)*.16,0.,1.);
             float up=clamp(p.y/max(1.,uCloud.z),0.,1.);
             float stRelief=clamp(1.-stemMicro*1.1,0.,1.);
-            float stAo=.24+.96*stRelief;
-            vec3 stAlbedo=mix(vec3(.18,.14,.12),vec3(.145,.15,.175),smoothstep(14.,50.,uTau));
-            float capBounce=fireLight*(1.1+3.0*up*up)/(1.+1.35*glowDistance*glowDistance);
-            float capFace=pow(clamp(coreShade,0.,1.),1.35);
-            stemRad=stAlbedo*warmLamp*capBounce*(.08+1.55*capFace)*stAo;
-            stemRad+=stAlbedo*(vec3(.16,.22,.34)*(.10+1.15*moonShade)+vec3(.012,.017,.028))*stAo;
-            float stEmber=uGlow.x*pow(smoothstep(.44,.88,stemMicro),1.65)*(.22+.78*up)*(1.-smoothstep(18.,44.,uTau));
-            stemRad+=heatColor(stEmber)*(.22+.38*stEmber)*smoothstep(.02,.16,stEmber);
-            float footCool=mix(1.,.18,smoothstep(14.,52.,uTau));
-            stemRad+=vec3(.050,.018,.005)*footCool*exp(-max(0.,p.y-12.)*.018)*pow(stRelief,1.5)*(.18+.82*moonShade);
+            float stAo=.20+1.02*stRelief;
+            vec3 stAlbedo=mix(vec3(.18,.14,.12),vec3(.145,.155,.185),smoothstep(14.,50.,uTau));
+            // Strong progressive cap-belly bounce lighting up the funnel neck
+            float neckUp=smoothstep(.35,.95,up);
+            float capBounce=fireLight*(1.15+3.8*neckUp)/(1.+1.2*glowDistance*glowDistance);
+            float capFace=pow(clamp(coreShade,0.,1.),1.2);
+            stemRad=stAlbedo*warmLamp*capBounce*(.12+1.65*capFace)*stAo;
+            stemRad+=stAlbedo*(vec3(.17,.24,.38)*(.09+1.30*moonShade)+vec3(.011,.016,.028))*stAo;
+            float stEmber=uGlow.x*pow(smoothstep(.38,.86,stemMicro),1.55)*(.25+.95*neckUp)*(1.-smoothstep(24.,52.,uTau));
+            stemRad+=heatColor(stEmber)*(.28+.48*stEmber)*smoothstep(.02,.15,stEmber);
+            float footCool=mix(1.,.16,smoothstep(14.,52.,uTau));
+            stemRad+=vec3(.048,.017,.005)*footCool*exp(-max(0.,p.y-12.)*.018)*pow(stRelief,1.5)*(.18+.82*moonShade);
           }
 
-          float neckMix=smoothstep(uCloud.z-uCloud.y*.65,uCloud.z-uCloud.y*.15,p.y);
-          float stemWeight=s.part*(1.-.82*neckMix);
+          float neckMix=smoothstep(uCloud.z-uCloud.y*.78,uCloud.z-uCloud.y*.08,p.y);
+          float stemWeight=s.part*(1.-.85*neckMix);
           plumeRad=mix(capRad,stemRad,stemWeight);
           float air=1.-exp(-t*.000045);
           plumeRad=mix(plumeRad,vec3(.028,.042,.072)+warmLamp*fireLight*.09,air);
@@ -1440,6 +1490,12 @@ export class FireVolumes extends VolumetricSystem {
     const gl = this.gl, s = this.state;
     const plume = edges?.plume ?? 0;
     if (plume !== this.prevPlume) { this.lastTime = -999; this.prevPlume = plume; }
+    // Converge temporally while paused/still so IGN raymarch dither integrates to zero noise.
+    const still = quality <= 1 && this.lastTime > -900 && s.tau === this.lastTau && cam.viewProj.every((v, i) => v === this.lastView[i]);
+    if (!still) this.stillFrames = 0;
+    this.lastTau = s.tau;
+    this.lastView.set(cam.viewProj);
+    if (still && this.stillFrames >= 18) return this.composite(hdr, w, h, depth, plume);
     this.frameIdx++;
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -1484,6 +1540,7 @@ export class FireVolumes extends VolumetricSystem {
       gl.uniform2f(at("uBeams"),s.carrier.leftHeadlight,s.carrier.rightHeadlight);
     }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (still) this.stillFrames++;
     const full = { width: this.halfW, height: this.halfH };
     this.resolve(cam, ws.t, full, quality, false, hdr, w, h, depth, s.heat ? .68 - .34*s.ridge : .34, plume);
   }

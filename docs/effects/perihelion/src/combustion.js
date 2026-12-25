@@ -174,19 +174,20 @@ void fires(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
         float tongues=min(split,abs(split-.29)+.046);
         float gaps=smoothstep(.36,.67,coal)*exp(-h*2.7);
         float taper=mix(.9,1.38,.5+.5*cos(salt*3.1));
-        float depth=length(bed*vec2(.55,taper));
-        float slope=mix(.32,.54,.5+.5*cos(salt+.6));
+        float railStretch=(uAfter<.5 && i<3) ? .38 : .55;
+        float depth=length(bed*vec2(railStretch,taper*((uAfter<.5 && i<3) ? 1.32 : 1.)));
+        float slope=mix(.36,.58,.5+.5*cos(salt+.6));
         float sheet=lobes(vec3(uv.x*7.1,2.5*(h-rise),uv.y*8.6)+curl*.9+roll*1.6);
         float fray=noise3(q*vec3(19.,7.,19.)+curl*2.+3.7*sheet);
         float fork=.74*depth+1.42*tongues*(1.-.75*smoothstep(.1,1.3,h));
-        float fuel=.52+.082*lean-fork-slope*h+.27*(gaps-.25)+.49*(coal-.51)+1.68*(knot-.5);
+        float fuel=.50+.082*lean-fork-slope*h+.27*(gaps-.25)+.49*(coal-.51)+1.82*(knot-.5);
         // A thin luminous reaction sheet encloses the burning gas.
-        float front=fuel+.52*(sheet-.51)+.33*(fray-.5);
-        float root=smoothstep(.0,.54,front)*(1.-smoothstep(.18,1.14,h));
-        float fade=edge*(1.-smoothstep(1.85,2.7,h))*(1.-smoothstep(.8,1.15,d));
-        float rim=exp(-19.*abs(front-.13))*smoothstep(-.18,.26,fuel);
-        flame=(.72*rim+.41*root+.32*smoothstep(.1,.43,front))*fade;
-        body=fade*smoothstep(-.08,.20,front);
+        float front=fuel+.56*(sheet-.51)+.38*(fray-.5);
+        float root=smoothstep(.04,.58,front)*(1.-smoothstep(.18,1.10,h));
+        float fade=edge*(1.-smoothstep(1.75,2.6,h))*(1.-smoothstep(.76,1.12,d));
+        float rim=exp(-21.*abs(front-.14))*smoothstep(-.16,.28,fuel);
+        flame=(.76*rim+.38*root+.28*smoothstep(.12,.46,front))*fade;
+        body=fade*smoothstep(-.06,.22,front);
       }
       if(uAfter>.5) {
         // Timber and torn rubber carry flame. Elsewhere smoke escapes

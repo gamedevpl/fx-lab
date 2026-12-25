@@ -401,8 +401,10 @@ void main() {
   vec3 glareTint = mix(vec3(1.,.98,.93),vec3(.989,.998,1.),smoothstep(.04,.72,uFlash1));
   col = mix(col,glareTint,1.0-exp(-0.88*glare));
 
-  // Subtle 35mm fine film grain (prevents 8-bit polar twilight sky banding!)
-  float grain = (hash12(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5) * mix(.012,.017,uFilm);
+  // Triangular-PDF micro dither + 35mm film grain (completely eliminates 8-bit polar sky banding!)
+  vec2 gSeed = gl_FragCoord.xy + fract(uTime * 17.3) * 100.0;
+  float triDither = (hash12(gSeed) + hash12(gSeed + vec2(71.3, 37.9)) - 1.0);
+  float grain = triDither * mix(.010,.015,uFilm);
   col = clamp(col + grain, 0.0, 1.0);
 
   // Note: AgX sigmoid polynomial already encodes display sRGB transfer — NO double pow(1/2.2)!

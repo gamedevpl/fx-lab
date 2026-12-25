@@ -14,7 +14,7 @@ export const views = [
   { id:"cabin", x:-1.6, z:-29, height:1.92, yaw:.89, pitch:.04, fov:65 },
   { id:"near", orbit:[-.09,.09,4000] },
   { id:"far", orbit:[.018,.052,14000] },
-  { id:"top", orbit:[.35,1.31,8500] },
+  { id:"top", orbit:[.35,1.31,10600] },
 ];
 export const arrival = position => timeAt(range(position), shockRadius);
 // Orbit follows the rising cloud. Solve for the moving eye, not its starting height.

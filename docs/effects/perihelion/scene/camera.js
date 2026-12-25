@@ -299,7 +299,9 @@ export class CameraController {
         this.pos = this.orbitPosition(this.cloud);
         this.yaw=this.azimuth;
         this.pitch=Math.atan2(aim-this.pos[1],distance);
-        this.fovDeg=Math.max(28,52*Math.min(1,7000/lensRadius),Math.min(100,2*Math.atan(.42/aspect)*180/Math.PI));
+        const overhead = clamp((this.elevation - 0.65) / 0.55, 0, 1);
+        const baseFov = mix(Math.max(28, 52 * Math.min(1, 7000 / lensRadius)), 52, overhead);
+        this.fovDeg = Math.max(baseFov, Math.min(100, 2 * Math.atan(.42 / aspect) * 180 / Math.PI));
         this.roll=0;
       }
     } else {

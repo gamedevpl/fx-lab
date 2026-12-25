@@ -535,8 +535,9 @@ vec3 F_Schlick(float cosT, vec3 F0) {
 
 float sampleShadowPCF(vec3 wp, vec3 N) {
   if (uShadowEnabled < 0.5 || gl_FragCoord.x < uShadowStart) return 1.0;
-  float bias = max(0.00083 * (1.0 - dot(N, uKeyDir)), 0.00032);
-  vec4 lp = uLightVP * vec4(wp + N * 0.045, 1.0);
+  float ndl = clamp(dot(N, uKeyDir), 0.0, 1.0);
+  float bias = max(0.00145 * (1.0 - ndl), 0.00048);
+  vec4 lp = uLightVP * vec4(wp + N * mix(0.055, 0.145, 1.0 - ndl), 1.0);
   vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
   if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 0.999) {
     return 1.0;
@@ -624,6 +625,13 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   float hemi = N.y * 0.5 + 0.5;
   vec3 envDiff = mix(uAmbientGround, skyFill, hemi) * albedo * ao;
   envDiff *= mix(vec3(1.),vec3(.55,.69,.97),alpine);
+  // Warm atmospheric bounce from the blinding nuclear flash onto alpine ridges facing the valley
+  if (uFlashGlow > 0.02 && wp.y > 70.0) {
+    float peakFace = smoothstep(-0.25, 0.65, dot(N, radial));
+    float peakElev = smoothstep(70.0, 260.0, wp.y);
+    float peakFall = 1.0 / (1.0 + range * range / 5200000.0);
+    envDiff += albedo * vec3(1.0, 0.58, 0.28) * uFlashGlow * peakElev * (0.28 + 0.72 * peakFace) * peakFall * 0.85;
+  }
   vec3 R = reflect(-V, N);
   float skyH = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 envSpecCol = mix(uAmbientGround * 1.1, skyFill * 2.2, skyH);
@@ -762,25 +770,28 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
 // Multi-plane polar alpine aerial perspective + blazing horizon fireball in-scattering!
 vec3 applyAtmosphere(vec3 color, vec3 wp, vec3 V) {
   float dist = length(wp - uCamPos);
-  // Cool polar twilight valley mist clinging lower in the basin (y < 45m)
-  float heightFog = exp(-max(0.0, wp.y - 4.0) * 0.012);
-  float fogAmt = 1.0 - exp(-dist * (0.00025 + 0.00038 * heightFog));
+  // Cool polar twilight valley mist clinging lower in the basin; thin out cleanly from elevated viewpoints
+  // so high free-flight cameras never see a flat blue haze wall cutting across the valley.
+  float camHigh = smoothstep(140.0, 680.0, uCamPos.y);
+  float heightFog = exp(-max(0.0, wp.y - 4.0) * 0.011) * mix(1.0, 0.36, camHigh);
+  float fogAmt = 1.0 - exp(-dist * (0.00018 + 0.00034 * heightFog));
   float dark=(1.-smoothstep(.002,.047,uFlashGlow))*(1.-uBurnt);
   float veil=exp(-max(0.,wp.y-29.)*.008);
   float bank=.72+.28*coalField(wp.xz*.0023);
-  float mist=1.-exp(-dist*(.00029+.0023*veil*bank));
-  fogAmt=mix(clamp(fogAmt,0.,.78),min(.96,mist),dark);
-  fogAmt*=1.-.44*smoothstep(82.,200.,uCamPos.z)*(1.-dark)-.23*uBurnt;
+  float mist=1.-exp(-dist*(.00026+.0021*veil*bank));
+  fogAmt=mix(clamp(fogAmt,0.,.70),min(.94,mist),dark);
+  fogAmt*=1.-.44*smoothstep(82.,200.,uCamPos.z)*(1.-dark)-.25*uBurnt;
 
   vec3 viewDir = normalize(wp - uCamPos);
   vec3 toBlast = normalize(uBlastCenter - uCamPos);
   float sunAlign = max(dot(viewDir, toBlast), 0.0);
 
-  vec3 twilightFog = mix(vec3(0.032, 0.056, 0.112), vec3(0.075, 0.125, 0.220), clamp(viewDir.y * 2.5 + 0.25, 0.0, 1.0));
-  // Localise the glare so the backs of ridges stay in cold skylight.
-  vec3 nuclearFog = mix(vec3(.11,.065,.037),vec3(1.,.54,.22),pow(sunAlign,8.0))
-                  * (uFlashGlow*.18);
-  nuclearFog *= 1.-.56*smoothstep(42.,210.,wp.y);
+  vec3 twilightFog = mix(vec3(0.026, 0.048, 0.098), vec3(0.064, 0.108, 0.195), clamp(viewDir.y * 2.5 + 0.25, 0.0, 1.0));
+  // Fireball bounce & in-scattering warms the mist around the blast column and valley floor.
+  float blastProx = exp(-distance(wp.xz, uBlastCenter.xz) * 0.00048);
+  vec3 nuclearFog = mix(vec3(.18,.085,.042),vec3(1.,.54,.22),pow(sunAlign,5.0)*.65+blastProx*.45)
+                  * (uFlashGlow*(.22+.36*blastProx));
+  nuclearFog *= 1.-.48*smoothstep(80.,340.,wp.y);
   twilightFog=mix(twilightFog,mix(vec3(.010,.018,.042),vec3(.028,.046,.078),veil*bank),dark);
   vec3 fogCol = twilightFog * (1.0 - uCloudShadow * 0.40) + nuclearFog;
 
@@ -792,9 +803,10 @@ vec3 applyAtmosphere(vec3 color, vec3 wp, vec3 V) {
 
   color = mix(color, fogCol, fogAmt);
   color = mix(color, dustCol, dustFog);
-  // Match the distant haze to the sky at the far clip, including reverse views.
-  vec3 horizon = mix(vec3(.095,.155,.265),vec3(.018,.030,.058),dark)*(1.-uCloudShadow*.35);
-  return mix(color,horizon,smoothstep(2760.,3599.,dist)*(1.-.94*smoothstep(300.,610.,wp.y)));
+  // Soft distant horizon fade only near actual terrain outer skirt (never cutting low valley at 2.76 km from altitude!)
+  vec3 horizon = mix(vec3(.078,.125,.215) + nuclearFog * 0.65, vec3(.018,.030,.058), dark) * (1.-uCloudShadow*.35);
+  float farFade = smoothstep(mix(2900., 5600., camHigh), mix(3800., 9800., camHigh), dist);
+  return mix(color, horizon, farFade * (1.-.88*smoothstep(300.,720.,wp.y)));
 }
 `;
 
@@ -946,14 +958,17 @@ void main() {
   float snowRough = clamp(0.72 + sn1.a * 0.20, 0.66, 0.92);
 
   // Exposed dark slate alpine mountain cliff rock streaked with windblown snow (concepts/c/05-mushroom.jpg!)
-  // Slanted bedding planes. Wind fills the low-angle shelves, exposing steep faces.
+  // Slanted bedding planes. Band-limit fine chips with distance so far ridges never sparkle-alias.
+  float rockDist = length(vWorldPos - uCamPos);
+  float fChips = 1.0 - smoothstep(140.0, 680.0, rockDist);
+  float fGrain = 1.0 - smoothstep(420.0, 1850.0, rockDist);
   vec3 bed = vec3(vWorldPos.x * 0.5, vWorldPos.y * 1.8 - vWorldPos.z * 0.42, vWorldPos.z * 0.67);
   float seams = texture(uRelief, bed / (64.0 * 20.0)).r - 0.5;
-  float grain = texture(uRelief, (bed / 5.2 + 1.55 * seams) / 64.0).r - 0.5;
-  float chips = texture(uRelief, (bed / 1.7 + 1.12 * grain) / 64.0).r - 0.5;
+  float grain = (texture(uRelief, (bed / 5.2 + 1.55 * seams) / 64.0).r - 0.5) * fGrain;
+  float chips = (texture(uRelief, (bed / 1.7 + 1.12 * grain) / 64.0).r - 0.5) * fChips;
   float relief = seams * 0.52 + grain * 0.32 + chips * 0.16;
   float outcrop = (1.0 - N.y) * 1.2 + relief;
-  float distant = smoothstep(56.,205.,length(vWorldPos-uCamPos));
+  float distant = smoothstep(56.,205.,rockDist);
   snowAlb*=1.+distant*clamp(relief*.77-.13,-.54,.22);
   float scree = smoothstep(25.0, 124.0, vWorldPos.y) * smoothstep(44.0, 254.0, length(vWorldPos.xz-vec2(0.,-37.)));
   float rockBlend = max(rockMask * smoothstep(-0.25, 0.25, outcrop),
@@ -1097,23 +1112,40 @@ void main() {
   }
 
   // The fire stood here. No snow, only soil, ash and what the wind drew over
-  // them. The same deposits decide colour, relief and roughness.
+  // them. Band-limit every octave by distance to prevent salt-and-pepper aliasing on far peaks.
   if (uBurnt>0.) {
     vec2 p=vWorldPos.xz;
     float far=length(vWorldPos-uCamPos), fine=1.-smoothstep(9.,42.,far);
+    float fBroad=1.-smoothstep(110.,420.,far);
+    float fMid=1.-smoothstep(32.,135.,far);
+    float fSmall=1.-smoothstep(12.,58.,far);
+    float fGrit=1.-smoothstep(6.,28.,far);
+    float fMacroB=1.-smoothstep(1400.,4500.,far);
     vec3 q=vec3(p*.052,1.7);
-    vec2 warp=vec2(textureLod(uRelief,q*8./64.,0.).r,textureLod(uRelief,(q*8.+31.)/64.,0.).r)-.5;
+    vec2 warp=(vec2(textureLod(uRelief,q*8./64.,0.).r,textureLod(uRelief,(q*8.+31.)/64.,0.).r)-.5)*fBroad;
+    // Macro geological strata & ash drift bands (properly scaled to the 64^3 uRelief volume)
+    // remain crisp and completely alias-free from 0.4..8 km without wood-grain contour rings.
+    float macroA=textureLod(uRelief,vec3(p*.00034,vWorldPos.y*.00014+.13),0.).r;
+    vec2 pRot=mat2(.8,-.6,.6,.8)*p;
+    float macroB=mix(.5,textureLod(uRelief,vec3(pRot*.00095+.14*macroA,.41),0.).r,fMacroB);
+    float macroAsh=.56*macroA+.44*macroB;
     // The afterwind runs towards the stem and combs the ash that way.
     vec2 comb=vec2(p.x*.62,p.y*.21)+2.6*warp;
-    float broad=textureLod(uRelief,vec3(comb*.42,3.)/64.,0.).r, mid=textureLod(uRelief,vec3(comb*1.9+7.*warp,9.)/64.,0.).r;
-    float small=textureLod(uRelief,vec3(p*5.3+3.*mid,17.)/64.,0.).r, grit=textureLod(uRelief,vec3(p*23.,5.+4.*small)/64.,0.).r;
+    float broad=mix(macroAsh,textureLod(uRelief,vec3(comb*.42,3.)/64.,0.).r,fBroad);
+    float mid=mix(macroB,textureLod(uRelief,vec3(comb*1.9+7.*warp,9.)/64.,0.).r,fMid);
+    float small=mix(.5,textureLod(uRelief,vec3(p*5.3+3.*mid,17.)/64.,0.).r,fSmall);
+    float grit=mix(.5,textureLod(uRelief,vec3(p*23.,5.+4.*small)/64.,0.).r,fGrit);
     float lee=(1.-smoothstep(.0,.55,length(vWorldNorm.xz)))*.10;
     float field=.41*broad+.30*mid+.27*small+.12*(grit-.5)+lee+.05*rut*onRoad;
-    float ash=smoothstep(.44,.62,field)*(.72+.28*small);
+    float ashSoft=mix(.44,.36,1.-fSmall), ashHi=mix(.62,.72,1.-fSmall);
+    float ash=smoothstep(ashSoft,ashHi,field)*(.72+.28*small);
     float crust=1.-smoothstep(.30,.40,field); // baked clay between the drifts
     vec3 soil=mix(vec3(.030,.025,.022),vec3(.057,.053,.051),small*.7+.5*crust)*(.62+.75*mix(.5,grit,fine));
-    vec3 pale=vec3(.266,.275,.293)*(.60+.42*small+.22*mix(.5,grit,fine));
-    albedo=mix(soil,pale,ash);
+    vec3 pale=vec3(.245,.255,.278)*(.60+.42*small+.22*mix(.5,grit,fine));
+    // Steep distant mountain rock stays darker slate-charcoal while valley shelves hold pale ash.
+    float ridgeRock=smoothstep(.15,.55,1.-vWorldNorm.y)*(1.-fMid);
+    albedo=mix(soil,pale,ash*(1.-.55*ridgeRock));
+    albedo*=mix(1.,.78+.48*macroAsh,1.-fMid);
     // Coal dust under the roof line and fused, glassy patches on the road.
     vec3 h=inHouse(vWorldPos); float edge=length(max(abs(h.xz)-vec2(4.4,3.1),0.));
     float dust=exp(-edge*.55)*(.55+.45*mid);
@@ -1121,7 +1153,7 @@ void main() {
     float fused=onRoad*smoothstep(.34,.61,mid+.25*small)*(1.-ash*.85);
     albedo*=1.-.55*fused;
     vec3 rock=texture(uSnowNormRough,p*1.73+warp*.032).rgb-.5;
-    float gritMask=coalField(p*14.+warp*2.);
+    float gritMask=mix(.54,coalField(p*14.+warp*2.),fGrit);
     float wet=fused*smoothstep(.35,.76,gritMask*.46+.54*mid);
     albedo*=.64+.65*gritMask;
     metal=0.;
@@ -1134,7 +1166,7 @@ void main() {
     float e=.11+.012*far;
     float hx=textureLod(uRelief,vec3((p+vec2(e,0))*5.3+3.*mid,17.)/64.,0.).r, hz=textureLod(uRelief,vec3((p+vec2(0,e))*5.3+3.*mid,17.)/64.,0.).r;
     float mx=textureLod(uRelief,vec3((comb+vec2(.62*.5,0.))*1.9+7.*warp,9.)/64.,0.).r, mz=textureLod(uRelief,vec3((comb+vec2(0.,.21*.5))*1.9+7.*warp,9.)/64.,0.).r;
-    vec2 tip=-(vec2(hx,hz)-small)*(1.5-.8*ash)*(1.-smoothstep(12.,70.,far))-(vec2(mx,mz)-mid)*1.5;
+    vec2 tip=-(vec2(hx,hz)-small)*(1.5-.8*ash)*(1.-smoothstep(12.,70.,far))-(vec2(mx,mz)-mid)*1.5*fMid;
     vec3 grade = mix(vWorldNorm,vec3(0.,1.,0.),.78*fine);
     N=normalize(grade+vec3(rock.r,0.,rock.g)*.48*fine);
     snowN=normalize(vec3(0.,1.,0.)+vec3(tip.x,0.,tip.y)*(1.-.71*fused));
@@ -1575,7 +1607,8 @@ vec3 pane(vec3 V, inout vec3 N, out float blur) {
   float reach=(.0042+.009*(grow-.42))*low-cell.x*cell.y;
   blur=smoothstep(-.0012,.0045,reach+.004*(needle-.5))*.8;
   vec3 milk=lampColor(i)*(.20+.26*needle)+uAmbientSky*vec3(.75,.85,1.)*(.30+.35*needle);
-  return mix(inside*uPanes*1.38,milk*mix(1.,uPanes,.35),blur*.82);
+  float litRoom=max(uPanes,.55*(1.-uBurnt));
+  return mix(inside*litRoom*1.38,milk*mix(1.,litRoom,.35),blur*.82);
 }
 
 // Logs and boards, silvered by weather, with snow on the upper faces.
@@ -1655,15 +1688,21 @@ void farm(int m, vec3 V, mat3 TBN, inout vec3 N, inout vec3 albedo, inout float 
     farmWood(vUv,seed,vExtra.w,TBN,N,albedo,rough,ao);
   } else if (m==24) {
     float blur; vec3 r=reflect(-V,N), sky=mix(uAmbientGround,uAmbientSky,smoothstep(-.12,.45,r.y));
-    // Cold evening in the glass: the sky above, the forest edge below it.
+    // Cold evening in the glass + warm fireball reflection during the flash so panes never look dead flat blue.
     float trees=.10+.05*sin(r.x*31.)+.04*sin(r.x*77.+2.); sky*=mix(.22,1.35,smoothstep(trees-.02,trees+.03,r.y));
+    float fireGlint=pow(max(0.,dot(r,uKeyDir)),5.)*.85+pow(max(0.,dot(r,uKeyDir)),24.)*2.2;
+    sky+=vec3(1.,.64,.30)*uFlashGlow*(.28+fireGlint)*(1.-uBurnt);
     float f=.045+.955*pow(1.-clamp(dot(N,V),0.,1.),5.);
     emissive=pane(V,N,blur)*vec3(1.31,1.43,1.50)*(1.-f)+sky*min(1.,f*2.2)*(1.-.7*blur);
     albedo=vec3(.32,.36,.42)*blur*.5; rough=mix(.05,.7,blur);
   } else if (m==25) { // snow and ice; extra 1 is ice
-    // The blow strips the roof in patches, then the drifts by the walls.
+    // The blow strips the roof in patches, and active gable fires melt through the snow before clipping it.
     float swept=uShatter/(vWorldPos.y>cabin.y+1.3 ? .16 : .9);
     if (uShatter>0. && speck(vWorldPos.xz*.27)*.6+speck(vWorldPos.xz*.9)*.4<swept*1.2+.1) discard;
+    if (uHearth[3].w>.12) {
+      float fireD=length(vWorldPos-uHearth[3].xyz)/max(.4,uHearth[3].w);
+      if (fireD<1.45+.35*speck(vWorldPos.xz*2.1)) discard;
+    }
     float g=speck(vWorldPos.xz*.63), f=speck(vWorldPos.xz*2.9+.2);
     float packedIce=coalField(vWorldPos.xz*vec2(7.5,12.3)+vWorldPos.yy*8.+1.08*f);
     albedo=vec3(.76,.82,.90)*(.70+.32*g+.21*packedIce+.18*f);
@@ -2169,7 +2208,7 @@ void main() {
     color*=mix(.65,1.49,grit)*(1.-.49*split);
     color+=uBurnt*vec3(.051,.057,.062)*salt*(.32+.94*pore);
   }
-  if(uBurnt>.5 && (matId==20||matId==22)) {
+  if(uBurnt>.5 && (matId==20||matId==22||matId==23)) {
     vec2 grain=vUv*vec2(5.2,1.7);
     float shear=speck(grain+vExtra.yy);
     float bark=coalField(grain*vec2(4.,2.)+.5*shear);
@@ -2180,6 +2219,9 @@ void main() {
     color+=vec3(.039,.042,.046)*powder*powder*(1.-checks);
     float torn=smoothstep(.66,.93,bark+.20*shear)*(1.-powder);
     color+=vec3(.014,.007,.003)*torn*smoothstep(.48,.72,charDust);
+    // Subtle polar moonlight edge-rim lifts charred ruin stakes off dark shadows
+    float stakeRim=pow(1.-clamp(dot(N,V),0.,1.),2.6)*(.4+.6*bark);
+    color+=vec3(.026,.036,.056)*stakeRim*(.35+.65*max(0.,N.y+.3));
   }
   // Diffuse bloom on the underside of the eaves and localised snow bounce.
   if(uBurnt<.5 && uPanes>.0 && (matId==23 || matId==25 || matId==26)) {
@@ -2202,15 +2244,15 @@ void main() {
     float well=(1.-smoothstep(1.21,1.52,vLocal.y))*uHeat.x;
     color/=1.+reversed*well*(.47+6.9*max(color.r,max(color.g,color.b)));
   }
-  // Secondary light from the bank on the unlit tail and the hatch.
+  // Secondary light from the snow bank on the shaded rear hull & hatches so armor never crushes flat black.
   if((matId==16 || matId==18) && uBurnt<.5 && uDisc.x>0.) {
-    float wrap=clamp(.34-.56*dot(N,uKeyDir)+.31*N.y,.02,1.);
-    float edgeRim=pow(1.-clamp(dot(N,V),0.,1.),3.);
-    vec3 bounced=(albedo+.013*edgeRim)*vec3(.62,.67,.73)*(.35+1.02*wrap);
-    float gather=(.22+.78*ao)*(.38+.62*smoothstep(.22,1.14,vLocal.y));
-    color+=uDisc.x*bounced*gather*(.70-.31*uHeat.x)*mix(.18,.51,uReverse);
+    float wrap=clamp(.44-.56*dot(N,uKeyDir)+.34*N.y,.06,1.);
+    float edgeRim=pow(1.-clamp(dot(N,V),0.,1.),2.6);
+    vec3 bounced=(albedo+.024+.028*edgeRim)*vec3(.68,.73,.82)*(.42+1.08*wrap);
+    float gather=(.32+.68*ao)*(.46+.54*smoothstep(.18,1.14,vLocal.y));
+    color+=uDisc.x*bounced*gather*(.78-.24*uHeat.x)*mix(.34,.58,uReverse);
     float shade=(1.-uReverse)*smoothstep(.003,.084,uDisc.x)*(1.-smoothstep(-.18,.34,dot(N,uKeyDir)));
-    color=mix(color,vec3(dot(color,vec3(.2126,.7152,.0722)))*vec3(.94,.97,1.),.67*shade);
+    color=mix(color,vec3(dot(color,vec3(.2126,.7152,.0722)))*vec3(.92,.96,1.02),.52*shade);
   }
   // Break up the firelight with fixed patches of char and rising flames.
   if(matId==2 && reversed>0. && uHeat.x>.08) {

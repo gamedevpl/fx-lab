@@ -515,8 +515,11 @@ fn passLight(p: vec3f, ray: vec3f, t: f32) -> vec3f {
   let toward = normalize(vec3f(zero.x,clamp(v.crown.y,500.,4900.),zero.z)-p);
   let shade = smoothstep(-85.,95.,p.y+400.*toward.y-passHeight(p.xz+400.*toward.xz));
   let direct = (.045+1.32*shade*saturate(dot(n,toward)))*(L.rgb*1.65+flashAt(r)*.82);
-  let cool = moonLight*(.13+.97*saturate(dot(n,moonWay)));
-  let fog = 1.-exp(-t*(.000032+.000018*exp(-p.y/490.)));
+  // Mushroom cap casts a broad cool shadow over the valley floor while the scorched blast crater still glows softly.
+  let capShadow = 1.-.46*smoothstep(10.,34.,v.eye.w)*(1.-smoothstep(650.,3100.,r));
+  let craterBounce = vec3f(.28,.11,.035)*exp(-r*.00125)*smoothstep(6.,22.,v.eye.w)*(1.-smoothstep(42.,66.,v.eye.w))*(.35+.65*n.y);
+  let cool = moonLight*(.13+.97*saturate(dot(n,moonWay)))*capShadow;
+  let fog = 1.-exp(-t*(.000046+.000024*exp(-p.y/540.)));
   let sky = night(normalize(vec3f(ray.x,.013,ray.z)))+vec3f(.006,.009,.016)+L.rgb*.12+airAt(ray)*.45;
   let edgeBorder = smoothstep(9800.,12000.,max(abs(p.x),abs(p.z-2048.)));
   let fade = max(edgeBorder, smoothstep(18500.,30000.,t)*.78);
@@ -525,7 +528,7 @@ fn passLight(p: vec3f, ray: vec3f, t: f32) -> vec3f {
   let track = (1.-smoothstep(5.,19.,abs(p.x-49.*sin(p.z*.002))))*(1.-smoothstep(1000.,3600.,abs(p.z)));
   let moon = vec3f(.013,.023,.052)*(.36+.51*max(n.y,0.))*(1.-smoothstep(.0,.48,v.eye.w));
   let rockLight=.69+.53*grit.b+.38*(slate.g-.4)+.43*(faults.g-.48);
-  let land = albedo*(cool+direct+moon)*(1.-.44*track)*rockLight;
+  let land = albedo*(cool+direct+moon+craterBounce)*(1.-.44*track)*rockLight;
   let tops = treeLine(p,ray,t);
   let delay = 67.*(grit.r-.5)+54.*(patches.g-.5);
   let alive = 1.-smoothstep(-12.,275.,v.state.w-r-delay);
@@ -621,11 +624,12 @@ fn stars(rd: vec3f) -> vec3f {
     let near = max(1., t*v.mode.w*1.2); blur = t*v.mode.w*128.;
     var stride = select(max(40., t*.019), max(dx*.70, near), box);
     if (fine) { stride = select(max(29., t*.009), max(dx*.55, near), box); }
-    // Limit step jitter and empty-space skips only near the moving dew layer.
+    // Limit step jitter inside dense cloud and near the dew layer to prevent dither grid patterns.
     let dew=slab && !grey && v.eye.w>.6 && v.eye.w<5.25 &&
             abs(distance(eye+rd*t,zero)-v.state.w+185.)<535.;
     if (dew) { stride=min(stride,17.); }
-    let p = eye+rd*(t+min(stride,limit-t)*select(dither,.5+.28*(dither-.5),dew)); let local = parcel(p); let q = inBox(local);
+    let jitterAmp = select(select(dither, .5+.34*(dither-.5), through<.88), .5+.28*(dither-.5), dew);
+    let p = eye+rd*(t+min(stride,limit-t)*jitterAmp); let local = parcel(p); let q = inBox(local);
     var sigma = 0.; var color = vec3f(0.); var jump = 0.; var bare = false; var free = 0.;
     if (box && !holds(q)) {
       let off = length(q.xz-clamp(q.xz,vec2f(0.),vec2f(1.)));
@@ -669,10 +673,15 @@ fn stars(rd: vec3f) -> vec3f {
             let base = (1.-smoothstep(80.,660.,p.y))*smoothstep(2.6,7.8,v.eye.w);
             let soot = mix(vec3f(.105,.066,.048),vec3f(.38,.25,.16),o.z);
             color = mix(color,soot*min(1.3,luma(color)+.06),base*.97);
-            // The dust column occludes the hot interior in folds.
-            let trunk=smoothstep(3.,11.,v.eye.w)*(1.-smoothstep(.18,.87,p.y/max(1.,v.crown.y)));
-            let ribs=clamp(1.05+3.1*g.fold-.42*o.z,.19,1.21);
-            color=mix(color,color*vec3f(.24,.24,.25)*ribs+moonLight*o.x*ribs*.73,trunk);
+            // The entrained volcanic soot column breaks uniform orange glow with dark ash ribs
+            // while retaining deep glowing fissures near the neck and moonlit relief on late views.
+            let trunk=smoothstep(3.,11.,v.eye.w)*(1.-smoothstep(.38,.92,p.y/max(1.,v.crown.y)));
+            let ribs=clamp(1.05+3.3*g.fold-.44*o.z,.12,1.24);
+            let sootCoat=smoothstep(-.22,.42,g.fold+o.z*.26)*(1.-.52*smoothstep(.55,.94,p.y/max(1.,v.crown.y)));
+            let ashLuma=min(1.5,luma(color));
+            let darkAsh=vec3f(.12,.10,.10)*ashLuma*ribs + moonLight*(.75+1.95*o.x)*(.45+.75*smoothstep(-.25,.45,g.fold));
+            let stemMix=mix(color*vec3f(.24,.21,.20)*ribs+moonLight*o.x*ribs*1.05, darkAsh, sootCoat*.88);
+            color=mix(color,stemMix,trunk);
             // Convex ribs see the sky. Concave folds pick up amber light
             // from within. Drive both by the local gas and optical thickness.
             let foldOcclusion = smoothstep(.02,.47,g.fold+o.z*.16)*smoothstep(.04,1.7,cover);
@@ -698,9 +707,9 @@ fn stars(rd: vec3f) -> vec3f {
               let silverEdge = vec3f(1.12,1.05,.96)*faceLight*contrast*smoothstep(-.63,.43,k);
               let window = exp(-pow(abs(k+.16)*3.65,2.))*(1.-o.z*.92);
               let pocket = smoothstep(.25,1.14,leak)*clamp(1.-2.2*g.fold,.38,1.62);
-              let core = vec3f(1.,.237,.044)*window*mix(.048,1.43,pocket*pocket)*exp(-max(0.,v.eye.w-28.)*.125);
-              let scatter = vec3f(.15,.065,.038)*o.z*exp(-abs(k+.16)*3.)*(.25+.75*contrast);
-              color += edgeLight*(silverEdge*.91+core*.53+scatter*.28);
+              let core = vec3f(1.,.29,.065)*window*mix(.042,1.18,pocket*pocket)*exp(-max(0.,v.eye.w-28.)*.125);
+              let scatter = vec3f(.22,.105,.052)*o.z*exp(-abs(k+.16)*2.6)*(.30+.70*contrast);
+              color += edgeLight*(silverEdge*.95+core*.46+scatter*.40);
             }
           }
         }
@@ -861,13 +870,13 @@ fn stars(rd: vec3f) -> vec3f {
     let dusk = smoothstep(13.,35.,age)*smoothstep(2000.,9000.,length(v.crown.xyz-eye));
     let halo = exp(-length(rd-bearing)*6.);
     let band = exp(-abs(rd.y-.064)*12.);
-    let veilLight = vec3f(.027,.011,.006)*halo+vec3f(.013,.010,.011)*band;
+    let veilLight = vec3f(.024,.012,.007)*halo+vec3f(.010,.012,.018)*band;
     // Use optical distance to the far bank for sky, terrain and deck.
     // The terrain hit can drop out of range at the lip of the saddle.
     let lowAir = noiseAt((eye+rd*15700.)/2750.);
     let height = rd.y+.026+.018*(lowAir.a-.5);
     let saddle = exp(-pow(abs(height)*13.2,2.));
-    let farMist = vec3f(.028,.021,.029)+veilLight*.73+vec3f(.011,.006,.003)*lowAir.r;
+    let farMist = vec3f(.019,.025,.041)+veilLight*.72+vec3f(.009,.007,.005)*lowAir.r;
     let back = smoothstep(18500.,26000.,stop);
     let relief = smoothstep(7500.,18500.,stop);
     let atmosphere = clamp(.15*relief+.85*back,0.,1.);
@@ -989,7 +998,7 @@ fn hash1(p0: vec3f) -> f32 { var p = fract(p0*.1031); p += dot(p, p.zyx+31.32); 
     let px = 1.3/v.size.zw;
     let n1 = textureSampleLevel(picture, lin, uv+vec2f(px.x,0.), 0.).rgb; let n2 = textureSampleLevel(picture, lin, uv-vec2f(px.x,0.), 0.).rgb;
     let n3 = textureSampleLevel(picture, lin, uv+vec2f(0.,px.y), 0.).rgb; let n4 = textureSampleLevel(picture, lin, uv-vec2f(0.,px.y), 0.).rgb;
-    let edge = c/max(vec3f(1e-5), (n1+n2+n3+n4)*.25); c *= clamp(pow(edge, vec3f(1.3)), vec3f(.78), vec3f(1.26));
+    let edge = c/max(vec3f(1e-5), (n1+n2+n3+n4)*.25); c *= clamp(pow(edge, vec3f(1.42)), vec3f(.74), vec3f(1.30));
   }
   c = mix(c, around, .08);
   // Burn in the bright areas, as a printer would. The folds inside keep their contrast.

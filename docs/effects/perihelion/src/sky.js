@@ -111,13 +111,28 @@ void main() {
   uTear=max(uHigh*uTorn,uTorn*smoothstep(.8,2.5,uTau));
   uAway=awayFrom(rd)*(1.-uHigh);
   float up=clamp(rd.y,0.,1.);
-  vec3 horizon=mix(vec3(.018,.030,.058),vec3(.095,.155,.265),smoothstep(.002,.05,uLight));
-  vec3 sky=mix(horizon,vec3(.003,.007,.021),smoothstep(0.,.24,up));
-  vec3 warm=mix(vec3(1.,.42,.13),vec3(1.,.86,.66),smoothstep(.15,.9,uLight));
-  sky+=warm*uLight*(.80*exp(-edge*5.)+.20*exp(-edge*1.4));
-  // Above the overcast, stars emerge gently in the polar sky as the glare subsides.
-  float highStars=smoothstep(deckHeight,deckHeight+260.,uCamPos.y)*smoothstep(-.01,.12,rd.y)/(1.+uLight*60.);
-  if(highStars>.002) sky+=stars(rd)*highStars*.55;
+  // Rich polar twilight sky: deeper indigo zenith, layered twilight horizon band,
+  // soft Mie scatter around the plume (no artificial flat orange ring), and crisp stars at altitude.
+  vec3 zenithCol=mix(vec3(.004,.009,.028),vec3(.002,.005,.018),smoothstep(300.,4500.,uCamPos.y));
+  vec3 midSky=mix(vec3(.018,.034,.072),vec3(.028,.050,.098),smoothstep(.002,.08,uLight));
+  vec3 horizon=mix(vec3(.036,.054,.095),vec3(.095,.142,.235),smoothstep(.002,.08,uLight));
+  vec3 sky=mix(horizon,midSky,smoothstep(0.,.18,up));
+  sky=mix(sky,zenithCol,smoothstep(.12,.58,up));
+  // Subtle polar dusk warm horizon rim + stratospheric cirrus wisps break up empty high skies.
+  sky+=vec3(.048,.024,.018)*exp(-abs(rd.y-.015)*16.)*(.4+.6*(1.-smoothstep(.1,.8,uLight)));
+  if(rd.y>.015 || uCamPos.y>300.) {
+    vec2 ciUv=rd.xz/(max(.06,abs(rd.y)+.12))*vec2(1.4,2.8)+vec2(uDrift*.004,3.1);
+    float cirrus=fbm3(vec3(ciUv,1.7)+.9*noise3(vec3(ciUv*.45,4.2)));
+    float streak=smoothstep(.46,.82,cirrus)*smoothstep(.015,.22,abs(rd.y)+smoothstep(300.,2500.,uCamPos.y)*.18)*(1.-smoothstep(.45,.88,up));
+    vec3 ciCol=vec3(.042,.064,.115)+vec3(.32,.16,.07)*uLight*exp(-edge*2.2);
+    sky+=ciCol*streak*.55;
+  }
+  vec3 warm=mix(vec3(1.,.40,.12),vec3(1.,.86,.66),smoothstep(.15,.9,uLight));
+  float mieGlow=.58*exp(-edge*3.6)+.24*exp(-edge*1.35)+.42*exp(-edge*14.)*smoothstep(.0,.06,uLight);
+  sky+=warm*uLight*mieGlow*(.55+.45*exp(-up*4.5));
+  // Stars emerge naturally in the clear polar sky above the overcast & as glare subsides.
+  float highStars=smoothstep(deckHeight-40.,deckHeight+320.,uCamPos.y)*smoothstep(-.04,.16,rd.y)/(1.+uLight*42.);
+  if(highStars>.002) sky+=stars(rd)*highStars*.75;
   if(uHigh<1.) {
     float low=deckHeight-73., top=deckHeight+499.;
     float b=1e9, e=-1e9;
