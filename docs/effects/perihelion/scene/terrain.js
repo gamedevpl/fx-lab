@@ -108,7 +108,8 @@ export function terrainH(x, z) {
 
   // Undulating snowy hills & rocky ridges (suppressed cleanly on road & cabin terrace)
   const microRoll = (fbm2(x * 0.011 + 3.1, z * 0.011 - 1.7, 4) - 0.46) * mix(9.5, 42.0, smoothstep(-80.0, -500.0, z));
-  const roadMask = smoothstep(5.4, 15.0, absU) * smoothstep(-340.0, -240.0, z) + smoothstep(-240.0, -360.0, z);
+  // Smoothly confine the road cut to the road corridor so far flanks never suffer a cliff at z=-320.
+  const roadMask = mix(1.0, smoothstep(5.4, 15.0, absU), smoothstep(-350.0, -240.0, z));
   // The cut for the road ends with the road. Behind it the pass is open ground.
   const roadKeep = mix(clamp(roadMask, 0.0, 1.0), 1.0, smoothstep(85.0, 260.0, z));
 

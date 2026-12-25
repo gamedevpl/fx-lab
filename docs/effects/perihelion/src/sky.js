@@ -35,7 +35,8 @@ float deckCover(vec2 xz) {
   float hole=sqrt(max(0.,uBall.w*uBall.w-h*h))*1.06;
   hole=max(hole,uTear);
   float torn=fbm3(vec3(xz*.021,uTau*3.));
-  float open=smoothstep(hole-26.,hole+74.,r+(190.+.34*uTear)*(torn-.5));
+  // Broad ragged tear band prevents a sharp curved shell seam across upper-left road skies.
+  float open=smoothstep(hole-95.,hole+215.,r+(265.+.42*uTear)*(torn-.5));
   return hole<1. ? 1. : open;
 }
 `;
@@ -127,9 +128,9 @@ void main() {
     vec3 ciCol=vec3(.042,.064,.115)+vec3(.32,.16,.07)*uLight*exp(-edge*2.2);
     sky+=ciCol*streak*.55;
   }
-  vec3 warm=mix(vec3(1.,.40,.12),vec3(1.,.86,.66),smoothstep(.15,.9,uLight));
-  float mieGlow=.58*exp(-edge*3.6)+.24*exp(-edge*1.35)+.42*exp(-edge*14.)*smoothstep(.0,.06,uLight);
-  sky+=warm*uLight*mieGlow*(.55+.45*exp(-up*4.5));
+  vec3 warm=mix(vec3(1.,.40,.12),vec3(1.,.90,.72),smoothstep(.15,.9,uLight));
+  float mieGlow=.72*exp(-edge*3.2)+.32*exp(-edge*1.20)+.65*exp(-edge*12.)*smoothstep(.0,.06,uLight);
+  sky+=warm*uLight*mieGlow*(.58+.42*exp(-up*4.2));
   // Stars emerge naturally in the clear polar sky above the overcast & as glare subsides.
   float highStars=smoothstep(deckHeight-40.,deckHeight+320.,uCamPos.y)*smoothstep(-.04,.16,rd.y)/(1.+uLight*42.);
   if(highStars>.002) sky+=stars(rd)*highStars*.75;

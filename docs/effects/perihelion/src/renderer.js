@@ -84,7 +84,7 @@ export class PerihelionRenderer extends SliceRenderer {
       ws.flash1 *= 1-smoothstep(mix(.008,.012,ridge),mix(.035,.045,ridge),now.tau);
       ws.flash2 = 0;
     }
-    ws.fireballGlow = .9*light;
+    ws.fireballGlow = Math.max(.9*light, .92*state.glow[0]);
 
     const sun = smoothstep(.004, .10, light);
     const moon = [-.58,.63,-.43], moonLength = Math.hypot(...moon);
@@ -103,10 +103,10 @@ export class PerihelionRenderer extends SliceRenderer {
     ws.ambientGround = [.009,.016,.034].map((v,i) => v + bounce*[.20,.13,.07][i]);
     ws.burnt = now.home ? 1 : 0;
     ws.panes = (road && !now.lit) ? 1 : 0;
-    const coolDown = now.home ? smoothstep(5, 34, now.tau) : 0;
+    const coolDown = now.home ? smoothstep(14, 48, now.tau) : 0;
     if (coolDown > 0) {
       // As the mushroom cap rises and cools, valley lighting transitions smoothly from
-      // warm overhead glow into moody polar-twilight aftermath without snapping at 3.5 s.
+      // warm overhead glow into moody polar-twilight aftermath without losing fire bounce early.
       const low = [.42,.30,-1], l = Math.hypot(...low);
       const coolDir = low.map(v => v/l);
       ws.keyDir = blend(ws.keyDir, coolDir, coolDown);
@@ -116,7 +116,7 @@ export class PerihelionRenderer extends SliceRenderer {
       ws.keyColor = blend(ws.keyColor, [1.01,1.07,1.13], coolDown);
       ws.ambientSky = blend(ws.ambientSky, [.119,.158,.219], coolDown);
       ws.ambientGround = blend(ws.ambientGround, [.015,.014,.017], coolDown);
-      ws.fireballGlow = mix(ws.fireballGlow, .04, coolDown);
+      ws.fireballGlow = mix(ws.fireballGlow, .04, smoothstep(26, 56, now.tau));
     }
     // The lens was set for moonlight and needs a moment to close.
     // Land lit from behind the viewer gets the longer exposure, pixel by pixel.

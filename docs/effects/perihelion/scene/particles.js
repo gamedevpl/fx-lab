@@ -392,9 +392,9 @@ void main() {
     // Broad eddies advect through the plume without cutting holes in it.
     vec3 n=textureLod(uTurbulence,vec3(p*.034,vSeed+uTime*.039),0.).rgb;
     p+=.16*(n.rg-.5)+vec2(.34*p.y*(vSeed-.5),0.);
-  } else if(kind==2 || kind==8 || kind==12 || kind==3) {
-    vec3 n=textureLod(uTurbulence,vec3(p*.091,vSeed),0.).rgb;
-    p+=.48*(n.rg-.5)+vec2(.31*p.y*(vSeed-.5),0.);
+  } else if(kind==1 || kind==2 || kind==8 || kind==12 || kind==3) {
+    vec3 n=textureLod(uTurbulence,vec3(p*(kind==1 ? .068 : .091),vSeed+(kind==1 ? uTime*.022 : 0.)),0.).rgb;
+    p+=(kind==1 ? .42 : .48)*(n.rg-.5)+vec2(.31*p.y*(vSeed-.5),0.);
   }
   if (kind == 4) {
     // Crisp jagged wood splinter / plank shard / pine twig (elongated sharp silhouette, ZERO cloverleaves!)
@@ -428,11 +428,11 @@ void main() {
     if (vPowder>.5) {
       float haze=textureLod(uTurbulence, vec3(p*vec2(.043,.061), vSeed+uTime*.053),0.).r;
       shape *= (.26+.53*smoothstep(.12,.85,haze))*(1.-smoothstep(.38,1.,r2));
-    } else if (kind==2 || kind==8 || kind==3 || kind==12) {
-      vec3 uvw = vec3(p*vec2(.07,.12), vSeed);
+    } else if (kind==1 || kind==2 || kind==8 || kind==3 || kind==12) {
+      vec3 uvw = vec3(p*vec2(kind==1 ? .058 : .07, kind==1 ? .095 : .12), vSeed + (kind==1 ? uTime*.025 : 0.));
       float curl = textureLod(uTurbulence, uvw, 0.).r;
       float detail = textureLod(uTurbulence, uvw.yxz*2.7+curl*.04, 0.).r;
-      shape *= .018+1.29*smoothstep(.38,.78,.67*curl+.33*detail);
+      shape *= .018+1.29*smoothstep(kind==1 ? .30 : .38, .78, .65*curl+.35*detail);
       shape *= 1.-smoothstep(.48,1.,r2);
     }
   }

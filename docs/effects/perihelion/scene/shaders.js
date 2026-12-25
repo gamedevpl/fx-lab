@@ -625,12 +625,27 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
   float hemi = N.y * 0.5 + 0.5;
   vec3 envDiff = mix(uAmbientGround, skyFill, hemi) * albedo * ao;
   envDiff *= mix(vec3(1.),vec3(.55,.69,.97),alpine);
-  // Warm atmospheric bounce from the blinding nuclear flash onto alpine ridges facing the valley
-  if (uFlashGlow > 0.02 && wp.y > 70.0) {
-    float peakFace = smoothstep(-0.25, 0.65, dot(N, radial));
-    float peakElev = smoothstep(70.0, 260.0, wp.y);
-    float peakFall = 1.0 / (1.0 + range * range / 5200000.0);
-    envDiff += albedo * vec3(1.0, 0.58, 0.28) * uFlashGlow * peakElev * (0.28 + 0.72 * peakFace) * peakFall * 0.85;
+  // Warm atmospheric bounce from the nuclear flash & rising incandescent mushroom cap onto facing ridges
+  if (uFlashGlow > 0.02) {
+    if (uBurnt < 0.5 && wp.y > 70.0) {
+      float peakFace = smoothstep(-0.25, 0.65, dot(N, radial));
+      float peakElev = smoothstep(70.0, 260.0, wp.y);
+      float peakFall = 1.0 / (1.0 + range * range / 5200000.0);
+      envDiff += albedo * vec3(1.0, 0.58, 0.28) * uFlashGlow * peakElev * (0.28 + 0.72 * peakFace) * peakFall * 0.85;
+    } else if (uBurnt > 0.5) {
+      // Blazing rising fireball / mushroom cap casts rich directional orange-amber radiance across valley slopes,
+      // while ridge shadowing keeps back-facing alpine canyons deep polar indigo-slate.
+      float capFace = max(0.0, dot(N, radial));
+      float capWrap = smoothstep(-0.35, 0.70, dot(N, radial));
+      float capSh = mix(1.0, ridgeLight(wp, max(uBlastCenter.y, 650.0)), farField);
+      float capFall = 1.0 / (1.0 + range * range / 4400000.0);
+      vec3 fireTint = mix(vec3(1.0, 0.34, 0.07), vec3(1.0, 0.64, 0.24), clamp(uFlashGlow * 0.85, 0.0, 1.0));
+      envDiff += albedo * fireTint * uFlashGlow * (capFace * 2.85 * capSh + capWrap * 0.42) * capFall;
+      // Soft glowing blast crater bounce right on the scorched valley floor around ground zero.
+      float craterR = distance(wp.xz, uBlastCenter.xz);
+      float craterGlow = exp(-craterR * 0.00145) * (0.35 + 0.65 * max(0.0, N.y)) * smoothstep(0.05, 0.45, uFlashGlow);
+      envDiff += albedo * vec3(1.0, 0.28, 0.05) * craterGlow * 1.25;
+    }
   }
   vec3 R = reflect(-V, N);
   float skyH = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
@@ -995,10 +1010,13 @@ void main() {
     float puddleN = texture(uSnowNormRough, vWorldPos.xz * vec2(0.09, 0.055) + vec2(0.17, 0.63)).b;
     float icePatch = smoothstep(0.52, 0.86, rut) * smoothstep(0.62, 0.88, puddleWave) * smoothstep(0.54, 0.80, puddleN);
     vec3 iceTint = mix(packedSnow, vec3(0.12, 0.145, 0.185) * (0.50 + 0.65 * rdAlb), icePatch * 0.82);
+    // Scorch & blast-darken road inside the advancing Mach-stem shock skirt so white snow never pokes clean into the fireball!
+    float blastChar = (1.0 - smoothstep(max(120.0, uPowderRadius - 45.0), max(210.0, uPowderRadius + 135.0), distBlast)) * smoothstep(45.0, 180.0, uPowderRadius);
+    iceTint = mix(iceTint, vec3(0.055, 0.044, 0.036) * (0.65 + 0.55 * rdAlb), blastChar * 0.88);
     albedo = mix(albedo, iceTint, onRoad);
     // Keep packed snow matte (0.82) and sparse frozen slush ruts realistic satin winter snow-ice (0.70, ZERO glowing puddle dash!)
     float roadRough = mix(0.82, 0.70, icePatch);
-    rough  = mix(rough, mix(roadRough, 0.88, swept * 0.80), onRoad);
+    rough  = mix(rough, mix(roadRough, 0.90, max(swept * 0.80, blastChar)), onRoad);
     snowN  = normalize(mix(snowN, rdN, onRoad * 0.75));
   }
 
@@ -1111,8 +1129,9 @@ void main() {
     N = normalize(N + vec3(slope.x,0.0,slope.y)*0.43);
   }
 
-  // The fire stood here. No snow, only soil, ash and what the wind drew over
-  // them. Band-limit every octave by distance to prevent salt-and-pepper aliasing on far peaks.
+  // The fire stood here. No snow, only blasted volcanic rock, charred soil and combed ash.
+  // Use hardware-mipmapped 2D detail maps across 3 scales so far peaks stay crisp & rocky
+  // with ZERO salt-and-pepper aliasing and ZERO smooth plasticine-clay sheen!
   if (uBurnt>0.) {
     vec2 p=vWorldPos.xz;
     float far=length(vWorldPos-uCamPos), fine=1.-smoothstep(9.,42.,far);
@@ -1120,32 +1139,38 @@ void main() {
     float fMid=1.-smoothstep(32.,135.,far);
     float fSmall=1.-smoothstep(12.,58.,far);
     float fGrit=1.-smoothstep(6.,28.,far);
-    float fMacroB=1.-smoothstep(1400.,4500.,far);
+    // Multi-scale ISOTROPIC hardware-mipmapped basalt rock crags & scree relief
+    // (uses uSnowNormRough & uCrust — NEVER directional road-rut textures — zero moire/striping!)
+    vec2 pM1=rot1*(p*0.0058);
+    vec2 pM2=rot2*(p*0.021)+vec2(0.41,0.73);
+    vec2 pM3=rot1*(p*0.078)+vec2(0.19,0.57);
+    vec4 rMacro=texture(uSnowNormRough,pM1);
+    vec4 rMid=texture(uSnowNormRough,pM2);
+    vec4 rFine=texture(uSnowNormRough,pM3);
+    vec4 rCrust=texture(uCrust,rot2*(p*0.0038)+vec2(0.27,0.61));
+    float rockTex=clamp(0.42*rCrust.a+0.33*rMacro.b+0.25*rMid.b,0.0,1.0);
+    // Crisp geological ridge strata modulated by elevation + slope (crags on cliffs, combed ash in valleys)
+    float steep=smoothstep(0.08,0.48,1.0-vWorldNorm.y);
+    float strata=texture(uSnowNormRough,vec2(p.x*0.0024+p.y*0.0018,vWorldPos.y*0.011+rMacro.b*0.24)).b;
     vec3 q=vec3(p*.052,1.7);
     vec2 warp=(vec2(textureLod(uRelief,q*8./64.,0.).r,textureLod(uRelief,(q*8.+31.)/64.,0.).r)-.5)*fBroad;
-    // Macro geological strata & ash drift bands (properly scaled to the 64^3 uRelief volume)
-    // remain crisp and completely alias-free from 0.4..8 km without wood-grain contour rings.
-    float macroA=textureLod(uRelief,vec3(p*.00034,vWorldPos.y*.00014+.13),0.).r;
-    vec2 pRot=mat2(.8,-.6,.6,.8)*p;
-    float macroB=mix(.5,textureLod(uRelief,vec3(pRot*.00095+.14*macroA,.41),0.).r,fMacroB);
-    float macroAsh=.56*macroA+.44*macroB;
-    // The afterwind runs towards the stem and combs the ash that way.
     vec2 comb=vec2(p.x*.62,p.y*.21)+2.6*warp;
-    float broad=mix(macroAsh,textureLod(uRelief,vec3(comb*.42,3.)/64.,0.).r,fBroad);
-    float mid=mix(macroB,textureLod(uRelief,vec3(comb*1.9+7.*warp,9.)/64.,0.).r,fMid);
-    float small=mix(.5,textureLod(uRelief,vec3(p*5.3+3.*mid,17.)/64.,0.).r,fSmall);
-    float grit=mix(.5,textureLod(uRelief,vec3(p*23.,5.+4.*small)/64.,0.).r,fGrit);
-    float lee=(1.-smoothstep(.0,.55,length(vWorldNorm.xz)))*.10;
-    float field=.41*broad+.30*mid+.27*small+.12*(grit-.5)+lee+.05*rut*onRoad;
-    float ashSoft=mix(.44,.36,1.-fSmall), ashHi=mix(.62,.72,1.-fSmall);
-    float ash=smoothstep(ashSoft,ashHi,field)*(.72+.28*small);
-    float crust=1.-smoothstep(.30,.40,field); // baked clay between the drifts
-    vec3 soil=mix(vec3(.030,.025,.022),vec3(.057,.053,.051),small*.7+.5*crust)*(.62+.75*mix(.5,grit,fine));
-    vec3 pale=vec3(.245,.255,.278)*(.60+.42*small+.22*mix(.5,grit,fine));
-    // Steep distant mountain rock stays darker slate-charcoal while valley shelves hold pale ash.
-    float ridgeRock=smoothstep(.15,.55,1.-vWorldNorm.y)*(1.-fMid);
-    albedo=mix(soil,pale,ash*(1.-.55*ridgeRock));
-    albedo*=mix(1.,.78+.48*macroAsh,1.-fMid);
+    float broad=mix(0.58*rockTex+0.42*strata,textureLod(uRelief,vec3(comb*.42,3.)/64.,0.).r,fBroad);
+    float mid=mix(rMid.b,textureLod(uRelief,vec3(comb*1.9+7.*warp,9.)/64.,0.).r,fMid);
+    float small=mix(rFine.b,textureLod(uRelief,vec3(p*5.3+3.*mid,17.)/64.,0.).r,fSmall);
+    float grit=mix(0.5,textureLod(uRelief,vec3(p*23.,5.+4.*small)/64.,0.).r,fGrit);
+    float lee=(1.-smoothstep(.0,.55,length(vWorldNorm.xz)))*.12;
+    float field=.38*broad+.30*mid+.22*small+.10*(grit-.5)+lee+.05*rut*onRoad;
+    float ash=smoothstep(.40,.68,field)*(.68+.32*small)*(1.0-0.68*steep);
+    float crust=1.-smoothstep(.28,.44,field);
+    // Deep matte charcoal-basalt rock on steep crags vs pale wind-swept ash drifts in basins
+    vec3 basalt=mix(vec3(.026,.024,.025),vec3(.068,.062,.058),rockTex*.75+.25*strata);
+    vec3 soil=mix(basalt,vec3(.074,.066,.060),small*.55+.45*crust)*(.65+.70*mix(rockTex,grit,fine));
+    vec3 pale=vec3(.235,.238,.252)*(.58+.45*small+.24*mix(rMid.a,grit,fine));
+    albedo=mix(soil,pale,ash);
+    // Dark scorched charcoal halo around ground zero crater
+    float scorchZone=1.0-smoothstep(180.0,980.0,distBlast+160.0*(rMacro.b-0.5));
+    albedo*=mix(1.0,0.48+0.42*rockTex,scorchZone);
     // Coal dust under the roof line and fused, glassy patches on the road.
     vec3 h=inHouse(vWorldPos); float edge=length(max(abs(h.xz)-vec2(4.4,3.1),0.));
     float dust=exp(-edge*.55)*(.55+.45*mid);
@@ -1153,24 +1178,26 @@ void main() {
     float fused=onRoad*smoothstep(.34,.61,mid+.25*small)*(1.-ash*.85);
     albedo*=1.-.55*fused;
     vec3 rock=texture(uSnowNormRough,p*1.73+warp*.032).rgb-.5;
-    float gritMask=mix(.54,coalField(p*14.+warp*2.),fGrit);
+    float gritMask=mix(0.52+0.38*(rMid.a-0.5),coalField(p*14.+warp*2.),fGrit);
     float wet=fused*smoothstep(.35,.76,gritMask*.46+.54*mid);
-    albedo*=.64+.65*gritMask;
+    albedo*=.70+.56*gritMask;
     metal=0.;
     // The tyre marks survive as faint furrows in the hardened road.
     vec2 uvOld=(p-uTrackBounds.xy)/uTrackBounds.zw;
     vec2 margin=min(uvOld,1.-uvOld);
     float inside=smoothstep(.0,.095,min(margin.x,margin.y));
     albedo*=1.-.30*textureLod(uTracks,uvOld,0.).r*inside*(1.-ash);
-    // Relief from the same fields: clods up close, drift edges further out.
+    // Crisp multi-scale isotropic mipmapped rock normals across ALL distances
+    vec2 rockyN=((rCrust.rg-0.5)*0.65+(rMacro.rg-0.5)*0.62+(rMid.rg-0.5)*0.58+(rFine.rg-0.5)*0.30)*(0.52+0.92*steep);
     float e=.11+.012*far;
     float hx=textureLod(uRelief,vec3((p+vec2(e,0))*5.3+3.*mid,17.)/64.,0.).r, hz=textureLod(uRelief,vec3((p+vec2(0,e))*5.3+3.*mid,17.)/64.,0.).r;
     float mx=textureLod(uRelief,vec3((comb+vec2(.62*.5,0.))*1.9+7.*warp,9.)/64.,0.).r, mz=textureLod(uRelief,vec3((comb+vec2(0.,.21*.5))*1.9+7.*warp,9.)/64.,0.).r;
     vec2 tip=-(vec2(hx,hz)-small)*(1.5-.8*ash)*(1.-smoothstep(12.,70.,far))-(vec2(mx,mz)-mid)*1.5*fMid;
     vec3 grade = mix(vWorldNorm,vec3(0.,1.,0.),.78*fine);
-    N=normalize(grade+vec3(rock.r,0.,rock.g)*.48*fine);
+    N=normalize(grade+vec3(rock.r,0.,rock.g)*.48*fine+vec3(rockyN.x,0.,rockyN.y)*(1.-.65*fine));
     snowN=normalize(vec3(0.,1.,0.)+vec3(tip.x,0.,tip.y)*(1.-.71*fused));
-    rough=mix(.88+.10*gritMask,.65,wet);
+    // Completely matte volcanic ash & charred basalt (no shiny plastic specular!)
+    rough=mix(.95+.04*gritMask,.68,wet);
     rockBlend=1.;
   }
 
@@ -1637,15 +1664,23 @@ void farmWood(vec2 uv, float seed, float snowy, mat3 TBN, inout vec3 N, inout ve
 // Everything built in src/farm.js.
 void farm(int m, vec3 V, mat3 TBN, inout vec3 N, inout vec3 albedo, inout float rough, inout float ao, inout float translucency, inout vec3 emissive) {
   float seed=vExtra.y; ao=vExtra.z;
-  if (m==20) { // charcoal: grey ash on top, a scaled black surface, a few live cracks
-    float grain=texture(uBarkNormRough,vec2(vUv.x*1.9+seed*.37,vUv.y*.33)).r, scale_=texture(uBarkAlbedo,vec2(vUv.x*2.+seed,vUv.y*1.7)).r*5.;
+  if (m==20) { // charcoal: splintered alligator-char bark, grey ash on top, dark ground-contact AO skirt
+    float grain=texture(uBarkNormRough,vec2(vUv.x*2.4+seed*.37,vUv.y*.55)).r;
+    float scale_=texture(uBarkAlbedo,vec2(vUv.x*3.2+seed,vUv.y*2.4)).r*5.;
     float lump=speck(vWorldPos.xz*.31+seed*.1);
-    N=normalize(N+TBN*vec3((texture(uBarkNormRough,vec2(vUv.x*2.,vUv.y*.9)).rg-.5)*.9,0.));
-    float dust=smoothstep(.34,.92,N.y+.34*(lump-.5)+.22*(grain-.5));
+    float splinter=coalField(vec2(vUv.x*18.+seed*7.,vUv.y*2.4+grain*2.));
+    float alligator=coalField(vec2(vUv.x*9.+seed*3.,vUv.y*11.+splinter*1.4));
+    vec2 barkN=(texture(uBarkNormRough,vec2(vUv.x*2.6,vUv.y*1.2)).rg-.5)*1.25+vec2(splinter-.5,alligator-.5)*.72;
+    N=normalize(N+TBN*vec3(barkN,0.));
+    float dust=smoothstep(.30,.88,N.y+.36*(lump-.5)+.26*(grain-.5));
     float bare=vExtra.w<0. ? .6 : 0.;
-    albedo=mix(vec3(.016,.0145,.0135)*(.55+1.1*grain+.5*scale_),vec3(.050,.034,.024)*(.5+grain),bare);
-    albedo=mix(albedo,vec3(.245,.234,.224)*(.55+.6*lump),dust*.82);
-    rough=mix(.52+.3*grain,.94,dust);
+    albedo=mix(vec3(.014,.0125,.012)*(.45+1.15*grain+.55*scale_+.45*alligator),vec3(.052,.034,.024)*(.48+grain+.35*splinter),bare);
+    albedo=mix(albedo,vec3(.255,.244,.234)*(.50+.68*lump+.25*alligator),dust*.84);
+    // Ground-contact soot/ash occlusion anchors splintered stakes firmly into the slope
+    float aboveGround=clamp(vWorldPos.y-cabin.y+0.35,0.0,3.5);
+    float baseContact=smoothstep(0.0,0.95,aboveGround);
+    ao*=mix(0.32,1.0,baseContact)*(0.68+0.32*alligator);
+    rough=mix(.58+.32*grain,.95,dust);
     float hot=max(0.,vExtra.w), crack=smoothstep(.60,.80,speck(vec2(vUv.x*2.3+seed,vUv.y*2.1))+.12*(lump-.5));
     float breath=.72+.28*sin(uTime*1.9+seed*17.+vWorldPos.y*3.);
     emissive+=vec3(1.,.19,.022)*hot*hot*(crack*2.3+.02)*breath*(1.-.8*dust)*uBurnt;
@@ -1699,16 +1734,21 @@ void farm(int m, vec3 V, mat3 TBN, inout vec3 N, inout vec3 albedo, inout float 
     // The blow strips the roof in patches, and active gable fires melt through the snow before clipping it.
     float swept=uShatter/(vWorldPos.y>cabin.y+1.3 ? .16 : .9);
     if (uShatter>0. && speck(vWorldPos.xz*.27)*.6+speck(vWorldPos.xz*.9)*.4<swept*1.2+.1) discard;
+    float roofChar=0.;
     if (uHearth[3].w>.12) {
+      float meltEdge=1.36+.42*speck(vWorldPos.xz*2.1)+.18*speck(vWorldPos.xz*5.8);
       float fireD=length(vWorldPos-uHearth[3].xyz)/max(.4,uHearth[3].w);
-      if (fireD<1.45+.35*speck(vWorldPos.xz*2.1)) discard;
+      if (fireD<meltEdge) discard;
+      // Soft wet-slush & soot scorch halo transitions organically from snow into the gable blaze
+      roofChar=1.-smoothstep(meltEdge,meltEdge+.68,fireD);
     }
     float g=speck(vWorldPos.xz*.63), f=speck(vWorldPos.xz*2.9+.2);
     float packedIce=coalField(vWorldPos.xz*vec2(7.5,12.3)+vWorldPos.yy*8.+1.08*f);
     albedo=vec3(.76,.82,.90)*(.70+.32*g+.21*packedIce+.18*f);
+    albedo=mix(albedo,vec3(.14,.11,.095)*(.55+.6*f),roofChar*.82);
     N=normalize(N+vec3(f-.5,0.,packedIce-.5)*.24);
     N=normalize(N+vec3(speck(vWorldPos.xz*1.7)-.5,0.,speck(vWorldPos.zx*1.7+.5)-.5)*.13+vec3(f-.5,0.,g-.5)*.05);
-    rough=.78; translucency=.10;
+    rough=mix(.78,.28,roofChar); translucency=.10*(1.-roofChar);
     if(vExtra.w>.5) { albedo=vec3(.50,.60,.70); rough=.16; translucency=.5; }
   } else if (m==26) { // old white paint, worn to the wood on edges and sills
     float g=speck(vUv*vec2(2.3,1.1)+seed), wear=smoothstep(.52,.72,g+.16*(speck(vWorldPos.xy*1.9)-.5));

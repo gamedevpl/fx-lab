@@ -428,15 +428,30 @@ fn hash1(p0: vec3f) -> f32 { var p = fract(p0*.1031); p += dot(p, p.zyx+31.32); 
 // Shared valley and distant ridgelines packed at 1/16 m.
 @group(0) @binding(17) var reliefMap: texture_2d<f32>;
 fn reliefAt(xz: vec2f) -> vec4f {
-  return textureSampleLevel(reliefMap,lin,(xz-vec2f(0.,2048.))/24576.+.5,0.);
+  return textureSampleLevel(reliefMap,lin,clamp((xz-vec2f(0.,2048.))/24576.+.5,vec2f(.002),vec2f(.998)),0.);
+}
+fn passOuterHeight(xz: vec2f) -> f32 {
+  let edge = max(abs(xz.x), abs(xz.y-2048.));
+  let n1 = noiseAt(vec3f(xz.x*.000090,.17,xz.y*.000090));
+  let n2 = noiseAt(vec3f(xz.x*.00024+n1.r*.32,.41,xz.y*.00024+n1.g*.32));
+  let ridge = 1.-abs(n1.g*2.-1.);
+  let crag = 1.-abs(n2.a*2.-1.);
+  let calm = mix(1., .62, smoothstep(12500., 24000., edge));
+  return (150.+560.*ridge*ridge+260.*crag*crag)*calm;
 }
 fn passHeight(xz: vec2f) -> f32 {
-  return dot(reliefAt(xz).rg,vec2f(256.,1.))*(255./16.)-64.;
+  let baked = dot(reliefAt(xz).rg,vec2f(256.,1.))*(255./16.)-64.;
+  let edge = max(abs(xz.x),abs(xz.y-2048.));
+  let blend = smoothstep(9200.,11900.,edge);
+  if (blend <= 0.) { return baked; }
+  return mix(baked, passOuterHeight(xz), blend);
 }
 fn passHit(eye: vec3f, rd: vec3f, end: f32) -> f32 {
   let invRd = 1./select(rd, vec3f(1e-7), abs(rd) < vec3f(1e-7));
-  let a = (vec3f(-12240.,-32.,-10192.)-eye)*invRd;
-  let b = (vec3f(12240.,3100.,14288.)-eye)*invRd;
+  // Extend procedural polar mountains smoothly well beyond the baked 24.6 km tile so
+  // high overhead views never expose a straight square heightfield border.
+  let a = (vec3f(-32000.,-32.,-30000.)-eye)*invRd;
+  let b = (vec3f(32000.,3100.,34000.)-eye)*invRd;
   let lo = min(a,b); let hi = max(a,b);
   var t = max(0.,max(lo.x,max(lo.y,lo.z)));
   let stop = min(end,min(hi.x,min(hi.y,hi.z)));
@@ -451,14 +466,17 @@ fn passHit(eye: vec3f, rd: vec3f, end: f32) -> f32 {
       return t;
     }
     prev=t;
-    // Most rays cross empty tiles. A halo around each tile includes
-    // all bilinear taps. In occupied tiles resolve even grazing rays.
-    let cell = (p.xz-vec2f(0.,2048.))/256.+48.;
-    let tile = clamp(vec2i(floor(cell)),vec2i(0),vec2i(95));
-    let roof = dot(textureLoad(reliefMap,tile,3).rg,vec2f(256.,1.))*(255./16.)-64.;
-    let edge = (vec2f(tile)+step(vec2f(0.),rd.xz)-cell)*256./select(rd.xz,vec2f(1e-7),abs(rd.xz)<vec2f(1e-7));
-    let clear = min(min(edge.x,edge.y), (p.y-roof)/max(-rd.y,.0001));
-    t += max(max(9.,gap*.22),clear+.01);
+    let inBaked = abs(p.x) < 11800. && p.z > -9800. && p.z < 13800.;
+    if (inBaked) {
+      let cell = (p.xz-vec2f(0.,2048.))/256.+48.;
+      let tile = clamp(vec2i(floor(cell)),vec2i(0),vec2i(95));
+      let roof = dot(textureLoad(reliefMap,tile,3).rg,vec2f(256.,1.))*(255./16.)-64.;
+      let edge = (vec2f(tile)+step(vec2f(0.),rd.xz)-cell)*256./select(rd.xz,vec2f(1e-7),abs(rd.xz)<vec2f(1e-7));
+      let clear = min(min(edge.x,edge.y), (p.y-roof)/max(-rd.y,.0001));
+      t += max(max(9.,gap*.22),clear+.01);
+    } else {
+      t += max(42., gap*.34);
+    }
   }
   return 1e9;
 }
@@ -503,29 +521,33 @@ fn passLight(p: vec3f, ray: vec3f, t: f32) -> vec3f {
   let faults = noiseAt(p*vec3f(1.,.51,1.4)/1150.);
   let grit = noiseAt(p/320.);
   let slate = noiseOf(p*vec3f(.7,1.8,1.)+faults.xyz*36.,127.);
-  let patches = reliefAt(p.xz);
+  let inBaked = 1.-smoothstep(9400.,11800.,max(abs(p.x),abs(p.z-2048.)));
+  let patches = mix(vec4f(.5,.5,0.,0.), reliefAt(p.xz), inBaked);
   let strata = .5-abs(slate.r-.5)*2.;
-  let n = normalize(slope+vec3f(faults.r-.5,(grit.a-.5)*.51,faults.b-.5)*19.+(slate.abr-.5)*8.);
+  let n = normalize(slope+vec3f(faults.r-.5,(grit.a-.5)*.51,faults.b-.5)*26.+(slate.abr-.5)*14.);
   let r = length(p.xz-zero.xz); let L = spillAt(p);
   let pine = (1.-smoothstep(530.,1140.,p.y))*smoothstep(.33,.56,patches.b+.21*(grit.b-.5))*patches.a;
-  let snow = smoothstep(.61,.93,n.y+.29*(faults.g-.5)+.28*(grit.a-.5)+.16*strata);
-  let rock = vec3f(.085,.096,.117)*(.79+.54*grit.r+.23*strata);
+  let snow = smoothstep(.58,.91,n.y+.29*(faults.g-.5)+.28*(grit.a-.5)+.20*strata);
+  let rock = vec3f(.075,.088,.112)*(.75+.58*grit.r+.30*strata);
   let ash = 1.-smoothstep(-230.,330.,r+350.*(faults.g-.5)-min(2800.,v.state.w));
-  let albedo = mix(rock,vec3f(.56,.66,.82),snow)*(.68+.48*grit.g+.22*slate.b)*(1.-.47*pine)*(1.-.85*ash);
+  let albedo = mix(rock,vec3f(.58,.68,.84),snow)*(.68+.48*grit.g+.24*slate.b)*(1.-.47*pine)*(1.-.85*ash);
   let toward = normalize(vec3f(zero.x,clamp(v.crown.y,500.,4900.),zero.z)-p);
   let shade = smoothstep(-85.,95.,p.y+400.*toward.y-passHeight(p.xz+400.*toward.xz));
-  let direct = (.045+1.32*shade*saturate(dot(n,toward)))*(L.rgb*1.65+flashAt(r)*.82);
-  // Mushroom cap casts a broad cool shadow over the valley floor while the scorched blast crater still glows softly.
-  let capShadow = 1.-.46*smoothstep(10.,34.,v.eye.w)*(1.-smoothstep(650.,3100.,r));
-  let craterBounce = vec3f(.28,.11,.035)*exp(-r*.00125)*smoothstep(6.,22.,v.eye.w)*(1.-smoothstep(42.,66.,v.eye.w))*(.35+.65*n.y);
-  let cool = moonLight*(.13+.97*saturate(dot(n,moonWay)))*capShadow;
-  let fog = 1.-exp(-t*(.000046+.000024*exp(-p.y/540.)));
+  let direct = (.045+1.38*shade*saturate(dot(n,toward)))*(L.rgb*1.72+flashAt(r)*.85);
+  // Mushroom cap casts a distinct dark shadow on the valley while the crater and base surge rim glow softly.
+  let capR = max(1400., v.crown.w*1.35);
+  let capShadow = 1.-.68*smoothstep(8.,30.,v.eye.w)*(1.-smoothstep(capR*.38,capR*1.45,r));
+  let craterBounce = vec3f(.52,.18,.045)*exp(-r*.0011)*smoothstep(5.,20.,v.eye.w)*(1.-smoothstep(48.,72.,v.eye.w))*(.35+.65*n.y);
+  let cool = moonLight*(.14+1.15*saturate(dot(n,moonWay)))*capShadow;
+  let fog = 1.-exp(-t*(.000042+.000022*exp(-p.y/540.)));
   let sky = night(normalize(vec3f(ray.x,.013,ray.z)))+vec3f(.006,.009,.016)+L.rgb*.12+airAt(ray)*.45;
-  let edgeBorder = smoothstep(9800.,12000.,max(abs(p.x),abs(p.z-2048.)));
-  let fade = max(edgeBorder, smoothstep(18500.,30000.,t)*.78);
+  // Smooth radial distance fade — horizontal views haze cleanly over outer ranges (no distant sparkle),
+  // while steep downward overhead views keep continuous alpine mountains across all 4 corners!
+  let horizView = smoothstep(-.42, -.06, ray.y);
+  let fade = max(smoothstep(24000.,36000.,t)*.78, horizView*smoothstep(12000.,21000.,t)*.92);
   let edgeFog = mix(night(vec3f(ray.x,max(ray.y,.012),ray.z))+airAt(ray),
                     night(normalize(vec3f(ray.x,.012,ray.z)))+airAt(ray),smoothstep(.012,.068,-ray.y));
-  let track = (1.-smoothstep(5.,19.,abs(p.x-49.*sin(p.z*.002))))*(1.-smoothstep(1000.,3600.,abs(p.z)));
+  let track = (1.-smoothstep(5.,19.,abs(p.x-49.*sin(p.z*.002))))*(1.-smoothstep(1000.,3600.,abs(p.z)))*inBaked;
   let moon = vec3f(.013,.023,.052)*(.36+.51*max(n.y,0.))*(1.-smoothstep(.0,.48,v.eye.w));
   let rockLight=.69+.53*grit.b+.38*(slate.g-.4)+.43*(faults.g-.48);
   let land = albedo*(cool+direct+moon+craterBounce)*(1.-.44*track)*rockLight;
@@ -673,15 +695,16 @@ fn stars(rd: vec3f) -> vec3f {
             let base = (1.-smoothstep(80.,660.,p.y))*smoothstep(2.6,7.8,v.eye.w);
             let soot = mix(vec3f(.105,.066,.048),vec3f(.38,.25,.16),o.z);
             color = mix(color,soot*min(1.3,luma(color)+.06),base*.97);
-            // The entrained volcanic soot column breaks uniform orange glow with dark ash ribs
-            // while retaining deep glowing fissures near the neck and moonlit relief on late views.
-            let trunk=smoothstep(3.,11.,v.eye.w)*(1.-smoothstep(.38,.92,p.y/max(1.,v.crown.y)));
-            let ribs=clamp(1.05+3.3*g.fold-.44*o.z,.12,1.24);
-            let sootCoat=smoothstep(-.22,.42,g.fold+o.z*.26)*(1.-.52*smoothstep(.55,.94,p.y/max(1.,v.crown.y)));
+            // Smoothly blend dark entrained volcanic ash ribs from foot up toward the neck so
+            // early stems show dramatic soot-vs-fire contrast with zero abrupt gray-to-orange step.
+            let stemU=p.y/max(1.,v.crown.y);
+            let trunk=smoothstep(3.,11.,v.eye.w)*(1.-smoothstep(.32,.96,stemU));
+            let ribs=clamp(1.05+3.3*g.fold-.44*o.z,.14,1.24);
+            let sootCoat=smoothstep(-.26,.46,g.fold+o.z*.24)*(1.-.58*smoothstep(.45,.95,stemU));
             let ashLuma=min(1.5,luma(color));
-            let darkAsh=vec3f(.12,.10,.10)*ashLuma*ribs + moonLight*(.75+1.95*o.x)*(.45+.75*smoothstep(-.25,.45,g.fold));
-            let stemMix=mix(color*vec3f(.24,.21,.20)*ribs+moonLight*o.x*ribs*1.05, darkAsh, sootCoat*.88);
-            color=mix(color,stemMix,trunk);
+            let darkAsh=vec3f(.13,.105,.10)*ashLuma*ribs + moonLight*(.75+1.95*o.x)*(.45+.75*smoothstep(-.25,.45,g.fold));
+            let stemMix=mix(color*vec3f(.28,.22,.20)*ribs+moonLight*o.x*ribs*1.05, darkAsh, sootCoat*.84);
+            color=mix(color,stemMix,trunk*smoothstep(.04,.22,1.-stemU));
             // Convex ribs see the sky. Concave folds pick up amber light
             // from within. Drive both by the local gas and optical thickness.
             let foldOcclusion = smoothstep(.02,.47,g.fold+o.z*.16)*smoothstep(.04,1.7,cover);
@@ -801,6 +824,29 @@ fn stars(rd: vec3f) -> vec3f {
       sigma += mist;
       jump = min(jump,94.); free = min(free,94.);
     }
+    // Volumetric radial base-surge dust collar hugging the valley floor around the stem foot.
+    if (!grey && v.eye.w > 4.5 && p.y < 920. && sigma < .024) {
+      let r = distance(p.xz, zero.xz);
+      let surgeR = 720. + 52.*min(v.eye.w, 48.);
+      if (r < surgeR + 750.) {
+        let gh = passHeight(p.xz);
+        let agl = p.y - gh;
+        let surgeH = (195. + 175.*exp(-pow((r - surgeR*.58)/max(320., surgeR*.34), 2.))) * smoothstep(4.5, 13., v.eye.w);
+        if (agl > -20. && agl < surgeH*1.35) {
+          let sq = noiseOf(p - vec3f((p.xz-zero.xz)/max(r,1.)*v.eye.w*26., 0.).xzy, 680.);
+          let sf = noiseOf(p*1.9 + sq.xyz*95., 260.);
+          let profile = smoothstep(-10., 45., agl) * (1.-smoothstep(surgeH*.45, surgeH*(.92+.42*sq.g), agl));
+          let ring = (1.-smoothstep(surgeR*.72, surgeR*1.28+320.*(sq.r-.5), r)) * smoothstep(140., 420., r);
+          let dens = .0038 * profile * ring * smoothstep(.24, .74, .65*sq.g + .35*sf.a);
+          if (dens > 1e-5) {
+            let sLit = (spillAt(p).rgb*1.1 + vec3f(.42,.15,.04)*exp(-r*.0012)*smoothstep(5.,18.,v.eye.w)*(1.-smoothstep(42.,68.,v.eye.w)))*(.28+.85*sq.r) + moonLight*(.45+.95*sf.g);
+            color = (color*sigma + dens*sLit*vec3f(.62,.54,.49)) / max(1e-6, sigma+dens);
+            sigma += dens;
+          }
+          jump = min(jump, 46.); free = min(free, 46.);
+        }
+      }
+    }
     if (dew) { jump=min(jump,22.); free=min(free,17.); }
     if (sigma > 1e-5) {
       if (!fine) { fine = true; if (stride > dx) { continue; } }
@@ -865,7 +911,8 @@ fn stars(rd: vec3f) -> vec3f {
     sum += vec3f(.28,.225,.161)*glowPath;
     let high = veil(rd,stop,3860.+7.*age,4850.,825.,max(0.,age-16.),1.);
     let low = veil(rd,stop,2290.+6.*age,4890.,603.,max(0.,age-5.),-.7);
-    sum = (sum*(1.-high.a)+high.rgb)*(1.-low.a)+low.rgb;
+    let veilFade = smoothstep(.045, .14, rd.y);
+    sum = (sum*(1.-high.a*veilFade)+high.rgb*veilFade)*(1.-low.a*veilFade)+low.rgb*veilFade;
     let bearing = normalize(v.crown.xyz-eye);
     let dusk = smoothstep(13.,35.,age)*smoothstep(2000.,9000.,length(v.crown.xyz-eye));
     let halo = exp(-length(rd-bearing)*6.);
@@ -1003,7 +1050,7 @@ fn hash1(p0: vec3f) -> f32 { var p = fract(p0*.1031); p += dot(p, p.zyx+31.32); 
   c = mix(c, around, .08);
   // Burn in the bright areas, as a printer would. The folds inside keep their contrast.
   let area = luma(around)*lens.x*v.jitter.z; c *= pow(max(1., area/.8), -.22);
-  c *= lens.x*v.jitter.z*(1.-.22*pow(length(uv-.5)*1.25,2.));
+  c *= lens.x*v.jitter.z*(1.-.10*pow(length(uv-.5)*1.20,2.));
   // AgX, after the polynomial fit by Benjamin Wrensch.
   let into = mat3x3f(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
   let back = mat3x3f(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);

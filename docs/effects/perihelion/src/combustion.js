@@ -4,13 +4,15 @@ import { meshHeight, smoothstep } from "../scene/terrain.js";
 import { fencePost } from "../scene/thermal.js";
 import { toWorld } from "./farm.js";
 
-const rail = (post, height) => {
-  const [x,y,z] = fencePost(post);
-  return [x,y+height,z];
+const rail = (post, height, along = 0) => {
+  const [x0,y0,z0] = fencePost(post);
+  const [x1,y1,z1] = fencePost(post + 1);
+  return [x0 + (x1-x0)*along, y0 + (y1-y0)*along + height, z0 + (z1-z0)*along];
 };
 const verge = (x,z) => [x,meshHeight(x,z)+.08,z];
+// Stagger fence ignitions unevenly along rails (not identical blobs on consecutive posts).
 export const sites = [
-  [rail(2,.7),.67], [rail(3,1.04),.85], [rail(5,.32),1.06],
+  [rail(2,.72,.28),.52], [rail(3,.96,.62),1.12], [rail(5,.44,.15),.68],
   [toWorld(4.6,3.54,3.3),1.68], [verge(10.6,-53),2.65],
   [verge(12.2,-38),2.0], [verge(-5.3,-56),1.73], [verge(9.8,-24.5),1.46]
 ];
@@ -163,7 +165,9 @@ void fires(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
       float veil=1.-smoothstep(1.35,1.68,max(abs(at.x),abs(at.z)));
       float billow=1.-smoothstep(.41,1.25,d/spread+2.05*(.51-knot));
       float head=smoothstep(.13,1.38,h);
-      float soot=billow*edge*veil*head*(.26+1.25*smoothstep(.36,.72,knot))*(1.-smoothstep(2.2,5.6,h)*.79);
+      // Darker billowing woodsmoke rising above rail & roof fires anchors flames in charring timber.
+      float sootBoost=(uAfter<.5 && i<4) ? 1.85 : 1.0;
+      float soot=billow*edge*veil*head*sootBoost*(.28+1.32*smoothstep(.34,.72,knot))*(1.-smoothstep(2.2,5.6,h)*.74);
       float flame=0., body=0.;
       if(h<2.7 && d<1.17) {
         vec2 bed=vec2(dot(uv,axis),dot(uv,vec2(-axis.y,axis.x)));
@@ -206,7 +210,7 @@ void fires(vec3 rd,float stop,float jitter,inout vec3 sum,inout float trans,inou
       float mass=soot*1.18+body*.43+flame*3.86;
       float gain=trans*(1.-exp(-mass*stride));
       vec3 smoke=mix(vec3(.006,.005,.006),vec3(.039,.035,.034),smoothstep(.38,.86,knot));
-      if(uAfter<.5) smoke+=vec3(.31,.18,.104)*(.28+roll);
+      if(uAfter<.5) smoke+=mix(vec3(.31,.18,.104),vec3(.09,.062,.045),smoothstep(.35,1.6,h))*(.28+roll);
       vec3 fire=mix(vec3(.52,.008,.001),vec3(2.7,.255,.004),smoothstep(.02,.48,hot));
       fire=mix(fire,vec3(7.4,2.77,.27),smoothstep(.48,1.,hot));
       vec3 light=smoke+vec3(.41,.058,.004)*(uAfter>.5 && i>=8 ? .22 : 1.)*exp(-h*1.62)*(1.-.56*d);

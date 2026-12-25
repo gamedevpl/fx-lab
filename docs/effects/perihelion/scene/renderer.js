@@ -597,8 +597,11 @@ export class SliceRenderer {
     this._bindTreeGround(this.forestProg);
     gl.bindVertexArray(this.valleyForest.vao);
     const n = this._visibleForest();
-    const indices = ws.burnt>.5 ? this.valleyForest.trunkIndices : this.valleyForest.numIndices;
-    gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, n);
+    // Skip sub-pixel charred trunks from high altitude (>280m) where 0.3m sticks alias into black pepper dots.
+    if (!(ws.burnt > .5 && cam.pos[1] > 280)) {
+      const indices = ws.burnt>.5 ? this.valleyForest.trunkIndices : this.valleyForest.numIndices;
+      gl.drawElementsInstanced(gl.TRIANGLES, indices, gl.UNSIGNED_SHORT, 0, n);
+    }
 
     // 2d) Unified Hero PBR Meshes (Cabin, Barn, Fence, Bullet pieces, BTR-80, Poles, Wires, Shrubs, 28 Hero Spruces)
     gl.useProgram(this.meshProg);
