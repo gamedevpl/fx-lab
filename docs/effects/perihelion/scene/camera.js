@@ -110,7 +110,7 @@ export class CameraController {
   setValleyOrbit(angle, elevation=.06, radius=28, pivot = this.pivot) {
     this.azimuth=Math.atan2(Math.sin(angle),Math.cos(angle));
     this.elevation=clamp(elevation,-1.25,1.46);
-    this.radius=clamp(radius,4,480);
+    this.radius=clamp(radius,4,4500);
     if (pivot) this.pivot=[pivot[0],pivot[1],pivot[2]];
   }
 
@@ -207,7 +207,7 @@ export class CameraController {
 
   flightHeight() {
     const [x,y,z]=this.freePos;
-    return this.high ? clamp(y-900,350,3000) : clamp(y-terrainH(x,z),0,330);
+    return this.high ? clamp(y-900,350,3000) : clamp(y-terrainH(x,z),0,2400);
   }
 
   pan(dx,dy) {
@@ -329,6 +329,9 @@ export class CameraController {
     const fwd = this.getForward();
     const target = [this.pos[0] + fwd[0], this.pos[1] + fwd[1], this.pos[2] + fwd[2]];
     const up = [Math.sin(this.roll), Math.cos(this.roll), 0.0];
+    const extra = Math.max(0, this.pos[1] - 600);
+    this.near = 0.25 + extra * 0.002;
+    this.far = 3600.0 + extra * 2.4;
 
     mat4LookAt(this.view, this.pos, target, up);
     mat4Perspective(this.proj, (this.fovDeg * Math.PI) / 180.0, aspect, this.near, this.far);

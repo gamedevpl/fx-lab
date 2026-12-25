@@ -158,3 +158,11 @@ test("valley viewpoints support local orbit without jumping or entering the hous
     camera.pos.forEach((v, i) => assert(Math.abs(v - afterOrbit[i]) < 1e-3, `${view.id} free exit jumped`));
   }
 });
+
+test("valley free flight can climb above the full rising mushroom cap", () => {
+  const camera = ready(road);
+  camera.setFreePose([2000, cloudTop(60) + 1200, 1500], 0.6, -0.35, 57);
+  updateCamera(camera, 60, 0, 16/9);
+  assert(camera.pos[1] > cloudTop(60) + 500, `ceiling clamped too low: ${camera.pos[1]} vs ${cloudTop(60)}`);
+  assert(camera.far > camera.pos[1] * 2, `far clip ${camera.far} too short for altitude ${camera.pos[1]}`);
+});

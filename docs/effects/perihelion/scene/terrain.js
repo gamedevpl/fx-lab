@@ -183,8 +183,8 @@ function roadWeight(z) {
 }
 
 // Keep the original close-up samples, then add progressively wider cells
-// beyond all four edges. Even at the flight limits the mesh outlasts the lens.
-export const flightBounds = { x:1280, back:-2070, front:510, ceiling:790 };
+// beyond all four edges. High ceiling lets free flight climb above the full mushroom cap.
+export const flightBounds = { x:2600, back:-3100, front:2200, ceiling:11500 };
 export const terrainGrid = (() => {
   const x = [], z = [];
   for (let i=-156;i<=156;i++) {

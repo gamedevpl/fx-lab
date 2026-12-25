@@ -925,26 +925,14 @@ Smoke valleyColumn(vec3 p) {
     }
   }
   vec2 joined=sminBlend(capD,stemD,260.);
-  Smoke s=Smoke(joined.x,mix(capFold,stemFold,joined.y),joined.y);
-  if(uGlow.z>.01 && r<650. && p.y<320.) {
-    float spread=580.*smoothstep(2.5,10.,uTau);
-    float h=(85.+165.*exp(-r*.0038))*(1.-smoothstep(spread*.55,spread,r))*uGlow.z;
-    if(h>4.) {
-      vec3 w=vec3(p.xz*.018,p.y*.022)-vec3((p.xz-uBall.xz)/max(r,1.)*uTau*.12,0.);
-      float n=.65*lobes(w)+.35*fbm3(w*2.4+5.);
-      float body=(p.y-h*(.55+.85*n))*.75;
-      vec2 sk=sminBlend(s.d,body,90.);
-      s=Smoke(sk.x,mix(s.fold,1.-n,sk.y),mix(s.part,1.,sk.y));
-    }
-  }
-  return s;
+  return Smoke(joined.x,mix(capFold,stemFold,joined.y),joined.y);
 }
 
 void valleyMushroom(vec3 rd,float sceneT,float jitter,vec3 lamp,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
   float reach=max(uCloud.x+uCloud.y*1.38,760.);
   vec2 oc=uCamPos.xz-uBall.xz;
   float qa=dot(rd.xz,rd.xz), qb=dot(oc,rd.xz), qc=dot(oc,oc)-reach*reach;
-  float t=0., end=min(sceneT,14000.);
+  float t=0., end=min(sceneT,22000.);
   if(qa>1e-6) {
     float h=qb*qb-qa*qc;
     if(h<=0.) return;
@@ -977,16 +965,20 @@ void valleyMushroom(vec3 rd,float sceneT,float jitter,vec3 lamp,inout vec3 sum,i
     float ridge=1.-fissure;
     float open=mix(.55+.45*fissure,max(under*(.22+.78*fissure),pow(fissure,2.2)*.65),crust);
     float hot=min(1.08,uGlow.x*1.12)*(.16+.84*pow(fissure,1.35))*open;
-    vec3 capDust=mix(vec3(.13,.09,.075),vec3(.42,.44,.49),smoothstep(-.15,.85,v)*smoothstep(10.,48.,uTau));
+    vec3 capDust=mix(vec3(.13,.09,.075),vec3(.44,.47,.54),smoothstep(-.15,.85,v)*smoothstep(10.,48.,uTau));
+    float capRelief=clamp(1.-s.fold*1.15,0.,1.);
+    float capAo=.32+.90*capRelief;
     vec3 capRad=heatColor(hot)*(.13+.34*hot*hot)*smoothstep(.02,.15,hot);
-    capRad+=capDust*(vec3(.14,.19,.30)*(.14+.92*shade)+vec3(.014,.020,.034))*(.45+.55*ridge);
-    // Stem radiance: dark turbulent smoke column lit from above by the glowing cap belly & foot embers.
+    capRad+=capDust*(vec3(.16,.22,.34)*(.12+1.25*shade)+vec3(.012,.018,.030))*capAo*(.45+.55*ridge);
+    // Stem radiance: dark turbulent smoke column lit from above by the glowing cap belly & subtle foot embers.
     float up=clamp(p.y/max(1.,uCloud.z),0.,1.);
-    vec3 stemRad=vec3(.11,.095,.092)*(vec3(.15,.20,.31)*(.14+.88*shade)+vec3(.012,.016,.026));
+    float relief=clamp(1.-s.fold,0.,1.);
+    vec3 stemRad=vec3(.095,.085,.085)*(vec3(.14,.19,.30)*(.12+.92*shade)+vec3(.010,.014,.022))*(.55+.90*relief);
     float ember=uGlow.x*pow(smoothstep(.36,.84,s.fold),1.5)*(.26+.54*up);
     stemRad+=heatColor(ember)*.26*smoothstep(.02,.16,ember);
     stemRad+=vec3(.30,.16,.085)*warmLamp*fireLight*1.85/(1.+2.0*glowDistance*glowDistance)*(.30+.70*shade);
-    stemRad+=vec3(.13,.050,.015)*exp(-max(0.,p.y-10.)*.011)*(.25+.75*shade);
+    float footCool=mix(1.,.26,smoothstep(16.,55.,uTau));
+    stemRad+=vec3(.042,.015,.005)*footCool*exp(-max(0.,p.y-15.)*.015)*(.08+.92*relief*relief)*(.25+.75*shade);
     // Blend stem shading smoothly into the glowing cap belly across the neck fillet.
     float neckMix=smoothstep(uCloud.z-uCloud.y*.72,uCloud.z-uCloud.y*.18,p.y);
     float stemWeight=s.part*(1.-.85*neckMix);

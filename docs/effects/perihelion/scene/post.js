@@ -85,6 +85,7 @@ uniform float uFlash2;
 uniform vec3 uSource;
 uniform float uAspect;
 uniform highp sampler2D uDepth;
+uniform vec2 uClip; // 1/near, 1/far
 uniform vec2 uLens; // focus distance and aperture in pixels at 1080p
 uniform float uFilm;
 uniform float uLayers;
@@ -219,7 +220,7 @@ vec3 localReflection(vec3 wp, vec3 N, vec3 incoming, float strength) {
     vec2 p=clip.xy/clip.w*.5+.5;
     float edge=max(abs(p.x-.5),abs(p.y-.5));
     if(edge>=.5) break;
-    float delta=clip.w-1./mix(4.,1./3600.,textureLod(uDepth,p,0.).r);
+    float delta=clip.w-1./mix(uClip.x,uClip.y,textureLod(uDepth,p,0.).r);
     if(last<0. && delta>=0. && delta<.08+.085*float(j)) {
       float attenuation=(1.-smoothstep(.40,.5,edge))*(1.-smoothstep(11.,23.,stepLength));
       attenuation*=1.-smoothstep(.026,.08+.085*float(j),delta);
@@ -246,7 +247,7 @@ void main() {
   if (uShimmer > 0.001) {
     vec4 farPoint = uInvViewProj*vec4(uv*2.0-1.0,1.0,1.0);
     vec3 ray = normalize(farPoint.xyz/farPoint.w-uEye);
-    float z = 1.0/mix(4.0,1.0/3600.0,texture(uDepth,uv).r);
+    float z = 1.0/mix(uClip.x,uClip.y,texture(uDepth,uv).r);
     float travel = min(z,clamp(dot(vec3(-4,23.5,-39)-uEye,ray),0.0,46.0));
     vec3 sampleAt = uEye+ray*travel;
     vec2 p = sampleAt.xz;
@@ -300,7 +301,7 @@ void main() {
   float glare = 0.0;
   if (uSource.z > 0.0 && (uFlash1 + uFlash2) > 0.001) {
     float r = length(offset);
-    float eyeDepth = 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth,uv).r);
+    float eyeDepth = 1.0 / mix(uClip.x, uClip.y, texture(uDepth,uv).r);
     float scatter = smoothstep(0.0, 0.73, eyeDepth / max(uSource.z, 1.0));
     float onset = smoothstep(0.0, 0.057, uTime - 2.8);
     float pulse = uFlash1 * 1.74 + uFlash2 * exp(-max(uTime - 3.26, 0.0) * 1.64) * 0.65;
@@ -324,7 +325,7 @@ void main() {
   {
     // Reconstruct eye-space depth from the same projection used for the scene.
     vec2 pixel = 1.0 / vec2(textureSize(uDepth, 0));
-    float invZ = mix(4.0, 1.0 / 3600.0, texture(uDepth, uv).r);
+    float invZ = mix(uClip.x, uClip.y, texture(uDepth, uv).r);
     float z = 1.0 / invZ;
     vec4 wp=uInvViewProj*vec4(uv*2.-1.,texture(uDepth,uv).r*2.-1.,1.);
     vec3 surface=wp.xyz/wp.w;
@@ -353,8 +354,8 @@ void main() {
         for (int i = 0; i < 12; ++i) {
           float r = sqrt((float(i) + 0.5) / 12.0);
           vec2 delta = d * radius * r * vec2(1./uAspect, 1.0);
-          float a = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv + delta).r);
-          float b = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv - delta).r);
+          float a = z - 1.0 / mix(uClip.x, uClip.y, texture(uDepth, uv + delta).r);
+          float b = z - 1.0 / mix(uClip.x, uClip.y, texture(uDepth, uv - delta).r);
           float span = radius * z * r;
           float endpoints = a * inversesqrt(a*a + span*span) + b * inversesqrt(b*b + span*span);
           ao += max(0.0, endpoints - 0.06) * (1.0 - smoothstep(0.5, 3.0, max(abs(a), abs(b))));
@@ -371,7 +372,7 @@ void main() {
       float weight = 1.0;
       for (int i = 0; i < 20; ++i) {
         vec2 q = uv + d * coc * sqrt((float(i) + 0.5) / 20.0) * pixel * (1.0 / 1080.0 / pixel.y);
-        float sampleZ = mix(4.0, 1.0 / 3600.0, texture(uDepth, q).r);
+        float sampleZ = mix(uClip.x, uClip.y, texture(uDepth, q).r);
         float w = 1.0 - smoothstep(0.04, 0.30, (sampleZ - invZ) * z);
         sum += texture(uHdrTex, q).rgb * w;
         weight += w;
@@ -524,6 +525,7 @@ export class PostProcessor {
     gl.uniform1f(gl.getUniformLocation(this.compProg,"uAirStart"),air ? airStart : 2);
 
     gl.uniform1f(gl.getUniformLocation(this.compProg,"uLayers"),this.reliefLevel ?? 0);
+    gl.uniform2f(gl.getUniformLocation(this.compProg, "uClip"), 1 / cam.near, 1 / cam.far);
     gl.uniform2f(gl.getUniformLocation(this.compProg, "uLens"), lens?.focus ?? 0, lens?.aperture ?? 0);
     gl.uniform1f(gl.getUniformLocation(this.compProg, "uFilm"), lens ? 1 : 0);
 
