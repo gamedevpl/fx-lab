@@ -1060,6 +1060,39 @@ void main() {
   albedo*=1.-.59*reveal*smoothstep(.38,.60,island)*onRoad;
   snowN.xz *= 1.-.64*sleet;
 
+  // Valley-wide thermal radiation snow reaction (outside the tiny cabin yard!):
+  // blast-facing snow slopes flash into glistening dark wet slush & steaming bare tundra patches,
+  // while ridge-shadowed and back-facing slopes remain crisp dry winter snow.
+  float slopeMeltVis = 0.0;
+  float slopeWetness = 0.0;
+  if (uBurnt < 0.5 && uHeat.x > 0.01 && snow > 0.01 && nearYard < 0.99) {
+    vec3 toBlast = normalize(uBlastCenter - vWorldPos);
+    float blastFace = smoothstep(-0.10, 0.44, dot(N, toBlast));
+    float blastVis = ridgeLight(vWorldPos, max(uBlastCenter.y, 260.0));
+    float radFlux = uHeat.x * (1.85 / (1.0 + pow(distBlast / 2050.0, 1.55))) * blastFace * blastVis;
+    float outerMask = (1.0 - nearYard) * snow * (1.0 - swept);
+    if (radFlux * outerMask > 0.01) {
+      // Isotropic mipmapped melt-patch masks (zero aliasing at any distance)
+      vec4 m1 = texture(uSnowNormRough, rot1 * (vWorldPos.xz * 0.018));
+      vec4 m2 = texture(uSnowNormRough, rot2 * (vWorldPos.xz * 0.058) + vec2(0.31, 0.67));
+      vec4 m3 = texture(uCrust, rot1 * (vWorldPos.xz * 0.0095) + vec2(0.19, 0.43));
+      float patchN = clamp(0.45 * m3.a + 0.35 * m1.b + 0.20 * m2.b, 0.0, 1.0);
+      // 1) Wet darkening & slush glazing across irradiated snowpack
+      float wetGlaze = smoothstep(0.10, 0.64, radFlux + 0.34 * (patchN - 0.44)) * outerMask;
+      albedo *= mix(vec3(1.0), vec3(0.40, 0.44, 0.50) * (0.72 + 0.52 * m2.b), wetGlaze * 0.85);
+      rough = mix(rough, 0.16 + 0.16 * m1.a, wetGlaze * 0.88);
+      // 2) Thawed dark wet earth, peat & slush rivulets breaking through thinner snow drifts
+      float earthBreak = smoothstep(0.36, 0.80, radFlux * 1.15 + 0.54 * (patchN - 0.45) - 0.18 * onRoad) * outerMask;
+      vec3 wetEarth = mix(vec3(0.045, 0.034, 0.026), vec3(0.11, 0.086, 0.068), m2.b) * (0.62 + 0.72 * m3.a);
+      albedo = mix(albedo, wetEarth, earthBreak * 0.88);
+      rough = mix(rough, 0.28 + 0.22 * m2.a, earthBreak * 0.72);
+      // Subtle melted-crust normal ripples (slush puddles flatten micro-grain)
+      snowN = normalize(mix(snowN, normalize(vec3((m1.r - 0.5) * 0.16, 1.0, (m1.g - 0.5) * 0.16)), wetGlaze * 0.68));
+      slopeWetness = wetGlaze;
+      slopeMeltVis = radFlux * outerMask;
+    }
+  }
+
   // Snow darkens as the front strips away the surface.
   if (swept > 0.005) {
     // Granular slush survives between exposed streaks. Stretch deposits
@@ -1377,6 +1410,15 @@ void main() {
   float wetYard=smoothstep(.17,.68,thaw+.44*(slush-.52))*nearYard*(1.-uBurnt);
   color*=1.-wetYard*vec3(.50,.62,.65);
   color+=vec3(1.,.51,.19)*uHeat.y*thaw*(1.-.91*soakedRoad)*(.027+sheen*(.45+.61*mottling+.83*slick));
+  // Valley-wide glistening wet-snow specular flash & warm steaming crust glow on irradiated hillsides!
+  if (slopeWetness > 0.005) {
+    float slopeGlint = pow(max(0.0, dot(reflect(-V, finalN), normalize(uBlastCenter - vWorldPos))), 8.5);
+    float grazing = pow(1.0 - max(0.0, dot(V, finalN)), 2.6);
+    float steamPulse = max(uHeat.y, uFlashGlow * 0.85);
+    color += vec3(1.0, 0.66, 0.32) * steamPulse * slopeWetness * (0.045 + slopeGlint * 0.72 + grazing * 0.18);
+    // Thin white-amber surface flash-sublimation sheen right on the boiling snow skin
+    color = mix(color, color + vec3(0.55, 0.42, 0.30) * steamPulse * (0.45 + 0.55 * sn1.b), clamp(slopeMeltVis * 0.32, 0.0, 0.42));
+  }
   float reversed=uReverse;
   if(reversed>0. && nearYard>0.) {
     // Pack ice fractures along the track. Only the broken wet film

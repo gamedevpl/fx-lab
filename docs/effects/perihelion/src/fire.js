@@ -507,6 +507,7 @@ void road(vec3 rd,float sceneT) {
   }
   if (uRidge<.5 && uTau>.02) fires(rd,sceneT,jitter,sum,trans,seen,weight);
   mist(rd,sceneT,jitter,lamp,sum,trans,seen,weight);
+  slopeSteam(rd,sceneT,jitter,lamp,sum,trans,seen,weight);
   // Snow lifted by the shock, between the front and the fire.
   vec2 span=sphere(rd,uShock+uRidge*96.);
   float a=max(span.x,.5), b=min(sceneT,span.y);

@@ -73,9 +73,9 @@ export class PerihelionRenderer extends SliceRenderer {
     const road = !now.after && !now.above, ridge = now.ridge ?? 0;
     ws.drive=road ? now.carrier : -1;
     if (road) {
-      // Whole slopes glow longer than the strip of road by the house.
+      // Whole slopes steam and melt throughout the entire thermal pulse until the shock arrives.
       const [wet, glow] = roadHeat(now.tau);
-      const slopes = now.lit ? smoothstep(.008,.13,now.tau)*(1-smoothstep(.42,.93,now.tau)) : 0;
+      const slopes = now.lit ? smoothstep(.008,.12,now.tau)*(1-smoothstep(1.35,2.65,now.tau)) : 0;
       ws.heat = [wet, mix(glow, slopes, ridge)];
       ws.fireSurface = ball;
       state.debris = ws.debris = debrisRadius(r,state.shock);
