@@ -19,7 +19,7 @@ export function fireState(now) {
   const { above, ridge = 0, lit, tau, after } = now;
   const r = fireballRadius(tau), shock = lit ? shockRadius(tau) : 0;
   const light = lit ? brightness(tau) : 0;
-  const ring = smoothstep(6, 46, tau);
+  const ring = smoothstep(4.8, 36, tau);
   const tube = mix(r, 1180 + 5.2*tau, smoothstep(9, 48, tau));
   const height = Math.max(groundZero[1], cloudTop(tau) - tube);
   const hole = deckOpening(tau);
@@ -30,7 +30,7 @@ export function fireState(now) {
     behind: above ? 0 : 1 - smoothstep(1.8, 3.8, tau),
     tear: above ? 0 : Math.max(shockTear, hole * smoothstep(.8, 2.5, tau)),
     ball: [groundZero[0], ballY, groundZero[2], r],
-    snow: smoothstep(.036, .153, tau) * (1 - smoothstep(2.2, 4.2, tau)),
+    snow: smoothstep(.036, .153, tau) * (1 - smoothstep(2.6, 7.2, tau)),
     cloud: [ring * (1150 + 15*tau), Math.max(1, tube), height, 2.5*Math.log1p(tau/7)],
     glow: [(lit ? 1 : 0) * clamp(1.04*Math.exp(-tau/17) + .04*(1-smoothstep(45, 90, tau)), 0, 1),
       smoothstep(4.2, 22, tau), smoothstep(1.2, 34, tau)],
