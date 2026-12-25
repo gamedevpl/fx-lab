@@ -16,6 +16,7 @@ import { perihelionLesson } from "../docs/effects/perihelion/lesson.js?v=3";
 import { getEffect } from "../docs/src/catalog.js";
 
 import { CameraController } from "../docs/effects/perihelion/scene/camera.js";
+import { fireState } from "../docs/effects/perihelion/src/renderer.js";
 import { advance, arrival, waveTime, limit, place, rates, sample, sliderPosition, sliderTime, updateCamera, views } from "../docs/effects/perihelion/src/sandbox.js";
 import { Sound, takes, blowMix } from "../docs/effects/perihelion/src/sound.js";
 import { createPlayback } from "../docs/effects/perihelion/src/playback.js";
@@ -337,4 +338,21 @@ test("no GLSL or WGSL shader in Perihelion uses reversed smoothstep edges", () =
       assert(a < b, `Reversed smoothstep(${a}, ${b}, ...) in ${rel}`);
     }
   }
+});
+
+test("valley fireState evolves continuously across t=3.5s into a rising mushroom cloud", () => {
+  const ridge = views[0];
+  const c = new CameraController(null);
+  place(c, ridge, 16/9);
+  updateCamera(c, 0, 0, 16/9);
+  const before = fireState(sample(3.49, ridge, c));
+  const after = fireState(sample(3.51, ridge, c));
+  assert(Math.abs(after.ball[3] - before.ball[3]) < 5, "fireball radius jumped across 3.5s");
+  assert(Math.abs(after.light - before.light) < .02, "light jumped across 3.5s");
+  assert(Math.abs(after.cloud[2] - before.cloud[2]) < 5, "cloud height jumped across 3.5s");
+  assert(Math.abs(after.ridge - before.ridge) < 1e-6, "ridge flag jumped across 3.5s");
+  const mid = fireState(sample(20, ridge, c));
+  assert(mid.cloud[2] > 1800 && mid.cloud[2] < 3000, `expected rising cap at t=20s, got ${mid.cloud[2]}`);
+  assert(mid.cloud[0] > 300, `expected toroidal ring at t=20s, got ${mid.cloud[0]}`);
+  assert(mid.glow[0] > .2 && mid.glow[1] > .8, "expected glowing cap and stem at t=20s");
 });

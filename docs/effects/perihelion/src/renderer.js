@@ -14,31 +14,27 @@ import { roadHeat } from "../scene/thermal.js";
 const blend = (a, b, k) => a.map((v, i) => mix(v, b[i], k));
 
 // Everything the fire shader needs at one instant.
-// Long after the light: no shock, no ball, only the stem and a dull glow.
-function afterState({ tau, home }) {
-  return { above:false, tau, light: home ? .012 : .07, shock:0, ridge:0, ice:0, after:1, behind:0, tear:820,
-    ball:[groundZero[0], WORLD.CLOUD_DECK_Y + 500, groundZero[2], 1], snow:0,
-    cloud:[3400, 1960, 9000, 2.5*Math.log1p(tau/7)], glow: home ? [.055, .40, .06] : [.19, .40, .12], hole:4000 };
-}
-
+// Continuous physical evolution from initial flash to rising mushroom cloud across 0..60 s.
 export function fireState(now) {
-  return now.after ? afterState(now) : burning(now);
-}
-
-function burning({ above, ridge = 0, lit, tau }) {
+  const { above, ridge = 0, lit, tau, after } = now;
   const r = fireballRadius(tau), shock = lit ? shockRadius(tau) : 0;
   const light = lit ? brightness(tau) : 0;
   const ring = smoothstep(6, 46, tau);
   const tube = mix(r, 1180 + 5.2*tau, smoothstep(9, 48, tau));
   const height = Math.max(groundZero[1], cloudTop(tau) - tube);
+  const hole = deckOpening(tau);
+  const ballY = above ? height : mix(groundZero[1], height, smoothstep(4.2, 7.5, tau));
+  const shockTear = .93*Math.sqrt(Math.max(0, shock**2 - 381**2));
   return { above, tau, light, shock, ridge,
-    ice: above ? 1 : 0, after: 0, behind: above ? 0 : 1, tear: above ? 0 : .93*Math.sqrt(Math.max(0, shock**2 - 381**2)),
-    ball: [groundZero[0], above ? height : groundZero[1], groundZero[2], r],
-    snow: smoothstep(.036, .153, tau),
+    ice: above ? 1 : 0, after: after ? 1 : 0,
+    behind: above ? 0 : 1 - smoothstep(1.8, 3.8, tau),
+    tear: above ? 0 : Math.max(shockTear, hole * smoothstep(.8, 2.5, tau)),
+    ball: [groundZero[0], ballY, groundZero[2], r],
+    snow: smoothstep(.036, .153, tau) * (1 - smoothstep(2.2, 4.2, tau)),
     cloud: [ring * (1150 + 15*tau), Math.max(1, tube), height, 2.5*Math.log1p(tau/7)],
     glow: [(lit ? 1 : 0) * clamp(1.04*Math.exp(-tau/17) + .04*(1-smoothstep(45, 90, tau)), 0, 1),
-      smoothstep(6, 26, tau), smoothstep(1.2, 34, tau)],
-    hole: above ? deckOpening(tau) : 5200 * (1 - Math.exp(-Math.max(0, shock-450) / 5200)) };
+      smoothstep(4.2, 22, tau), smoothstep(1.2, 34, tau)],
+    hole: above ? hole : Math.max(hole, 5200 * (1 - Math.exp(-Math.max(0, shock-450) / 5200)) * (1 - smoothstep(2.5, 6, tau))) };
 }
 
 export class PerihelionRenderer extends SliceRenderer {
@@ -65,9 +61,9 @@ export class PerihelionRenderer extends SliceRenderer {
   sample(t) {
     const ws = getWorldState(t);
     const { now, volumetrics: { state } } = this;
-    const { light, ball } = state;
+    const { light, ball, cloud } = state;
     const r = ball[3];
-    ws.blastCenter = [ball[0], ball[1] + r*.42, ball[2]];
+    ws.blastCenter = [ball[0], Math.max(ball[1] + r*.42, cloud[2]), ball[2]];
     ws.waveRadius = state.shock;
     ws.cloudShadow = 0;
     ws.whiteCore = ws.underglow = 0;
@@ -107,20 +103,27 @@ export class PerihelionRenderer extends SliceRenderer {
     ws.ambientGround = [.009,.016,.034].map((v,i) => v + bounce*[.20,.13,.07][i]);
     ws.burnt = now.home ? 1 : 0;
     ws.panes = (road && !now.lit) ? 1 : 0;
-    if (now.home) {
-      // Grey daylight cannot reach the ground. A dull glow behind the dust
-      // comes in low from the valley and draws every edge.
+    const coolDown = now.home ? smoothstep(5, 34, now.tau) : 0;
+    if (coolDown > 0) {
+      // As the mushroom cap rises and cools, valley lighting transitions smoothly from
+      // warm overhead glow into moody polar-twilight aftermath without snapping at 3.5 s.
       const low = [.42,.30,-1], l = Math.hypot(...low);
-      ws.keyDir = low.map(v => v/l); ws.disc = [0, 5];
-      ws.keyColor = [1.01,1.07,1.13]; ws.ambientSky = [.119,.158,.219]; ws.ambientGround = [.015,.014,.017];
-      ws.fireballGlow = .02;
+      const coolDir = low.map(v => v/l);
+      ws.keyDir = blend(ws.keyDir, coolDir, coolDown);
+      const kl = Math.hypot(...ws.keyDir) || 1;
+      ws.keyDir = ws.keyDir.map(v => v/kl);
+      ws.disc = [mix(ws.disc[0], 0, coolDown), mix(ws.disc[1], 5, coolDown)];
+      ws.keyColor = blend(ws.keyColor, [1.01,1.07,1.13], coolDown);
+      ws.ambientSky = blend(ws.ambientSky, [.119,.158,.219], coolDown);
+      ws.ambientGround = blend(ws.ambientGround, [.015,.014,.017], coolDown);
+      ws.fireballGlow = mix(ws.fireballGlow, .04, coolDown);
     }
     // The lens was set for moonlight and needs a moment to close.
     // Land lit from behind the viewer gets the longer exposure, pixel by pixel.
     ws.burn = road && now.since > 0 ? 1 + 9*Math.exp(-now.since/.32) + 1.3*Math.exp(-now.since/1.6) : 1;
     ws.burn = ws.burn**(1-ridge);
-    const exposure = (now.home ? 2.25 : 1) * 1.55 / (1 + mix(1.28, 3.75, ridge)*light);
-    const haze = smoothstep(1,3.2,now.tau)*(1-smoothstep(3.8,8,now.tau));
+    const exposure = mix(1, 2.15, coolDown) * 1.55 / (1 + mix(1.28, 3.75, ridge)*light);
+    const haze = (1 - ridge) * smoothstep(1,3.2,now.tau)*(1-smoothstep(3.8,8,now.tau));
     ws.exposure = mix(exposure, 1, haze);
     ws.burn = mix(ws.burn, 1, haze);
     const apcState = now.home ? this.wreck : carrierState(now.carrier, now.tau);

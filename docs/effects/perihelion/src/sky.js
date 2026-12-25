@@ -108,12 +108,16 @@ void main() {
   }
 
   // Seen from afar the fire pass marches the deck as a layer.
+  uTear=max(uHigh*uTorn,uTorn*smoothstep(.8,2.5,uTau));
   uAway=awayFrom(rd)*(1.-uHigh);
   float up=clamp(rd.y,0.,1.);
   vec3 horizon=mix(vec3(.018,.030,.058),vec3(.095,.155,.265),smoothstep(.002,.05,uLight));
   vec3 sky=mix(horizon,vec3(.003,.007,.021),smoothstep(0.,.24,up));
   vec3 warm=mix(vec3(1.,.42,.13),vec3(1.,.86,.66),smoothstep(.15,.9,uLight));
   sky+=warm*uLight*(.80*exp(-edge*5.)+.20*exp(-edge*1.4));
+  // Above the overcast, stars emerge gently in the polar sky as the glare subsides.
+  float highStars=smoothstep(deckHeight,deckHeight+260.,uCamPos.y)*smoothstep(-.01,.12,rd.y)/(1.+uLight*60.);
+  if(highStars>.002) sky+=stars(rd)*highStars*.55;
   if(uHigh<1.) {
     float low=deckHeight-73., top=deckHeight+499.;
     float b=1e9, e=-1e9;
