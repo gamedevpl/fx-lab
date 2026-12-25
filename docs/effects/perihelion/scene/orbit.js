@@ -24,9 +24,15 @@ function survey() {
     for (let a=-1; a<=1; a++) for (let b=-1; b<=1; b++) top = Math.max(top,at(raw,i+a,j+b));
     wide[i*rings+j] = top;
   }
+  const env = new Float32Array(raw.length);
+  for (let i=0; i<bearings; i++) for (let j=0; j<rings; j++) {
+    let top = wide[i*rings+j];
+    for (let a=-10; a<=10; a++) top = Math.max(top, at(wide,i+a,j) - 120*Math.abs(a));
+    env[i*rings+j] = top;
+  }
   for (let i=0; i<bearings; i++) for (let j=0; j<rings; j++) {
     let sum = 0, weight = 0;
-    for (let a=-6; a<=6; a++) { const w = Math.exp(-a*a/9); sum += w*at(wide,i+a,j); weight += w; }
+    for (let a=-5; a<=5; a++) { const w = Math.exp(-a*a/7); sum += w*at(env,i+a,j); weight += w; }
     out[i*rings+j] = sum/weight;
   }
   return out;
@@ -47,7 +53,10 @@ export function clearHeight(azimuth, distance, target) {
     if (passed <= 0) break;
     const crest = mix(crestAt(i,j),crestAt(i+1,j),k);
     height = Math.max(height,(crest+140)*passed);
-    if (r < distance) height = Math.max(height,target+(crest-target)*distance/r);
+    if (r < distance) {
+      const lever = Math.min(distance/r, 1.45);
+      height = Math.max(height,target+(crest-target)*lever);
+    }
   }
   return height;
 }

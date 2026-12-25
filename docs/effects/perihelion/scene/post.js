@@ -318,7 +318,7 @@ void main() {
     hdr += field*persistence*vec3(3.15,3.21,3.33)*(0.58+0.42*scatter);
     hdr += temp * veil * (1.13 * uFlash1 + 0.14 * uFlash2) * (0.32 + scatter);
     hdr += temp * pulse * incident * 4.6;
-    hdr *= 1.0 + uFlash1*1.65;
+    hdr *= 1.0 + uFlash1*1.65*field;
   }
 
   {
@@ -342,22 +342,27 @@ void main() {
     // Nearby geometry needs soft contact under tires, eaves, needles and debris.
     vec2 d = vec2(0.788, 0.616);
     mat2 spin = mat2(-0.73737, 0.67549, -0.67549, -0.73737);
-    if(surfaceWeight>0. && z<55. && uLayers>.5 && dot(normal,normal)>1e-14) {
-      hdr=mix(hdr,skyVisibility(hdr,uv,surface,normal,z),1.-smoothstep(34.,55.,z));
-    } else if (surfaceWeight>0. && z < 260.0) {
-      float ao = 0.0;
-      float radius = clamp(0.78 / z, 0.002, 0.055);
-      for (int i = 0; i < 12; ++i) {
-        float r = sqrt((float(i) + 0.5) / 12.0);
-        vec2 delta = d * radius * r * vec2(1./uAspect, 1.0);
-        float a = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv + delta).r);
-        float b = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv - delta).r);
-        float span = radius * z * r;
-        float endpoints = a * inversesqrt(a*a + span*span) + b * inversesqrt(b*b + span*span);
-        ao += max(0.0, endpoints - 0.06) * (1.0 - smoothstep(0.5, 3.0, max(abs(a), abs(b))));
-        d = spin * d;
+    if (surfaceWeight > 0. && z < 260.0) {
+      float nearW = (uLayers > .5 && dot(normal, normal) > 1e-14) ? (1. - smoothstep(34., 55., z)) : 0.;
+      vec3 nearHdr = nearW > 0.001 ? skyVisibility(hdr, uv, surface, normal, z) : hdr;
+      float farW = (1. - nearW) * (1.0 - smoothstep(170.0, 260.0, z));
+      vec3 farHdr = hdr;
+      if (farW > 0.001) {
+        float ao = 0.0;
+        float radius = clamp(0.78 / z, 0.002, 0.055);
+        for (int i = 0; i < 12; ++i) {
+          float r = sqrt((float(i) + 0.5) / 12.0);
+          vec2 delta = d * radius * r * vec2(1./uAspect, 1.0);
+          float a = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv + delta).r);
+          float b = z - 1.0 / mix(4.0, 1.0 / 3600.0, texture(uDepth, uv - delta).r);
+          float span = radius * z * r;
+          float endpoints = a * inversesqrt(a*a + span*span) + b * inversesqrt(b*b + span*span);
+          ao += max(0.0, endpoints - 0.06) * (1.0 - smoothstep(0.5, 3.0, max(abs(a), abs(b))));
+          d = spin * d;
+        }
+        farHdr *= exp(-ao * 0.093 * farW);
       }
-      hdr *= exp(-ao * 0.093 * (1.0 - smoothstep(170.0, 260.0, z)));
+      hdr = mix(farHdr, nearHdr, nearW);
     }
     hdr=mix(inAir,hdr,surfaceWeight);
     coc*=surfaceWeight;
@@ -379,10 +384,11 @@ void main() {
   vec3 halo=bloom*mix(vec3(.23),vec3(.256,.223,.207),uFilm);
   float open=1.;
   if(uBurn>1.001) {
-    vec4 horizonPoint=uInvViewProj*vec4(uv*2.-1.,1.,1.);
-    vec3 look=normalize(horizonPoint.xyz/horizonPoint.w-uEye);
+    // Camera-wide auto-exposure follows where the lens points, never splitting one frame left-to-right.
+    vec4 centerPoint=uInvViewProj*vec4(0.,0.,1.,1.);
+    vec3 look=normalize(centerPoint.xyz/centerPoint.w-uEye);
     vec2 toFire=uFireAt-uEye.xz;
-    open=pow(uBurn,smoothstep(-.45,.45,-dot(look.xz,toFire)/(length(toFire)+40.)));
+    open=pow(uBurn,smoothstep(-.15,.65,-dot(look.xz,toFire)/(length(toFire)+40.)));
   }
   vec3 col = (hdr + halo) * uExposure * open;
   col = agxTonemap(col);

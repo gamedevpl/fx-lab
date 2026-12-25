@@ -14,7 +14,7 @@
 .peri-stats input { margin: 0; accent-color: var(--amber); }
 .peri-tools [aria-expanded="true"] { background: var(--amber); color: var(--ink); }
 .card:has(.peri-controls) { max-height: calc(100dvh - 166px); overflow-y: auto; }
-.card.is-collapsed .peri-stats, .card.is-collapsed .peri-tools :is([name=quality],[name=stats]) { display:none; }
+.card.is-collapsed .peri-tools :is([name=quality],[name=stats]) { display:none; }
 .card.is-collapsed .peri-tools { margin-top:5px; }
 .card.is-collapsed .peri-tools > * { min-height:24px; }
 .card.is-collapsed:has(.peri-controls) #pauseBtn { display: inline-flex; }

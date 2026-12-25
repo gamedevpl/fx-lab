@@ -443,7 +443,7 @@ uniform float uBehind;
 float reverseAt(vec3 p) {
   vec2 to=uBlastCenter.xz-uCamPos.xz;
   vec3 ray=normalize(p-uCamPos);
-  return uBehind*smoothstep(-.45,.45,-dot(ray.xz,to)/(length(to)+40.));
+  return uBehind*smoothstep(-.25,.55,-dot(ray.xz,to)/(length(to)+40.));
 }
 #define uReverse reverseAt(vWorldPos)
 uniform vec2 uApcLights;    // x=leftHeadlight, y=rightHeadlight
@@ -1297,8 +1297,8 @@ void main() {
       color*=mix(vec3(1.),vec3(.061,.098,.155),bars*pulse);
     }
   }
-  // Fade locally where the moving front reaches each stand.
-  float forestKey=uDisc.x*(1.-uBurnt)*smoothstep(54.,106.,length(vWorldPos-uCamPos));
+  // Fade locally where the moving front reaches each stand, outside the hero shadow map.
+  float forestKey=uDisc.x*(1.-uBurnt)*smoothstep(54.,106.,length(vWorldPos.xz-vec2(-2.,-38.)));
   if(forestKey>.001 && min(groveEdge.x,groveEdge.y)>.002){
     float behind=uPowderRadius-distBlast;
     float radial=textureLod(uGrove,uvGrove,.28+.94*smoothstep(360.,1070.,uDisc.y)).b;
@@ -1504,7 +1504,7 @@ out vec4 fragColor;
 float speck(vec2 p) {
   p*=9.; vec2 w=fwidth(p); float fw=max(w.x,w.y), sum=0., all_=0., a=1.;
   for(int i=0;i<3;i++) {
-    float k=a*smoothstep(1.1,.35,fw); all_+=a;
+    float k=a*(1.-smoothstep(.35,1.1,fw)); all_+=a;
     sum+=k*(textureLod(uRelief,vec3(p,3.7+11.*float(i))/64.,0.).r-.5); p=p*2.7+17.3; fw*=2.7; a*=.55;
   }
   return clamp(.5+2.1*sum/all_,0.,1.);
@@ -1539,8 +1539,8 @@ vec3 room(int i, vec3 p, vec3 d) {
   vec3 sum=col*light;
   float near_=length(cross(lamp-p,d)), along=dot(lamp-p,d);
   if(along>0. && along<t+.2) { // the shade, the flame below it and their glow
-    vec3 q=p+d*along-lamp; float cone=smoothstep(.012,-.012,length(q.xz)*sign(length(q.xz))-(.17-.9*(q.y-.02)))*step(.0,q.y)*step(q.y,.17);
-    sum=mix(sum,lampColor(i)*3.6,cone); sum+=lampColor(i)*(9.*smoothstep(.055,.02,length(q+vec3(0,.02,0)))+.34*exp(-near_*near_*9.));
+    vec3 q=p+d*along-lamp; float cone=(1.-smoothstep(-.012,.012,length(q.xz)*sign(length(q.xz))-(.17-.9*(q.y-.02))))*step(.0,q.y)*step(q.y,.17);
+    sum=mix(sum,lampColor(i)*3.6,cone); sum+=lampColor(i)*(9.*(1.-smoothstep(.02,.055,length(q+vec3(0,.02,0))))+.34*exp(-near_*near_*9.));
   }
   return sum;
 }
@@ -1556,7 +1556,7 @@ vec3 pane(vec3 V, inout vec3 N, out float blur) {
   vec2 c=(p+bent*(.10/max(.15,-bent.z))).xy-vec2(float(i-1)*2.82,paneMiddle);
   float draw=i==0 ? .07 : i==1 ? .335 : .27; // how far they stand open
   float hem=c.y+.57, side=c.x<0. ? -c.x-draw*(i==1 ? 1.15 : 1.) : c.x-draw*(i==1 ? .80 : 1.);
-  side+=.11*smoothstep(.55,0.,abs(hem-.42))*-1.*(i==1 ? 1. : .3)+.016*sin(hem*9.+float(i)*2.);
+  side+=.11*(1.-smoothstep(0.,.55,abs(hem-.42)))*-1.*(i==1 ? 1. : .3)+.016*sin(hem*9.+float(i)*2.);
   float cloth=smoothstep(-.006,.010,side), fold=.5+.5*sin(c.x*64.+3.*sin(c.y*2.6)+float(i)*5.);
   float top=smoothstep(.0,.012,c.y-(.375+.018*sin(c.x*33.))); cloth=max(cloth,top);
   vec3 to=lampAt(i)-vec3(p.xy,3.05); vec3 weave=vec3(.92,.74,.52)*(.42+.58*fold)*(top>.5 ? .55 : 1.);

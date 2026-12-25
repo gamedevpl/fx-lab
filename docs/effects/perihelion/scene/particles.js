@@ -126,13 +126,13 @@ void main() {
     float localHit = uCamWaveT + .015 + fract(seed * 7.13) * .17;
     float gust = smoothstep(localHit, localHit + 0.16, uTime) * exp(-max(0.0, uTime - localHit - 0.25) * 0.45);
     float tt = uTime + seed * 37.0;
-    vec3 box = vec3(56.0, 28.0, 95.0);
+    vec3 box = vec3(64.0, 28.0, 84.0);
     vec3 p = pos;
     p.x += sin(tt * 0.7 + seed * 19.0) * 1.4 + tt * 0.55 + gust * 24.0 * (0.4 + fract(seed * 3.1));
     p.y -= tt * (0.85 + fract(seed * 5.7) * 0.65);
     p.z += tt * 0.25 + gust * 62.0 * (0.5 + fract(seed * 2.3));
-    // Wrap seamlessly around camera foreground volume
-    vec3 anchor = vec3(uCamPos.x, max(uCamPos.y + 4.0, 22.0), uCamPos.z - 28.0);
+    // Wrap seamlessly around camera volume in every direction
+    vec3 anchor = vec3(uCamPos.x, max(uCamPos.y + 4.0, 22.0), uCamPos.z);
     pos = anchor + mod(p - anchor + box * 0.5, box) - box * 0.5;
     alpha = (0.42 + 0.15 * gust) * (1.0 - 0.85 * smoothstep(30.0, 65.0, uCamPos.y)) * (1.0 - smoothstep(10.5, 13.5, uTime) * 0.55);
     alpha *= 1.-.94*smoothstep(.03,.24,uHeat.x);

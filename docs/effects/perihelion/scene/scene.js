@@ -366,7 +366,7 @@ export function buildHeroTrees() {
     { x: -16.5, z: -16.0, h: 23.5, v: 2, roadFall: false, survive: false, dtOff:  0.12 },
     { x: -12.5, z: -22.5, h: 17.8, v: 0, roadFall: false, survive: false, dtOff: -0.07 },
     { x: -25.0, z: -28.0, h: 22.0, v: 1, roadFall: false, survive: true,  dtOff:  0.06 },
-    { x: -27.5, z: -41.0, h: 24.2, v: 2, roadFall: false, survive: false, dtOff: -0.02 },
+    { x: -29.0, z: -41.5, h: 24.2, v: 2, roadFall: false, survive: false, dtOff: -0.02 },
     { x: -24.5, z: -49.5, h: 19.6, v: 0, roadFall: false, survive: false, dtOff:  0.15 },
     { x: -30.0, z: -58.0, h: 22.8, v: 1, roadFall: false, survive: false, dtOff: -0.08 },
     { x: -12.8, z: -67.5, h: 18.5, v: 2, roadFall: false, survive: false, dtOff:  0.03 },

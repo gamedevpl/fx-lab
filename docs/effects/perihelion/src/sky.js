@@ -26,7 +26,7 @@ float uAway=0.;  // 1 for rays that leave the fire behind
 // Taken from the ray, not from the lens, so a turn of the head changes nothing.
 float awayFrom(vec3 rd) {
   vec2 to=uBall.xz-uCamPos.xz;
-  return uBehind*smoothstep(-.45,.45,-dot(rd.xz,to)/(length(to)+40.));
+  return uBehind*smoothstep(-.25,.55,-dot(rd.xz,to)/(length(to)+40.));
 }
 uniform float uLight; // relative brightness of the fireball
 float deckCover(vec2 xz) {
@@ -114,25 +114,32 @@ void main() {
   vec3 sky=mix(horizon,vec3(.003,.007,.021),smoothstep(0.,.24,up));
   vec3 warm=mix(vec3(1.,.42,.13),vec3(1.,.86,.66),smoothstep(.15,.9,uLight));
   sky+=warm*uLight*(.80*exp(-edge*5.)+.20*exp(-edge*1.4));
-  if(rd.y>.008 && uHigh<1.) {
-    float b=max(0.,(deckHeight-73.-uCamPos.y)/rd.y);
-    float e=min(9100.,(deckHeight+499.-uCamPos.y)/rd.y);
-    float trans=1.; vec3 lit=vec3(0.);
-    for(int i=0;i<12 && b<e && trans>.025;i++) {
-      vec3 p=uCamPos+rd*mix(b,e,(float(i)+.5)/12.);
-      vec3 q=vec3(p.x+uDrift*2.,p.y*1.64,p.z)*.00215;
-      float weather=fbm3(q+3.*noise3(q*.47));
-      float h=(p.y-deckHeight)/470.;
-      float thick=smoothstep(.36,.64,weather+.12*(noise3(q*9.)-.5)-.68*(h-.43)*(h-.43));
-      float gap=max(0.,distance(p,uBall.xyz)-uBall.w);
-      float power=uLight*(2.9*exp(-gap*.0048)+.82*exp(-gap*.00094))*mix(1.,.34,uAway);
-      float shade=noise3(q+vec3(-.25,.44,-.29));
-      vec3 col=mix(vec3(.004,.006,.014),vec3(.041,.062,.105),smoothstep(.12,.78,.85*weather+.45*h-.42*shade));
-      col+=mix(warm,vec3(.54,.62,.75),uAway)*power*(.56+.64*weather)*(1.-.48*thick);
-      float a=1.-exp(-.009*thick*deckCover(p.xz)*(e-b)/12.);
-      lit+=trans*a*col; trans*=1.-a;
+  if(uHigh<1.) {
+    float low=deckHeight-73., top=deckHeight+499.;
+    float b=1e9, e=-1e9;
+    if(abs(rd.y)>.004) {
+      float t0=(low-uCamPos.y)/rd.y, t1=(top-uCamPos.y)/rd.y;
+      b=max(0.,min(t0,t1)); e=min(9100.,max(t0,t1));
+    } else if(uCamPos.y>=low && uCamPos.y<=top) { b=0.; e=9100.; }
+    if(b<e) {
+      float trans=1.; vec3 lit=vec3(0.);
+      for(int i=0;i<12 && trans>.025;i++) {
+        vec3 p=uCamPos+rd*mix(b,e,(float(i)+.5)/12.);
+        vec3 q=vec3(p.x+uDrift*2.,p.y*1.64,p.z)*.00215;
+        float weather=fbm3(q+3.*noise3(q*.47));
+        float h=(p.y-deckHeight)/470.;
+        float thick=smoothstep(.36,.64,weather+.12*(noise3(q*9.)-.5)-.68*(h-.43)*(h-.43));
+        float gap=max(0.,distance(p,uBall.xyz)-uBall.w);
+        float power=uLight*(2.9*exp(-gap*.0048)+.82*exp(-gap*.00094))*mix(1.,.34,uAway);
+        float shade=noise3(q+vec3(-.25,.44,-.29));
+        vec3 col=mix(vec3(.004,.006,.014),vec3(.041,.062,.105),smoothstep(.12,.78,.85*weather+.45*h-.42*shade));
+        col+=mix(warm,vec3(.54,.62,.75),uAway)*power*(.56+.64*weather)*(1.-.48*thick);
+        float a=1.-exp(-.009*thick*deckCover(p.xz)*(e-b)/12.);
+        lit+=trans*a*col; trans*=1.-a;
+      }
+      float horizonFade=(uCamPos.y>=low && uCamPos.y<=top) ? 1. : smoothstep(.008,.09,abs(rd.y));
+      sky=mix(sky,lit+trans*sky,horizonFade*(1.-uHigh));
     }
-    sky=mix(sky,lit+trans*sky,smoothstep(.016,.11,rd.y)*(1.-uHigh));
   }
   fragColor=vec4(sky,1.);
 }

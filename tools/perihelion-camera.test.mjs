@@ -101,3 +101,60 @@ test("the automatic pace hurries only while nothing can be seen", () => {
   assert(advance(1, .1, 0, true) > advance(1, .1, 0, false));
   assert.equal(advance(1, .1, .25, true), advance(1, .1, .25, false));
 });
+
+test("orbiting 360 degrees glides over ridges without altitude spikes or FOV breathing", () => {
+  const far = views.find(v => v.id === "far");
+  for (const view of [near, far]) {
+    const camera = ready(view);
+    const fovs = new Set();
+    let prevY = null, maxDelta = 0, maxY = -1e9;
+    for (let deg = 0; deg <= 360; deg += 5) {
+      camera.setOrbit(deg * Math.PI / 180, view.orbit[1], view.orbit[2]);
+      updateCamera(camera, 0, 0, 16/9);
+      const [x, y, z] = camera.pos;
+      assert(y > relief(x, z) + 80, `${view.id} deg=${deg}`);
+      if (prevY !== null) maxDelta = Math.max(maxDelta, Math.abs(y - prevY));
+      prevY = y;
+      maxY = Math.max(maxY, y);
+      fovs.add(camera.fovDeg.toFixed(4));
+    }
+    assert(maxY < 3200, `${view.id} maxY=${maxY}`);
+    assert(maxDelta < 300, `${view.id} maxDelta=${maxDelta}`);
+    assert.equal(fovs.size, 1, `${view.id} FOV changed across orbit: ${[...fovs]}`);
+  }
+});
+
+test("horizontal orbit drags with minor vertical jitter do not stay pinned after a ridge", () => {
+  const far = views.find(v => v.id === "far");
+  const camera = ready(far);
+  const startEl = camera.elevation;
+  for (let i = 0; i < 160; i++) camera.turnOrbit(Math.PI * 2 / 160, (i % 2 ? 1 : -1) * 0.002);
+  assert(Math.abs(camera.elevation - startEl) < 0.05, `elevation drifted from ${startEl} to ${camera.elevation}`);
+});
+
+test("valley viewpoints support local orbit without jumping or entering the house", () => {
+  for (const view of views.filter(v => !v.orbit)) {
+    const camera = ready(view);
+    const beforePos = [...camera.pos], beforeYaw = camera.yaw, beforePitch = camera.pitch, beforeFov = camera.fovDeg;
+    camera.enterOrbitFromCurrent();
+    updateCamera(camera, 0, 0, 16/9);
+    assert.equal(camera.mode, "orbit");
+    assert.equal(camera.high, false);
+    camera.pos.forEach((v, i) => assert(Math.abs(v - beforePos[i]) < 1e-3, `${view.id} pos[${i}] jumped`));
+    assert(Math.abs(Math.atan2(Math.sin(camera.yaw - beforeYaw), Math.cos(camera.yaw - beforeYaw))) < 1e-3);
+    assert(Math.abs(camera.pitch - beforePitch) < 1e-3);
+    assert.equal(camera.fovDeg, beforeFov);
+    for (let i = 0; i < 36; i++) {
+      camera.turnOrbit(Math.PI * 2 / 36, 0);
+      updateCamera(camera, 0, 0, 16/9);
+      const [x, y, z] = camera.pos;
+      assert(y >= Math.max(terrainH(x, z), meshHeight(x, z)) + .8, `${view.id} below ground`);
+      const q = [x, y, z];
+      if (keepOutside(q)) assert(Math.hypot(q[0] - x, q[1] - y, q[2] - z) < 1e-5, `${view.id} entered cabin`);
+    }
+    const afterOrbit = [...camera.pos];
+    camera.enterFreeFromCurrent();
+    updateCamera(camera, 0, 0, 16/9);
+    camera.pos.forEach((v, i) => assert(Math.abs(v - afterOrbit[i]) < 1e-3, `${view.id} free exit jumped`));
+  }
+});

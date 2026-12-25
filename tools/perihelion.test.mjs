@@ -314,3 +314,27 @@ test("a gas solver wait preserves tails, pauses and seeks clear stale sounds", (
   playback.jump(); frame(true); frame(true,false); frame(true,false);
   assert.deepEqual(calls,["play","hush","play","pause","play","pause"]);
 });
+
+test("no GLSL or WGSL shader in Perihelion uses reversed smoothstep edges", () => {
+  const shaderFiles = [
+    "../docs/effects/perihelion/live/view.wgsl.js",
+    "../docs/effects/perihelion/live/gas.wgsl.js",
+    "../docs/effects/perihelion/src/fire.js",
+    "../docs/effects/perihelion/src/sky.js",
+    "../docs/effects/perihelion/src/runup.js",
+    "../docs/effects/perihelion/src/vapour.js",
+    "../docs/effects/perihelion/src/combustion.js",
+    "../docs/effects/perihelion/scene/shaders.js",
+    "../docs/effects/perihelion/scene/post.js",
+    "../docs/effects/perihelion/scene/volumetric.js",
+    "../docs/effects/perihelion/scene/particles.js",
+  ];
+  const re = /smoothstep\(\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*,\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*,/g;
+  for (const rel of shaderFiles) {
+    const src = readFileSync(new URL(rel, import.meta.url), "utf8");
+    for (const m of src.matchAll(re)) {
+      const a = parseFloat(m[1]), b = parseFloat(m[2]);
+      assert(a < b, `Reversed smoothstep(${a}, ${b}, ...) in ${rel}`);
+    }
+  }
+});

@@ -15,7 +15,7 @@ const icons = [
 
 export function createControls({ camera, renderer, center, seek, setCamera, setSpeed, setScrubbing, setGrey, setQuality, syncUrl }) {
   const style = document.createElement("link");
-  style.rel = "stylesheet"; style.href = new URL("./controls.css", import.meta.url);
+  style.rel = "stylesheet"; style.href = new URL("./controls.css?v=2", import.meta.url);
   document.head.append(style);
   const make = (tag, name, html = "") => { const e = document.createElement(tag); e.className = name; e.innerHTML = html; return e; };
   const bar = make("div", "peri-cameras", `<div class="peri-modes">${cameraModes.map((mode, i) => `

@@ -13,6 +13,7 @@ export class CameraController {
     this.mode = "free";
     this.high = false;      // above the clouds there is room to fly
     this.cloud = 2000;      // height of the crown, for the orbit
+    this.pivot = [-13.8, terrainH(-13.8, -38.5) + 2.5, -38.5];
     this.setOrbit(.3);
     this.velocity = [0,0,0];
     this.fovDeg = 48.0;
@@ -106,30 +107,78 @@ export class CameraController {
     this.radius=clamp(radius,3200,16000);
   }
 
+  setValleyOrbit(angle, elevation=.06, radius=28, pivot = this.pivot) {
+    this.azimuth=Math.atan2(Math.sin(angle),Math.cos(angle));
+    this.elevation=clamp(elevation,-1.25,1.46);
+    this.radius=clamp(radius,4,480);
+    if (pivot) this.pivot=[pivot[0],pivot[1],pivot[2]];
+  }
+
   // The lens stays between the sea of cloud and the ceiling. Stop the angle there
   // too, or a drag past the edge has to be undone before the view moves again.
   turnOrbit(turn, lift) {
-    const aim=this.orbitAim(), radius=this.orbitRadius(), reach=y=>Math.asin(clamp((y-aim)/radius,-1,1));
-    const lo=Math.max(-.30,reach(this.orbitFloor())), hi=Math.max(lo,Math.min(1.46,reach(sky.ceiling)));
-    // Keep a low angle in mind while a ridge holds the lens above it.
-    const elevation=lift ? clamp(clamp(this.elevation,lo,hi)+lift,lo,hi) : this.elevation;
-    this.setOrbit(this.azimuth+turn,elevation,this.radius);
+    if (!this.high) {
+      const nextAz=Math.atan2(Math.sin(this.azimuth+turn),Math.cos(this.azimuth+turn));
+      const ce=Math.cos(this.elevation);
+      const px=clamp(this.pivot[0]+Math.sin(nextAz)*ce*this.radius,-flightBounds.x,flightBounds.x);
+      const pz=clamp(this.pivot[2]+Math.cos(nextAz)*ce*this.radius,flightBounds.back,flightBounds.front);
+      const ground=Math.max(terrainH(px,pz),meshHeight(px,pz))+.85;
+      const reach=y=>Math.asin(clamp((y-this.pivot[1])/this.radius,-1,1));
+      const lo=Math.max(-1.25,reach(ground)), hi=Math.max(lo,Math.min(1.46,reach(flightBounds.ceiling)));
+      const deliberate=lift && (this.elevation>=lo || Math.abs(lift)>=Math.abs(turn)*.25 || Math.abs(lift)>=.015);
+      const elevation=deliberate ? clamp(clamp(this.elevation,lo,hi)+lift,lo,hi) : this.elevation;
+      this.setValleyOrbit(nextAz,elevation,this.radius);
+      return;
+    }
+    const nextAz=Math.atan2(Math.sin(this.azimuth+turn),Math.cos(this.azimuth+turn));
+    const aim=this.orbitAim(), radius=this.orbitRadius(this.cloud,nextAz), reach=y=>Math.asin(clamp((y-aim)/radius,-1,1));
+    const lo=Math.max(-.30,reach(this.orbitFloor(this.cloud,nextAz,this.elevation))), hi=Math.max(lo,Math.min(1.46,reach(sky.ceiling)));
+    // Keep a low angle in mind while a ridge holds the lens above it, even with minor vertical mouse jitter.
+    const deliberate=lift && (this.elevation>=lo || Math.abs(lift)>=Math.abs(turn)*.25 || Math.abs(lift)>=.015);
+    const elevation=deliberate ? clamp(clamp(this.elevation,lo,hi)+lift,lo,hi) : this.elevation;
+    this.setOrbit(nextAz,elevation,this.radius);
   }
 
   orbitAim(cloud = this.cloud) { return Math.max(1050,.62*cloud); }
 
   // Outside the growing crown and inside the edge of the mountains.
-  orbitRadius(cloud = this.cloud) {
-    return Math.min(Math.max(this.radius,1425+.41*cloud),widest(this.azimuth));
+  orbitRadius(cloud = this.cloud, azimuth = this.azimuth) {
+    return Math.min(Math.max(this.radius,1425+.41*cloud),widest(azimuth));
   }
 
-  orbitFloor(cloud = this.cloud) {
-    const distance=this.orbitRadius(cloud)*Math.cos(this.elevation);
-    return Math.max(1350,clearHeight(this.azimuth,distance,Math.max(400,.62*cloud)));
+  orbitFloor(cloud = this.cloud, azimuth = this.azimuth, elevation = this.elevation) {
+    const distance=this.orbitRadius(cloud,azimuth)*Math.cos(elevation);
+    const x=WORLD.BLAST_X+Math.sin(azimuth)*distance, z=WORLD.BLAST_Z+Math.cos(azimuth)*distance;
+    return Math.max(1350,clearHeight(azimuth,distance,this.orbitAim(cloud)),groundBelow(x,z)+90);
+  }
+
+  _pickValleyPivot() {
+    const fwd=this.getForward(this.yaw,this.pitch);
+    // Prefer a nearby landmark if the lens already points near the cabin or yard.
+    for (const mark of [[-13.8,terrainH(-13.8,-38.5)+2.5,-38.5],[-2,terrainH(-2,-38)+2,-38]]) {
+      const dx=mark[0]-this.pos[0], dy=mark[1]-this.pos[1], dz=mark[2]-this.pos[2];
+      const d=Math.hypot(dx,dy,dz);
+      if (d>=6 && d<=110 && (dx*fwd[0]+dy*fwd[1]+dz*fwd[2])/d > .92) {
+        return { dist:d, pivot:[this.pos[0]+fwd[0]*d,this.pos[1]+fwd[1]*d,this.pos[2]+fwd[2]*d] };
+      }
+    }
+    // Otherwise anchor on the terrain ahead along the gaze ray.
+    for (let d=8; d<=260; d+=2) {
+      const x=this.pos[0]+fwd[0]*d, y=this.pos[1]+fwd[1]*d, z=this.pos[2]+fwd[2]*d;
+      if (y <= terrainH(x,z)+1.5) return { dist:d, pivot:[x,y,z] };
+    }
+    const dist=clamp(26+.9*this.flightHeight(),16,180);
+    return { dist, pivot:[this.pos[0]+fwd[0]*dist,this.pos[1]+fwd[1]*dist,this.pos[2]+fwd[2]*dist] };
   }
 
   // Take up the orbit from where the flight ended.
   enterOrbitFromCurrent() {
+    if (!this.high) {
+      const { dist, pivot } = this._pickValleyPivot();
+      this.setValleyOrbit(this.yaw,-this.pitch,dist,pivot);
+      this.setMode("orbit");
+      return;
+    }
     const dx=this.pos[0]-WORLD.BLAST_X, dz=this.pos[2]-WORLD.BLAST_Z, dy=this.pos[1]-this.orbitAim();
     const flat=Math.hypot(dx,dz);
     this.setOrbit(flat>1 ? Math.atan2(dx,dz) : this.yaw,Math.atan2(dy,flat),Math.hypot(flat,dy));
@@ -141,7 +190,12 @@ export class CameraController {
   // longer dolly high over the valley. Keep the look target in orbit mode.
   dolly(amount) {
     if (this.mode==="orbit") {
-      this.setOrbit(this.azimuth,this.elevation,this.orbitRadius()*Math.exp(-amount));
+      if (!this.high) {
+        this.setValleyOrbit(this.azimuth,this.elevation,this.radius*Math.exp(-amount));
+        return;
+      }
+      const base=amount>0 ? this.orbitRadius() : Math.min(this.radius,widest(this.azimuth));
+      this.setOrbit(this.azimuth,this.elevation,base*Math.exp(-amount));
       return;
     }
     if (this.mode!=="free") this.enterFreeFromCurrent();
@@ -199,11 +253,29 @@ export class CameraController {
     return [-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
   }
 
+  valleyOrbitPosition() {
+    const ce=Math.cos(this.elevation);
+    const p=[
+      this.pivot[0]+Math.sin(this.azimuth)*ce*this.radius,
+      this.pivot[1]+Math.sin(this.elevation)*this.radius,
+      this.pivot[2]+Math.cos(this.azimuth)*ce*this.radius,
+    ];
+    p[0]=clamp(p[0],-flightBounds.x,flightBounds.x);
+    p[2]=clamp(p[2],flightBounds.back,flightBounds.front);
+    const floor=Math.max(terrainH(p[0],p[2]),meshHeight(p[0],p[2]))+.85;
+    p[1]=clamp(p[1],floor,flightBounds.ceiling);
+    if (this.solid?.(p)) {
+      const nextFloor=Math.max(terrainH(p[0],p[2]),meshHeight(p[0],p[2]))+.85;
+      p[1]=clamp(p[1],nextFloor,flightBounds.ceiling);
+    }
+    return p;
+  }
+
   orbitPosition(cloud) {
+    if (!this.high) return this.valleyOrbitPosition();
     const radius = this.orbitRadius(cloud), distance = radius*Math.cos(this.elevation);
     const x = WORLD.BLAST_X+Math.sin(this.azimuth)*distance, z = WORLD.BLAST_Z+Math.cos(this.azimuth)*distance;
-    // The smoothed crests run a little below the sharpest peaks.
-    const floor = Math.max(this.orbitFloor(cloud),groundBelow(x,z)+90);
+    const floor = this.orbitFloor(cloud);
     return [x, clamp(this.orbitAim(cloud)+radius*Math.sin(this.elevation),floor,sky.ceiling), z];
   }
 
@@ -213,13 +285,23 @@ export class CameraController {
     }
 
     if (this.mode === "orbit") {
-      // Around the stem, always above the clouds. The aim follows the crown.
-      const radius=this.orbitRadius(), distance=radius*Math.cos(this.elevation), aim=this.orbitAim();
-      this.pos = this.orbitPosition(this.cloud);
-      this.yaw=this.azimuth;
-      this.pitch=Math.atan2(aim-this.pos[1],distance);
-      this.fovDeg=Math.max(28,52*Math.min(1,7000/radius),Math.min(100,2*Math.atan(.42/aspect)*180/Math.PI));
-      this.roll=0;
+      if (!this.high) {
+        this.pos = this.valleyOrbitPosition();
+        const dx=this.pivot[0]-this.pos[0], dy=this.pivot[1]-this.pos[1], dz=this.pivot[2]-this.pos[2];
+        const flat=Math.hypot(dx,dz);
+        this.yaw=flat>1e-4 ? Math.atan2(-dx,-dz) : this.azimuth;
+        this.pitch=clamp(Math.atan2(dy,Math.max(1e-4,flat)),-1.32,1.38);
+        this.roll=0;
+      } else {
+        // Around the stem, always above the clouds. The aim follows the crown.
+        const radius=this.orbitRadius(), distance=radius*Math.cos(this.elevation), aim=this.orbitAim();
+        const lensRadius=Math.max(this.radius,1425+.41*this.cloud);
+        this.pos = this.orbitPosition(this.cloud);
+        this.yaw=this.azimuth;
+        this.pitch=Math.atan2(aim-this.pos[1],distance);
+        this.fovDeg=Math.max(28,52*Math.min(1,7000/lensRadius),Math.min(100,2*Math.atan(.42/aspect)*180/Math.PI));
+        this.roll=0;
+      }
     } else {
       const dt=clamp(realDt,0,.08);
       const key=k=>Number(this.keys.has(k));

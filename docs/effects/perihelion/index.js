@@ -63,15 +63,10 @@ export async function createPerihelionEffect(gl, options) {
   function trigger() { seek(0); setPaused(false); syncUrl(); }
   function setCamera(mode) {
     if (!cameraModes.includes(mode) || mode === camera.mode) return;
-    // The flight starts at the same pose, so the picture carries on without a cut.
-    if (mode === "free") { camera.enterFreeFromCurrent(); syncUrl(); return; }
-    if (view.orbit) camera.enterOrbitFromCurrent();
-    else {
-      const firstOrbit = views.findIndex(v => v.orbit);
-      select(firstOrbit);
-      followStep(firstOrbit);
-    }
-    invalidate(); syncUrl();
+    // Both modes start at the same pose, so the picture carries on without a cut.
+    if (mode === "free") camera.enterFreeFromCurrent();
+    else camera.enterOrbitFromCurrent();
+    syncUrl();
   }
   const ui = createControls({
     camera, renderer, setCamera, syncUrl,
@@ -149,13 +144,21 @@ export async function createPerihelionEffect(gl, options) {
       const t = parseFloat(q.get("t")); if (Number.isFinite(t)) seek(t);
       const rate = Number(q.get("speed")); if (rates.includes(rate)) speed = rate;
       grey = q.get("grey") === "1";
-      if (q.get("cam") === "orbit" && view.orbit) {
+      if (q.get("cam") === "orbit") {
         const orbit = (q.get("orbit") || "").split(",").map(Number);
-        if (orbit.length === 3 && orbit.every(Number.isFinite)) camera.setOrbit(...orbit);
-        camera.setMode("orbit");
+        if (view.orbit) {
+          if (orbit.length === 3 && orbit.every(Number.isFinite)) camera.setOrbit(...orbit);
+          camera.setMode("orbit");
+        } else if (orbit.length === 6 && orbit.every(Number.isFinite)) {
+          camera.setValleyOrbit(orbit[0], orbit[1], orbit[2], orbit.slice(3, 6));
+          camera.setMode("orbit");
+        } else {
+          camera.enterOrbitFromCurrent();
+        }
       } else if (q.get("cam") === "free") {
         const pose = (q.get("pose") || "").split(",").map(Number);
         if (pose.length === 6 && pose.every(Number.isFinite)) camera.setFreePose(pose.slice(0, 3), pose[3], clamp(pose[4], -1.32, 1.38), clamp(pose[5], 20, 108));
+        else camera.enterFreeFromCurrent();
       }
       if (q.get("perf") === "1") ui.toggleInfo();
       if (q.has("paused")) setPaused(q.get("paused") === "1");
@@ -166,7 +169,10 @@ export async function createPerihelionEffect(gl, options) {
       if (params?.get("renderer") === "webgl2") r.renderer = "webgl2";
       if (grey) r.grey = 1;
       r.cam = camera.mode;
-      if (orbiting()) r.orbit = [camera.azimuth, camera.elevation, camera.radius].map(n => n.toFixed(3)).join(",");
+      if (orbiting()) {
+        const parts = camera.high ? [camera.azimuth, camera.elevation, camera.radius] : [camera.azimuth, camera.elevation, camera.radius, ...camera.pivot];
+        r.orbit = parts.map(n => n.toFixed(3)).join(",");
+      }
       if (camera.mode === "free") r.pose = [...camera.freePos, camera.freeYaw, camera.freePitch, camera.fovDeg].map(n => n.toFixed(4)).join(",");
       if (ui.showingStats()) r.perf = 1;
       if (speed) r.speed = speed;
@@ -181,6 +187,7 @@ export async function createPerihelionEffect(gl, options) {
       if (moves.has(key)) {
         // Every flight key works from the orbit too. Split and gallery have buttons.
         if (camera.mode !== "free") { if (key.startsWith("Shift")) return false; setCamera("free"); }
+        if (ev.shiftKey) camera.keys.add("ShiftLeft");
         camera.keys.add(key); return true;
       }
       if (!["Digit1","Digit2","KeyV","KeyH","KeyI","KeyG"].includes(key)) return false;
@@ -194,13 +201,14 @@ export async function createPerihelionEffect(gl, options) {
     },
     onKeyUp(ev) {
       const flew = camera.keys.delete(ev.code) && !ev.code.startsWith("Shift");
-      if (flew && !camera.keys.size) { clearTimeout(wheelTimer); wheelTimer = setTimeout(syncUrl, 250); }
       if (!ev.shiftKey) { camera.keys.delete("ShiftLeft"); camera.keys.delete("ShiftRight"); }
+      if (flew && ![...camera.keys].some(k => !k.startsWith("Shift"))) { clearTimeout(wheelTimer); wheelTimer = setTimeout(syncUrl, 250); }
     },
     onPointerDown(x, y, w, h, st, cam, id, event) { pointers.set(id, { x, y, pan: event?.button === 2 || event?.button === 1 }); return true; },
     onPointerMove(x, y, w, h, st, cam, event) {
       const point = pointers.get(event?.pointerId);
       if (!point) return false;
+      if (event?.pointerType === "mouse" && event.buttons === 0) { pointers.delete(event.pointerId); return false; }
       if (pointers.size > 2) { point.x = x; point.y = y; return false; }
       const dx = (x-point.x)*.5*w/h, dy = (y-point.y)*.5;
       if (pointers.size === 2) {
@@ -251,7 +259,7 @@ export async function createPerihelionEffect(gl, options) {
       } else {
         ready = true;
         const wipe = split.enabled ? split.pos : 0;
-        renderer.renderScene(camera, pose, { shadows:0, smoke:split.enabled ? wipe : grey ? 1 : 0, plume:pose.ridge ? wipe : 0, front:0, particles:wipe, lens:wipe });
+        renderer.renderScene(camera, pose, { shadows:0, smoke:split.enabled ? wipe : grey ? 1 : 0, plume:(view.ridge || pose.ridge > .5) ? wipe : 0, front:0, particles:wipe, lens:wipe });
         if (gap && !isPaused() && pace.frame(gap, renderer.timerExt ? renderer.gpuMsEma : 0)) refit();
       }
       playSound(pose);

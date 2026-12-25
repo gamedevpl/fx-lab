@@ -4,9 +4,9 @@ import { cloudTop, fireballRadius } from "../src/blast.js";
 import { createPace } from "../src/pace.js";
 
 export const qualities = {
-  low: { cells:[96,128,96], scale:.33, steps:110 },
-  medium: { cells:[112,144,112], scale:.42, steps:150 },
-  high: { cells:[160,192,160], scale:.5, steps:190 },
+  low: { cells:[96,128,96], scale:.33, steps:160 },
+  medium: { cells:[112,144,112], scale:.42, steps:220 },
+  high: { cells:[160,192,160], scale:.5, steps:260 },
 };
 
 export async function start(canvas, { quality = "medium", onLost } = {}) {

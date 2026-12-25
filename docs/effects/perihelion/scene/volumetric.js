@@ -1572,7 +1572,7 @@ export class VolumetricSystem {
   }
 
   // 2) Temporal Reprojection Pass -> histFbo[next]
-  resolve(cam, time, trace, quality, flying, hdrFbo, fullW, fullH, sceneDepthTex, movingWeight=.34) {
+  resolve(cam, time, trace, quality, flying, hdrFbo, fullW, fullH, sceneDepthTex, movingWeight=.34, plumeEdge=0) {
     const gl = this.gl;
     const prevIdx = this.histIdx;
     const nextIdx = 1 - prevIdx;
@@ -1600,14 +1600,19 @@ export class VolumetricSystem {
     gl.uniform1i(gl.getUniformLocation(this.reprojProg, "uFlying"), flying);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.histIdx = nextIdx;
-    this.composite(hdrFbo, fullW, fullH, sceneDepthTex);
+    this.composite(hdrFbo, fullW, fullH, sceneDepthTex, plumeEdge);
   }
 
   // 3) Upsample the latest filtered volume over the current opaque scene.
-  composite(hdrFbo, fullW, fullH, sceneDepthTex) {
+  composite(hdrFbo, fullW, fullH, sceneDepthTex, plumeEdge=0) {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, hdrFbo);
     gl.viewport(0, 0, fullW, fullH);
+    if (plumeEdge > 0) {
+      const x = Math.round(plumeEdge * fullW);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(x, 0, Math.max(0, fullW - x), fullH);
+    }
     gl.enable(gl.BLEND);
     // Volumetric buffer stores premultiplied radiance (rgb) and transmittance (a):
     // result = vol.rgb + dst.rgb * vol.a
@@ -1622,5 +1627,6 @@ export class VolumetricSystem {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.disable(gl.BLEND);
+    if (plumeEdge > 0) gl.disable(gl.SCISSOR_TEST);
   }
 }

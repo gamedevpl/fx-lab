@@ -1454,6 +1454,14 @@ function endCanvasPointer(ev) {
 }
 canvas.addEventListener("pointerup", endCanvasPointer);
 canvas.addEventListener("pointercancel", endCanvasPointer);
+window.addEventListener("blur", () => {
+  pointers.clear();
+  pinchDist0 = 0;
+  draggingCam = false;
+  camDragActive = false;
+  draggingEffect = false;
+  canvas.classList.remove("dragging");
+});
 canvas.addEventListener("dblclick", () => {
   if (!activeEngine?.disableDblClickReset) { resetCamera(); audio.playUi("reset"); }
 });

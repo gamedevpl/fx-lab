@@ -19,7 +19,7 @@ export const views = [
 export const arrival = position => timeAt(range(position), shockRadius);
 // Orbit follows the rising cloud. Solve for the moving eye, not its starting height.
 export function waveTime(camera) {
-  if (camera.mode !== "orbit") return arrival(camera.pos);
+  if (camera.mode !== "orbit" || !camera.high) return arrival(camera.pos);
   let lo = 0, hi = limit;
   for (let i=0; i<36; i++) {
     const t = (lo+hi)/2;
