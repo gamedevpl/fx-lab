@@ -355,4 +355,9 @@ test("valley fireState evolves continuously across t=3.5s into a rising mushroom
   assert(mid.cloud[2] > 1800 && mid.cloud[2] < 3000, `expected rising cap at t=20s, got ${mid.cloud[2]}`);
   assert(mid.cloud[0] > 300, `expected toroidal ring at t=20s, got ${mid.cloud[0]}`);
   assert(mid.glow[0] > .2 && mid.glow[1] > .8, "expected glowing cap and stem at t=20s");
+  // Rolling shock-snow blanket stays active through t=5.5s overlook and fades smoothly by t=7.2s.
+  const at55 = fireState(sample(5.5, ridge, c));
+  const at72 = fireState(sample(7.2, ridge, c));
+  assert(at55.snow > .25, `expected rolling shock snow alive at t=5.5s, got ${at55.snow}`);
+  assert.equal(at72.snow, 0, "expected shock snow faded out by t=7.2s");
 });

@@ -640,7 +640,10 @@ vec3 evalPBR(vec3 wp, vec3 N, vec3 V, vec3 albedo, float rough, float metal, flo
       float capSh = mix(1.0, ridgeLight(wp, max(uBlastCenter.y, 650.0)), farField);
       float capFall = 1.0 / (1.0 + range * range / 4400000.0);
       vec3 fireTint = mix(vec3(1.0, 0.34, 0.07), vec3(1.0, 0.64, 0.24), clamp(uFlashGlow * 0.85, 0.0, 1.0));
-      envDiff += albedo * fireTint * uFlashGlow * (capFace * 2.85 * capSh + capWrap * 0.42) * capFall;
+      // Scale extra orange bounce inversely with uDisc.x so early burnt slopes (t=3.5..9s)
+      // don't double-expose on top of bright uKeyColor while mature slopes (t=12..30s) glow warmly.
+      float bounceGain = 0.28 + 0.72 * (1.0 - uDisc.x);
+      envDiff += albedo * fireTint * uFlashGlow * bounceGain * (capFace * 2.85 * capSh + capWrap * 0.42) * capFall;
       // Soft glowing blast crater bounce right on the scorched valley floor around ground zero.
       float craterR = distance(wp.xz, uBlastCenter.xz);
       float craterGlow = exp(-craterR * 0.00145) * (0.35 + 0.65 * max(0.0, N.y)) * smoothstep(0.05, 0.45, uFlashGlow);
@@ -821,7 +824,21 @@ vec3 applyAtmosphere(vec3 color, vec3 wp, vec3 V) {
   // Soft distant horizon fade only near actual terrain outer skirt (never cutting low valley at 2.76 km from altitude!)
   vec3 horizon = mix(vec3(.078,.125,.215) + nuclearFog * 0.65, vec3(.018,.030,.058), dark) * (1.-uCloudShadow*.35);
   float farFade = smoothstep(mix(2900., 5600., camHigh), mix(3800., 9800., camHigh), dist);
-  return mix(color, horizon, farFade * (1.-.88*smoothstep(300.,720.,wp.y)));
+  float highBlend = farFade * (1.-.88*smoothstep(300.,720.,wp.y));
+  // Dissolve the finite terrainGrid square perimeter softly into dusk haze when looking down from high free-flight.
+  float highView = smoothstep(1200., 3000., uCamPos.y);
+  if (highView > 0.001) {
+    float rSkirt = smoothstep(3200., 4700., length(wp.xz - vec2(0.0, -780.0)));
+    float boxSkirt = max(
+      smoothstep(3800., 5360., abs(wp.x)),
+      max(smoothstep(3100., 4460., wp.z), smoothstep(4500., 5960., -wp.z))
+    );
+    float skirtFade = max(rSkirt * 0.85, boxSkirt) * highView;
+    vec3 highHorizon = mix(vec3(.036,.054,.095), vec3(.095,.142,.235), smoothstep(.045,.18,uFlashGlow)) + nuclearFog * 0.35;
+    color = mix(color, highHorizon, skirtFade);
+    highBlend *= (1.0 - skirtFade);
+  }
+  return mix(color, horizon, highBlend);
 }
 `;
 
@@ -2382,6 +2399,7 @@ layout(location = 4) in vec4 aInstPosH;  // xyz=pos, w=height
 layout(location = 5) in vec4 aInstMeta;  // x=yaw, y=hitT, z=seed, w=leanScale
 
 uniform mat4 uViewProj;
+uniform vec3 uCamPos;
 uniform float uTime;
 uniform float uBurnt; // only trunks are left
 
@@ -2393,7 +2411,9 @@ out float vAO;
 
 void main() {
   bool charred = uBurnt>.5, stands = charred && fract(aInstMeta.z*41.3)>.62;
-  if (charred && (aHRatio>=0. || fract(aInstMeta.z*17.9)<.30)) { gl_Position=vec4(2.,2.,2.,1.); return; }
+  float trunkDist = distance(aInstPosH.xyz, uCamPos);
+  // Smoothly cull sub-pixel distant charred sticks (>160m) at ANY camera height so hillsides never pepper-alias.
+  if (charred && (aHRatio>=0. || fract(aInstMeta.z*17.9)<.30 || trunkDist>160.0)) { gl_Position=vec4(2.,2.,2.,1.); return; }
   float seed=aInstMeta.z;
   float H=aInstPosH.w;
   float fracture=.093+.235*fract(seed*37.91);
@@ -2401,7 +2421,11 @@ void main() {
   float height = limb ? aHRatio : clamp(aPos.y,0.,1.);
   vec3 lp = aPos * aInstPosH.w;
   if(!limb && abs(aPos.y-.16)<.001) { lp.y=H*fracture; height=fracture; }
-  if (charred) { lp.y *= stands ? .10+.34*fract(aInstMeta.z*7.7) : .62; lp.xz *= 1.5; }
+  if (charred) {
+    float nearKeep = 1.0 - smoothstep(85.0, 155.0, trunkDist);
+    lp.y *= (stands ? .10+.34*fract(aInstMeta.z*7.7) : .62) * nearKeep;
+    lp.xz *= 1.5 * mix(0.35, 1.0, nearKeep);
+  }
   float width = .77+.55*fract(aInstMeta.z*73.42);
   lp.xz *= width;
   lp.xz += height*height*aInstPosH.w*.089*(fract(aInstMeta.zz*vec2(23.4,74.9))-.5);

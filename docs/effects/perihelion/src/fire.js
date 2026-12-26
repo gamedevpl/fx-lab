@@ -104,6 +104,13 @@ float billow(vec3 q) {
   return .44*lobes(q*.0155)+.33*lobes(q*.045+5.)+.23*fbm3(q*.11+11.);
 }
 void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inout float trans,inout float seen,inout float weight) {
+  vec3 fireCenter=vec3(uBall.x,mix(uBall.y,uCloud.z,smoothstep(1.8,3.0,uTau)),uBall.z);
+  float fireR=max(uBall.w,uCloud.x+uCloud.y);
+  // Smooth silhouette occlusion behind the fireball midplane (C^inf across all t and rays).
+  float tCenter=dot(fireCenter-uCamPos,rd);
+  float dPerp=length(cross(fireCenter-uCamPos,rd));
+  float lateClip=smoothstep(.85,1.75,uTau);
+  float clearSilhouette=smoothstep(fireR*.96,fireR*1.46,dPerp);
   const int count=110;
   float previous=a;
   vec3 toBall=normalize(uBall.xyz+vec3(0.,uBall.w*.4,0.)-uCamPos);
@@ -118,10 +125,15 @@ void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inou
     float spur=lobes(vec3(p.x*.026,p.y*.018,p.z*.019)-uTau*2.);
     float behind=uShock-r+115.*(wave-.53)+41.*(spur-.47);
     if(behind<.0) continue;
-    // Smooth plume clearance after morph starts so snowWall never carves a hard crescent cutout.
-    if(uTau<=2.0) {
-      if(r<uBall.w*.90 || (r<uBall.w*1.09 && wall(p,t).x<0.)) break;
-    } else if(r<uBall.w*.68 && uTau<4.5) break;
+    float rCloud=length(p-fireCenter);
+    if(rCloud<fireR*.88) break;
+    float behindFire=smoothstep(tCenter-fireR*.18,tCenter+fireR*.22,t);
+    float fireMask=mix(1.,smoothstep(fireR*.92,fireR*1.34,rCloud)*mix(1.,clearSilhouette,behindFire),lateClip);
+    if(uTau<1.75 && r<uBall.w*1.12) {
+      float skinClear=smoothstep(-4.,18.,wall(p,t).x);
+      fireMask*=mix(skinClear,1.,smoothstep(1.05,1.75,uTau));
+    }
+    if(fireMask<.004) continue;
     vec4 land=valleyAt(p.xz);
     float up=p.y-land.r;
     if(up>300.) continue;
@@ -146,11 +158,11 @@ void snowWall(vec3 rd,float a,float b,float jitter,vec3 lamp,inout vec3 sum,inou
     float low=up/(7.+9.*patch_);
     float streak=noise3(vec3(dot(dir.xz,vec2(-dir.z,dir.x))+atan(dir.x,dir.z)*46.,r*.006-uTau*1.6,2.));
     body=max(body,exp(-low*low)*smoothstep(0.,7.,behind)*(.22+.55*streak));
-    body*=smoothstep(-6.,1.,up)*smoothstep(0.,25.+28.*spur,behind);
+    body*=smoothstep(-6.,1.,up)*(1.-smoothstep(185.,296.,up))*smoothstep(0.,25.+28.*spur,behind);
     body*=mix(.37,1.,smoothstep(.22,.70,wave+.45*(shed-.5)));
-    if(uTau>2.0) {
-      body*=smoothstep(uBall.w*.72,uBall.w*1.18,distance(p.xz,uBall.xz));
-      body*=mix(1.,smoothstep(65.,340.,t),smoothstep(120.,260.,uCamPos.y));
+    body*=fireMask;
+    if(lateClip>.001) {
+      body*=mix(1.,smoothstep(65.,340.,t),lateClip*smoothstep(120.,260.,uCamPos.y));
     }
     if(body<.004) continue;
     // The front lifts progressively. Show the shearing crowns through gaps.
@@ -695,7 +707,8 @@ void road(vec3 rd,float sceneT) {
     float soot=land ? fbm3(vec3(at*.012,4.)) : .5;
     float agl=uCamPos.y-valleyAt(uCamPos.xz).r;
     float lowAir=1.-smoothstep(80.,360.,agl);
-    float ash=(land ? (1.-exp(-sceneT*.00038))*mix(.38,1.,lowAir)
+    float highFade=1.-smoothstep(1000.,2600.,uCamPos.y);
+    float ash=(land ? (1.-exp(-sceneT*.00038))*mix(.38,1.,lowAir)*highFade
                     : mix(.72,.22,smoothstep(0.,.35,rd.y))*lowAir)*afterFade;
     vec3 toStem=normalize(vec3(uBall.x,max(340.,uCloud.z),uBall.z)-uCamPos);
     float near_=pow(max(0.,dot(rd,toStem)),12.)*exp(-max(0.,rd.y)*3.5);
