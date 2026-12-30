@@ -2,19 +2,25 @@
 
 [Open the lab](https://gamedevpl.github.io/fx-lab/slalom/) · [Wersja polska](https://gamedevpl.github.io/fx-lab/slalom/?lang=pl)
 
-[Size only](https://gamedevpl.github.io/fx-lab/slalom/?step=6) · [Tylko rozmiar](https://gamedevpl.github.io/fx-lab/slalom/?step=6&lang=pl)
+[Angle only](https://gamedevpl.github.io/fx-lab/slalom/?step=angle) · [Tylko kąt](https://gamedevpl.github.io/fx-lab/slalom/?step=angle&lang=pl) · [Size only](https://gamedevpl.github.io/fx-lab/slalom/?step=size) · [Tylko rozmiar](https://gamedevpl.github.io/fx-lab/slalom/?step=size&lang=pl)
 
-In **Size only**, the camera stays at 0° and density stays at 100%. The marker under the slider shows the original size. Press **1.00×** to restore it without changing playback or the current frame. The grid covers the whole image, including the snow. The slider scales the discs around fixed centres while preserving their depth order.
+| View | What you can change |
+| --- | --- |
+| Footage and Depth | Scrub the run to inspect the picture and estimated depth at the same instant. |
+| Size | Change the disc size with the camera fixed at 0° and density at 100%. Press **1.00×** to restore the original size. |
+| Angle | Drag sideways or move the slider from −60° to +60°. Disc size stays at 1.00× and density at 100%. Press **0°** to return to the recorded view. |
+| Free | Drag to rotate, scroll or pinch to zoom, or adjust angle, size, density and time. **Match** restores the original projection at the current time. |
+| Demo | Watch the automatic orbit or scrub its timeline. **Take over** switches to Free with the current settings. |
 
-In the other 3D views, drag across the skier to orbit. Scroll or pinch to zoom. Scrub **Time** to pause at a particular pose. **Space** resumes playback, **S** toggles the comparison and **R** restarts the current step.
+**Space** toggles playback, **S** toggles the comparison and **R** restarts the current view. Switching views keeps the current time, pause state and comparison. Opening the lab without a view starts the demo.
 
-Try [Match with the skier paused in a turn](https://gamedevpl.github.io/fx-lab/slalom/?step=4&frame=44&size=0.34). Leave density at 100%, keep the camera facing forward and raise the disc size to 1.00×. The gaps disappear. Go past the match to see the edges of the skis spread out.
+Try [a turn at 30°](https://gamedevpl.github.io/fx-lab/slalom/?step=angle&angle=30&frame=44) and press **0°**. Then switch to **Size** and shrink the discs. The marker under each slider shows the recorded angle or matching size. Older numbered links still work, including [the split comparison](https://gamedevpl.github.io/fx-lab/slalom/?step=4&frame=44&size=0.34).
 
 ## How the image is made
 
 1. The browser decodes 64 stabilised frames and their depth maps from four pairs of 4 × 4 atlases. Each tile is 512 × 288 pixels. A separate 8 × 8 atlas holds forward optical flow at 128 × 72 per frame.
 2. The interpolation shader warps neighbouring images using that flow. One RGB-D framebuffer feeds both sides of the comparison. A zero depth sample denotes background.
-3. The vertex shader unprojects visible samples into camera space, rotates them and projects them as circular WebGL points. The denser sampling grid fades in as the discs close up. At the reference angle the shader filters the original colour within each disc. A procedural snow field makes the parallax visible from off-axis views.
+3. All splat views use the same sampling grid. The vertex shader unprojects the skier using estimated depth, rotates the samples and draws circular WebGL points. Rotation moves the centres without changing the disc radius. At 0° with full density and size 1.00×, the discs sample the source at the original pixel coordinates. As the view turns, the snow behind the skier is approximated by a separate sloping grid shaded blue.
 4. The example uses estimated depth from a single view. It only records the surfaces visible to that camera. Large rotations can expose gaps. Thin poles, passing gates and snow spray can introduce errors in the mask.
 
 [Lesson](./lesson.js) · [Controls and timing](./index.js) · [Renderer](./renderer.js) · [Shaders](./shaders.js)

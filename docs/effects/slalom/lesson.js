@@ -4,65 +4,76 @@ const sources = [
   { label: "RGB-D", url: "https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/slalom#footage" },
 ];
 
-export const SIZE_ONLY = 5;
+// The public URLs and original SL identifiers survive changes in tab order.
+export const FILM = 0, DEPTH = 1, SIZE_ONLY = 2, ANGLE_ONLY = 3, FREE = 4, DEMO = 5;
 
-const stages = [
+const modes = [
   {
+    id: "SL1", slug: "film", aliases: ["1"], controls: ["frame"],
     tabEn: "Footage", tabPl: "Film",
-    en: "Follow the skier", pl: "W ślad za narciarką",
-    noteEn: "Follow Erika Terai through two turns. We cropped and stabilised 64 frames, then estimated how each patch moves between frames. Scrub the run to inspect a pose.",
-    notePl: "Erika Terai pokonuje dwa skręty. Wykadrowaliśmy i ustabilizowaliśmy 64 klatki, a potem oszacowaliśmy ruch między nimi. Przesuń suwak czasu, żeby wybrać pozę.",
+    en: "The original run", pl: "Oryginalny przejazd",
+    noteEn: "Follow Erika Terai through two turns. We stabilised 64 frames and estimated motion between them. Pause on a pose to examine it in the next views.",
+    notePl: "Erika Terai pokonuje dwa skręty. Ustabilizowaliśmy 64 klatki i oszacowaliśmy ruch między nimi. Zatrzymaj wybraną pozę, żeby obejrzeć ją w kolejnych widokach.",
   },
   {
+    id: "SL2", slug: "depth", aliases: ["2"], controls: ["frame"],
     tabEn: "Depth", tabPl: "Głębia",
-    en: "How far is each hand?", pl: "Która dłoń jest bliżej?",
-    noteEn: "Warm colours mark points nearer the camera. We tracked the helmet, gloves, boots and skis, then interpolated depth across the silhouette. One camera leaves the back unseen.",
-    notePl: "Ciepłe kolory oznaczają punkty bliżej kamery. Śledziliśmy kask, rękawice, buty i narty. Głębię między nimi oszacowaliśmy. Z tego ujęcia nie znamy wyglądu pleców.",
+    en: "Which hand is closer?", pl: "Która dłoń jest bliżej?",
+    noteEn: "Warm colours mark points nearer the camera. We estimated depth from the position of the helmet, gloves, boots and skis.",
+    notePl: "Ciepłe kolory oznaczają punkty bliżej kamery. Głębię oszacowaliśmy na podstawie położenia kasku, rękawic, butów i nart.",
   },
   {
-    tabEn: "Splats", tabPl: "Splaty",
-    en: "Look between the discs", pl: "Zajrzyj między kółka",
-    noteEn: "Each sample carries colour and depth. Drag sideways to see the hands move against the torso. Small discs leave gaps. Try changing the sample density.",
-    notePl: "Każda próbka ma kolor i głębię. Przeciągnij kadr w bok i obserwuj dłonie na tle tułowia. Między małymi kółkami zostają luki. Zmień gęstość próbek.",
-  },
-  {
-    tabEn: "Match", tabPl: "Dopasuj",
-    en: "Fill the gaps", pl: "Wypełnij przerwy",
-    noteEn: "The camera is back at its original angle. Set the size to 1.00× at full density to fill the gaps. Oversized splats soften the edges of the skis. Compare both sides of the divider.",
-    notePl: "Kamera wróciła do kąta nagrania. Ustaw rozmiar 1,00× przy pełnej gęstości. Za duże splaty rozmywają brzegi nart. Porównaj obie strony linii podziału.",
-  },
-  {
-    tabEn: "Orbit", tabPl: "Oblot",
-    en: "From dots to footage", pl: "Od kółek do filmu",
-    noteEn: "Watch the camera line up first. Only then do the splats grow to fill the frame. Drag to take over the camera, or move the size slider. Restart restores the automatic pass.",
-    notePl: "Najpierw kamera wraca do kąta nagrania. Dopiero wtedy splaty rosną i wypełniają kadr. Przeciągnij obraz, żeby przejąć kamerę, albo zmień rozmiar kółek. Wybierz „Od nowa”, żeby powtórzyć pokaz.",
-  },
-  {
+    id: "SL6", slug: "size", aliases: ["6"], controls: ["size"],
     tabEn: "Size", tabPl: "Rozmiar",
     en: "Size only", pl: "Tylko rozmiar",
-    noteEn: "Start at the original camera angle with full density. Shrink the discs to open gaps or enlarge them to overlap. The 1.00× button restores the match without restarting the run.",
-    notePl: "Kamera jest ustawiona jak w nagraniu, a gęstość wynosi 100%. Zmniejsz kółka, żeby zobaczyć przerwy, lub powiększ je, żeby zachodziły na siebie. Przycisk 1,00× przywraca dopasowanie bez cofania jazdy.",
+    noteEn: "The camera stays at 0°. Shrink the discs to open gaps or enlarge them to overlap. Press 1.00× to restore the match without restarting the run.",
+    notePl: "Kamera pozostaje na wprost. Zmniejsz kółka, żeby zobaczyć przerwy, lub powiększ je, żeby zachodziły na siebie. Przycisk 1,00× przywraca dopasowanie bez cofania jazdy.",
+  },
+  {
+    id: "SL7", slug: "angle", aliases: ["7"], controls: ["angle"],
+    tabEn: "Angle", tabPl: "Kąt",
+    en: "Angle only", pl: "Tylko kąt",
+    noteEn: "Drag sideways or move the angle slider. The discs stay at 1.00×. Gaps appear where the original camera could not see. Press 0° to return to the recorded view.",
+    notePl: "Przeciągnij kadr w bok lub przesuń suwak. Rozmiar kółek pozostaje na poziomie 1,00×. Tam, gdzie kamera nie widziała postaci, mogą pojawić się luki. Przycisk 0° przywraca ujęcie z filmu.",
+  },
+  {
+    id: "SL3", slug: "free", aliases: ["3","4","sl4"], controls: ["angle","size","density","frame"],
+    tabEn: "Free", tabPl: "Swobodnie",
+    en: "Free controls", pl: "Pełna kontrola",
+    noteEn: "Drag to rotate, scroll to zoom and adjust the discs. Use Split to compare with the footage. Match restores the original angle, size and density at the current time.",
+    notePl: "Przeciągnij obraz, przybliż rolką i zmień parametry kółek. Włącz podział, żeby porównać efekt z filmem. „Dopasuj” przywraca kąt, rozmiar i gęstość bez cofania jazdy.",
+    action: { id: "match", en: "Match", pl: "Dopasuj" },
+  },
+  {
+    id: "SL5", slug: "demo", aliases: ["5"], controls: ["frame"],
+    tabEn: "Demo", tabPl: "Pokaz",
+    en: "Automatic orbit", pl: "Automatyczny oblot",
+    noteEn: "The camera returns to the original angle before the discs grow to fill the gaps. Choose Take over to keep this pose and adjust the settings yourself.",
+    notePl: "Najpierw kamera wraca do kąta nagrania. Potem kółka rosną i wypełniają kadr. Wybierz „Steruj”, żeby przejąć kamerę i zmieniać ustawienia w trybie swobodnym.",
+    action: { id: "takeover", en: "Take over", pl: "Steruj" },
   },
 ];
 
 export const slalomLesson = {
   id: "slalom", sourcePath: "docs/effects/slalom",
   category: "stylization", categoryEn: "Stylization", categoryPl: "Stylizacja",
-  accent: "#73dbf8", isEra: false, defaultStep: 4, defaultSplit: false,
+  accent: "#73dbf8", isEra: false, defaultStep: DEMO, defaultSplit: false,
   en: "Slalom · Motion Splats", pl: "Slalom · Splaty w ruchu",
   shortEn: "Slalom", shortPl: "Slalom",
   summaryEn: "Take a ski run apart into coloured discs. Orbit the skier, then match the original view with the size slider.",
   summaryPl: "Rozłóż zjazd na kolorowe kółka. Obróć kamerę i dopasuj ich rozmiar, żeby odtworzyć ujęcie z filmu.",
   tags: ["RGB-D", "Optical Flow", "Point Splats", "WebGL2"],
   videoUrl: "https://www.youtube.com/@gamedev_pl",
-  steps: stages.map((step, stage) => ({
-    ...step, stage, sources, id: "SL" + (stage + 1), era: "Step " + (stage + 1),
-    autoCollapseCard: stage === 4 || stage === SIZE_ONLY, defaultSplit: stage === 3,
-    compareLeft: 0, compareRight: stage || 3,
+  steps: modes.map((mode, stage) => ({
+    ...mode, stage, sources,
+    era: ["Source", "Source", "One control", "One control", "Manual", "Auto"][stage],
+    eraPl: ["Materiał", "Materiał", "Jeden parametr", "Jeden parametr", "Ręcznie", "Automat"][stage],
+    autoCollapseCard: stage >= SIZE_ONLY,
+    // The comparison toggle follows the viewer across modes.
+    compareLeft: FILM, compareRight: stage === FILM ? DEPTH : stage,
     leftTagEn: "FOOTAGE", leftTagPl: "FILM",
-    rightTagEn: stage === 1 ? "DEPTH" : "SPLATS", rightTagPl: stage === 1 ? "GŁĘBIA" : "SPLATY",
-    hintEn: stage === SIZE_ONLY ? "Use the size slider · Space to pause · S to compare" : stage < 2 ? "Space to pause · S to compare" : "Drag to orbit · Scroll to zoom · Space to pause · R to restart",
-    hintPl: stage === SIZE_ONLY ? "Przesuń suwak rozmiaru · Spacja zatrzymuje jazdę · S włącza porównanie" : stage < 2 ? "Spacja zatrzymuje jazdę · S włącza porównanie" : "Przeciągnij, żeby obrócić · Rolka przybliża · Spacja zatrzymuje · R od nowa",
-    action: stage >= 2 && stage !== SIZE_ONLY ? { id: "orbit", en: "Orbit", pl: "Oblot", toggle: true } : undefined,
+    rightTagEn: stage <= DEPTH ? "DEPTH" : "SPLATS", rightTagPl: stage <= DEPTH ? "GŁĘBIA" : "SPLATY",
+    hintEn: stage === ANGLE_ONLY ? "Drag sideways · 0° restores the view" : "Space to pause · S to compare · R to restart",
+    hintPl: stage === ANGLE_ONLY ? "Przeciągnij w bok · 0° przywraca ujęcie" : "Spacja zatrzymuje jazdę · S włącza porównanie · R od nowa",
   })),
 };

@@ -37,20 +37,48 @@ test("All depth and flow tiles fit the shader's atlas layout", () => {
   }
 });
 
-test("Size only keeps the recorded view and leaves the original orbit available", () => {
-  const lesson = getEffect("slalom");
-  const mode = lesson.steps.find(step => step.id === "SL6");
-  assert.equal(lesson.defaultStep,4);
-  assert.equal(mode.tabPl,"Rozmiar");
-  assert.equal(mode.defaultSplit,false);
-  assert.equal(mode.compareRight,mode.stage);
-  assert.equal(mode.action,undefined);
-  const camera = {yaw:1.1,pitch:-.5,dist:1.4};
-  for (const t of [0,.5,.95]) {
-    for (const orbit of [true,false]) {
-      assert.deepEqual(viewFor(mode.stage,t,camera,orbit),{yaw:0,pitch:0,dist:1});
+test("Slalom separates the two single controls, free controls and automatic playback", () => {
+  const {steps,defaultStep} = getEffect("slalom");
+  assert.deepEqual(steps.map(s => s.slug), ["film","depth","size","angle","free","demo"]);
+  assert.deepEqual(steps.map(s => s.controls), [
+    ["frame"], ["frame"], ["size"], ["angle"], ["angle","size","density","frame"], ["frame"],
+  ]);
+  assert.equal(steps[defaultStep].slug,"demo");
+  assert.deepEqual(steps.filter(s => s.action).map(s => s.action.id), ["match","takeover"]);
+  const names = steps.flatMap(s => [s.slug,s.id.toLowerCase(),...s.aliases]);
+  assert.equal(new Set(names).size,names.length);
+  const old = id => steps.find(s => s.aliases.includes(id))?.slug;
+  assert.deepEqual(["1","2","3","4","5","6","sl4"].map(old),
+    ["film","depth","free","free","demo","size","free"]);
+});
+
+const mode = name => getEffect("slalom").steps.find(s => s.slug === name).stage;
+const reference = {yaw:0,pitch:0,dist:1,size:1,density:1};
+const camera = {yaw:-.74,pitch:-.5,dist:1.4};
+const settings = {size:.4,density:.3};
+
+test("Angle only locks size at 1x, density and zoom while the skier moves", () => {
+  const angle = mode("angle");
+  for (const t of [0,.24,.5,.75,.99]) {
+    for (const yaw of [-.9,0,.7]) {
+      for (const size of [.2,1,2.5]) {
+        assert.deepEqual(viewFor(angle,t,{...camera,yaw},{...settings,size}),
+          {...reference,yaw});
+      }
     }
   }
-  assert.equal(viewFor(4,0,camera,true).yaw,pass(0).yaw);
-  assert.deepEqual(viewFor(4,0,camera,false),camera);
+  for (const sign of [-1,1]) {
+    assert.equal(viewFor(angle,0,{...camera,yaw:3*sign}).yaw,sign*Math.PI/3);
+  }
+});
+
+test("Size only fixes the view while free mode allows the same settings together", () => {
+  for (const t of [0,.5,.95]) {
+    assert.deepEqual(viewFor(mode("size"),t,camera,settings), {...reference,size:settings.size});
+    assert.deepEqual(viewFor(mode("free"),t,camera,settings), {...camera,...settings});
+    assert.deepEqual(viewFor(mode("demo"),t,camera,settings), {...reference,...pass(t)});
+    for (const name of ["film","depth"]) {
+      assert.deepEqual(viewFor(mode(name),t,camera,settings),reference);
+    }
+  }
 });

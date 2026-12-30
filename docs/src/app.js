@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=66";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=67";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=10";
 import { createAudioEngine } from "./audio.js?v=17";
@@ -31,7 +31,7 @@ const $ = id => document.getElementById(id);
 
 // Dynamic loaders: each effect lives in its own self-contained docs/effects/<id>/ folder.
 const LOADERS = {
-  slalom: () => import("../effects/slalom/index.js?v=2").then(m => m.createSlalomEffect),
+  slalom: () => import("../effects/slalom/index.js?v=3").then(m => m.createSlalomEffect),
   splats: () => import("../effects/splats/index.js").then(m => m.createSplatsEffect),
   fire: () => import("../effects/fire/index.js").then(m => m.createFireEffect),
   ocean: () => import("../effects/ocean/index.js?v=2").then(m => m.createOceanEffect),
@@ -111,6 +111,8 @@ async function loadEngine(id) {
     if (id === "slalom") {
       options.setPaused = setPaused;
       options.syncUrl = syncUrl;
+      options.setSplit = setSplit;
+      options.selectStep = selectStep;
     }
     if (id === "second-sun" || id === "perihelion") {
       options.setPaused = setPaused;
@@ -169,11 +171,17 @@ const audio = createAudioEngine({ mutedByUrl: directorMode || params.get("mute")
 let hasBooted = false;
 let lang = params.get("lang") === "pl" ? "pl" : "en";
 const initialEffect = getEffect(params.get("fx") || document.documentElement.dataset.fx);
+function findStepIndex(effect, ref) {
+  const key = String(ref).toLowerCase();
+  return effect.steps.findIndex(st =>
+    st.id.toLowerCase() === key || st.slug === key || st.aliases?.includes(key));
+}
+
 let currentEffect = initialEffect;
 let currentStepIdx = (() => {
   const s = params.get("step");
   if (!s) return currentEffect.defaultStep;
-  const byId = currentEffect.steps.findIndex(st => st.id.toLowerCase() === s.toLowerCase());
+  const byId = findStepIndex(currentEffect, s);
   if (byId >= 0) return byId;
   const n = parseInt(s, 10);
   if (!Number.isNaN(n)) return clamp(n - 1, 0, currentEffect.steps.length - 1);
@@ -465,7 +473,7 @@ function resetCamera() {
 
 function syncUrl() {
   const q = new URLSearchParams();
-  if (currentStepIdx !== currentEffect.defaultStep) q.set("step", String(currentStepIdx + 1));
+  if (currentStepIdx !== currentEffect.defaultStep) q.set("step", currentEffect.steps[currentStepIdx].slug ?? String(currentStepIdx + 1));
   if (split.enabled !== currentEffect.defaultSplit) q.set("split", split.enabled ? "1" : "0");
   if (split.enabled && Math.abs(split.pos - 0.5) >= 0.015) q.set("pos", split.pos.toFixed(2));
   if (lang !== "en") q.set("lang", lang);
@@ -832,7 +840,8 @@ function renderStepsBar() {
     btn.role = "tab";
     btn.setAttribute("aria-selected", String(idx === currentStepIdx));
     const num = String(idx + 1).padStart(2, "0");
-    btn.innerHTML = `<small>${num} · ${st.era}</small><b>${lang === "pl" ? st.tabPl : st.tabEn}</b>`;
+    const era = lang === "pl" ? st.eraPl ?? st.era : st.era;
+    btn.innerHTML = `<small>${num} · ${era}</small><b>${lang === "pl" ? st.tabPl : st.tabEn}</b>`;
     btn.addEventListener("click", () => selectStep(idx));
     host.appendChild(btn);
   });
@@ -1548,15 +1557,16 @@ window.FXLAB = {
     let idx = fx.defaultStep;
     if (typeof stepRef === "number") idx = clamp(stepRef, 0, fx.steps.length - 1);
     else if (typeof stepRef === "string") {
-      const hit = fx.steps.findIndex(s => s.id.toLowerCase() === stepRef.toLowerCase());
+      const hit = findStepIndex(fx, stepRef);
       if (hit >= 0) idx = hit;
     }
     selectEffect(fx.id, idx, splitOpt);
     return true;
   },
   showByStepId(stepId) {
+    const key = String(stepId).toLowerCase();
     for (const fx of EFFECTS) {
-      const idx = fx.steps.findIndex(s => s.id.toLowerCase() === String(stepId).toLowerCase());
+      const idx = fx.steps.findIndex(s => s.id.toLowerCase() === key || s.aliases?.includes(key));
       if (idx >= 0) { selectEffect(fx.id, idx); return true; }
     }
     return false;

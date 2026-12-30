@@ -1,6 +1,6 @@
 import { FULL_VS, linkPrograms } from "../../src/gl-utils.js";
-import { interpolate, background, project, discs } from "./shaders.js?v=2";
-import { SIZE_ONLY } from "./lesson.js?v=2";
+import { interpolate, background, project, discs } from "./shaders.js?v=3";
+import { SIZE_ONLY } from "./lesson.js?v=3";
 
 async function load(path) {
   const response = await fetch(new URL(path, import.meta.url));
@@ -74,7 +74,12 @@ export async function makeRenderer(gl) {
     const y = h * (small ? .363 : hud ? .46 : .5);
     const zoom = Math.min(h/(small?385:295), w/332) / state.dist;
     // Keep the grid legible on a phone. Its spacing is independent of size.
-    const spacing = stage === SIZE_ONLY ? Math.max(7,Math.round(4*zoom)) : 0;
+    const spacing = Math.max(5, Math.round(4*zoom));
+    // Extend the input grid into the snow so turning does not expose a hard edge.
+    const rotated = state.yaw !== 0 || state.pitch !== 0;
+    const border = Math.ceil((rotated ? 175*zoom : 0)/spacing) + 1;
+    const cols = Math.ceil(w/spacing) + 2*border;
+    const rows = Math.ceil(h/spacing) + 2*border;
     function use(pass) {
       gl.useProgram(pass.program);
       bind(0,frame,pass.pose);
@@ -82,7 +87,6 @@ export async function makeRenderer(gl) {
       gl.uniform2f(pass.centre,x,y);
       gl.uniform2f(pass.angles,state.yaw,state.pitch);
       gl.uniform1f(pass.zoom,zoom);
-      gl.uniform1f(pass.spacing,spacing);
       gl.uniform1f(pass.size,state.size);
       gl.uniform1f(pass.density,state.density);
       gl.uniform1f(pass.divider,split.enabled ? split.pos*w : 0);
@@ -103,15 +107,17 @@ export async function makeRenderer(gl) {
     use(ground);
     gl.uniform1i(ground.stage,stage);
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
-    if (stage>=2) {
+    if (stage >= SIZE_ONLY) {
       use(points);
+      gl.uniform1f(points.spacing,spacing);
+      gl.uniform1i(points.cols,cols);
+      gl.uniform1f(points.border,border);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND);
       gl.blendEquation(gl.FUNC_ADD);
       gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-      const count = spacing ? Math.ceil(w/spacing)*Math.ceil(h/spacing) : 512*288;
-      gl.drawArrays(gl.POINTS,0,count);
+      gl.drawArraysInstanced(gl.POINTS,0,cols*rows,rotated ? 2 : 1);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LESS);

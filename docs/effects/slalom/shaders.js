@@ -50,10 +50,6 @@ float hash(vec2 p) {
   h += dot(h,h.yzx + 33.33);
   return fract((h.x+h.y)*h.z);
 }
-float reveal() {
-  float front = 1.-smoothstep(.0,.32,length(angles));
-  return front * smoothstep(.49,1.,size) * smoothstep(.48,1.,density);
-}
 `;
 
 export const background = `#version 300 es
@@ -87,96 +83,100 @@ void main() {
   vec3 night = slope((px-centre)/viewport.y);
   if (px.x < divider || stage == 0) {
     result = vec4(colour,1.);
-  } else if (spacing > 0.) {
-    // At the locked angle the snow and the skier share one sample grid.
-    result = vec4(night*.52,1.);
   } else if (stage == 1) {
     float z = smoothstep(.185,.88,samplePt.a);
     vec3 heat = mix(vec3(.087,.38,1.),vec3(.11,.96,.81),smoothstep(.0,.51,z));
     heat = mix(heat,vec3(1.,.34,.08),smoothstep(.51,1.,z));
     result = vec4(mix(night+colour*.13,heat,step(.05,samplePt.a)),1.);
   } else {
-    // At the reference angle the background comes from the same frame.
-    // Mask the skier out: only the point pass can fill the silhouette.
-    float empty = 1.-step(.42,samplePt.a);
-    result = vec4(mix(night,colour,empty*reveal()),1.);
+    result = vec4(night*.52,1.);
   }
 }`;
 
 export const project = `#version 300 es
 precision highp float;
 ${shared}
-out vec4 tint;
+uniform int cols;
+uniform float border;
+out vec2 sourceOffset;
+out vec3 tint;
+flat out int snow;
 void main() {
-  if (spacing > 0.) {
-    // At zero rotation the reprojection is the identity. Keep every
-    // sample centre fixed and use its depth to order overlapping discs.
-    int cols = int(ceil(viewport.x/spacing));
-    vec2 pos = (vec2(gl_VertexID % cols,gl_VertexID / cols)+.5)*spacing;
-    float depth = sampleFrame((pos-centre)/zoom/pixels+.5).a;
-    gl_Position = vec4((2.*pos/viewport-1.)*vec2(1.,-1.),-depth*.28,1.);
-    gl_PointSize = 2.*radius*spacing*size;
-    tint = vec4(1.);
-    return;
-  }
-  ivec2 ij = ivec2(gl_VertexID % 512, gl_VertexID / 512);
-  vec4 c = texelFetch(pose,ij,0);
-  vec2 p = vec2(ij)+.5-.5*pixels;
-  float matched = reveal();
-  // Gradually introduce fine samples as the discs close up.
-  bool coarse = ij.x % 3 == 0 && ij.y % 3 == 0;
-  float detail = smoothstep(.52,.98,size) * (1.-smoothstep(1.,1.95,size));
-  gl_PointSize = 1.;
+  vec2 cell = vec2(gl_VertexID % cols,gl_VertexID / cols) - border;
+  vec2 original = (cell+.5)*spacing;
+  vec2 p = (original-centre)/zoom;
   gl_Position = vec4(3.,3.,3.,1.);
-  if (c.a == 0. || hash(p)>density || (!coarse && detail < .02)) return;
-  float z = (c.a * 127.5 - 51.)*.63;
-  vec2 jitter = vec2(hash(p+3.),hash(p-9.))-.5;
-  p += jitter*(1.-matched)*.87;
+  gl_PointSize = 1.;
+  if (hash(cell) >= density) return;
+  vec4 samplePt = sampleFrame(p/pixels+.5);
+  float depth = samplePt.a;
+  // At the reference angle the whole frame fits on one grid. As the
+  // camera moves, the back layer continues behind the visible skier.
+  bool front = all(equal(angles,vec2(0.)));
+  snow = gl_InstanceID == 0 && !front ? 1 : 0;
+  // Bright snow inside the coarse silhouette belongs to the back layer.
+  if (!front && snow == 0 && (depth == 0. || samplePt.g > .79)) return;
   float ca=cos(angles.x), sa=sin(angles.x), ce=cos(angles.y), se=sin(angles.y);
-  // Undo the pinhole projection first, so that zero rotation lands a
-  // sample back on its own pixel regardless of estimated depth.
-  const float lens = 565.;
-  p *= 1.-z/lens;
-  float v = sa*p.x+ca*z;
-  vec3 r = vec3(ca*p.x-sa*z,ce*p.y+se*v,ce*v-se*p.y);
-  float k = zoom*lens / (lens-r.z);
-  vec2 screen = centre + k*r.xy;
-  gl_Position = vec4((2.*screen/viewport-1.)*vec2(1.,-1.),-r.z/550.,1.);
-  float pitch = coarse ? mix(3.35,1.,detail) : detail;
-  gl_PointSize = max(1., k*2.15*pitch*size);
-  vec3 lit = c.rgb*(1.+.38*(1.-c.rgb)) + vec3(.060,.105,.15);
-  tint = vec4(mix(lit,c.rgb,matched), min(1.,pitch*1.6));
+  vec2 screen = original;
+  float z = depth > 0. ? (depth*127.5-51.)*.72 : -185.;
+  if (snow == 1) {
+    // The snow recedes from the boots towards the top of the frame.
+    float distance = clamp((110.-p.y)*.54,-42.,148.);
+    screen += zoom*distance*vec2(sa,-se);
+    z = -350.;
+  } else if (!front) {
+    // Unproject the estimated front surface, then rotate around the skier.
+    const float lens = 565.;
+    p *= 1.-z/lens;
+    float v = sa*p.x+ca*z;
+    vec3 r = vec3(ca*p.x-sa*z,ce*p.y+se*v,ce*v-se*p.y);
+    screen = centre + r.xy*zoom*lens/(lens-r.z);
+    z = r.z;
+  }
+  tint = samplePt.rgb;
+  sourceOffset = original - screen;
+  gl_Position = vec4((2.*screen/viewport-1.)*vec2(1.,-1.),-z/750.,1.);
+  // Rotation changes the projected centres and depth, never the radius.
+  gl_PointSize = 2.*radius*spacing*size;
 }`;
 
 export const discs = `#version 300 es
 precision highp float;
 ${shared}
-in vec4 tint;
+in vec2 sourceOffset;
+in vec3 tint;
+flat in int snow;
 out vec4 result;
 void main() {
   if (gl_FragCoord.x < divider) discard;
   vec2 local = gl_PointCoord*2.-1.;
-  float r2 = dot(local, local);
+  float r2 = dot(local,local);
   if (r2 >= 1.) discard;
-  if (spacing > 0.) {
-    // Each disc carries the same local patch of colour as it grows.
-    // At 1x every patch maps exactly back to its source texels.
-    vec2 px = vec2(gl_FragCoord.x,viewport.y-gl_FragCoord.y);
-    vec2 offset = local * (radius*spacing) * (1.-size);
-    vec3 colour = sampleFrame((px+offset-centre)/zoom/pixels+.5).rgb;
-    float rim = smoothstep(.87,1.,r2);
-    // Rank every soft rim behind opaque neighbours, including across
-    // the depth discontinuity between the skier and the snow.
-    gl_FragDepth = gl_FragCoord.z + (rim > 0. ? .15 + .2*rim : 0.);
-    result = vec4(colour,1.-rim);
-    return;
-  }
-  float coverage = 1.-smoothstep(.52,1.,r2);
-  // Prefer the centre of a disc over the translucent rim of its neighbour.
-  // At the reference pose, texture filtering gives subpixel colour detail.
-  float match = reveal() * (1. - smoothstep(1.,1.28,size));
-  gl_FragDepth = gl_FragCoord.z + .12*r2*match;
   vec2 px = vec2(gl_FragCoord.x,viewport.y-gl_FragCoord.y);
-  vec3 filtered = texture(pose,(px-centre)/zoom/pixels+.5).rgb;
-  result = vec4(mix(tint.rgb,filtered,match),tint.a*mix(coverage,1.,match));
+  // Carry the original colour patch with each projected disc.
+  vec2 offset = sourceOffset + local*(radius*spacing)*(1.-size);
+  vec2 uv = (px+offset-centre)/zoom/pixels+.5;
+  vec3 colour = sampleFrame(uv).rgb;
+  float turn = length(angles);
+  if (snow == 1) {
+    // A single view cannot tell us what was behind the skier. Extend
+    // the snow over the centre of the piste and shade the sloping grid
+    // in blue as it turns away, making the separated layers easier to see.
+    vec2 p = abs(uv-.5);
+    float field = 1.-smoothstep(.26,.46,p.x);
+    vec3 fill = vec3(.887,.904,.92)*(1.-.89*smoothstep(.435,.85,p.y));
+    colour = mix(colour,fill,field*smoothstep(0.,.025,turn));
+    float light = .035+.16*exp(-dot(p,p)*6.);
+    float slope = smoothstep(.5,.82,uv.y);
+    vec3 blue = vec3(.27,.58,.94)*(light+.12*(1.-r2)+slope*.13);
+    colour = mix(colour,blue,smoothstep(.04,.62,turn));
+  } else {
+    // The local patch resolves to a single lit colour at oblique angles.
+    float side = smoothstep(0.,.42,turn);
+    vec3 lit = tint + .37*tint*(1.-tint) + vec3(.05,.085,.12);
+    colour = mix(colour,lit,side);
+  }
+  float rim = smoothstep(.87,1.,r2);
+  gl_FragDepth = gl_FragCoord.z + (rim > 0. ? .15+.2*rim : 0.);
+  result = vec4(colour,1.-rim);
 }`;
