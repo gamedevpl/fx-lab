@@ -2,6 +2,7 @@
 // Uses integer pixel coords + shape-rendering="crispEdges" so icons stay razor-sharp at 16px and 48px.
 
 const ICONS = {
+  slalom: `<path fill="#fdebd3" d="M7 0h3v3H7zM1 10h10V9h1v2H1zM0 4h1v1H0zM2 2h1v1H2z"/><path fill="#ff6956" d="M5 3h4v3H7v1H4V5H2V4h3zM10 5h1v1h-1zM1 7h1v1H1z"/><path fill="#62defb" d="M4 7h4v2h1v1H6V8H4v2H2V9h1V8h1zM0 1h1v1H0zM3 0h1v1H3z"/>`,
   "second-sun": `<path fill="#fa763a" d="M4 0h4v1h2v1h1v1h1v3h-2v1H8v3h2v1h2v1H0v-1h2v-1h2V7H2V6H0V3h1V2h1V1h2z"/><path fill="#ffe4a8" d="M3 2h3v1H4v1H2V3h1zM5 6h2v4H5z"/>`,
   perihelion: `<path fill="#c8452a" d="M3 0h6v1h2v1h1v3h-2v1H8v4h1v1h3v1H0v-1h3v-1h1V6H2V5H0V2h1V1h2z"/><path fill="#ff9a4a" d="M3 1h6v1h1v2H8v1H4V4H2V2h1z"/><path fill="#fff1c9" d="M4 2h4v1H4zM5 5h2v6H5z"/>`,
   winter: `<path fill="#adcde6" d="M0 9h3V8h5v1h4v3H0zM1 1h1v1H1zM10 4h1v1h-1zM3 5h1v1H3z"/><path fill="#677587" d="M4 3h1V1h4v1h1v2H8v2H4z"/><path fill="#ff8035" d="M3 6h2V4h1v1h2V3h1v5H8v1H4V8H3z"/><path fill="#ffeb9c" d="M5 7h1V6h1v1h1v2H5z"/><path fill="#455268" d="M3 9h6v1H3zM0 11h4v1H0z"/>`,

@@ -5,6 +5,7 @@ import { RITUAL_PHRASES } from "../effects/citadel/crowd-audio.js?v=18";
 
 import { oceanLesson } from "../effects/ocean/lesson.js?v=2";
 import { secondSunLesson } from "../effects/second-sun/lesson.js";
+import { slalomLesson } from "../effects/slalom/lesson.js";
 import { perihelionLesson } from "../effects/perihelion/lesson.js?v=3";
 import { winterLesson } from "../effects/winter/lesson.js?v=2";
 import { lavaLesson } from "../effects/lava/lesson.js";
@@ -235,6 +236,7 @@ export const UI = {
 };
 
 export const EFFECTS = [
+  slalomLesson,
   {
     id: "splats",
     sourcePath: "docs/effects/splats",
@@ -6614,7 +6616,7 @@ export const CATEGORIES = [
 const CATEGORY_RANK = new Map(CATEGORIES.map((c, i) => [c.id, i]));
 const EFFECT_ORDER = [
   // Stylization
-  "splats", "styles", "toon", "borderlands", "rotoscope", "hd2d", "pixel3d", "pixelwave", "dithering", "ascii",
+  "splats", "slalom", "styles", "toon", "borderlands", "rotoscope", "hd2d", "pixel3d", "pixelwave", "dithering", "ascii",
   // Volumetrics & Fluids
   "fire", "second-sun", "perihelion", "volcano", "lava", "water", "ocean", "clouds", "lightning", "metaballs",
   // Lighting & Materials

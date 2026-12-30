@@ -1,9 +1,9 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=64";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=65";
 import { clamp } from "./gl-utils.js";
-import { getEffectIconSvg } from "./icons.js?v=9";
+import { getEffectIconSvg } from "./icons.js?v=10";
 import { createAudioEngine } from "./audio.js?v=17";
 import { initSiteMenu } from "./site-menu.js";
 
@@ -31,6 +31,7 @@ const $ = id => document.getElementById(id);
 
 // Dynamic loaders: each effect lives in its own self-contained docs/effects/<id>/ folder.
 const LOADERS = {
+  slalom: () => import("../effects/slalom/index.js").then(m => m.createSlalomEffect),
   splats: () => import("../effects/splats/index.js").then(m => m.createSplatsEffect),
   fire: () => import("../effects/fire/index.js").then(m => m.createFireEffect),
   ocean: () => import("../effects/ocean/index.js?v=2").then(m => m.createOceanEffect),
@@ -107,6 +108,10 @@ async function loadEngine(id) {
     // Dual renderers request the shared GL context only for their fallback.
     const dualRenderer = id === "volcano" || id === "lava" || id === "ocean";
     const options = { canvas, params, audio, getWebGL };
+    if (id === "slalom") {
+      options.setPaused = setPaused;
+      options.syncUrl = syncUrl;
+    }
     if (id === "second-sun" || id === "perihelion") {
       options.setPaused = setPaused;
       options.syncUrl = syncUrl;
@@ -981,7 +986,7 @@ function updateCard() {
   $("prev").setAttribute("aria-label", u.prev);
   $("next").setAttribute("aria-label", u.next);
   $("pauseBtn").textContent = paused ? u.resume : u.pause;
-  const replay = ["winter", "second-sun", "perihelion"].includes(currentEffect.id);
+  const replay = ["slalom", "winter", "second-sun", "perihelion"].includes(currentEffect.id);
   const restart = lang === "pl" ? "Od nowa" : "Restart";
   const compact = window.matchMedia("(max-width: 480px)").matches;
   $("resetBtn").textContent = replay ? (compact ? "↻" : restart) : u.resetCam;
