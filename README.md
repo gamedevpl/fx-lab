@@ -335,7 +335,7 @@ Click any thumbnail to jump straight into that sandbox, or open **Code & notes**
   <tr>
     <td align="center" width="33%" valign="top">
       <a href="https://gamedevpl.github.io/fx-lab/slalom/"><img src="./docs/thumbs/slalom.jpg" width="260" alt="A slalom turn split between video and projected splats"></a><br>
-      <b><a href="https://gamedevpl.github.io/fx-lab/slalom/">Slalom · Motion Splats</a></b> · 5 steps<br>
+      <b><a href="https://gamedevpl.github.io/fx-lab/slalom/">Slalom · Motion Splats</a></b> · 6 steps<br>
       <sub>Orbit the skier and match the original frame by adjusting disc size and density.</sub><br>
       <sub><a href="./docs/effects/slalom/">Code &amp; notes</a> · <a href="./docs/effects/slalom/#footage">Adapted from jx3g4644 · CC BY 3.0</a></sub>
     </td>

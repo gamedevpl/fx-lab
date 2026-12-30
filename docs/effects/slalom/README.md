@@ -2,7 +2,11 @@
 
 [Open the lab](https://gamedevpl.github.io/fx-lab/slalom/) · [Wersja polska](https://gamedevpl.github.io/fx-lab/slalom/?lang=pl)
 
-Drag across the skier to orbit. Scroll or pinch to zoom. Scrub **Time** to pause at a particular pose. **Space** resumes playback, **S** toggles the comparison and **R** restarts the current step.
+[Size only](https://gamedevpl.github.io/fx-lab/slalom/?step=6) · [Tylko rozmiar](https://gamedevpl.github.io/fx-lab/slalom/?step=6&lang=pl)
+
+In **Size only**, the camera stays at 0° and density stays at 100%. The marker under the slider shows the original size. Press **1.00×** to restore it without changing playback or the current frame. The grid covers the whole image, including the snow. The slider scales the discs around fixed centres while preserving their depth order.
+
+In the other 3D views, drag across the skier to orbit. Scroll or pinch to zoom. Scrub **Time** to pause at a particular pose. **Space** resumes playback, **S** toggles the comparison and **R** restarts the current step.
 
 Try [Match with the skier paused in a turn](https://gamedevpl.github.io/fx-lab/slalom/?step=4&frame=44&size=0.34). Leave density at 100%, keep the camera facing forward and raise the disc size to 1.00×. The gaps disappear. Go past the match to see the edges of the skis spread out.
 

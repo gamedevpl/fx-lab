@@ -4,6 +4,8 @@ const sources = [
   { label: "RGB-D", url: "https://github.com/gamedevpl/fx-lab/tree/main/docs/effects/slalom#footage" },
 ];
 
+export const SIZE_ONLY = 5;
+
 const stages = [
   {
     tabEn: "Footage", tabPl: "Film",
@@ -35,6 +37,12 @@ const stages = [
     noteEn: "Watch the camera line up first. Only then do the splats grow to fill the frame. Drag to take over the camera, or move the size slider. Restart restores the automatic pass.",
     notePl: "Najpierw kamera wraca do kąta nagrania. Dopiero wtedy splaty rosną i wypełniają kadr. Przeciągnij obraz, żeby przejąć kamerę, albo zmień rozmiar kółek. Wybierz „Od nowa”, żeby powtórzyć pokaz.",
   },
+  {
+    tabEn: "Size", tabPl: "Rozmiar",
+    en: "Size only", pl: "Tylko rozmiar",
+    noteEn: "Start at the original camera angle with full density. Shrink the discs to open gaps or enlarge them to overlap. The 1.00× button restores the match without restarting the run.",
+    notePl: "Kamera jest ustawiona jak w nagraniu, a gęstość wynosi 100%. Zmniejsz kółka, żeby zobaczyć przerwy, lub powiększ je, żeby zachodziły na siebie. Przycisk 1,00× przywraca dopasowanie bez cofania jazdy.",
+  },
 ];
 
 export const slalomLesson = {
@@ -49,12 +57,12 @@ export const slalomLesson = {
   videoUrl: "https://www.youtube.com/@gamedev_pl",
   steps: stages.map((step, stage) => ({
     ...step, stage, sources, id: "SL" + (stage + 1), era: "Step " + (stage + 1),
-    autoCollapseCard: stage === 4, defaultSplit: stage === 3,
+    autoCollapseCard: stage === 4 || stage === SIZE_ONLY, defaultSplit: stage === 3,
     compareLeft: 0, compareRight: stage || 3,
     leftTagEn: "FOOTAGE", leftTagPl: "FILM",
     rightTagEn: stage === 1 ? "DEPTH" : "SPLATS", rightTagPl: stage === 1 ? "GŁĘBIA" : "SPLATY",
-    hintEn: stage < 2 ? "Space to pause · S to compare" : "Drag to orbit · Scroll to zoom · Space to pause · R to restart",
-    hintPl: stage < 2 ? "Spacja zatrzymuje jazdę · S włącza porównanie" : "Przeciągnij, żeby obrócić · Rolka przybliża · Spacja zatrzymuje · R od nowa",
-    action: stage >= 2 ? { id: "orbit", en: "Orbit", pl: "Oblot", toggle: true } : undefined,
+    hintEn: stage === SIZE_ONLY ? "Use the size slider · Space to pause · S to compare" : stage < 2 ? "Space to pause · S to compare" : "Drag to orbit · Scroll to zoom · Space to pause · R to restart",
+    hintPl: stage === SIZE_ONLY ? "Przesuń suwak rozmiaru · Spacja zatrzymuje jazdę · S włącza porównanie" : stage < 2 ? "Spacja zatrzymuje jazdę · S włącza porównanie" : "Przeciągnij, żeby obrócić · Rolka przybliża · Spacja zatrzymuje · R od nowa",
+    action: stage >= 2 && stage !== SIZE_ONLY ? { id: "orbit", en: "Orbit", pl: "Oblot", toggle: true } : undefined,
   })),
 };

@@ -31,8 +31,20 @@ void main() {
 const shared = `
 uniform highp sampler2D pose;
 uniform vec2 viewport, centre, angles;
-uniform float zoom, size, density, divider;
+uniform float zoom, size, density, divider, spacing;
 const vec2 pixels = vec2(512., 288.);
+const float radius = .76;
+// Outside the filmed crop, fade the edge into the snow. Mirroring the
+// source repeats the skier upside down on tall phone displays.
+vec4 sampleFrame(vec2 uv) {
+  vec2 d = abs(uv-.5);
+  float edge = max(d.x,d.y);
+  vec4 c = texture(pose,uv);
+  c.rgb = mix(c.rgb,vec3(.77,.81,.86),smoothstep(.48,.54,edge));
+  c.rgb *= 1.-.89*smoothstep(.435,.85,edge);
+  if (edge>.5) c.a = 0.;
+  return c;
+}
 float hash(vec2 p) {
   vec3 h = fract(p.xyx * vec3(.1031,.1030,.0973));
   h += dot(h,h.yzx + 33.33);
@@ -70,15 +82,14 @@ void main() {
   vec2 px = vec2(gl_FragCoord.x, viewport.y-gl_FragCoord.y);
   vec2 q = (px-centre)/zoom;
   vec2 uv = q/pixels+.5;
-  vec2 mirrored = 1. - abs(mod(uv, 2.) - 1.);
-  vec4 samplePt = texture(pose,mirrored);
+  vec4 samplePt = sampleFrame(uv);
+  vec3 colour = samplePt.rgb;
   vec3 night = slope((px-centre)/viewport.y);
-  float edge = max(abs(uv.x-.5),abs(uv.y-.5));
-  // Extend the snow under the UI, with a soft vignette at the crop boundary.
-  float vig = 1.-.64*smoothstep(.395,.97,edge);
-  vec3 colour = samplePt.rgb*vig;
   if (px.x < divider || stage == 0) {
     result = vec4(colour,1.);
+  } else if (spacing > 0.) {
+    // At the locked angle the snow and the skier share one sample grid.
+    result = vec4(night*.52,1.);
   } else if (stage == 1) {
     float z = smoothstep(.185,.88,samplePt.a);
     vec3 heat = mix(vec3(.087,.38,1.),vec3(.11,.96,.81),smoothstep(.0,.51,z));
@@ -97,6 +108,17 @@ precision highp float;
 ${shared}
 out vec4 tint;
 void main() {
+  if (spacing > 0.) {
+    // At zero rotation the reprojection is the identity. Keep every
+    // sample centre fixed and use its depth to order overlapping discs.
+    int cols = int(ceil(viewport.x/spacing));
+    vec2 pos = (vec2(gl_VertexID % cols,gl_VertexID / cols)+.5)*spacing;
+    float depth = sampleFrame((pos-centre)/zoom/pixels+.5).a;
+    gl_Position = vec4((2.*pos/viewport-1.)*vec2(1.,-1.),-depth*.28,1.);
+    gl_PointSize = 2.*radius*spacing*size;
+    tint = vec4(1.);
+    return;
+  }
   ivec2 ij = ivec2(gl_VertexID % 512, gl_VertexID / 512);
   vec4 c = texelFetch(pose,ij,0);
   vec2 p = vec2(ij)+.5-.5*pixels;
@@ -136,6 +158,19 @@ void main() {
   vec2 local = gl_PointCoord*2.-1.;
   float r2 = dot(local, local);
   if (r2 >= 1.) discard;
+  if (spacing > 0.) {
+    // Each disc carries the same local patch of colour as it grows.
+    // At 1x every patch maps exactly back to its source texels.
+    vec2 px = vec2(gl_FragCoord.x,viewport.y-gl_FragCoord.y);
+    vec2 offset = local * (radius*spacing) * (1.-size);
+    vec3 colour = sampleFrame((px+offset-centre)/zoom/pixels+.5).rgb;
+    float rim = smoothstep(.87,1.,r2);
+    // Rank every soft rim behind opaque neighbours, including across
+    // the depth discontinuity between the skier and the snow.
+    gl_FragDepth = gl_FragCoord.z + (rim > 0. ? .15 + .2*rim : 0.);
+    result = vec4(colour,1.-rim);
+    return;
+  }
   float coverage = 1.-smoothstep(.52,1.,r2);
   // Prefer the centre of a disc over the translucent rim of its neighbour.
   // At the reference pose, texture filtering gives subpixel colour detail.

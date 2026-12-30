@@ -1,5 +1,6 @@
 import { FULL_VS, linkPrograms } from "../../src/gl-utils.js";
-import { interpolate, background, project, discs } from "./shaders.js";
+import { interpolate, background, project, discs } from "./shaders.js?v=2";
+import { SIZE_ONLY } from "./lesson.js?v=2";
 
 async function load(path) {
   const response = await fetch(new URL(path, import.meta.url));
@@ -66,12 +67,14 @@ export async function makeRenderer(gl) {
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
   const compact = matchMedia("(max-width: 780px)");
-  return function draw(w,h,stage,split,cam,state) {
+  return function draw(w,h,stage,split,state) {
     const hud = !document.body.classList.contains("no-hud");
     const small = compact.matches && hud;
     const x = w * ((small || !hud || split.enabled) ? .5 : .615);
     const y = h * (small ? .363 : hud ? .46 : .5);
-    const zoom = Math.min(h/(small?385:295), w/332) / cam.dist;
+    const zoom = Math.min(h/(small?385:295), w/332) / state.dist;
+    // Keep the grid legible on a phone. Its spacing is independent of size.
+    const spacing = stage === SIZE_ONLY ? Math.max(7,Math.round(4*zoom)) : 0;
     function use(pass) {
       gl.useProgram(pass.program);
       bind(0,frame,pass.pose);
@@ -79,6 +82,7 @@ export async function makeRenderer(gl) {
       gl.uniform2f(pass.centre,x,y);
       gl.uniform2f(pass.angles,state.yaw,state.pitch);
       gl.uniform1f(pass.zoom,zoom);
+      gl.uniform1f(pass.spacing,spacing);
       gl.uniform1f(pass.size,state.size);
       gl.uniform1f(pass.density,state.density);
       gl.uniform1f(pass.divider,split.enabled ? split.pos*w : 0);
@@ -106,7 +110,8 @@ export async function makeRenderer(gl) {
       gl.enable(gl.BLEND);
       gl.blendEquation(gl.FUNC_ADD);
       gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArrays(gl.POINTS,0,512*288);
+      const count = spacing ? Math.ceil(w/spacing)*Math.ceil(h/spacing) : 512*288;
+      gl.drawArrays(gl.POINTS,0,count);
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LESS);

@@ -21,10 +21,10 @@
 <meta name="twitter:title" content="Slalom — FX Lab" />
 <meta name="twitter:description" content="Orbit a moving skier, change the radius of projected splats and match the original frame. Explore depth, optical flow and coverage in WebGL2." />
 <meta name="twitter:image" content="https://gamedevpl.github.io/fx-lab/og-slalom.jpg" />
-<link rel="modulepreload" href="../src/app.js?v=134">
-<link rel="modulepreload" href="../src/catalog.js?v=65">
+<link rel="modulepreload" href="../src/app.js?v=135">
+<link rel="modulepreload" href="../src/catalog.js?v=66">
 <link rel="modulepreload" href="../src/gl-utils.js">
-<link rel="modulepreload" href="../effects/slalom/index.js">
+<link rel="modulepreload" href="../effects/slalom/index.js?v=2">
 <link rel="stylesheet" href="../ask/ask.css">
 <link rel="stylesheet" href="../style.css?v=8">
 </head>
@@ -73,7 +73,7 @@
       <p id="stepNote"></p>
       <div class="row">
         <button id="prev" type="button" aria-label="Previous step">◀</button>
-        <span id="count">05 / 05</span>
+        <span id="count">05 / 06</span>
         <button id="next" type="button" aria-label="Next step">▶</button>
         <button id="splitBtn" type="button" aria-pressed="false">Split: OFF</button>
         <button id="actionBtn" type="button" hidden></button>
@@ -112,7 +112,7 @@
   <p id="noglBody"></p>
 </div>
 
-<script type="module" src="../src/app.js?v=134"></script>
+<script type="module" src="../src/app.js?v=135"></script>
 <script type="module">
 if (!new URLSearchParams(location.search).has("director") && ("LanguageModel" in self || self.__fxLabModel)) {
   import("../src/assistant.js?v=15").catch(() => {});
