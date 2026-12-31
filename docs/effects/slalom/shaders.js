@@ -30,12 +30,9 @@ void main() {
 
 const shared = `
 uniform highp sampler2D pose;
-uniform vec2 viewport, centre, angles;
-uniform float zoom, size, density, divider, spacing;
-const vec2 pixels = vec2(512., 288.);
-const float radius = .76;
-// Outside the filmed crop, fade the edge into the snow. Mirroring the
-// source repeats the skier upside down on tall phone displays.
+uniform vec2 viewport, centre;
+uniform float zoom;
+const vec2 pixels = vec2(512.,288.);
 vec4 sampleFrame(vec2 uv) {
   vec2 d = abs(uv-.5);
   float edge = max(d.x,d.y);
@@ -45,138 +42,134 @@ vec4 sampleFrame(vec2 uv) {
   if (edge>.5) c.a = 0.;
   return c;
 }
-float hash(vec2 p) {
-  vec3 h = fract(p.xyx * vec3(.1031,.1030,.0973));
-  h += dot(h,h.yzx + 33.33);
-  return fract((h.x+h.y)*h.z);
+float snowDepth(vec2 p) {
+  return clamp((p.y-104.)*.47-15.,-98.,9.);
 }
 `;
 
-export const background = `#version 300 es
+// Only the two reference views and the comparison strip use a quad.
+export const reference = `#version 300 es
 precision highp float;
 ${shared}
 uniform int stage;
 out vec4 result;
-
-// Project a field of snow grains onto a continuous slope. The vanishing
-// point moves with the orbit and there is no edge to the ground plane.
-vec3 slope(vec2 p) {
-  vec3 sky = vec3(.016,.038,.084) + vec3(.058,.136,.208)*exp(-dot(p,p)*3.2);
-  float horizon = .02 - .66*angles.y + .055*p.x;
-  float y = max(p.y - horizon, .008);
-  vec2 grid = vec2(p.x*10., 9.) / y;
-  float a = angles.x;
-  grid = mat2(cos(a),sin(a),-sin(a),cos(a))*grid;
-  vec2 cell = floor(grid);
-  vec2 jitter = vec2(hash(cell),hash(cell.yx+53.));
-  float d = length(fract(grid)-.15-.7*jitter);
-  float light = (1.-smoothstep(.044,.145,d)) * smoothstep(.01,.32,y);
-  sky += vec3(.38,.72,1.)*light*(.15+.68*jitter.y);
-  return sky;
-}
 void main() {
-  vec2 px = vec2(gl_FragCoord.x, viewport.y-gl_FragCoord.y);
-  vec2 q = (px-centre)/zoom;
-  vec2 uv = q/pixels+.5;
-  vec4 samplePt = sampleFrame(uv);
-  vec3 colour = samplePt.rgb;
-  vec3 night = slope((px-centre)/viewport.y);
-  if (px.x < divider || stage == 0) {
-    result = vec4(colour,1.);
-  } else if (stage == 1) {
-    float z = smoothstep(.185,.88,samplePt.a);
-    vec3 heat = mix(vec3(.087,.38,1.),vec3(.11,.96,.81),smoothstep(.0,.51,z));
-    heat = mix(heat,vec3(1.,.34,.08),smoothstep(.51,1.,z));
-    result = vec4(mix(night+colour*.13,heat,step(.05,samplePt.a)),1.);
-  } else {
-    result = vec4(night*.52,1.);
+  vec2 p = (vec2(gl_FragCoord.x,viewport.y-gl_FragCoord.y)-centre)/zoom;
+  vec4 s = sampleFrame(p/pixels+.5);
+  if (stage == 0) {
+    result = vec4(s.rgb,1.);
+    return;
   }
+  float z = s.a > 0. ? (s.a*127.5-51.)*.72 : snowDepth(p);
+  vec3 heat = mix(vec3(.03,.07,.27),vec3(.08,.51,.98),smoothstep(-148.,-20.,z));
+  heat = mix(heat,vec3(.11,.96,.81),smoothstep(-20.,5.,z));
+  heat = mix(heat,vec3(1.,.34,.08),smoothstep(5.,40.,z));
+  result = vec4(heat*(.55+.45*s.g),1.);
 }`;
 
 export const project = `#version 300 es
 precision highp float;
 ${shared}
-uniform int cols;
-uniform float border;
-out vec2 sourceOffset;
-out vec3 tint;
-flat out int snow;
+uniform sampler2D pisteA, pisteB, gates;
+uniform vec3 gateX, gateY;
+uniform vec2 strip;
+uniform vec2 angles, pan, firstCell;
+uniform vec2 offsetA, offsetB;
+uniform float frame, size, density, spacing;
+uniform int cols, layer;
+out vec3 colour;
+out vec3 gradientX, gradientY;
+
+float hash(vec2 p) {
+  vec3 h = fract(p.xyx * vec3(.1031,.1030,.0973));
+  h += dot(h,h.yzx + 33.33);
+  return fract((h.x+h.y)*h.z);
+}
+
+// Read a point's RGB at the same tracked location in consecutive samples.
+// The larger field of view includes snow occluded in the reference image.
+vec3 piste(sampler2D atlas, float i, vec2 p) {
+  vec2 uv = p/vec2(768.,432.);
+  vec2 tile = vec2(mod(i,4.),mod(floor(i*.25),4.));
+  vec2 edge = .5/pixels;
+  vec3 rgb = texture(atlas,(tile+clamp(uv,edge,1.-edge))*.25).rgb;
+  vec2 outside = abs(uv-.5);
+  return mix(rgb,vec3(.86,.89,.93),smoothstep(.47,.51,max(outside.x,outside.y)));
+}
+
 void main() {
-  vec2 cell = vec2(gl_VertexID % cols,gl_VertexID / cols) - border;
-  vec2 original = (cell+.5)*spacing;
-  vec2 p = (original-centre)/zoom;
   gl_Position = vec4(3.,3.,3.,1.);
   gl_PointSize = 1.;
-  if (hash(cell) >= density) return;
-  vec4 samplePt = sampleFrame(p/pixels+.5);
-  float depth = samplePt.a;
-  // At the reference angle the whole frame fits on one grid. As the
-  // camera moves, the back layer continues behind the visible skier.
-  bool front = all(equal(angles,vec2(0.)));
-  snow = gl_InstanceID == 0 && !front ? 1 : 0;
-  // Bright snow inside the coarse silhouette belongs to the back layer.
-  if (!front && snow == 0 && (depth == 0. || samplePt.g > .79)) return;
-  float ca=cos(angles.x), sa=sin(angles.x), ce=cos(angles.y), se=sin(angles.y);
-  vec2 screen = original;
-  float z = depth > 0. ? (depth*127.5-51.)*.72 : -185.;
-  if (snow == 1) {
-    // The snow recedes from the boots towards the top of the frame.
-    float distance = clamp((110.-p.y)*.54,-42.,148.);
-    screen += zoom*distance*vec2(sa,-se);
-    z = -350.;
-  } else if (!front) {
-    // Unproject the estimated front surface, then rotate around the skier.
-    const float lens = 565.;
-    p *= 1.-z/lens;
-    float v = sa*p.x+ca*z;
-    vec3 r = vec3(ca*p.x-sa*z,ce*p.y+se*v,ce*v-se*p.y);
-    screen = centre + r.xy*zoom*lens/(lens-r.z);
-    z = r.z;
+  vec2 index = firstCell + vec2(gl_VertexID % cols,gl_VertexID / cols);
+  if (hash(index) >= density) return;
+  // Each set of points follows its own track through the shot.
+  vec2 jitter = vec2(hash(index+8.),hash(index-71.))-.5;
+  vec2 p = (index + vec2(.5*mod(index.y,2.),0.) + jitter*.18)*spacing + pan;
+
+  float z;
+  gradientX = gradientY = vec3(0.);
+  if (layer==2) {
+    // Measured centre line of the bending pole. Its whole height has
+    // the depth of its contact with the snow, independent of the slope.
+    float t = float(gl_VertexID/cols)*spacing/(gateY.y-gateY.x);
+    float across = (float(gl_VertexID%cols)+.5)/float(cols);
+    p.x = mix(gateX.x,gateX.z,t) + 4.*t*(1.-t)*(gateX.y-.5*(gateX.x+gateX.z));
+    p.x += (across-.5)*gateY.z;
+    p.y = mix(gateY.x,gateY.y,t);
+    vec2 uv = vec2(clamp(across,.063,.937)*8.,clamp(t,.002,.998));
+    float width = float(textureSize(gates,0).x);
+    vec3 ca = texture(gates,vec2((strip.x*8.+uv.x)/width,uv.y)).rgb;
+    vec3 cb = texture(gates,vec2((strip.y*8.+uv.x)/width,uv.y)).rgb;
+    colour = mix(ca,cb,fract(frame));
+    z = clamp((gateY.y-92.)*.63+8.,-15.,70.);
+  } else if (layer==1) {
+    vec4 s = sampleFrame(p/pixels+.5);
+    if (s.a==0. || s.g>.81) return;
+    colour = s.rgb;
+    z = (s.a*127.5-51.)*.72;
+    // Local colour gradients soften the boundaries of neighbouring discs.
+    vec2 uv = p/pixels+.5, d = .38*spacing/pixels;
+    gradientX = texture(pose,uv+vec2(d.x,0.)).rgb-texture(pose,uv-vec2(d.x,0.)).rgb;
+    gradientY = texture(pose,uv+vec2(0.,d.y)).rgb-texture(pose,uv-vec2(0.,d.y)).rgb;
+  } else {
+    float a = floor(frame), b = min(a+1.,63.);
+    vec3 ca = piste(pisteA,a,p+offsetA);
+    vec3 cb = piste(pisteB,b,p+offsetB);
+    colour = mix(ca,cb,fract(frame));
+    z = snowDepth(p);
+    // Keep an irregular sampling of depth within a cell instead of
+    // flattening every grain of snow onto an exactly coplanar grid.
+    z += (hash(index+63.)-.5)*spacing*1.08;
   }
-  tint = samplePt.rgb;
-  sourceOffset = original - screen;
-  gl_Position = vec4((2.*screen/viewport-1.)*vec2(1.,-1.),-z/750.,1.);
-  // Rotation changes the projected centres and depth, never the radius.
-  gl_PointSize = 2.*radius*spacing*size;
+  vec2 cs = cos(angles), sn = sin(angles);
+  float v = sn.x*p.x + cs.x*z;
+  vec3 r = vec3(cs.x*p.x - sn.x*z,cs.y*p.y+sn.y*v,cs.y*v-sn.y*p.y);
+  vec2 screen = centre + r.xy*zoom;
+  gl_Position = vec4((2.*screen/viewport-1.)*vec2(1.,-1.),-r.z/3500.,1.);
+  gl_PointSize = 1.52*spacing*zoom*size;
 }`;
 
+// Both the skier and the scenery are circular point sprites. No scene
+// texture or screen-space colour is available to this shader.
 export const discs = `#version 300 es
 precision highp float;
-${shared}
-in vec2 sourceOffset;
-in vec3 tint;
-flat in int snow;
+in vec3 colour;
+in vec3 gradientX, gradientY;
+uniform bool depthOnly;
+uniform vec2 angles;
 out vec4 result;
 void main() {
-  if (gl_FragCoord.x < divider) discard;
   vec2 local = gl_PointCoord*2.-1.;
   float r2 = dot(local,local);
   if (r2 >= 1.) discard;
-  vec2 px = vec2(gl_FragCoord.x,viewport.y-gl_FragCoord.y);
-  // Carry the original colour patch with each projected disc.
-  vec2 offset = sourceOffset + local*(radius*spacing)*(1.-size);
-  vec2 uv = (px+offset-centre)/zoom/pixels+.5;
-  vec3 colour = sampleFrame(uv).rgb;
-  float turn = length(angles);
-  if (snow == 1) {
-    // A single view cannot tell us what was behind the skier. Extend
-    // the snow over the centre of the piste and shade the sloping grid
-    // in blue as it turns away, making the separated layers easier to see.
-    vec2 p = abs(uv-.5);
-    float field = 1.-smoothstep(.26,.46,p.x);
-    vec3 fill = vec3(.887,.904,.92)*(1.-.89*smoothstep(.435,.85,p.y));
-    colour = mix(colour,fill,field*smoothstep(0.,.025,turn));
-    float light = .035+.16*exp(-dot(p,p)*6.);
-    float slope = smoothstep(.5,.82,uv.y);
-    vec3 blue = vec3(.27,.58,.94)*(light+.12*(1.-r2)+slope*.13);
-    colour = mix(colour,blue,smoothstep(.04,.62,turn));
-  } else {
-    // The local patch resolves to a single lit colour at oblique angles.
-    float side = smoothstep(0.,.42,turn);
-    vec3 lit = tint + .37*tint*(1.-tint) + vec3(.05,.085,.12);
-    colour = mix(colour,lit,side);
+  if (depthOnly) {
+    gl_FragDepth = gl_FragCoord.z+.0015;
+    result = vec4(0.);
+    return;
   }
   float rim = smoothstep(.87,1.,r2);
-  gl_FragDepth = gl_FragCoord.z + (rim > 0. ? .15+.2*rim : 0.);
-  result = vec4(colour,1.-rim);
+  gl_FragDepth = gl_FragCoord.z + (rim>0. ? .15+.2*rim : 0.);
+  float side = smoothstep(.02,.66,length(angles));
+  vec3 c = colour + (gradientX*local.x + gradientY*local.y)*(1.-side)*.85;
+  result = vec4(c*(1.-.35*side*r2),1.-rim);
 }`;

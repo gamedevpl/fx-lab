@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pass, viewFor } from "../docs/effects/slalom/index.js";
+import { motionAt } from "../docs/effects/slalom/renderer.js";
+import { discs, project } from "../docs/effects/slalom/shaders.js";
 import { EFFECTS, getEffect } from "../docs/src/catalog.js";
 
 test("Slalom has its own route, comparison steps and licence links", () => {
@@ -81,4 +83,38 @@ test("Size only fixes the view while free mode allows the same settings together
       assert.deepEqual(viewFor(mode(name),t,camera,settings),reference);
     }
   }
+});
+
+test("Scenery points follow camera travel independently of the skier", () => {
+  const tracks = JSON.parse(readFileSync(new URL("../docs/effects/slalom/pan.json",import.meta.url)));
+  assert.equal(tracks.camera.length,64);
+  assert.equal(tracks.torso.length,64);
+  for (let frame=0;frame<64;frame+=.25) {
+    const {a,b,pan,offsetA,offsetB,skier} = motionAt(tracks,Math.min(frame,63));
+    for (const [i,offset] of [[a,offsetA],[b,offsetB]]) {
+      for (const k of [0,1]) {
+        // A cell's source location must agree from both sides of a
+        // frame boundary even when the stabilised crop changes.
+        const expected = tracks.camera[0][k]+tracks.camera[i][k+2];
+        assert.ok(Math.abs((pan[k]+offset[k])-expected)<1e-6);
+        assert.ok(Number.isFinite(skier[k]));
+      }
+    }
+  }
+  const first = motionAt(tracks,0), turn = motionAt(tracks,16), end = motionAt(tracks,63);
+  assert.ok(turn.pan[0]-first.pan[0]>100);
+  assert.ok(end.pan[0]-turn.pan[0]<-200);
+  assert.ok(Math.abs(turn.skier[0]-turn.pan[0])>100);
+  assert.ok(tracks.gates.some(([frame])=>frame===14));
+  assert.ok(tracks.gates.some(([frame])=>frame===54));
+});
+
+test("Scenery and gate samples load from the licensed shot and share the disc shader", () => {
+  for (const file of ["piste-0","piste-1","piste-2","piste-3","gates"]) {
+    const data = readFileSync(new URL("../docs/effects/slalom/"+file+".webp",import.meta.url));
+    assert.equal(data.toString("ascii",8,12),"WEBP");
+  }
+  assert.match(project,/gl_PointSize\s*=.*size/);
+  assert.match(discs,/gl_PointCoord/);
+  assert.doesNotMatch(discs,/sampler2D|texture\s*\(/);
 });

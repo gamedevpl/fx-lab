@@ -18,10 +18,10 @@ Try [a turn at 30°](https://gamedevpl.github.io/fx-lab/slalom/?step=angle&angle
 
 ## How the image is made
 
-1. The browser decodes 64 stabilised frames and their depth maps from four pairs of 4 × 4 atlases. Each tile is 512 × 288 pixels. A separate 8 × 8 atlas holds forward optical flow at 128 × 72 per frame.
-2. The interpolation shader warps neighbouring images using that flow. One RGB-D framebuffer feeds both sides of the comparison. A zero depth sample denotes background.
-3. All splat views use the same sampling grid. The vertex shader unprojects the skier using estimated depth, rotates the samples and draws circular WebGL points. Rotation moves the centres without changing the disc radius. At 0° with full density and size 1.00×, the discs sample the source at the original pixel coordinates. As the view turns, the snow behind the skier is approximated by a separate sloping grid shaded blue.
-4. The example uses estimated depth from a single view. It only records the surfaces visible to that camera. Large rotations can expose gaps. Thin poles, passing gates and snow spray can introduce errors in the mask.
+1. The browser decodes 64 stabilised RGB and depth samples and a low-resolution optical flow field. The skier, the terrain and the nearest gates have independent tracks. The ground follows the median motion of features outside the skier. Each gate follows its measured centre line, including the bend as the skier passes.
+2. The offline builder uses the wider field of view of the same recording. It recovers hidden areas of the piste from nearby frames registered by camera travel and fills any remaining holes by interpolation. The terrain colours, gate samples and tracking data are saved in `piste-*.webp`, `gates.webp` and `pan.json`.
+3. Every splat view starts with an empty colour buffer. The vertex shader rotates all three point sets in 3D. A shared point shader draws the discs at the chosen size and density. At small sizes a depth pass keeps snow from showing through the skier. The reference image can only appear in Footage or on the reference side of Split.
+4. The colour and depth of each point are estimates from a single view. The skier uses landmark depth, the ground follows a sloping surface and nearby gates use their contact with the snow. At 0° and 1.00× the discs approximate the recorded frame. Mask edges, thin poles, the limits of the crop and areas uncovered by large rotations can differ from the recording.
 
 [Lesson](./lesson.js) · [Controls and timing](./index.js) · [Renderer](./renderer.js) · [Shaders](./shaders.js)
 
@@ -29,7 +29,7 @@ Try [a turn at 30°](https://gamedevpl.github.io/fx-lab/slalom/?step=angle&angle
 
 [Erika Terai als voorloper bij de slalom wedstrijd, -8 feb 2013 a](https://commons.wikimedia.org/wiki/File:Erika_Terai_als_voorloper_bij_de_slalom_wedstrijd,_-8_feb_2013_a.webm) by **jx3g4644**. Sapporo Teine, Japan, 8 February 2013. [Original recording](https://www.youtube.com/watch?v=UXqImgwjCoY) · [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/).
 
-The colour, depth and motion atlases, thumbnail and preview adapt this recording under CC BY 3.0. Changes include selecting a silent excerpt, scaling, cropping, stabilisation, exposure adjustment, segmentation, depth and motion estimation, retiming and point rendering. The source recording and its author are credited above. The code follows the repository's MIT licence.
+The colour, depth, motion, terrain and gate atlases, tracking data, thumbnail and preview adapt this recording under CC BY 3.0. Changes include selecting a silent excerpt, scaling, cropping, stabilisation, exposure adjustment, segmentation, reconstruction of occluded snow, depth and motion estimation, retiming and point rendering. The source recording and its author are credited above. The code follows the repository's MIT licence.
 
 ## Rebuilding the atlases
 

@@ -3,6 +3,7 @@ See docs/effects/slalom/README.md for the source link and attribution.
 """
 
 import argparse
+import json
 import subprocess
 from tempfile import TemporaryDirectory
 import os
@@ -35,14 +36,16 @@ land=np.array([
  [73,202,56,185,102,175,82,235,81,189,140,208,141,148,124,248,142,183,147,224,151],
 ])
 # fmt: on
-track = PchipInterpolator(land[:, 0], land[:, 1:])(np.arange(10, 74)).reshape(64, -1, 2) * 2
+track = (
+    PchipInterpolator(land[:, 0], land[:, 1:])(np.arange(10, 74)).reshape(64, -1, 2) * 2
+)
 Y, X = np.mgrid[:432, :768]
 
 
 def shot(i, folder):
     pic = cv.imread(str(folder / ("%03d.png" % (i + 10))))
     head, hip, L, R, F, G, T, U, A, B = track[i]
-    feet = .5 * (F + G)
+    feet = 0.5 * (F + G)
     scale = 1 + 0.22 * i / 63
 
     def pt(p):
@@ -71,7 +74,9 @@ def shot(i, folder):
     # Keep the white racing bib enclosed, even when it picks up light from the snow.
     mask |= near(0.72 * head + 0.28 * hip, hip, 34)
     m = cv.morphologyEx(
-        mask.astype("B"), cv.MORPH_CLOSE, cv.getStructuringElement(cv.MORPH_ELLIPSE, (5, 5))
+        mask.astype("B"),
+        cv.MORPH_CLOSE,
+        cv.getStructuringElement(cv.MORPH_ELLIPSE, (5, 5)),
     )
     cont, _ = cv.findContours(m, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_NONE)
     for c in cont:
@@ -105,12 +110,15 @@ def shot(i, folder):
     M = np.float32([[1, 0, 256 - center[0]], [0, 1, 144 - center[1]]])
     D = np.uint8(np.clip(np.rint((d + 51) * 2), 1, 255)) * m
     mat = cv.warpAffine(D, M, (512, 288), flags=cv.INTER_NEAREST)
-    col = cv.warpAffine(pic, M, (512, 288), flags=cv.INTER_CUBIC, borderMode=cv.BORDER_REFLECT_101)
-    col = np.uint8(np.clip((col.astype("f") - 10.0) * np.array([1.66, 1.67, 1.59]) + 14, 0, 255))
-    return col, mat
+    col = cv.warpAffine(
+        pic, M, (512, 288), flags=cv.INTER_CUBIC, borderMode=cv.BORDER_REFLECT_101
+    )
+    return expose(col), mat
 
 
-centers = gaussian_filter1d(0.53 * track[:, 0] + 0.235 * (track[:, 4] + track[:, 5]), 0.62, axis=0)
+centers = gaussian_filter1d(
+    0.53 * track[:, 0] + 0.235 * (track[:, 4] + track[:, 5]), 0.62, axis=0
+)
 centers[:, 1] = np.maximum(centers[:, 1], 144)
 centers[:, 0] = np.clip(centers[:, 0], 256, 512)
 
@@ -121,15 +129,178 @@ def tile(ims, n=4):
 
 def velocity(ims, i):
     gray = lambda a: cv.cvtColor(ims[a], cv.COLOR_BGR2GRAY)
-    v = cv.calcOpticalFlowFarneback(gray(i), gray(min(63, i + 1)), None, 0.5, 4, 19, 4, 5, 1.2, 0)
+    v = cv.calcOpticalFlowFarneback(
+        gray(i), gray(min(63, i + 1)), None, 0.5, 4, 19, 4, 5, 1.2, 0
+    )
     v = cv.resize(v, (128, 72), interpolation=cv.INTER_AREA)
     return np.uint8(np.clip(np.rint(v * 4) + 128, 0, 255))
+
+
+# Visible gate centre lines, in unstabilised source pixels. The three
+# x positions are at the top, halfway down, and at the foot of the gate.
+BLUE = [
+    (217, 217, 216, 40, 316),
+    (221, 221, 220, 38, 311),
+    (226, 225, 225, 36, 310),
+    (230, 230, 229, 36, 307),
+    (234, 234, 234, 36, 306),
+    (238, 238, 238, 33, 301),
+    (241, 242, 242, 32, 299),
+    (245, 245, 246, 31, 297),
+    (249, 249, 250, 32, 294),
+    (252, 253, 254, 33, 294),
+    (257, 258, 261, 37, 295),
+    (262, 264, 265, 36, 294),
+    (268, 269, 271, 38, 293),
+    (273, 275, 276, 38, 293),
+    (278, 280, 281, 37, 292),
+    (282, 284, 284, 36, 291),
+    (285, 287, 287, 37, 289),
+    (288, 289, 290, 36, 286),
+    (289, 290, 291, 36, 283),
+    (291, 292, 292, 34, 282),
+    (291, 292, 292, 36, 280),
+    (290, 291, 291, 34, 278),
+    (288, 289, 289, 36, 277),
+    (285, 286, 284, 39, 276),
+    (277, 285, 279, 40, 275),
+    (283, 289, 271, 50, 275),
+    (305, 291, 259, 155, 276),
+    (298, 276, 249, 183, 276),
+]
+RED = [
+    (736, 737, 741, 0, 379),
+    (696, 696, 701, 0, 363),
+    (656, 658, 661, 0, 349),
+    (618, 620, 623, 0, 342),
+    (574, 576, 579, 0, 329),
+    (532, 535, 535, 0, 314),
+    (498, 499, 498, 0, 306),
+    (460, 461, 458, 0, 291),
+    (424, 425, 425, 0, 280),
+    (399, 398, 398, 0, 267),
+    (373, 387, 380, 7, 259),
+    (391, 387, 353, 42, 255),
+    (415, 385, 333, 59, 248),
+]
+LAST = [
+    (762, 756, 752, 72, 402),
+    (736, 731, 727, 68, 396),
+    (712, 707, 702, 65, 390),
+    (689, 684, 679, 64, 385),
+    (669, 665, 660, 61, 380),
+    (653, 648, 644, 60, 377),
+    (633, 630, 624, 61, 373),
+]
+
+
+def gates(frames):
+    """Separate the nearby gates before recovering the occluded snow."""
+    cleared = [im.copy() for im in frames]
+    curves = []
+    strips = []
+    for start, width, path in [(0, 6, BLUE), (45, 12, RED), (57, 9, LAST)]:
+        for j, (top, mid, foot, y0, y1) in enumerate(path):
+            i = start + j
+            t = np.linspace(0, 1, 256, dtype="f")[:, None]
+            x = (1 - t) * top + t * foot + 4 * t * (1 - t) * (mid - 0.5 * (top + foot))
+            y = (1 - t) * y0 + t * y1
+            u = x + np.linspace(-0.45, 0.45, 8, dtype="f")[None, :] * width
+            sample = cv.remap(
+                frames[i], u, np.broadcast_to(y, u.shape), cv.INTER_LINEAR
+            )
+            strips.append(expose(sample))
+            curves.append([i, top, mid, foot, y0, y1, width])
+            mask = np.zeros(frames[i].shape[:2], "B")
+            line = np.column_stack((x, y)).round().astype("i")
+            cv.polylines(mask, [line], False, 255, width + 8)
+            cleared[i] = cv.inpaint(cleared[i], mask, 6, cv.INPAINT_NS)
+    return cleared, curves, np.hstack(strips)
+
+
+def expose(im):
+    return np.uint8(
+        np.clip((im.astype("f") - 10.0) * np.array([1.66, 1.67, 1.59]) + 14, 0, 255)
+    )
+
+
+def background_tracks(frames):
+    """Measure camera travel independently of the stabilised skier."""
+    gray = [cv.cvtColor(im, cv.COLOR_BGR2GRAY) for im in frames]
+    travel = [np.zeros(2)]
+    for i, (a, b) in enumerate(zip(gray, gray[1:])):
+        mask = np.full(a.shape, 255, "B")
+        cv.fillConvexPoly(mask, cv.convexHull(track[i].round().astype("i")), 0)
+        mask = cv.erode(mask, np.ones((25, 25), "B"))
+        p = cv.goodFeaturesToTrack(a, 320, 0.0015, 8, mask=mask)
+        q, ok, error = cv.calcOpticalFlowPyrLK(
+            a, b, p, None, winSize=(23, 23), maxLevel=3
+        )
+        delta = (q - p)[(ok > 0) & (error < 10)]
+        travel.append(travel[-1] + np.median(delta, axis=0))
+    return np.array(travel)
+
+
+def piste_samples(frames, masks, travel):
+    """Fill the skier's footprint with registered samples from other frames."""
+    # Keep the extra field of view outside the stabilised 512 x 288 crop.
+    hidden = []
+    for i, mask in enumerate(masks):
+        mat = np.float32([[1, 0, centers[i, 0] - 256], [0, 1, centers[i, 1] - 144]])
+        m = cv.warpAffine(mask, mat, (768, 432), flags=cv.INTER_NEAREST)
+        cv.fillConvexPoly(
+            m,
+            cv.convexHull(track[i, [0, 1, 2, 3, 4, 5, 8, 9]].round().astype("i")),
+            255,
+        )
+        # Allow for motion blur and the thin ski poles outside the matte.
+        for a, b in [(2, 6), (3, 7), (8, 9)]:
+            cv.line(
+                m,
+                tuple(track[i, a].round().astype(int)),
+                tuple(track[i, b].round().astype(int)),
+                255,
+                7,
+            )
+        hidden.append(
+            cv.dilate(m, cv.getStructuringElement(cv.MORPH_ELLIPSE, (27, 27))) > 0
+        )
+
+    result = []
+    for i, raw in enumerate(frames):
+        im = raw.copy()
+        holes = hidden[i].copy()
+        # Prefer the nearest time at which a covered point is visible.
+        for k in range(1, 21):
+            for j in (i - k, i + k):
+                if not 0 <= j < len(frames):
+                    continue
+                y, x = np.where(holes)
+                dx, dy = np.rint(travel[j] - travel[i]).astype(int)
+                u, v = x + dx, y + dy
+                valid = (u >= 0) & (u < 768) & (v >= 0) & (v < 432)
+                y, x, u, v = (p[valid] for p in (y, x, u, v))
+                keep = ~hidden[j][v, u]
+                # Departing poles or ski edges in another view should
+                # not leave streaks across the newly exposed snow.
+                keep &= (frames[j][v, u, 1] > 105) | (y < 115)
+                im[y[keep], x[keep]] = frames[j][v[keep], u[keep]]
+                holes[y[keep], x[keep]] = False
+            if not holes.any():
+                break
+        if holes.any():
+            im = cv.inpaint(im, holes.astype("B"), 4, cv.INPAINT_NS)
+        col = expose(im)
+        result.append(cv.resize(col, (512, 288), interpolation=cv.INTER_AREA))
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Local copy of the Commons WebM")
-    parser.add_argument("output", type=Path, help="Directory to receive the nine atlases")
+    parser.add_argument(
+        "output", type=Path, help="Directory to receive the sample atlases and tracks"
+    )
     args = parser.parse_args()
     out = args.output
     out.mkdir(exist_ok=True, parents=True)
@@ -157,13 +328,26 @@ def main():
         )
         ims, D = map(np.stack, zip(*[shot(i, clips) for i in range(64)]))
 
+        raw = [cv.imread(str(clips / ("%03d.png" % (i + 10)))) for i in range(64)]
+    travel = background_tracks(raw)
+    cleared, curves, strips = gates(raw)
+    bg = piste_samples(cleared, D, travel)
+    metadata = {
+        "camera": np.column_stack([centers, travel]).round(3).tolist(),
+        "torso": (0.5 * (track[:, 0] + track[:, 1]) - centers).round(3).tolist(),
+        "gates": curves,
+    }
+    (out / "pan.json").write_text(json.dumps(metadata) + "\n")
+
     def save(name, data, params):
         if not cv.imwrite(str(out / name), data, params):
             raise OSError("Could not write " + name)
 
+    save("gates.webp", strips, [cv.IMWRITE_WEBP_QUALITY, 94])
     flow = np.stack([velocity(ims, i) for i in range(64)])
     for k in range(4):
         s = slice(16 * k, 16 * (k + 1))
+        save(f"piste-{k}.webp", tile(bg[s]), [cv.IMWRITE_WEBP_QUALITY, 90])
         save(f"colour-{k}.webp", tile(ims[s]), [cv.IMWRITE_WEBP_QUALITY, 92])
         save(f"depth-{k}.png", tile(D[s]), [cv.IMWRITE_PNG_COMPRESSION, 9])
     # OpenCV writes BGR. Put horizontal flow in red and vertical flow in green.

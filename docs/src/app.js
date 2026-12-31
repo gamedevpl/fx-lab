@@ -1,7 +1,7 @@
 // FX Lab controller: lazy-loaded WebGL2 effects, scalable catalog overlay, orbit/zoom camera,
 // draggable split-screen divider, URL deep-linking, and window.FXLAB API.
 
-import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=67";
+import { EFFECTS, CATEGORIES, UI, REPO_TREE_BASE, getEffect } from "./catalog.js?v=68";
 import { clamp } from "./gl-utils.js";
 import { getEffectIconSvg } from "./icons.js?v=10";
 import { createAudioEngine } from "./audio.js?v=17";
@@ -31,7 +31,7 @@ const $ = id => document.getElementById(id);
 
 // Dynamic loaders: each effect lives in its own self-contained docs/effects/<id>/ folder.
 const LOADERS = {
-  slalom: () => import("../effects/slalom/index.js?v=3").then(m => m.createSlalomEffect),
+  slalom: () => import("../effects/slalom/index.js?v=4").then(m => m.createSlalomEffect),
   splats: () => import("../effects/splats/index.js").then(m => m.createSplatsEffect),
   fire: () => import("../effects/fire/index.js").then(m => m.createFireEffect),
   ocean: () => import("../effects/ocean/index.js?v=2").then(m => m.createOceanEffect),

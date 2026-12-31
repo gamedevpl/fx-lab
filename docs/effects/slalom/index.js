@@ -1,6 +1,6 @@
 import { smoothstep, clamp } from "../../src/gl-utils.js";
-import { makeRenderer } from "./renderer.js?v=3";
-import { slalomLesson, SIZE_ONLY, ANGLE_ONLY, FREE, DEMO } from "./lesson.js?v=3";
+import { makeRenderer } from "./renderer.js?v=4";
+import { slalomLesson, SIZE_ONLY, ANGLE_ONLY, FREE, DEMO } from "./lesson.js?v=4";
 
 const duration = 8;
 const degrees = Math.PI / 180;
@@ -15,7 +15,7 @@ const ranges = [
 export function pass(t) {
   const turn = 1 - smoothstep(.08,.33,t) + smoothstep(.72,.96,t);
   const fill = smoothstep(.39,.55,t) - smoothstep(.72,.92,t);
-  return { yaw: turn*.62, pitch: turn*.17, size: .52 + .48*fill };
+  return { yaw: turn*.62, pitch: turn*.17, size: .65 + .35*fill };
 }
 
 // The renderer receives only the parameters exposed by the active mode.

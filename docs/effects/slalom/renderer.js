@@ -1,6 +1,6 @@
 import { FULL_VS, linkPrograms } from "../../src/gl-utils.js";
-import { interpolate, background, project, discs } from "./shaders.js?v=3";
-import { SIZE_ONLY } from "./lesson.js?v=3";
+import { interpolate, reference, project, discs } from "./shaders.js?v=4";
+import { SIZE_ONLY } from "./lesson.js?v=4";
 
 async function load(path) {
   const response = await fetch(new URL(path, import.meta.url));
@@ -8,13 +8,29 @@ async function load(path) {
   return createImageBitmap(await response.blob(), { colorSpaceConversion: "none" });
 }
 
+// Track rows contain the crop centre and accumulated background travel.
+// A point on the piste keeps the same ID while the camera follows the skier.
+export function motionAt({ camera,torso },frame) {
+  const a = Math.floor(frame), b = Math.min(63,a+1), f = frame-a;
+  const lerp = (rows,k) => rows[a][k] + (rows[b][k]-rows[a][k])*f;
+  const centre = [0,1].map(k => lerp(camera,k));
+  const travel = [2,3].map(k => lerp(camera,k));
+  const pan = centre.map((n,k) => camera[0][k]+travel[k]-n);
+  const offset = i => centre.map((n,k) => n+camera[i][k+2]-travel[k]);
+  const skier = [0,1].map(k => lerp(torso,k));
+  return { a,b,f,centre,pan,offsetA:offset(a),offsetB:offset(b),skier };
+}
+
 export async function makeRenderer(gl) {
-  const images = await Promise.all([
+  const [metadata, ...images] = await Promise.all([
+    fetch(new URL("pan.json", import.meta.url)).then(response => response.json()),
     ...[0,1,2,3].map(n => load(`colour-${n}.webp`)),
     ...[0,1,2,3].map(n => load(`depth-${n}.png`)), load("velocity.png"),
+    ...[0,1,2,3].map(n => load(`piste-${n}.webp`)), load("gates.webp"),
   ]);
-  const [pose, ground, points] = linkPrograms(gl, [
-    [FULL_VS, interpolate], [FULL_VS, background], [project, discs],
+  const { gates } = metadata;
+  const [pose, source, points] = linkPrograms(gl, [
+    [FULL_VS, interpolate], [FULL_VS, reference], [project, discs],
   ]).map(program => {
     const uniforms = {};
     for (let i=0; i<gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
@@ -73,23 +89,13 @@ export async function makeRenderer(gl) {
     const x = w * ((small || !hud || split.enabled) ? .5 : .615);
     const y = h * (small ? .363 : hud ? .46 : .5);
     const zoom = Math.min(h/(small?385:295), w/332) / state.dist;
-    // Keep the grid legible on a phone. Its spacing is independent of size.
-    const spacing = Math.max(5, Math.round(4*zoom));
-    // Extend the input grid into the snow so turning does not expose a hard edge.
-    const rotated = state.yaw !== 0 || state.pitch !== 0;
-    const border = Math.ceil((rotated ? 175*zoom : 0)/spacing) + 1;
-    const cols = Math.ceil(w/spacing) + 2*border;
-    const rows = Math.ceil(h/spacing) + 2*border;
+    const spacing = Math.max(2.25,3/zoom);
     function use(pass) {
       gl.useProgram(pass.program);
       bind(0,frame,pass.pose);
       gl.uniform2f(pass.viewport,w,h);
       gl.uniform2f(pass.centre,x,y);
-      gl.uniform2f(pass.angles,state.yaw,state.pitch);
       gl.uniform1f(pass.zoom,zoom);
-      gl.uniform1f(pass.size,state.size);
-      gl.uniform1f(pass.density,state.density);
-      gl.uniform1f(pass.divider,split.enabled ? split.pos*w : 0);
     }
     gl.bindVertexArray(vao);
     gl.disable(gl.CULL_FACE);
@@ -103,25 +109,90 @@ export async function makeRenderer(gl) {
     gl.viewport(0,0,w,h);
     gl.depthMask(true);
     gl.clearDepth(1);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    use(ground);
-    gl.uniform1i(ground.stage,stage);
-    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    gl.clearColor(.012,.024,.044,1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const divider = split.enabled ? Math.round(split.pos*w) : 0;
+    gl.enable(gl.SCISSOR_TEST);
+    if (stage < SIZE_ONLY || divider) {
+      use(source);
+      if (divider) {
+        gl.scissor(0,0,divider,h);
+        gl.uniform1i(source.stage,0);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      }
+      if (stage < SIZE_ONLY) {
+        gl.scissor(divider,0,w-divider,h);
+        gl.uniform1i(source.stage,stage);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      }
+    }
     if (stage >= SIZE_ONLY) {
+      gl.scissor(divider,0,w-divider,h);
       use(points);
+      const { a,b,f,centre,pan,offsetA,offsetB,skier } = motionAt(metadata,state.frame);
+      const mix = (x,y) => x+(y-x)*f;
+      bind(1,maps[9+Math.floor(a/16)],points.pisteA);
+      bind(2,maps[9+Math.floor(b/16)],points.pisteB);
+      bind(3,maps[13],points.gates);
+      gl.uniform2fv(points.offsetA,offsetA);
+      gl.uniform2fv(points.offsetB,offsetB);
+      gl.uniform2f(points.angles,state.yaw,state.pitch);
+      gl.uniform1f(points.frame,state.frame);
       gl.uniform1f(points.spacing,spacing);
-      gl.uniform1i(points.cols,cols);
-      gl.uniform1f(points.border,border);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND);
       gl.blendEquation(gl.FUNC_ADD);
       gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArraysInstanced(gl.POINTS,0,cols*rows,rotated ? 2 : 1);
+      function cloud(layer,origin,left,right,top,bottom) {
+        gl.uniform2fv(points.pan,origin);
+        const col = Math.floor((left-origin[0])/spacing)-1;
+        const row = Math.floor((top-origin[1])/spacing)-1;
+        const cols = Math.ceil((right-origin[0])/spacing)-col+2;
+        const rows = Math.ceil((bottom-origin[1])/spacing)-row+2;
+        gl.uniform2f(points.firstCell,col,row);
+        gl.uniform1i(points.cols,cols);
+        gl.uniform1i(points.layer,layer);
+        gl.drawArrays(gl.POINTS,0,cols*rows);
+      }
+      // Keep gaps in front of the skier empty when sampling sparsely.
+      // Write depth only from the same projected points, never a silhouette image.
+      if (state.size<1 || state.density<1) {
+        gl.colorMask(false,false,false,false);
+        gl.uniform1i(points.depthOnly,1);
+        gl.uniform1f(points.size,1);
+        gl.uniform1f(points.density,1);
+        cloud(1,skier,-256,256,-144,144);
+        gl.colorMask(true,true,true,true);
+      }
+      gl.uniform1i(points.depthOnly,0);
+      gl.uniform1f(points.size,state.size);
+      gl.uniform1f(points.density,state.density);
+      const c = Math.cos(state.yaw), shift = 106*Math.abs(Math.sin(state.yaw));
+      const left = ((divider-x)/zoom-shift)/c, right = ((w-x)/zoom+shift)/c;
+      const tilt = Math.abs(Math.sin(state.pitch))*(Math.max(-left,right)*Math.abs(Math.sin(state.yaw))+106);
+      cloud(0,pan,left,right,(-y/zoom-tilt)/Math.cos(state.pitch),((h-y)/zoom+tilt)/Math.cos(state.pitch));
+      cloud(1,skier,-256,256,-144,144);
+      gl.uniform1i(points.layer,2);
+      gl.uniform2f(points.firstCell,0,0);
+      for (let j=0;j<gates.length;j++) {
+        const cur = gates[j];
+        if (cur[0]!==a) continue;
+        const next = gates[j+1]?.[0]===b ? j+1 : j;
+        const [,top,mid,foot,y0,y1,width] = cur.map((n,k) => mix(n,gates[next][k]));
+        const columns = Math.ceil(width/spacing);
+        gl.uniform1i(points.cols,columns);
+        gl.uniform3f(points.gateX,top-centre[0],mid-centre[0],foot-centre[0]);
+        gl.uniform3f(points.gateY,y0-centre[1],y1-centre[1],width);
+        gl.uniform2f(points.strip,j,next);
+        gl.drawArrays(gl.POINTS,0,columns*(1+Math.floor((y1-y0)/spacing)));
+      }
       gl.disable(gl.BLEND);
       gl.disable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LESS);
     }
+    gl.disable(gl.SCISSOR_TEST);
     gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);
   };
